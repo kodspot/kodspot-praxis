@@ -1,0 +1,173 @@
+# Security
+
+The security rules for KodSpot Praxis and how each is proved. Target: OWASP ASVS 5.0, Level 2. Last updated 3 Dec 2026.
+
+## 1. ASVS 5.0 chapter map
+
+This table maps at chapter level. The requirement-by-requirement Level 2 checklist is built from the official ASVS 5.0 file in Phase 0 and kept in `docs/qa/asvs-l2.md`. Chapter names here are from memory of ASVS 5.0.0 and are checked against that file then.
+
+| Chapter | How we meet it |
+|---|---|
+| V1 Encoding and sanitization | React escapes output. Student text is rendered as text, never as HTML. Typst and SQL inputs are passed as data, never built from strings. |
+| V2 Validation and business logic | Zod at every boundary. Status changes go through one transition function. Idempotency keys on writes. |
+| V3 Web frontend | CSP, security headers, no third-party scripts except Turnstile, host-only cookies. |
+| V4 API and web service | One contract per route, OpenAPI generated, same-origin only, no CORS. |
+| V5 File handling | Section 6. |
+| V6 Authentication | Section 2. |
+| V7 Session management | Section 3. |
+| V8 Authorisation | Sections 4 and 5. |
+| V9 Self-contained tokens | Not used for sessions. Attendance codes are short-lived HMACs (ADR-0008). |
+| V10 OAuth and OIDC | Not used in the app. GitHub OIDC is used only by the deploy pipeline. |
+| V11 Cryptography | Argon2id, HMAC-SHA-256, WebCrypto P-256, TLS 1.2 or later. No home-made primitives. |
+| V12 Secure communication | TLS at Cloudflare, encrypted Tunnel to the VM, no open inbound port. |
+| V13 Configuration | Env schema validated at start-up. Secrets outside the repo. Dev and prod fully separate. |
+| V14 Data protection | PII inventory with retention, private buckets, encrypted backups, no personal data in logs. |
+| V15 Secure coding and architecture | Pinned dependencies, CI scans, route registry, reviewer agent. |
+| V16 Logging and error handling | Structured logs with ids, append-only audit log, alerts. |
+| V17 WebRTC | Not used. |
+
+## 2. Authentication
+
+- Accounts are created only by the principal or super-admin. There is no public sign-up route.
+- Email and password. Passwords are 12 to 128 characters with no composition rules. Hashing is Argon2id (19 MiB memory, 2 iterations, 1 lane).
+- New and changed passwords are checked against known breaches through the Have I Been Pwned range API. Only the first 5 characters of a hash leave the server.
+- First sign-in forces a new password.
+- MFA is mandatory for principal, professors and super-admin: TOTP with backup codes, or a passkey with fingerprint or face. Enrolment is forced before any other screen.
+- A passkey is offered to every user. User verification is always required. Passkeys are bound to the exact host name.
+- Sensitive staff actions need a passkey re-check within the last 10 minutes: marks sign-off or change, permission changes, block or delete, bulk actions, data exports.
+- Turnstile runs on sign-in and password reset.
+- Sign-in failures get progressive delays, then a temporary lock. The response never says whether the account exists.
+- Auth is Better Auth 1.7.29, pinned and wrapped (ADR-0005). Every rule in this section has its own test.
+
+## 3. Sessions
+
+Sessions are server-side rows. The cookie is `__Host-` prefixed, HttpOnly, Secure, SameSite=Lax, and set for the host only, never for the parent domain.
+
+| Role | Idle timeout | Absolute lifetime |
+|---|---|---|
+| Student | 7 days | 30 days |
+| Principal, professor | 12 hours | 7 days |
+| Super-admin | 30 minutes | 12 hours |
+
+- Each person can list their sessions and sign out of all devices.
+- Blocking an account ends every session at once.
+- A password change ends all other sessions.
+- Every request checks that the session's tenant equals the host's tenant.
+
+## 4. Authorisation
+
+- Deny by default. A route cannot be registered without a permission key or an explicit `public: true`.
+- One check in every handler: `can(user, action, resource)`.
+- Action names are typed constants in `packages/shared`. Roles, role-to-action mapping and per-user grants are data.
+- Record-level rules: a student sees only their own records; a professor sees their batches; the principal sees everything in the tenant.
+- A generated test calls every route as every role against another tenant's and another student's resource and expects a refusal.
+
+Default permissions by role:
+
+| Area | Principal | Professor | Student |
+|---|---|---|---|
+| People: add, block, delete, import | Yes | No | No |
+| Grant and revoke permissions | Yes | No | No |
+| Catalogue: read | Yes | Yes | Yes |
+| Catalogue: edit, resolve ingredient requests | Yes | Only with the principal's grant | No |
+| Ingredient request: create | No | No | Yes |
+| Sessions: create and manage | All batches | Own batches | No |
+| Records: write | No | No | Own |
+| Records: read | All | Own batches | Own |
+| Attendance: open, close, correct | All batches | Own batches | No |
+| Attendance: scan | No | No | Self |
+| Review: rating, marks, feedback, sign-off | Read only | Own batches | No |
+| PDF export, share | No | No | Own |
+| Announcements: publish | Yes | No | No |
+| Showcase: pick | Yes | Own batches | No |
+| Modules, settings, audit view, parent letters | Yes | No | No |
+| Rights request: raise | Yes | Yes | Yes |
+
+## 5. Tenant isolation
+
+- Every tenant table has `tenant_id`, forced row-level security and a tenant policy. The app's database role cannot bypass it.
+- All queries go through the tenant-aware pool, which sets the tenant on every connection checkout. Nothing else may open a connection.
+- Composite foreign keys stop a row from pointing at another tenant's row.
+- A catalog test fails the build if any table is missing these.
+- Object storage uses per-tenant prefixes, and every signed URL is issued only after `can()` passes.
+- Each tenant is its own origin, so cookies, storage and passkeys are separate by browser design.
+
+## 6. Baseline controls
+
+**Transport and edge**
+- TLS ends at Cloudflare. The VM is reached only through the Tunnel. The security group has zero inbound rules.
+- Free Cloudflare WAF rules and one rate-limit rule on the auth paths. Dev sits behind Cloudflare Access.
+
+**Headers**
+- `Content-Security-Policy`: `default-src 'self'`; scripts from self and Turnstile only, with `'wasm-unsafe-eval'` for the grammar checker; images from self, `blob:`, `data:` and the two storage hosts; `connect-src` self, storage hosts and Turnstile; `frame-ancestors 'none'`; `object-src 'none'`; `base-uri 'self'`; `form-action 'self'`.
+- HSTS, `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`, `Cross-Origin-Opener-Policy: same-origin`.
+- `Permissions-Policy`: camera and geolocation for self only; everything else off.
+
+**Requests**
+- CSRF: SameSite cookies, an `Origin` check on every state-changing request, and JSON-only bodies.
+- CORS: none. The API and web app share one origin.
+- Every params, query, body and job payload is validated with Zod.
+
+**Rate limits (starting values, tuned in hardening)**
+
+| What | Limit |
+|---|---|
+| Sign-in | 5 per 15 minutes per account, 20 per 15 minutes per IP, delays from the 3rd failure, 15-minute lock after 10 |
+| Password reset | 3 per hour per account |
+| Attendance scan | 10 per minute per student |
+| "Improve my method" | 5 per day per student, 30 per minute per tenant |
+| Photo upload | 60 per hour per student |
+| Any API call | 300 per minute per session |
+
+**Uploads and files**
+- Upload goes straight to object storage by a presigned PUT that lives 5 minutes, with content type and exact size signed in.
+- Allowed types: JPEG, PNG, WebP for photos; PDF, JPEG, PNG for parent-letter scans. Size caps per kind.
+- The server checks magic bytes and pixel count, re-encodes every image (which drops EXIF and GPS), then deletes the original.
+- Buckets are private. Files are served by a 5-minute signed URL issued after an authorisation check.
+
+**Secrets and supply chain**
+- No secrets in the repo. Claude Code is denied read access to env and secrets files.
+- Exact dependency versions. Automated security-update PRs.
+- CI scans: dependency audit, gitleaks, Semgrep, Trivy on the image. Every GitHub Action is pinned to a commit hash.
+- The deploy pipeline holds no long-lived cloud secret (GitHub OIDC).
+
+**Logging, audit, alerts**
+- Structured JSON logs carry request id, user id and tenant id. Never names, emails, URNs, tokens or text content.
+- The audit log is append-only and hash-chained. It covers admin, permission, catalogue, marks and attendance changes.
+- Alerts: error spikes, sign-in failure spikes, backup failure, disk above 80%, site down.
+
+## 7. Threats specific to this product
+
+| Threat | Controls | Proof |
+|---|---|---|
+| Proxy attendance: forwarded QR, shared logins | Code changes every 5 s and lives 10 s at most. Scan signed by the bound device key. One device per student, one student per device. Fingerprint or face at scan. Optional location check. Live roster against headcount. Flags, never silent passes. | Tests for expired code, wrong window, second device, device bound to another student, replay |
+| A student edits another student's record or the catalogue | Ownership rule in `can()`. Catalogue writes need a permission the student role lacks. | Generated authorisation matrix; isolation E2E through screen and API |
+| Marks tampering | Only permitted roles write assessments. A change after sign-off needs a passkey re-check and a reason. Hash-chained audit with old and new values. The app role cannot update or delete audit rows. | Tests for each rule; chain verification job |
+| A professor exceeds granted permissions | Grants are data, checked on every request, scoped to batches, with expiry. Granting is audited. | Tests per permission with and without the grant |
+| Bulk scraping of student data | Students can list only their own data. Staff lists are paginated and capped. Rate limits. No public profile pages. Unguessable ids. Exports audited. | Rate-limit tests; alert on unusual read volume |
+| Abuse of the AI endpoint | Sign-in required. Daily limit per student, input cap, cache, tenant ledger with warning and hard stop, provider-side spend limit. | Tests for each limit and the "AI unavailable" state |
+| Inappropriate photos | Every upload is tied to a named student and audited. Staff flag and take down. Share cards only after faculty review. | Takedown test; share-gate test |
+| Accidental mass deletion by an admin | No instant deletion. 15-day grace with undo. Bulk actions above 5 need a passkey re-check and typed confirmation. Point-in-time restore. | Tests for grace, undo and the bulk gate; monthly restore drill |
+| Account takeover | MFA for staff, passkeys, breach check, rate limits, session list and revoke. | Auth test suite |
+| Tenant break-out | Section 5. | Catalog test; cross-tenant E2E on two hosts |
+
+## 8. Data protection
+
+- In transit: TLS everywhere, including database connections between containers on the private Compose network.
+- At rest: encrypted EBS volume, S3 server-side encryption, R2 encryption at rest, backups encrypted by pgBackRest with a key also held off the VM.
+- Field-level: attendance window secrets are encrypted with `DATA_ENCRYPTION_KEY`. TOTP secrets are encrypted by the auth library.
+- Nothing personal is sent to the AI provider.
+
+## 9. Testing and review
+
+- ZAP baseline and API scan against dev, nightly and before each release.
+- The reviewer subagent runs at the end of every phase. Every FAIL is fixed.
+- A k6 run proves the rate limits hold under load.
+- Results are written to `docs/qa/`.
+
+## 10. Open points
+
+- The requirement-level ASVS checklist does not exist yet (Phase 0).
+- No automatic photo moderation at launch.
+- A live video relay of the attendance screen passes unless the location check is on (ADR-0008).
+- Branch protection on a private repo may need a paid GitHub plan. Until confirmed, a local hook and the Claude rules guard `main`.
