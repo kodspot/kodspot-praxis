@@ -1,0 +1,315 @@
+# Phase plan
+
+The order of work for KodSpot Praxis: foundation, one slice per journey, hardening, launch. Journeys and their acceptance criteria are in `docs/SPEC.md`. Last updated 3 Dec 2026.
+
+**Status:** awaiting Kishan's approval. No phase has started.
+
+## Rules for every phase
+
+1. One feature branch per phase, small commits. Tests and docs change in the same commits as the code.
+2. Schema changes follow `docs/DATA_MODEL.md` section 10.
+3. Every new screen has the five states and uses `packages/ui` only.
+4. At the end: `pnpm test:all`, exploratory browser QA written to `docs/qa/phase-<n>.md`, the reviewer subagent on the phase diff with every FAIL fixed.
+5. Then a short phase report with evidence, and **stop for Kishan's approval**.
+6. Never push to `main`, deploy to prod, add a paid service, or read secrets.
+
+## Order
+
+| Phase | Builds | Journey | Needs from Kishan |
+|---|---|---|---|
+| 0 | Foundation | | GitHub repo; AWS and Cloudflare setup; logo and header files; pick the visual direction |
+| 1 | People and permissions | J1 | Sample of the people CSV |
+| 2 | Catalogue | J2 | Sample of the catalogue data |
+| 3 | Lab sessions | J3 | |
+| 4 | Record auto-fill and editing | J4 | Scan of the paper sheet |
+| 5 | Writing, photos, submit, offline | J5 | Anthropic API key on the VM |
+| 6 | Review and marking | J7 | Marks maximum and visibility defaults confirmed with the college |
+| 7 | PDF journal | J8 | Pick among the PDF designs |
+| 8 | Attendance | J6 | |
+| 9 | Announcements and push | J10 | A real iPhone and Android phone for one check |
+| 10 | Social sharing | J9 | Pick among the share-card designs |
+| 11 | Showcase | J11 | |
+| 12 | Block and delete | J12 | Lawyer's answer on the erasure hold |
+| 13 | Hardening | | Lawyer review of the legal drafts |
+| 14 | Launch | | DPA signed; college acceptance; go-live date |
+
+The core lab loop (phases 1 to 7) comes first, so the college can start acceptance testing on dev while the rest is built.
+
+---
+
+## Phase 0: Foundation
+
+**Goal.** A deployed skeleton that proves the risky choices before any feature depends on them: tenancy, auth, the offline shell, rendering, deploy and restore.
+
+**Deliverables.**
+
+- *Repo and guardrails:* pnpm monorepo, strict TypeScript 7, Oxlint, Prettier, lefthook pre-push guard, env schema with fail-fast validation, CI (static, unit, integration, scans), local stack (PostgreSQL, S3 emulator, Mailpit), `pnpm test:all`, `/test-all`, `/fix-loop`, the healer guard script, Playwright Test Agents set up.
+- *Data and identity:* `packages/db` with the first migrations (tenants, domains, branding, settings, users, roles, permissions, grants, consent ledger, audit log, status events, media), the tenant-aware pool, the RLS catalog test, seed factories, `pnpm admin tenant:create`. `packages/auth`: password with Argon2id and breach check, forced first password, MFA, passkeys, sessions, Turnstile. The route registry, `can()` and the generated authorisation matrix.
+- *Platform:* health endpoints, security headers and CSP, structured logs, error tracking, the storage client with both stores, the email adapter.
+- *UI system:* tokens, the component set, the app shell, the five states, and `/dev/ui` showing the three visual directions on four sample screens.
+- *Running for real:* Docker image, Compose files for dev and prod, cloud setup with Kishan (`docs/RUNBOOK.md` section 4), the dev deploy pipeline, backups and a first restore drill, the Playwright harness against live dev.
+- *Measurements:* Typst (one 30-dish journal and one share card: time, memory, size), Harper on a mid-range phone, email deliverability to seed inboxes, the ASVS Level 2 checklist file.
+
+**Areas touched.** Everything. All new.
+
+**Tests.** Migrations up and down. RLS catalog test. Tenant-pool isolation under concurrency. The same email in two tenants signs in to the right one. Every auth rule in `docs/SECURITY.md` section 2. Sign-in end to end for each role. Cross-tenant isolation across the two dev hosts, by screen and by API. axe and visual checks on `/dev/ui`.
+
+**Browser QA script.** Sign in as each role at phone and laptop widths. Try a wrong password until locked. Enrol MFA. Add and use a passkey. List and revoke sessions. Open every component in every state at `/dev/ui`, light and dark. Load the shell with the network off. Open college B's host with college A's cookie.
+
+**Risks.** Better Auth on the tenant-aware pool. Typst fit. Tool gaps around TypeScript 7. Cloud setup depends on Kishan's time. Inbox placement for `kodspot.online`. This phase is large; it is reported in four checkpoints matching the deliverable groups.
+
+**Exit criteria.** `pnpm test:all` green. Dev reachable behind Access with isolation tests passing on it. A restore-drill report exists. Typst targets set from measurement, or ADR-0006 revisited. Visual direction picked. Reviewer PASS. `docs/qa/phase-0.md` written.
+
+---
+
+## Phase 1: People and permissions (J1)
+
+**Goal.** The principal can populate the college and control who may do what.
+
+**Deliverables.** People list, add and edit. Invite by email link, or a one-time password shown once. Bulk CSV import with a per-row report. Programmes, batches, terms and subjects. Batch membership for students and faculty. Per-person grants, starting with catalogue editing. The minor flag from date of birth. The privacy centre: notice at first sign-in, consent switches, and the principal's screen for recording a parent letter. Bounce webhook. The principal's dashboard shell.
+
+**Areas touched.** `packages/db` (academic tables, `email_messages`), `people` and `academic` modules in API and web, email templates, the email job.
+
+**Tests.** J1.1 to J1.9 end to end. CSV import integration tests, including a second run of the same file. Authorisation matrix for the new routes. Invite mail captured in Mailpit. Minor gating.
+
+**Browser QA script.** Add a student with a bad email, then a duplicate URN. Import a CSV with good and bad rows. As a professor, open the people URL directly. Create a student aged 17 and check the locked features. Record a parent letter and check they unlock. Revoke a grant while the professor is signed in.
+
+**Risks.** The college's CSV format is unknown until a sample arrives. Invite mail landing in spam.
+
+**Exit criteria.** All J1 criteria tested and green on dev. Reviewer PASS. QA file written.
+
+---
+
+## Phase 2: Catalogue (J2)
+
+**Goal.** The college's ingredients and dishes are in the system and editable by the right people.
+
+**Deliverables.** Units with conversions, ingredients with aliases, dishes with default lines. Catalogue editor on phone and laptop. Search that finds an ingredient by any alias. Archive instead of delete. The CLI import with dry run. Audit entries.
+
+**Areas touched.** `packages/db` (catalogue tables, `import_runs`), `catalogue` module, admin CLI.
+
+**Tests.** J2.1 to J2.7. Import integration tests: validation, dry run, idempotence. Permission tests with and without the grant.
+
+**Browser QA script.** Add a duplicate under a different alias and case. Edit a dish as a professor without the grant. Archive an ingredient that a dish uses. Run the import twice and compare counts.
+
+**Risks.** The quality of the college's data: duplicates, mixed units, local names.
+
+**Exit criteria.** J2 green. The college's sample imports cleanly on dev. Reviewer PASS.
+
+---
+
+## Phase 3: Lab sessions (J3)
+
+**Goal.** A professor can plan a lab and students see today's lab.
+
+**Deliverables.** Session planner: kind, batch, date, menu of 1 to 6 dishes, upload window, alternate-dish switch. Copy a session to another batch. Syllabus items per subject. Student home screen with today's lab. Professor and principal session lists.
+
+**Areas touched.** `packages/db` (`activity_sessions`, `session_items`, `syllabus_items`), `records` module (sessions part), student home.
+
+**Tests.** J3.1 to J3.5. Batch-scope tests for professors. Student home for a batch with and without a session today.
+
+**Browser QA script.** Create a session with 7 dishes. Create one for a batch you do not teach. Copy last year's session. Open student home on a day with no lab.
+
+**Risks.** Timetable edge cases: two sessions in a day, a session moved after students opened it.
+
+**Exit criteria.** J3 green. Reviewer PASS.
+
+---
+
+## Phase 4: Record auto-fill and editing (J4)
+
+**Goal.** A student opens a dish and gets a filled sheet they can adjust faster than writing on paper.
+
+**Deliverables.** Record creation with header and lines copied from the catalogue. Pax scaler with manual-override marking. Line editing: quantity, unit, swap, add, remove, reorder. Ingredient requests and the professor's approval queue. Autosave with a visible save state. Screen kept awake in the editor. Online only in this phase.
+
+**Areas touched.** `packages/db` (`work_records`, `record_ingredient_lines`, `ingredient_requests`), `records` module, the record editor.
+
+**Tests.** J4.1 to J4.8. Unit tests for scaling and rounding. Cross-student isolation by screen and API. A 60-line record.
+
+**Browser QA script.** Change pax several times after editing one line by hand. Request a missing ingredient and approve it as a professor. Try another student's record URL. Edit on a 360 px wide screen with one thumb.
+
+**Risks.** Rounding rules for scaled quantities need the college's view. Editor performance with many lines on a mid-range phone.
+
+**Exit criteria.** J4 green. The editor meets the interaction budget on a throttled profile. Reviewer PASS.
+
+---
+
+## Phase 5: Writing, photos, submit, offline (J5)
+
+**Goal.** A student can finish and submit a record in a kitchen, with or without network.
+
+**Deliverables.** The outbox, the persisted read cache and the sync rules of ADR-0004. Photo capture, on-device compression, queued upload, server processing and the serving route. Harper grammar checking. "Improve my method" with the ledger, limits, cache and the unavailable state. Submit with sign-off and lock. Upload window with professor control. Sync chip and offline banner everywhere.
+
+**Areas touched.** Web offline layer, `packages/db` (`sync_commands`, `record_revisions`, `ai_usage`, `ai_cache`), `media` pipeline in API and worker, `ai_writing` module, service worker.
+
+**Tests.** J5.1 to J5.7. Unit tests for every conflict rule. Playwright with the network off: edit, photograph, submit, reconnect, no duplicates. Upload integration tests: wrong type, wrong size, EXIF removed. AI limit, budget stop and cache tests with the provider mocked.
+
+**Browser QA script.** Go offline mid-edit, add photos, submit, come back online. Edit the same record in two browsers. Upload a renamed non-image. Hit the daily AI limit. Close the upload window and try a photo.
+
+**Risks.** iOS storage eviction and the lack of Background Sync. Photo memory use on low-end phones. This is the largest feature phase.
+
+**Exit criteria.** J5 green, including the offline suite in Chromium and WebKit. No personal data in any AI request, proved by a test. Reviewer PASS.
+
+---
+
+## Phase 6: Review and marking (J7)
+
+**Goal.** A professor can assess a class faster than marking paper.
+
+**Deliverables.** Review queue with filters. Review panel: rating, marks, feedback, sign-off. Return for correction. Visibility settings for ratings and marks, enforced in the API. Marking module toggle. Passkey re-check and reason for a change after sign-off. The in-app inbox, used here to tell the student. Keyboard flow on laptop.
+
+**Areas touched.** `packages/db` (`assessments`, `assessment_components`, `notifications`), `marking` module, settings screen for the principal.
+
+**Tests.** J7.1 to J7.8. API tests that hidden fields are absent, not just unseen. Audit entries with old and new values. Batch-scope tests.
+
+**Browser QA script.** Review ten records in a row on a phone and on a laptop. Change marks after sign-off. Hide marks and inspect the student's network responses. Turn the module off mid-session.
+
+**Risks.** The college's marking habits may differ from the assumed defaults.
+
+**Exit criteria.** J7 green. Reviewer PASS.
+
+---
+
+## Phase 7: PDF journal (J8)
+
+**Goal.** A student gets a professional journal PDF that the college accepts as the academic record.
+
+**Deliverables.** Three Typst journal templates with the college header, index, dish sections, photos, sign-offs and blank signature spaces. The export job and its history. The PDF builder with record selection, template choice and preview. Short-lived download links, 30-day expiry and regeneration.
+
+**Areas touched.** `packages/render-templates`, worker render job, `packages/db` (`pdf_exports`, `pdf_export_items`), PDF builder screen.
+
+**Tests.** J8.1 to J8.6. Text extraction asserting every paper-sheet field. Page PNG snapshots per template. Size, page-count and time limits from the Phase 0 measurement. Marks shown only when allowed.
+
+**Browser QA script.** Export 30 dishes with photos. Export a record with no photos and one with ten. Print one copy and check margins and signature spaces. Try to export another student's record.
+
+**Risks.** Template quality is judged by eye; expect design rounds. Very long method text and unusual photo shapes.
+
+**Exit criteria.** J8 green. Kishan has seen a printed copy of each template. Reviewer PASS.
+
+---
+
+## Phase 8: Attendance (J6)
+
+**Goal.** A class marks attendance in under a minute, and forwarding the code does not work.
+
+**Deliverables.** Device binding and re-binding. Attendance windows with the rotating QR. The in-app scanner with the WebAssembly fallback. Live roster over server-sent events. Flags. Manual correction with reason. Options: fingerprint or face check, location check, selfie, each gated by consent.
+
+**Areas touched.** `packages/db` (`user_devices`, `attendance_windows`, `attendance_entries`), `attendance` module, scanner and window screens.
+
+**Tests.** J6.1 to J6.9. Unit tests for code generation and verification across step boundaries and clock skew. Tests for an expired code, another window's code, a second device, a device bound to another student, and a replay. Consent gating for selfie and location.
+
+**Browser QA script.** Open a window on a laptop and scan from two phones. Photograph the code and scan the photo 15 seconds later. Sign in to a student's account on a second phone and scan. Close the window and scan. Correct an entry.
+
+**Risks.** Camera permission behaviour in installed iOS apps. Scan speed with a whole class at once. The known video-relay limit.
+
+**Exit criteria.** J6 green. A k6 run of 100 scans in 30 seconds passes. Reviewer PASS.
+
+---
+
+## Phase 9: Announcements and push (J10)
+
+**Goal.** The principal reaches everyone, in the app and by push.
+
+**Deliverables.** Announcement composer with audience. Fan-out to inboxes. Web push with VAPID. The install coach for iOS and Android. Permission prompt after a tap only. Read status for the principal. Pruning of dead subscriptions.
+
+**Areas touched.** `packages/db` (`announcements`, `push_subscriptions`), `announcements` module, service worker push handler, worker push job.
+
+**Tests.** J10.1 to J10.5. Audience tests: a person outside it cannot fetch the announcement. Push job integration tests with a mocked push service.
+
+**Browser QA script.** Publish to one batch and check another batch's inbox. Subscribe, publish, receive on Android. On an iPhone: install, allow, receive. Block notifications and check the app still shows the inbox.
+
+**Risks.** iOS push needs a real device and an installed app; it cannot be fully automated.
+
+**Exit criteria.** J10 green. One real push received on each of Android and iOS, with screenshots. Reviewer PASS.
+
+---
+
+## Phase 10: Social sharing (J9)
+
+**Goal.** A student proudly shares a dish, and the college's name only goes out on reviewed work.
+
+**Deliverables.** Three share-card templates in two sizes. The share composer with preview. Platform rules as data. Native share with the clipboard caption, and the download fallback. Consent and review gates. Share log.
+
+**Areas touched.** `packages/render-templates`, worker render job, `packages/shared` platform rules, `packages/db` (`share_events`), `sharing` module.
+
+**Tests.** J9.1 to J9.5. Unit tests for caption and hashtag rules per platform. Consent gate for an adult and for a minor. PNG snapshots of each card.
+
+**Browser QA script.** Share to Instagram and WhatsApp from Android and from an iPhone. Share from a desktop browser with no file sharing. Try as a minor without a letter. Try on an unreviewed record.
+
+**Risks.** Share-sheet behaviour differs by phone and app. Platform limits change, which is why they are data.
+
+**Exit criteria.** J9 green. One real share posted from each of Android and iOS in a private test account. Reviewer PASS.
+
+---
+
+## Phase 11: Showcase (J11)
+
+**Goal.** Next year's students see the best of last year's work while they cook the same dish.
+
+**Deliverables.** Picking from reviewed records. The showcase strip on the lab screen. Name shown only with consent. Automatic removal when consent is withdrawn or the record is erased.
+
+**Areas touched.** `packages/db` (`showcase_picks`), `showcase` module, lab screen.
+
+**Tests.** J11.1 to J11.5. Name hidden without consent. Students cannot reach the rest of a showcased record.
+
+**Browser QA script.** Pick four dishes where three are allowed. Withdraw name consent and reload the lab screen. Open a showcased record's URL as another student.
+
+**Risks.** Few. The feature depends on having a past batch, so tests use seeded history.
+
+**Exit criteria.** J11 green. Reviewer PASS.
+
+---
+
+## Phase 12: Block and delete (J12)
+
+**Goal.** The principal can remove access instantly and delete safely.
+
+**Deliverables.** Block and unblock. Deletion with the 15-day grace period, notice to the person, and undo. The erasure job. The bulk-action gate. The `erasure_statutory_hold_days` setting, tested at both values.
+
+**Areas touched.** `people` module, auth session revocation, the retention job, `packages/db` (user status and schedule columns).
+
+**Tests.** J12.1 to J12.5. Sessions end at once on block. Grace, undo and erasure with time moved forward. After erasure no personal field of that person exists in any table, proved by a scan. Bulk gate.
+
+**Browser QA script.** Block a signed-in student and watch their next tap. Delete, undo on day 14, delete again and pass day 15. Select six people and try to delete them.
+
+**Risks.** The legal answer on the erasure hold may arrive late; both values are built so it is a setting change.
+
+**Exit criteria.** J12 green. Reviewer PASS.
+
+---
+
+## Phase 13: Hardening
+
+**Goal.** Every promise in the security, privacy and test documents is true and proved.
+
+**Deliverables.** Rights requests: raise, track, export bundle, resolve. The full retention engine with its warnings. Audit view for the principal and the nightly chain check. ZAP, Semgrep, gitleaks and Trivy clean. The ASVS Level 2 checklist completed. Full-class load test. Accessibility pass on every screen and state. Performance budget met. Alerts complete and tested by causing each one. Legal drafts through lawyer review and published in the app. One incident walk-through.
+
+**Areas touched.** Everything, lightly.
+
+**Tests.** Retention with time moved forward. Rights-request flows. k6: 100 students submit within 60 seconds. axe on all states. Lighthouse budgets.
+
+**Browser QA script.** Walk all twelve journeys for all roles on phone and laptop in one sitting. Raise each kind of rights request. Trigger each alert on dev.
+
+**Risks.** Findings from scans and the lawyer may add work. Budget time for it.
+
+**Exit criteria.** No high findings. Checklist complete. Load, accessibility and performance targets met. Reviewer PASS on the whole diff since Phase 0.
+
+---
+
+## Phase 14: Launch
+
+**Goal.** The college goes live safely, and can be brought back if anything fails.
+
+**Deliverables.** Prod environment configured. The college set up: branding, host, modules, settings. Catalogue and people imported. A restore drill run on prod's own backups. Monitoring and alerts verified on prod. Every runbook procedure performed once and corrected. College acceptance testing on dev with the principal and two professors. Checks on a real iPhone and a mid-range Android. The go-live checklist.
+
+**Go-live checklist.** DPA signed. Privacy notice and terms published. Parent letters recorded for minors. MFA enrolled for all staff. Backups green for 7 days and a restore proved. Billing alerts set on both AWS accounts. Incident contacts filled in and printed. Rollback rehearsed. A support contact agreed with the college.
+
+**Areas touched.** `infra/`, configuration, docs.
+
+**Tests.** Smoke test on prod. The full suite on dev against the release image. One real lab run as a pilot with one batch.
+
+**Browser QA script.** The principal, one professor and three students each complete their main journey on prod with real accounts, observed.
+
+**Risks.** First-day sign-in for a whole class. Go live in a quiet week, starting with one batch.
+
+**Exit criteria.** Kishan and the principal both sign off. The pilot lab completes with no data loss and no S1 or S2 incident.
