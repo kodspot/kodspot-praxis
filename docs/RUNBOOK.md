@@ -1,0 +1,148 @@
+# Runbook
+
+How to set up, deploy and operate KodSpot Praxis. Written before the system exists: every procedure here is the intended one and is verified, and corrected, as it is first used. "Runbooks verified" is a launch exit criterion. Last updated 3 Dec 2026.
+
+## 1. Accounts and who holds them
+
+| Account | Used for | Holder |
+|---|---|---|
+| GitHub | Private repo, Actions, GHCR | Kishan |
+| AWS company account (has the credits) | EC2 VM, disk, snapshots, S3, SSM, budgets | Kishan |
+| AWS personal account (has SES) | SES identity for `kodspot.online`, send-only SMTP user | Kishan |
+| Cloudflare (KodSpot) | DNS for `kodspot.online`, Tunnel, Access, WAF, Turnstile, R2 | Kishan |
+| Anthropic | API key for "Improve my method" | Kishan |
+| External monitor | Site-down and backup heartbeat checks | Kishan |
+
+**Never touch:** DNS for `kodspot.in` or `kodspot.com`, or the other product's SES identities, configuration sets or credentials.
+
+## 2. Local setup (Windows 11)
+
+1. Install Node 26 LTS and enable pnpm 12 through corepack. Docker Desktop must be running.
+2. `pnpm install`
+3. `pnpm setup:local` creates `.env.local` with random local secrets. Do not edit or print it by hand.
+4. `pnpm stack:up` starts PostgreSQL, the S3 emulator and Mailpit in Docker.
+5. `pnpm db:migrate`, then `pnpm db:seed`.
+6. `pnpm dev` starts the API, worker and web app. Open `http://demo.localhost:5173`.
+
+Notes for this machine: the project path contains a space, so quote it. On 3 Dec 2026 Docker Hub pulls over IPv6 were being reset on this network; retry, or prefer IPv4, if pulls fail.
+
+## 3. Daily loop
+
+1. Branch from `main`. Never commit to `main` directly.
+2. Build with tests. The Stop hook runs type-check and lint.
+3. Open a pull request. CI runs static, unit and integration layers.
+4. Merge. The image builds and deploys to dev, and the full Playwright suite runs against live dev.
+5. When ready, tag `vX.Y.Z` and start the prod deploy by hand (section 6).
+
+## 4. First-time cloud setup
+
+Do these once, in this order. Each needs Kishan, because each creates billable or account-level resources.
+
+**AWS company account**
+
+1. Budgets with alerts at $5, $15 and $30 a month. Repeat on the personal account.
+2. EC2 `t4g.medium`, Ubuntu 24.04 LTS arm64, `ap-south-1`, 40 GB encrypted gp3, one public IPv4.
+3. Security group with zero inbound rules.
+4. Instance role with SSM access only. Shell access is through SSM Session Manager.
+5. Two S3 buckets, one for prod and one for dev (for example `praxis-prod-sensitive` and `praxis-dev-sensitive`; S3 names are global, so adjust if taken): private, versioning on, encryption on, lifecycle rules for `incoming/`.
+6. Two IAM users, one per environment, each limited to its own bucket.
+7. A weekly EBS snapshot policy.
+8. A GitHub OIDC role allowed to run only the deploy SSM command. The dev role trusts the `main` branch; the prod role trusts `v*` tags.
+
+**AWS personal account (SES)**
+
+9. Confirm SES in Mumbai has production access.
+10. Add the `kodspot.online` domain identity with DKIM and a custom MAIL FROM of `mail.kodspot.online`.
+11. Create a configuration set used only by Praxis, with bounce and complaint events sent to an SNS topic.
+12. Create a send-only IAM user limited to that identity and configuration set, and make its SMTP credentials.
+
+**Cloudflare**
+
+13. DNS records for `praxis`, `praxis-dev` and `praxis-dev-b` on `kodspot.online`, plus the SES DKIM, MAIL FROM and DMARC records.
+14. Two Tunnels, one per environment.
+15. An Access application covering both dev hosts, with Kishan's login and one service token for tests.
+16. Turnstile widget for prod. R2 buckets `praxis-prod-media` and `praxis-dev-media` with the `apac` hint, private, with CORS for the app's own origins.
+
+**The VM**
+
+17. Install Docker. Add 2 GB of swap. Configure chrony with the AWS time service and Indian NTP servers.
+18. Create `/opt/praxis/dev` and `/opt/praxis/prod`, each with its Compose file and a root-only `.env`.
+19. Start both projects. Check `/healthz` and `/readyz` through each host.
+
+## 5. Health checks
+
+| Endpoint | Means |
+|---|---|
+| `/healthz` | The process is up |
+| `/readyz` | Database, job queue and both stores answer |
+| `/version` | The image digest that is running |
+
+## 6. Deploy
+
+**Dev** is automatic on merge to `main`.
+
+**Prod**
+
+1. Check dev is green for the image you want.
+2. Tag: `git tag vX.Y.Z` on that commit and push the tag.
+3. In GitHub Actions run "deploy-prod" by hand, give the tag and type the confirmation.
+4. The workflow takes a backup, runs migrations, deploys the same image digest that passed on dev, and runs the smoke test.
+5. Check `/version`, sign in, open a record.
+
+**Rollback:** run "deploy-prod" with the previous tag. Migrations are backward compatible for one release, so the older image runs on the newer schema. If a migration must be undone, use its down step or follow its rollback note.
+
+## 7. Database
+
+| Task | How |
+|---|---|
+| New migration | `pnpm db:new <name>`; write both the up and the down part |
+| Apply | `pnpm db:migrate` (also regenerates `schema.sql` and types) |
+| Undo the last one locally | `pnpm db:rollback` |
+| Backups | pgBackRest: continuous WAL and a daily full backup to S3 Mumbai, 35 days kept |
+| Check backups | `pgbackrest info` inside the Postgres container |
+| Restore to a point in time | Stop the app, `pgbackrest restore --type=time --target=<time>`, start Postgres, check, start the app |
+| Monthly restore drill | Automated: restores into a throwaway stack with no network route in, runs checks, writes `docs/qa/restore-drills/<date>.md`, destroys the stack |
+
+Never restore prod data into dev. Dev holds synthetic data only.
+
+## 8. Secrets
+
+- Live only in `/opt/praxis/<env>/.env` on the VM (root-readable) and in Kishan's password manager.
+- Never in the repo, CI logs, chat or screenshots. Claude Code cannot read env files.
+- Rotate on any suspicion, when a person with access leaves, and yearly: database passwords, `AUTH_SECRET` (signs everyone out), storage keys, SMTP credentials, VAPID keys (re-subscribes push), Anthropic key, Access service token.
+- The pgBackRest cipher pass must exist in two places. Without it the backups cannot be read.
+
+## 9. Colleges and data
+
+| Task | Command (super-admin CLI, run on the VM through SSM) |
+|---|---|
+| Create a college | `pnpm admin tenant:create --name ... --host ...` |
+| Import the catalogue | `pnpm admin import:catalogue <file> --dry-run`, then without `--dry-run` |
+| Import people | `pnpm admin import:users <file> --dry-run`, then without |
+
+Imports validate every row, report errors without changing anything, and are safe to run twice.
+
+## 10. Routine
+
+| When | What |
+|---|---|
+| Daily, automatic | Backup and heartbeat; retention job; error and disk alerts |
+| Weekly | Read the alert mail; check both AWS bills; apply security-update PRs |
+| Monthly | Read the restore-drill report; review Access users; check the AI spend ledger |
+| Each term | Review who has catalogue-edit grants; test sign-in on a real iPhone and Android |
+| Yearly | Rotate secrets; review this runbook |
+
+## 11. Moving to another cloud
+
+1. Start a Linux VM with Docker and copy `infra/`.
+2. Restore the database from pgBackRest.
+3. Point both Tunnels at the new VM.
+4. Replace the deploy trigger (the SSM step) with SSH over the Tunnel.
+5. Keep or move the S3 bucket; it only needs an S3-compatible store in India.
+
+## 12. Never
+
+- Read, print or commit a secret.
+- Put real personal data in dev, tests or screenshots.
+- Push to `main`, deploy to prod, add a paid service, or change hosting or auth without Kishan's say.
+- Edit a migration that has run.
