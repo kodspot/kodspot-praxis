@@ -1,0 +1,244 @@
+# Product spec
+
+What KodSpot Praxis must do. Each acceptance criterion below becomes a test. Decisions and their reasons are in `docs/adr/`. Last updated 3 Dec 2026.
+
+## 1. What it is
+
+A white-label, installable PWA that replaces the paper "Food Production Journal Sheet" for a hotel-management degree college. Students record each kitchen lab. Professors manage the dish and ingredient catalogue and assess work. The principal administers everything. "Praxis" means theory put into practice.
+
+- **First tenant:** KLE Graduate School of Hotel Management and Catering Technology, Belagavi. The principal sponsors the project and has approved use of the college name, logo and header.
+- **Scale at launch:** about 100 students, 10 professors, 1 principal, 3 year-batches. Designed for 10 times that.
+- **Tenancy:** one college now, built as multi-tenant SaaS from the first migration. Tenant = one college.
+- **White-label:** users see the college's logo and name on login, header, PWA icon and name, and PDFs. "Powered by KodSpot" is in the footer.
+- **Language:** English only at launch. All strings live in message catalogues.
+
+## 2. Roles
+
+Roles and permissions are data (`docs/DATA_MODEL.md`), so more roles can be added without code changes.
+
+| Role | Can do | Cannot do | Device |
+|---|---|---|---|
+| Principal (tenant admin) | Add, block and remove students and professors. Grant or revoke each professor's right to edit the catalogue. Edit the catalogue. See all work. Toggle modules. Decide whether students see ratings and marks. Send announcements. Pick showcase dishes. Record parent letters. | Reach another college's data. | Laptop and phone |
+| Professor | Create lab sessions for own batches. Open and close attendance. Review submissions: rating, marks, feedback, sign-off. Pick showcase dishes. Edit ingredients and dishes only if the principal permits. | Add or delete students. See batches that are not theirs. | Phone and laptop |
+| Student | Fill lab records, upload photos, use grammar help, export a PDF journal, share to social media, scan attendance. | Change the catalogue. See another student's records. | Phone (mid-range Android is common) |
+| KodSpot super-admin | Tenant setup, bulk data import, support. | Routine use of a college's data. Every support access is audited. | Laptop |
+
+## 3. Words used in this repo
+
+| Word | Meaning |
+|---|---|
+| Session | One scheduled class activity for a batch: a kitchen lab or an outside activity. |
+| Record | One student's sheet for one dish in one session. The digital form of the paper sheet. |
+| Line | One ingredient row in a record. |
+| Window | An attendance window: the time a professor's rotating QR is live. |
+| Upload window | The time after a session starts during which photos are accepted. |
+| Pick | A record chosen for the showcase. |
+| Catalogue | The college's ingredients, units and dishes with their defaults. |
+
+## 4. The paper sheet
+
+Every field exists in the app and in the PDF.
+
+| Paper field | In the app | In the PDF |
+|---|---|---|
+| Sheet No. | Auto number per student | Header |
+| Student name, URN | From the account | Header |
+| Semester, date | From the session, editable date | Header |
+| Pax | Starts at the dish's base pax; changing it rescales quantities | Header |
+| Cooking time (mins), temperature (°C) | Start from the dish defaults | Header |
+| Dish name | The dish the student picked | Header and index |
+| Sl. No. | Line order, drag to reorder | Table |
+| Ingredient | Catalogue item, or free text while a request is pending | Table |
+| Quantity required, with unit | Number and unit picker | Table |
+| Mise en place | Text per line | Table |
+| (25 rows on paper) | No limit | Table flows across pages |
+| Method | Text editor with grammar help | Dish section |
+| Menu / dish names (up to 6) | The session's dishes | Dish section |
+| Dish photo, courtesy credit | Up to the tenant limit per dish, credit per photo | Photo grid with credits |
+| Yield (no. of portions) | Number | Dish section |
+| Portion size (g/ml) | Number and unit | Dish section |
+| Additional note | Text | Dish section |
+| Student signature | Digital sign-off: name and timestamp | Sign-off text plus a blank signature space |
+| Date of submission | Set on submit | Sign-off |
+| Faculty signature with date | Digital sign-off on review | Sign-off text plus a blank signature space |
+| Chef's feedback | Review feedback | Dish section |
+
+## 5. Journeys and acceptance criteria
+
+Criteria are numbered `J<journey>.<n>` and referenced from tests.
+
+### J1. People and permissions
+
+- J1.1 The principal adds one student (name, email, URN, date of birth, batch) and one professor (name, email).
+- J1.2 A new person gets an invite with a single-use link. The principal can instead show a one-time password once on screen. Either way, the first sign-in forces a new password before anything else.
+- J1.3 Bulk CSV upload shows a per-row validation report (bad email, duplicate URN, unknown batch, missing date of birth). Uploading the same file twice creates no duplicates.
+- J1.4 The principal assigns and changes a student's batch. The history is kept.
+- J1.5 The principal grants and revokes a professor's catalogue-edit permission. It takes effect on the professor's next request.
+- J1.6 A professor cannot add or delete students, by screen or by API.
+- J1.7 Principal, professors and super-admin must enrol MFA at first sign-in before reaching any other screen.
+- J1.8 A student whose date of birth makes them under 18 is marked as a minor, and optional features are locked for them.
+- J1.9 There is no public sign-up route. Every action in this journey writes an audit entry.
+
+### J2. Catalogue
+
+- J2.1 A permitted user adds an ingredient with a name, default unit and aliases. A duplicate name or alias (ignoring case) is refused with the existing item suggested.
+- J2.2 A permitted user adds a dish with base pax, default ingredients (quantity, unit, mise en place), cooking time, temperature and portion size.
+- J2.3 Only the principal, or a professor with the grant, can edit the catalogue. Everyone else is refused by screen and by API.
+- J2.4 Editing a dish changes no existing student record.
+- J2.5 An item that records refer to is archived, not deleted.
+- J2.6 The bulk import (CLI) validates the file, offers a dry run, and is idempotent.
+- J2.7 Every catalogue change writes an audit entry.
+
+### J3. Lab sessions
+
+- J3.1 A professor or the principal creates a session for a batch: kind (kitchen lab or outside activity), date, 1 to 6 dishes, upload window, and whether students may pick another syllabus dish.
+- J3.2 Students of that batch see it on their home screen on that day. Other batches do not.
+- J3.3 A past session can be copied to another batch and date with its menu.
+- J3.4 A professor sees only their own batches' sessions. The principal sees all.
+- J3.5 An outside-activity session needs no dishes. At launch it supports attendance only.
+
+### J4. Record auto-fill and editing
+
+- J4.1 The student opens today's session and picks a dish. A record is created with the header filled and the ingredient lines copied from the catalogue.
+- J4.2 Changing pax rescales quantities. A line the student edited by hand keeps its value and is marked.
+- J4.3 The student changes quantities and units, swaps, adds, removes and reorders lines on their own record. The catalogue is unchanged afterwards.
+- J4.4 If an ingredient is missing, the student requests it and keeps a free-text line meanwhile. When a permitted professor approves, the line links to the new catalogue item.
+- J4.5 Picking a dish outside the session's menu works only when the session allows it, and only from the syllabus.
+- J4.6 A student cannot open or change another student's record, by screen or by API.
+- J4.7 A record takes any number of lines (tested with 60).
+- J4.8 Changes save automatically within 2 seconds and the screen says whether they are saved to the server or only on this device.
+
+### J5. Writing, photos, submit, offline
+
+- J5.1 Mise en place and method accept typing and pasting.
+- J5.2 Grammar suggestions appear on the device. "Improve my method" shows a rewrite next to the original and the student accepts or discards it. After the daily limit, or when AI is off or over budget, a clear "AI unavailable" state shows.
+- J5.3 Photos are camera-first, compressed on the device, limited per dish by the tenant setting (default 6, maximum 10), with an optional courtesy credit each. The stored file has no EXIF or GPS data.
+- J5.4 Photos are accepted during the session's upload window (default 3 hours). The professor can extend or reopen it.
+- J5.5 Submit checks required fields, sets status to submitted, records the student's sign-off (name and time) and locks the record for the student.
+- J5.6 With no network, the student can open today's session (if loaded earlier), edit, add photos and submit. On reconnect everything syncs once, with no duplicates, following the conflict rules in ADR-0004.
+- J5.7 The screen always shows offline state and how many changes and photos are waiting.
+
+### J6. Attendance
+
+- J6.1 The professor opens a window for a session and a QR code appears that changes every 5 seconds.
+- J6.2 A student scans it in the app on their bound device and is marked present. The professor's roster updates live.
+- J6.3 A code older than 10 seconds, or from another window, is refused. A repeat scan by the same student changes nothing.
+- J6.4 A scan from an unbound device, or from a device bound to another student, is refused with a clear message.
+- J6.5 After the professor closes the window, scans are refused.
+- J6.6 A professor corrects attendance by hand with a reason. The correction is audited and shown in the entry's history.
+- J6.7 The selfie step is off by default. When on, it applies only to students with recorded consent; others are marked without a selfie and flagged.
+- J6.8 The optional location check stores only inside, outside or unknown. Never coordinates.
+- J6.9 Attendance works for outside-activity sessions.
+
+### J7. Review and marking
+
+- J7.1 The review queue lists submitted records for the professor's batches, filterable by session, dish and student.
+- J7.2 A review has a rating (1 to 5), marks out of a configurable maximum, chef's feedback and a sign-off (name and time). It sets the record to reviewed and notifies the student.
+- J7.3 When the principal hides ratings or marks from students, the student's API responses do not contain those fields.
+- J7.4 With the marking module off, a review has feedback and sign-off only.
+- J7.5 Changing marks after sign-off needs a passkey re-check and a reason, and the audit entry holds the old and new values.
+- J7.6 A professor cannot review a record outside their batches. A student can never write a review.
+- J7.7 A professor can return a submitted record for correction with a note. It goes back to draft.
+- J7.8 Printed PDFs keep blank signature spaces so they can still be marked by hand.
+
+### J8. PDF journal
+
+- J8.1 The student selects records (typically 4 to 5 labs, 20 to 30 dishes), picks one of at least three templates, sees a preview and starts the export.
+- J8.2 The PDF has the college logo and header, student details, an index with page numbers, one section per dish with every paper-sheet field, photos with credits, digital sign-offs and blank signature spaces.
+- J8.3 Ratings and marks appear only if the principal allows students to see them.
+- J8.4 The export runs in the background. The student is notified, downloads through a short-lived link, and sees past exports. A file expires after 30 days and can be made again.
+- J8.5 A student can export only their own records.
+- J8.6 A 30-dish journal with photos meets the time and size budget set in the Phase 0 measurement.
+
+### J9. Social sharing
+
+- J9.1 From an eligible record the student opens the share composer: photo, template, platform. The preview shows the exact image and a caption with hashtags that fit the platform's rules.
+- J9.2 Where the browser can share files, the native share sheet opens and the caption is on the clipboard. Otherwise the image downloads and the caption is copied.
+- J9.3 Sharing needs recorded consent. A minor needs the recorded parent letter. Without it the feature is locked with an explanation.
+- J9.4 By default only faculty-reviewed records can be shared (tenant setting).
+- J9.5 Each share is logged with platform and template. The caption text is not stored.
+
+### J10. Announcements
+
+- J10.1 The principal writes an announcement (title, body, audience: everyone, a role, or a batch) and publishes it.
+- J10.2 Recipients see it in the in-app inbox with an unread badge and get a push notification if subscribed.
+- J10.3 The principal sees who has read it.
+- J10.4 The push permission prompt appears only after a tap. On iOS the app first explains Add to Home Screen.
+- J10.5 People outside the audience never receive it and cannot fetch it.
+
+### J11. Showcase
+
+- J11.1 A professor or the principal picks top records (default up to 3) for a dish from a past batch.
+- J11.2 Students doing that dish later see the picks on the lab screen: photos and an optional caption.
+- J11.3 The student's name shows only with that student's recorded consent. Otherwise the pick is unnamed.
+- J11.4 Withdrawing consent hides the name at once. Erasing the source record removes the pick.
+- J11.5 Students see only the showcased photos and caption, never the rest of the record.
+
+### J12. Block and delete
+
+- J12.1 The principal blocks an account. Every session of that person ends at once and sign-in is refused. Unblocking restores access. Data is untouched.
+- J12.2 Deleting an account starts a 15-day grace period. The person is told. The principal can undo it at any time in that period.
+- J12.3 After the grace period the person cannot sign in and none of their personal data appears anywhere in the app. Physical erasure follows the retention policy in `docs/PRIVACY.md` (one point there is open for the lawyer).
+- J12.4 Blocking or deleting more than 5 accounts in one action needs a passkey re-check and a typed confirmation.
+- J12.5 Every action in this journey writes an audit entry.
+
+## 6. Modules
+
+Each module can be switched per tenant by the principal. A disabled module returns 404 from the API and disappears from navigation.
+
+| Key | Covers |
+|---|---|
+| `records` | Lab records and sessions |
+| `catalogue` | Units, ingredients, dishes, ingredient requests |
+| `attendance` | Windows, scanning, corrections |
+| `marking` | Rating and marks (feedback and sign-off stay when off) |
+| `ai_writing` | "Improve my method" (on-device grammar stays when off) |
+| `sharing` | Share composer |
+| `announcements` | Announcements and push |
+| `showcase` | Picks and showcase display |
+
+## 7. Tenant settings and defaults
+
+All are configurable per tenant and stored in `tenant_settings`.
+
+| Setting | Default |
+|---|---|
+| Photos per dish, default and maximum | 6 and 10 |
+| Dishes per session, maximum | 6 |
+| Upload window | 180 minutes |
+| Marks maximum | 10 (assumed, to confirm with the college) |
+| Rating scale | 1 to 5 |
+| Students see rating / marks | Off / off (assumed) |
+| Account deletion grace | 15 days |
+| Student records kept after course end | 1 year |
+| Selfie kept | 7 days |
+| Attendance code step | 5 seconds |
+| Fingerprint or face check at scan | On |
+| Location check, selfie step | Off, off |
+| AI uses per student per day | 5 |
+| AI monthly warning and hard stop | ₹500 and ₹1,000 |
+| Share only reviewed records | On |
+| Showcase picks per dish | 3 |
+| Parent letter needed for a minor's core use | Off (lawyer to confirm) |
+
+## 8. Rules for every screen
+
+- States: loading, empty, error, no-permission and offline.
+- Phone-first for students. Phone and laptop are both first-class for professors and the principal.
+- Light and dark mode. WCAG 2.2 AA. Touch targets of 44 px or more.
+- Data entry must be faster than paper: defaults from the catalogue, pax scaling, unit pickers, one-hand use, autosave, camera-first photos.
+- Key screens: student home (today's lab), record editor, photo capture, PDF builder, share composer, attendance scanner; professor session planner, review queue, attendance window, catalogue editor; principal dashboard, people and permissions, module toggles, announcements, showcase, audit view.
+
+## 9. Not now
+
+Do not build these, and do not block them: payments and subscriptions, self-service tenant sign-up, detailed rubrics and internal-assessment totals, parent accounts, a native app wrapper, other practical-lab courses, costing, a super-admin web console, records for outside activities.
+
+## 10. Assumptions to confirm
+
+- Some first-year students are under 18. The college is confirming.
+- The college is the Data Fiduciary and KodSpot is the Data Processor. The agreement is not signed yet.
+- The name "KodSpot Praxis" has not been checked against Indian trademarks.
+- Marks maximum of 10, and ratings and marks hidden from students by default, are my assumptions.
+- "Return for correction" (J7.7) and the one-time on-screen password (J1.2) are my additions. Remove them if the college does not want them.
+- By default the principal can read reviews but not write them. Roles are data, so this can change.
+- Whether deleted data is held for a year before physical erasure is open for the lawyer (`docs/PRIVACY.md` section 7).
