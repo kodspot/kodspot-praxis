@@ -1,0 +1,47 @@
+{
+  "permissions": {
+    "deny": [
+      "Read(**/.env)",
+      "Read(**/.env.local)",
+      "Read(**/.env.dev)",
+      "Read(**/.env.prod)",
+      "Read(**/secrets/**)",
+      "Read(/infra/**/*.env)",
+      "Edit(**/.env)",
+      "Edit(**/.env.local)",
+      "Edit(**/.env.dev)",
+      "Edit(**/.env.prod)",
+      "Edit(**/secrets/**)",
+      "Edit(/infra/**/*.env)",
+      "Bash(cat *.env)",
+      "Bash(cat *.env.local)",
+      "Bash(cat *.env.dev)",
+      "Bash(cat *.env.prod)",
+      "PowerShell(Get-Content *.env)",
+      "PowerShell(Get-Content *.env.local)",
+      "PowerShell(Get-Content *.env.dev)",
+      "PowerShell(Get-Content *.env.prod)"
+    ],
+    "ask": [
+      "Bash(git push*)",
+      "PowerShell(git push*)",
+      "Bash(*deploy-prod*)",
+      "PowerShell(*deploy-prod*)"
+    ]
+  },
+  "hooks": {
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"$CLAUDE_PROJECT_DIR/.claude/hooks/stop-check.mjs\"",
+            "shell": "bash",
+            "timeout": 300,
+            "statusMessage": "Type-check and lint"
+          }
+        ]
+      }
+    ]
+  }
+}

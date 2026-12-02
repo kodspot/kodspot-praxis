@@ -1,0 +1,27 @@
+# dependencies and build output
+node_modules/
+dist/
+build/
+coverage/
+*.tsbuildinfo
+
+# secrets: never commit
+.env
+.env.*
+!.env.example
+secrets/
+infra/**/*.env
+*.pem
+*.key
+
+# test output
+playwright-report/
+test-results/
+blob-report/
+e2e/.auth/
+
+# local tooling
+.claude/settings.local.json
+tools/bin/
+.DS_Store
+Thumbs.db
