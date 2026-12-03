@@ -2,7 +2,7 @@
 // and colour in the page head. Files are sent by @fastify/static, which keeps every path inside
 // the build folder; its own routes are off, so this module's one route declares its access.
 import { existsSync, readFileSync, statSync } from 'node:fs';
-import { join, normalize, sep } from 'node:path';
+import { join, normalize, relative, sep } from 'node:path';
 import fastifyStatic from '@fastify/static';
 import type { FastifyInstance } from 'fastify';
 import type { Router } from '../routes.ts';
@@ -44,7 +44,9 @@ export async function registerWeb(
           'cache-control',
           immutable ? 'public, max-age=31536000, immutable' : 'no-cache',
         );
-        return reply.sendFile(path.slice(1));
+        // The path is checked above to stay inside the build folder, and the plugin confines it again.
+        // nosemgrep: javascript.express.security.audit.express-res-sendfile.express-res-sendfile
+        return reply.sendFile(relative(dist, file));
       }
       if (!req.tenant) throw new Error('page without a college');
       return reply.type('text/html').header('cache-control', 'no-cache').send(pageFor(req.tenant));

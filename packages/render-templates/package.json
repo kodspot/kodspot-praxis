@@ -1,0 +1,5 @@
+{
+  "name": "@praxis/render-templates",
+  "private": true,
+  "description": "Typst templates for the PDF journal and share cards. No code: the worker passes them data."
+}

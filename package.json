@@ -41,12 +41,14 @@
     "@types/node": "catalog:",
     "@types/pg": "catalog:",
     "dbmate": "2.38.2",
+    "harper.js": "3.2.0",
     "kysely-codegen": "0.20.0",
     "lefthook": "2.2.3",
     "oxlint": "1.95.0",
     "oxlint-tsgolint": "7.0.2008",
     "pg": "catalog:",
     "prettier": "3.10.1",
+    "sharp": "0.35.5",
     "typescript": "catalog:",
     "vitest": "catalog:"
   }

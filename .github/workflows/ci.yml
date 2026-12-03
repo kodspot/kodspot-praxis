@@ -133,3 +133,52 @@ jobs:
             playwright-report/
             test-results/
           retention-days: 7
+
+  measure:
+    name: Render and grammar measurements (arm64, like the VM)
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          cache: true
+      - run: pnpm install --frozen-lockfile
+      - name: Harper size and speed
+        run: pnpm exec node scripts/measure.ts harper | tee harper.txt
+      - name: A 30-dish journal with 90 photos
+        run: pnpm exec node scripts/measure.ts journal work
+      # shortcut: the Typst binary is not checksum-pinned here, because this job only measures;
+      # the worker image pins it when PDFs are built for real (Phase 7).
+      - name: Typst 0.15.1
+        run: |
+          curl -fsSL -o typst.tar.xz https://github.com/typst/typst/releases/download/v0.15.1/typst-aarch64-unknown-linux-musl.tar.xz
+          sha256sum typst.tar.xz
+          tar -xf typst.tar.xz --strip-components=1
+          ./typst --version
+      - name: Compile, and compile again inside the worker's 768 MB memory limit
+        run: |
+          /usr/bin/time -v ./typst compile --root work work/journal.typ work/journal.pdf 2> time.txt
+          sudo systemd-run --scope --quiet -p MemoryMax=768M -p MemorySwapMax=0 --uid="$(id -u)" --gid="$(id -g)" \
+            ./typst compile --root work work/journal.typ work/journal-capped.pdf
+          {
+            echo '### Typst 0.15.1, 30-dish journal, 90 photos of 2048 px'
+            echo
+            echo "- Wall time: $(grep 'Elapsed (wall clock)' time.txt | awk '{print $NF}')"
+            echo "- Peak memory: $(( $(grep 'Maximum resident set size' time.txt | awk '{print $NF}') / 1024 )) MB"
+            echo "- PDF size: $(( $(stat -c %s work/journal.pdf) / 1048576 )) MB"
+            echo "- Pages: $(grep -ac '/Type /Page$\|/Type /Page/\|/Type /Page ' work/journal.pdf)"
+            echo "- Inside a 768 MB limit: $(test -s work/journal-capped.pdf && echo yes || echo no)"
+            echo
+            echo '### Harper'
+            echo
+            sed 's/^/- /' harper.txt
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: measurements
+          path: |
+            work/journal.pdf
+            time.txt
+            harper.txt
+          retention-days: 30
