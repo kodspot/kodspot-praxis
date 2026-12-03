@@ -1,0 +1,41 @@
+# ADR-0008: Attendance QR design
+
+Status: Accepted (Kishan, 3 Dec 2026)
+
+## Context
+
+The professor shows a QR code and the whole class scans it. The design must resist a forwarded photo of the code and shared logins. A selfie step is optional and off by default. A location check is optional. Students are on Android and iPhone PWAs, where Bluetooth and NFC are not available to web apps.
+
+## Decision
+
+**The code.** `window id + time step + HMAC-SHA-256(window secret, window id and step)`. The step changes every 5 seconds (tenant setting). The server accepts the current and the previous step only, so a code lives at most 10 seconds. The professor's screen computes codes locally from the per-window secret, so a network blip does not freeze the class. The server verifies against its own clock. The window secret is stored encrypted.
+
+**Device binding.** Each student has one bound device. The app creates a non-exportable P-256 key on the phone with WebCrypto and registers its public key once. Every scan is signed with it. One device per student and one student per device. Re-binding needs staff approval or a cool-down, and is audited.
+
+**Options per tenant.**
+
+| Option | Default | Note |
+|---|---|---|
+| Fingerprint or face check at scan | On | A passkey user-verification prompt. Stops shared logins. A student without it is marked and flagged. |
+| Location check | Off | Stores only inside, outside or unknown. Never coordinates. Needs consent. |
+| Selfie | Off | Needs consent, and a parent letter for a minor. Deleted after 7 days. No face matching. |
+
+**Flags, not silent blocks.** The professor sees a live roster and count, with flags for: scanned after close, location outside or unknown, device re-bound in the last 7 days, no fingerprint or face check.
+
+**Scanning.** The built-in BarcodeDetector on Android. A WebAssembly decoder on iOS, where the built-in one is not enabled.
+
+**Corrections.** A professor can correct any entry by hand with a reason. Each correction is audited.
+
+## Alternatives considered
+
+- **A static QR.** Can be forwarded.
+- **Bluetooth or NFC.** Not available to iOS web apps.
+- **Location only.** Indoor accuracy is poor and it needs a permission.
+- **Face matching.** Biometric processing of minors. Rejected outright.
+
+## Consequences
+
+- **Known limit:** a live video relay of the professor's screen to a student at home passes every check unless the location check is on. The professor's headcount against the live count is the last control.
+- Scanning needs network. The offline fallback is manual marking.
+- Clearing browser storage or reinstalling loses the device key, so re-binding must be quick for the professor to approve.
+- A passkey may sync across a person's own devices. That is why binding uses a separate key and the passkey is only the user check.

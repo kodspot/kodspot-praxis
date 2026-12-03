@@ -1,0 +1,147 @@
+# Privacy and India compliance
+
+What the law asks, what we build for it, and what a lawyer still has to decide. This is an engineering document, not legal advice. Last updated 3 Dec 2026.
+
+## 1. Roles (assumption, lawyer to confirm)
+
+- The college is the **Data Fiduciary**. It decides why and how student and staff data is used.
+- KodSpot is the **Data Processor**. It needs a signed Data Processing Agreement with the college (`docs/legal/data-processing-agreement.md`).
+- The data sits in KodSpot's AWS and Cloudflare accounts.
+
+Core DPDP duties apply from mid-May 2027, 18 months after the Rules were notified in November 2025 (date from commentary, not re-checked against the gazette). We build ready now.
+
+## 2. What the law asks and what we build
+
+Rule text marked ✔ was checked on 3 Dec 2026 against a published copy of the DPDP Rules 2025. The rest is from the Act or from memory and must be checked by the lawyer.
+
+| Duty | Source | What we build |
+|---|---|---|
+| Itemised notice before collection | DPDP Act s.5 | A notice screen at first sign-in listing each data item, each purpose, how to withdraw consent and how to complain. Versioned. The acknowledgement is a ledger entry. |
+| Consent per purpose, as easy to withdraw as to give | Act s.6 | Consent ledger with one entry per purpose. Withdrawal is one tap and takes effect at once. |
+| Verifiable parental consent for a child | Act s.9; Rule 10 ✔ | The parent-letter workflow in section 5. Rule 10 allows relying on identity and age details the fiduciary already holds. |
+| Exemption for educational institutions | Rule 12 and Fourth Schedule, Part A ✔ | Core teaching use for minors relies on this. It covers tracking and behavioural monitoring for educational activities or safety. |
+| Reasonable security safeguards | Rule 6 ✔ | Encryption, access control, logs with monitoring, backups, processor contract. See `docs/SECURITY.md`. |
+| Keep logs for one year | Rule 6(e) ✔ | Logs kept 400 days. |
+| Tell affected people of a breach without delay | Rule 7(1) ✔ | In-app and email notice with the five required points. See `docs/INCIDENT_RUNBOOK.md`. |
+| Tell the Board without delay, and in detail within 72 hours | Rule 7(2) ✔ | Incident runbook timeline and templates. The college, as fiduciary, files. KodSpot supplies the facts. |
+| Warn 48 hours before erasure at the end of retention | Rule 8(2) ✔ | The retention engine notifies each person at 30 days and again at least 48 hours before erasing. |
+| Keep personal data and logs at least one year from processing | Rule 8(3) ✔ | **Open point.** See section 7. |
+| Publish a privacy contact | Rules (not re-checked) | The grievance and contact page, linked from every screen's footer. |
+| Rights: access, correction, erasure, grievance | Act ss.11 to 13 | Rights requests, section 6. |
+| Answer grievances within 90 days | Rule 14(3) ✔ | Each request gets a due date 90 days out and alerts before it. |
+| Publish how to exercise rights | Rule 14(1) ✔ | The same page explains the steps and what identifier is needed. |
+| Report cyber incidents within 6 hours | CERT-In Directions, April 2022 | Incident runbook. |
+| Keep ICT logs 180 days, in India | CERT-In Directions | Logs stay on the Mumbai VM and in S3 Mumbai. |
+| Synchronised clocks | CERT-In Directions | chrony on the VM, using the AWS time service and Indian NTP servers. |
+
+## 3. Purposes
+
+| Purpose | Data | Basis | Who decides |
+|---|---|---|---|
+| Teaching and assessment: records, attendance, marks | Identity, academic, dish photos, device key | Education | College |
+| Running accounts securely | Contact, secrets, device, logs | Security | College and KodSpot |
+| Social sharing | A share image, optional name | Consent | Each student |
+| Showcase with name | Name on a showcased dish | Consent | Each student |
+| Selfie at attendance | A face photo, 7 days | Consent | Each student, if the college turns it on |
+| Location check at attendance | Inside, outside or unknown | Consent | Each student, if the college turns it on |
+| Staff administration | Staff identity and contact | Employment | College |
+
+The field-by-field inventory with class, retention and basis is in `docs/DATA_MODEL.md` section 8.
+
+## 4. Consent ledger
+
+- `consent_entries` is append-only. The current state for a person and purpose is the newest entry.
+- Purpose keys: `privacy_notice` (acknowledged), `social_sharing`, `showcase_name`, `selfie_attendance`, `location_check`, and `core_use_minor` (used only if the tenant requires a parent letter for core use).
+- Each entry records who gave it (self or parent), how (in app or paper letter), which notice version was shown, and who recorded it.
+- Every gated feature asks one function, `hasConsent(user, purpose)`. That function is called from `can()`.
+
+## 5. Students under 18
+
+1. The principal enters the date of birth when creating a student. The server stores it only if the student is under 18, with the date they turn 18.
+2. Core teaching use runs for minors under the educational-institution exemption. If the lawyer says a parent letter is also needed, the principal switches on one tenant setting and core use is locked until the letter is recorded.
+3. Optional purposes are locked for a minor. The screen explains why.
+4. The college collects a signed parent letter on paper (`docs/legal/parental-consent-letter.md`). The principal records it: date on the letter, a tick that it was matched to the admission record, the purposes ticked, and an optional scan stored in S3 Mumbai.
+5. The matching features unlock at once. The parent can withdraw through the college; the principal records the withdrawal.
+6. On the 18th birthday a nightly job clears the date of birth and asks the student to confirm each optional purpose personally. Proposed rule: a purpose not confirmed within 30 days counts as withdrawn.
+
+No face matching is done anywhere. Selfies are looked at by the professor only and deleted after 7 days.
+
+## 6. Rights requests
+
+- Anyone can raise a request from their profile: access, correction, erasure or grievance. The principal can raise one on a person's behalf, for example for a parent.
+- Each request has a status, a due date 90 days out, a handler and a resolution. The principal sees an overdue warning at 60 and 80 days.
+- **Access** produces a data-export bundle (JSON and the person's PDFs and photos) in S3 Mumbai behind a short-lived link.
+- **Correction** is done by the principal for identity fields. The audit log keeps the change.
+- **Erasure** follows section 7.
+- **Grievance** goes to the college's named contact, and to KodSpot's contact when it is about the service.
+
+## 7. Retention and erasure
+
+The retention engine is a nightly job. Every rule below is a tenant setting with the default shown.
+
+| Data | Kept | Then |
+|---|---|---|
+| Student records, photos, assessments, attendance | Until course end + 1 year | Erased after two warnings (30 days and 48 hours before) |
+| Selfies | 7 days | File and row deleted |
+| PDF export files, share images | 30 days | File deleted; can be made again |
+| AI cache, offline command ids | 30 days | Deleted |
+| Email delivery rows | 90 days | Deleted |
+| Auth sessions | Expiry + 30 days | Deleted |
+| Logs | 400 days | Deleted |
+| Backups | 35 days | Deleted; erased data leaves the backups within 35 days |
+| Date of birth | Until the 18th birthday | Cleared |
+
+**What "erased" means.** The person's identity fields are wiped and the account becomes an empty tombstone with status `erased`. Their records, lines, photos, assessments, attendance, consent entries, devices and push subscriptions are deleted. Audit rows stay but point at the tombstone, which holds no personal data. Showcase picks built on their records are removed.
+
+**Account deletion.** A delete starts a 15-day grace period with undo. After it, the person cannot sign in and nothing about them appears anywhere in the app.
+
+**Open point for the lawyer: Rule 8(3).** The rule says a fiduciary must keep personal data, traffic data and processing logs for at least one year from the date of processing. The kickoff asks for real erasure after the 15-day grace. These can conflict when someone is deleted within a year of their last activity. The engine therefore has one setting, `erasure_statutory_hold_days`:
+
+- `365` (the cautious reading): after the grace period the data moves to a locked archive that no app screen or role can read, and is physically erased one year after the last processing.
+- `0` (the kickoff as written): physical erasure right after the grace period.
+
+The value is not decided. Both are tested. Retention at course end + 1 year satisfies the rule either way.
+
+## 8. Where data lives
+
+| Data | Where | Country |
+|---|---|---|
+| Database and job queue | Disk on the VM | India (Mumbai) |
+| Dish photos, share images, college logos, PDFs, selfies, parent-letter scans, data exports, backups, log archives | S3 `ap-south-1` | India (Mumbai) |
+| Logs, error reports | The VM | India (Mumbai) |
+| Email | Amazon SES Mumbai | India |
+| Web traffic | Cloudflare's network | Passes through Cloudflare; TLS ends there |
+| "Improve my method" text | Anthropic | Outside India. Method text only, never personal data. |
+| Push messages | Google, Apple and Mozilla push services | Outside India. Encrypted title and link only. |
+| Password breach check | Have I Been Pwned | Outside India. First 5 characters of a hash only. |
+| Code and test runs | GitHub | Outside India. Synthetic data only. |
+
+## 9. Sub-processors to list in the notice
+
+| Company | Used for |
+|---|---|
+| Amazon Web Services | Server, disk, file storage and email in Mumbai |
+| Cloudflare | Network security, bot check, dev login. Stores no files. |
+| Anthropic | Rewriting method text on request |
+| Google, Apple, Mozilla | Delivering push notifications to browsers |
+| Brevo | Email, only if switched on as a fallback during an SES outage |
+
+## 10. What we never do
+
+- No third-party ad trackers or analytics scripts.
+- No personal data to the AI provider.
+- No real personal data in dev, tests, seeds, logs or screenshots.
+- No face matching or other biometric processing.
+- No storage of location coordinates.
+
+## 11. Questions for the lawyer
+
+1. Does the educational-institution exemption cover all core use for minors, or is the parent letter needed for core use too?
+2. Rule 8(3): does the one-year minimum apply here, and so which value should `erasure_statutory_hold_days` take?
+3. Is a signed paper letter, matched by the college to its admission record, "verifiable consent" under Rule 10?
+4. When a minor with parental consent turns 18, must they consent again personally? Is the 30-day rule acceptable?
+5. For adult students, is the basis consent taken at admission or voluntary provision for a specified purpose?
+6. How long may consent proof and audit entries be kept after erasure?
+7. Who reports to the Board and to CERT-In: the college, KodSpot, or both?
+8. Who is named as the grievance contact for the college and for KodSpot?
+9. Are the five drafts in `docs/legal/` fit to sign and publish?

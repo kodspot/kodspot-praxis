@@ -1,0 +1,298 @@
+# Data model
+
+The single description of what is stored and why. The schema itself lives only in `packages/db` as SQL migrations. Check this file before adding any table, enum or column, and update it in the same change, including the PII class. Last updated 3 Dec 2026.
+
+## 1. Rules
+
+- One schema source: `packages/db/migrations/*.sql`, run by dbmate. `schema.sql` and the TypeScript types are generated from the database.
+- No duplicate tables, enums or concepts. Extend an existing concept before adding a new one.
+- Repeating concepts are modelled once: one status history, one session concept, one media table, one settings table.
+- Every tenant table has `tenant_id` and forced row-level security. The app connects as a role that cannot bypass it.
+- Keys are UUIDv7. Times are `timestamptz` in UTC and shown in the tenant's time zone (Asia/Kolkata by default).
+- Quantities are a number plus a unit. Money, if costing is added, is integer paise.
+- Migrations are append-only. Each has a down step or a written rollback note. A migration that has run is never edited.
+- Soft delete only where undo is needed. Personal data gets real erasure.
+
+## 2. Conventions for every tenant table
+
+| Column | Type | Note |
+|---|---|---|
+| `id` | `uuid` primary key, default `uuidv7()` | Offline-created rows carry a client-made UUIDv7 |
+| `tenant_id` | `uuid` not null, default `current_tenant_id()` | Never passed by application code |
+| `created_at`, `updated_at` | `timestamptz` | `updated_at` set by trigger |
+
+- Each table has `unique (tenant_id, id)`. Foreign keys to another tenant table are composite, `(tenant_id, <ref>_id)`, so a row cannot point at another tenant's row.
+- Names: tables plural snake_case, foreign keys `<thing>_id`, booleans `is_` or `has_`, times `_at`, dates `_on`.
+- Statuses are `text` with a `check` constraint. The allowed values are constants in `packages/shared`.
+
+## 3. Tenancy and row-level security
+
+```sql
+create function current_tenant_id() returns uuid language sql stable as
+$$ select nullif(current_setting('app.tenant_id', true), '')::uuid $$;
+
+alter table work_records enable row level security;
+alter table work_records force row level security;
+create policy tenant_isolation on work_records to praxis_app
+  using (tenant_id = current_tenant_id())
+  with check (tenant_id = current_tenant_id());
+```
+
+- The tenant-aware pool sets `app.tenant_id` on every connection checkout, from the request context. No tenant in context means no rows.
+- Database roles: `praxis_owner` (migrations only), `praxis_app` (runtime, `NOBYPASSRLS`, no DDL), `praxis_platform` (super-admin CLI only, separate credentials, its own permissive policy).
+- Global tables with no `tenant_id`, on the test's allow-list: `permissions`. Read-only for `praxis_app`.
+- `tenants` uses `id = current_tenant_id()`. Host-to-tenant lookup before any tenant is known goes through the `resolve_tenant(host)` function.
+- A test reads the Postgres catalog and fails if any other table lacks `tenant_id`, forced RLS or a tenant policy.
+- Record-level rules (own records, own batches) are enforced by `can()` in application code, not by RLS.
+
+## 4. Tables
+
+### Tenancy and configuration
+
+| Table | Holds | Key columns |
+|---|---|---|
+| `tenants` | One row per college, plus one `platform` row for KodSpot | `kind`, `name`, `short_name`, `slug`, `status`, `timezone` |
+| `tenant_domains` | Host names that map to a tenant | `host` unique, `is_primary` |
+| `tenant_branding` | Logo, header, icons, app name, accent colour, PDF header text | `logo_media_id`, `header_media_id`, `app_name`, `accent_color` |
+| `tenant_settings` | Module toggles and every configurable default | `key`, `value jsonb`, `updated_by`; primary key `(tenant_id, key)` |
+
+### People and access
+
+| Table | Holds | Key columns |
+|---|---|---|
+| `users` | Every person in a tenant | `email`, `name`, `urn`, `date_of_birth`, `minor_until`, `status`, `must_change_password`, `deletion_scheduled_for`, `last_processed_at` |
+| `auth_sessions`, `auth_accounts`, `auth_verifications`, `auth_passkeys`, `auth_two_factors`, `auth_rate_limits` | Tables owned by the auth library, renamed with the `auth_` prefix | `auth_sessions.last_strong_auth_at` is ours |
+| `user_devices` | The one device bound to a student for attendance | `public_key`, `key_thumbprint`, `bound_at`, `revoked_at` |
+| `push_subscriptions` | Web push endpoints per device | `endpoint`, `p256dh`, `auth`, `revoked_at` |
+| `permissions` | Global list of action keys, synced from code at deploy | `key` primary key, `module`, `description` |
+| `roles` | Roles per tenant: principal, professor, student, later more | `key`, `name`, `is_system` |
+| `role_permissions` | Which actions a role has | `role_id`, `permission_key` |
+| `user_roles` | Which roles a person has, optionally scoped | `user_id`, `role_id`, `scope_type`, `scope_id`, `valid_until` |
+| `user_permission_grants` | Per-person allow or deny, such as catalogue editing | `user_id`, `permission_key`, `effect`, `granted_by`, `valid_until`, `revoked_at` |
+
+`users.email` is unique per tenant, ignoring case. `users.urn` is unique per tenant where set. `date_of_birth` is stored only while the person is under 18.
+
+### Academic structure
+
+| Table | Holds | Key columns |
+|---|---|---|
+| `programmes` | A degree programme | `name`, `code`, `duration_semesters` |
+| `batches` | A year-batch of a programme | `programme_id`, `name`, `start_year`, `course_ends_on`, `status` |
+| `terms` | One semester of one batch | `batch_id`, `semester_no`, `starts_on`, `ends_on` |
+| `subjects` | A syllabus subject | `programme_id`, `semester_no`, `code`, `name` |
+| `syllabus_items` | The dishes a subject covers | `subject_id`, `dish_id`, `position` |
+| `batch_members` | Who belongs to a batch, students and faculty alike | `batch_id`, `user_id`, `member_kind`, `subject_id`, `joined_on`, `left_on` |
+
+### Catalogue
+
+| Table | Holds | Key columns |
+|---|---|---|
+| `units` | Units with conversions | `code`, `name`, `dimension`, `to_base_factor`, `base_unit_code` |
+| `ingredients` | Ingredients | `name`, `normalized_name` unique, `aliases text[]`, `default_unit_id`, `category`, `status` |
+| `ingredient_requests` | A student's request for a missing ingredient | `requested_by`, `name`, `status`, `resolved_by`, `resolved_ingredient_id` |
+| `dishes` | Dishes with defaults | `name`, `code`, `base_pax`, `cooking_time_min`, `temperature_c`, `portion_size`, `portion_unit_id`, `status` |
+| `dish_ingredients` | A dish's default lines | `dish_id`, `ingredient_id`, `quantity`, `unit_id`, `mise_en_place`, `position` |
+
+### Sessions and records
+
+| Table | Holds | Key columns |
+|---|---|---|
+| `activity_sessions` | One class activity for a batch. The one "session" concept. | `kind`, `batch_id`, `subject_id`, `term_id`, `scheduled_on`, `starts_at`, `upload_window_minutes`, `allow_alternate_dish`, `copied_from_session_id`, `status` |
+| `session_items` | The session's menu | `session_id`, `dish_id`, `position` |
+| `work_records` | One student's sheet for one dish. The one "record" concept. | `kind`, `session_id`, `student_id`, `dish_id`, `sheet_no`, `record_on`, `semester_no`, `pax`, `cooking_time_min`, `temperature_c`, `dish_name`, `method`, `notes`, `yield_portions`, `portion_size`, `portion_unit_id`, `status`, `submitted_at`, `signoff_name`, `is_late`, section version columns |
+| `record_ingredient_lines` | The student's own copy of the ingredient table | `record_id`, `ingredient_id`, `ingredient_name`, `quantity`, `unit_id`, `mise_en_place`, `position`, `source_dish_ingredient_id`, `is_manual`, `version`, `removed_at` |
+| `record_revisions` | Older text kept after a conflict or a return | `record_id`, `section`, `content`, `reason` |
+| `sync_commands` | Ids of offline commands already applied, so retries do nothing | `id` (client UUIDv7), `user_id`, `type`, `result` |
+| `media` | Every upload and generated file. The one media table. | `kind`, `store`, `owner_user_id`, `entity_type`, `entity_id`, `object_key`, `content_type`, `byte_size`, `sha256`, `variants jsonb`, `credit_text`, `position`, `captured_at`, `status`, `delete_after` |
+
+`work_records` is unique on `(tenant_id, student_id, session_id, dish_id)`. `media.kind` is one of `dish_photo`, `selfie`, `consent_scan`, `pdf_export`, `share_image`, `tenant_logo`, `tenant_icon`, `data_export`. The kind decides the key prefix and the lifecycle rule. All files are in S3 Mumbai (ADR-0017).
+
+### Assessment
+
+| Table | Holds | Key columns |
+|---|---|---|
+| `assessments` | A professor's review of a record | `record_id`, `assessor_id`, `rating`, `marks_awarded`, `marks_max`, `feedback`, `status`, `signed_off_at`, `signoff_name`, `version` |
+| `assessment_components` | Parts of an assessment. Empty today; rubric rows later. | `assessment_id`, `label`, `marks_awarded`, `marks_max`, `comment`, `position` |
+
+### Attendance
+
+| Table | Holds | Key columns |
+|---|---|---|
+| `attendance_windows` | One live QR window | `session_id`, `opened_by`, `opened_at`, `closed_at`, `secret_encrypted`, `step_seconds`, `options jsonb` |
+| `attendance_entries` | One student's attendance for a session | `session_id`, `window_id`, `student_id`, `status`, `method`, `marked_at`, `device_id`, `is_user_verified`, `location_result`, `selfie_media_id`, `flags text[]`, `corrected_by`, `correction_reason` |
+
+`attendance_entries` is unique on `(tenant_id, session_id, student_id)`.
+
+### Communication
+
+| Table | Holds | Key columns |
+|---|---|---|
+| `announcements` | What the principal publishes | `author_id`, `title`, `body`, `audience_type`, `audience_id`, `published_at` |
+| `notifications` | Each person's inbox. A read receipt is `read_at` on the row. | `user_id`, `type`, `title`, `body`, `link`, `source_announcement_id`, `pushed_at`, `read_at` |
+| `email_messages` | Delivery state of sent mail. No body is stored. | `user_id`, `template`, `status`, `provider_message_id`, `bounced_at` |
+
+### Showcase, exports, sharing
+
+| Table | Holds | Key columns |
+|---|---|---|
+| `showcase_picks` | Records chosen for the showcase | `record_id`, `dish_id`, `picked_by`, `source_batch_id`, `caption`, `position`, `status` |
+| `pdf_exports` | A journal export job and its file | `user_id`, `template_key`, `options jsonb`, `status`, `media_id`, `sha256`, `page_count`, `expires_at` |
+| `pdf_export_items` | The records in an export | `export_id`, `record_id`, `position` |
+| `share_events` | One share to a platform | `user_id`, `record_id`, `platform`, `template_key`, `method`, `media_id` |
+
+### Compliance and operations
+
+| Table | Holds | Key columns |
+|---|---|---|
+| `consent_entries` | Append-only consent ledger. Current state is the newest entry per person and purpose. | `user_id`, `purpose_key`, `action`, `given_by`, `method`, `notice_version`, `recorded_by`, `letter_on`, `is_letter_verified`, `scan_media_id` |
+| `rights_requests` | Access, correction, erasure and grievance requests | `user_id`, `type`, `details`, `status`, `due_at`, `resolved_at`, `handled_by` |
+| `audit_log` | Append-only, hash-chained record of admin, permission, catalogue, marks and attendance changes | `at`, `actor_id`, `action`, `entity_type`, `entity_id`, `before jsonb`, `after jsonb`, `request_id`, `prev_hash`, `hash` |
+| `status_events` | Every status change of any entity. The one status history. | `entity_type`, `entity_id`, `from_status`, `to_status`, `actor_id`, `reason`, `at` |
+| `ai_usage` | AI budget ledger. No text is stored. | `user_id`, `feature`, `model`, `input_tokens`, `output_tokens`, `cost_paise`, `is_cache_hit`, `input_hash` |
+| `ai_cache` | Recent AI results by input hash | `input_hash`, `output`, `expires_at` |
+| `import_runs` | Bookkeeping for bulk imports | `kind`, `file_sha256`, `status`, `stats jsonb`, `errors jsonb`, `started_by` |
+
+`audit_log` has no update or delete grant, and a trigger refuses both. The job queue (pg-boss) keeps its own `pgboss` schema. Job payloads carry ids only.
+
+## 5. Main relationships
+
+```mermaid
+erDiagram
+  tenants ||--o{ users : has
+  tenants ||--o{ tenant_settings : has
+  users ||--o{ user_roles : holds
+  roles ||--o{ user_roles : assigned
+  roles ||--o{ role_permissions : grants
+  programmes ||--o{ batches : has
+  batches ||--o{ batch_members : has
+  users ||--o{ batch_members : joins
+  dishes ||--o{ dish_ingredients : defaults
+  ingredients ||--o{ dish_ingredients : used_in
+  batches ||--o{ activity_sessions : schedules
+  activity_sessions ||--o{ session_items : menu
+  dishes ||--o{ session_items : listed
+  activity_sessions ||--o{ work_records : produces
+  users ||--o{ work_records : writes
+  work_records ||--o{ record_ingredient_lines : contains
+  work_records ||--o{ assessments : reviewed_by
+  assessments ||--o{ assessment_components : split_into
+  activity_sessions ||--o{ attendance_windows : opens
+  activity_sessions ||--o{ attendance_entries : records
+  work_records ||--o{ showcase_picks : picked
+  pdf_exports ||--o{ pdf_export_items : includes
+  work_records ||--o{ pdf_export_items : exported
+  announcements ||--o{ notifications : fans_out
+  users ||--o{ consent_entries : gives
+```
+
+`media`, `status_events` and `audit_log` point at any entity through `entity_type` and `entity_id`.
+
+## 6. Statuses
+
+One vocabulary in `packages/shared`. Every change writes a `status_events` row.
+
+| Entity | Statuses |
+|---|---|
+| `users` | `invited`, `active`, `blocked`, `deletion_pending`, `erased` |
+| `work_records` | `draft`, `submitted`, `reviewed` |
+| `assessments` | `draft`, `signed_off` |
+| `activity_sessions` | `draft`, `open`, `closed`, `archived` |
+| `attendance_entries` | `present`, `absent`, `late`, `excused` |
+| `media` | `pending`, `processing`, `ready`, `rejected`, `taken_down`, `deleted` |
+| `pdf_exports` | `queued`, `rendering`, `ready`, `failed`, `expired` |
+| `ingredient_requests` | `open`, `approved`, `rejected`, `merged` |
+| `rights_requests` | `open`, `in_progress`, `resolved`, `rejected` |
+| Catalogue items, batches | `active`, `archived` |
+
+## 7. Where each starting concept lives
+
+| Concept from the kickoff | Tables |
+|---|---|
+| Tenants and branding | `tenants`, `tenant_domains`, `tenant_branding` |
+| Users, roles, permissions, per-user grants | `users`, `roles`, `permissions`, `role_permissions`, `user_roles`, `user_permission_grants` |
+| Programme, batch, semester, subject or syllabus | `programmes`, `batches`, `terms`, `subjects`, `syllabus_items`, `batch_members` |
+| Units, ingredients, dishes, dish defaults | `units`, `ingredients`, `dishes`, `dish_ingredients` |
+| Lab sessions and session dishes | `activity_sessions`, `session_items` |
+| Student lab records and ingredient lines | `work_records`, `record_ingredient_lines` |
+| Method and notes | `work_records.method`, `work_records.notes` |
+| Photos with credit | `media` with `credit_text` |
+| Submissions and status | `work_records.status`, `status_events` |
+| Assessments | `assessments`, `assessment_components` |
+| Attendance sessions and entries | `attendance_windows`, `attendance_entries` |
+| Announcements and read receipts | `announcements`, `notifications.read_at` |
+| Showcase picks | `showcase_picks` |
+| PDF exports, share events | `pdf_exports`, `pdf_export_items`, `share_events` |
+| Module toggles | `tenant_settings` |
+| Consent ledger, rights requests | `consent_entries`, `rights_requests` |
+| Audit log | `audit_log` |
+| AI usage ledger | `ai_usage` |
+
+The paper-sheet fields map to `work_records`, `record_ingredient_lines`, `media` and `assessments` as listed in `docs/SPEC.md` section 4.
+
+## 8. PII inventory
+
+Classes: **Identity**, **Contact**, **Child** (data kept because someone is under 18), **Academic**, **Image**, **Device** (device or network identifiers), **Secret** (authentication secrets), **Legal** (records kept to prove compliance).
+
+Legal basis codes, all for the lawyer to confirm:
+
+- **EDU**: needed for the college's teaching purpose. For minors this relies on the educational-institution exemption (DPDP Rules 2025, Rule 12 and Fourth Schedule).
+- **EMP**: employment purposes, for staff.
+- **CONSENT**: separate recorded consent per purpose. For a minor, a parent's verifiable consent.
+- **SEC**: security safeguards and logging duties (DPDP Rule 6, CERT-In directions).
+- **LEGAL**: kept to prove or meet a legal duty.
+
+| Data | Class | Retention | Basis |
+|---|---|---|---|
+| `users.name` | Identity | Until the account is erased | EDU, EMP |
+| `users.email` | Contact | Until the account is erased | EDU, EMP |
+| `users.urn` | Identity | Until the account is erased | EDU |
+| `users.date_of_birth`, `minor_until` | Child | Only while under 18. Cleared on the 18th birthday. Never stored for adults. | EDU |
+| `batch_members` | Academic | Course end + 1 year | EDU |
+| `work_records`, `record_ingredient_lines`, `record_revisions` | Academic | Course end + 1 year | EDU |
+| `media` dish photos, `credit_text` | Image | With the record | EDU |
+| `media` selfies | Image of a person | 7 days | CONSENT |
+| `media` parent-letter scans | Legal, includes a parent's name and signature | With the consent entry | LEGAL |
+| `assessments` rating, marks, feedback | Academic | Course end + 1 year | EDU |
+| `attendance_entries` | Academic | Course end + 1 year | EDU |
+| `attendance_entries.location_result` | Coarse location: inside, outside or unknown | With the entry | CONSENT |
+| `user_devices` public key | Device | Until unbound or the account is erased | EDU |
+| `push_subscriptions` endpoint | Device | Until revoked or the account is erased | CONSENT |
+| `auth_sessions` IP address, user agent | Device | Session expiry + 30 days | SEC |
+| `auth_accounts` password hash, `auth_two_factors` secret, `auth_passkeys` public key | Secret | Until the account is erased | SEC |
+| `consent_entries` | Legal | With the account | LEGAL |
+| `rights_requests.details` | Legal, may hold personal details | Resolution + 1 year | LEGAL |
+| `audit_log` actor, entity ids, old and new values | Academic and usage | At least 1 year. On erasure the ids point at an empty tombstone. | SEC, LEGAL |
+| `notifications` | Usage | 1 year | EDU |
+| `email_messages` | Contact-related | 90 days | SEC |
+| `share_events` | Usage | 1 year | CONSENT |
+| `pdf_exports` file | Academic document | 30 days, then regenerated on request | EDU |
+| `ai_usage` | Usage | 13 months | EDU |
+| `ai_cache.output` | Student's method text | 30 days | EDU |
+| `sync_commands` | Usage | 30 days | EDU |
+| Application logs: request id, user id, IP | Device and usage | 400 days | SEC |
+| Database backups | Everything above | 35 days | SEC |
+
+Tables with no personal data: `tenants`, `tenant_domains`, `tenant_branding`, `tenant_settings`, `permissions`, `roles`, `role_permissions`, `programmes`, `batches`, `terms`, `subjects`, `syllabus_items`, `units`, `ingredients`, `dishes`, `dish_ingredients`, `activity_sessions`, `session_items`.
+
+Erasure and the retention engine are described in `docs/PRIVACY.md`.
+
+## 9. Built for later, without restructuring
+
+| Later need | How it fits |
+|---|---|
+| Rubrics | `rubrics` and `rubric_criteria`; `assessment_components` gains a `criterion_id` |
+| Internal-assessment totals | A totals table per student, subject and term, computed from `assessments` |
+| More roles | Rows in `roles` and `role_permissions` |
+| More colleges | Rows in `tenants` and `tenant_domains` |
+| Costing | Prices in paise per base unit against `ingredients`; lines already carry quantity and unit |
+| Other lab courses | A new `work_records.kind` with its own child tables; sessions, media, assessment and attendance are unchanged |
+| Parent accounts | A role plus a guardianship table linking two `users` |
+| Payments | Subscription tables keyed by `tenant_id` |
+
+## 10. Before adding anything
+
+1. Search this file for the concept. If it exists, extend it.
+2. Give the table `tenant_id`, forced RLS, the tenant policy and composite tenant foreign keys.
+3. Add each new field to section 8 with class, retention and basis.
+4. Write a new migration with a down step or a rollback note. Regenerate `schema.sql` and the types.
+5. Update this file in the same commit.

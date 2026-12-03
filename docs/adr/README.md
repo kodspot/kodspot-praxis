@@ -1,0 +1,43 @@
+# Architecture decision records
+
+One file per significant decision. A decision is changed by adding a new ADR that supersedes the old one, never by rewriting history.
+
+| No. | Decision |
+|---|---|
+| [0001](0001-stack-per-layer.md) | Stack per layer |
+| [0002](0002-multi-tenancy-and-rls.md) | Multi-tenancy and row-level security |
+| [0003](0003-modular-architecture.md) | Modular architecture and permissions as data |
+| [0004](0004-offline-sync.md) | Offline sync and conflict rules |
+| [0005](0005-auth-and-passkeys.md) | Auth, MFA and passkeys |
+| [0006](0006-pdf-and-share-engine.md) | PDF and share-image engine |
+| [0007](0007-ai-and-grammar.md) | AI and grammar help with a budget cap |
+| [0008](0008-attendance-qr.md) | Attendance QR design |
+| [0009](0009-single-vm-dev-and-prod.md) | Dev and prod on one VM |
+| [0010](0010-white-label-branding.md) | White-label branding and tenant domains |
+| [0011](0011-domain-and-email.md) | Domain and email sending |
+| [0012](0012-childrens-data.md) | Children's data |
+| [0013](0013-storage-split.md) | Storage split and data residency (superseded by 0017) |
+| [0014](0014-jobs-on-postgres.md) | Background jobs on Postgres |
+| [0015](0015-sql-first-schema.md) | SQL-first schema |
+| [0016](0016-deploy-and-prod-gate.md) | Deploy pipeline and the prod approval gate |
+| [0017](0017-all-files-in-s3-mumbai.md) | All files in S3 Mumbai |
+
+## Template
+
+```markdown
+# ADR-NNNN: Title
+
+Status: Proposed | Accepted (who, date) | Superseded by ADR-NNNN
+
+## Context
+What forces the decision.
+
+## Decision
+What we do.
+
+## Alternatives considered
+What else was weighed and why not.
+
+## Consequences
+What this costs, what to watch, and what would make us revisit it.
+```

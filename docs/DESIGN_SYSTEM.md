@@ -1,0 +1,125 @@
+# Design system
+
+The rules for how KodSpot Praxis looks, moves and behaves. Components live in `packages/ui` and are the only UI building blocks the app may use. The visual direction is picked in Phase 0 from real screens at `/dev/ui`. Each component gets its own section here when it is built. Last updated 3 Dec 2026.
+
+## 1. Principles
+
+1. **Faster than paper.** Defaults from the catalogue, pax scaling, unit pickers, autosave. Never make the student type what the system knows.
+2. **One hand, one thumb.** Students hold a phone in a kitchen. Primary actions sit in the bottom third of the screen.
+3. **Calm while working, delight at moments.** Data entry is quiet. Motion and colour are spent on submit, attendance marked, review received.
+4. **Honest states.** The screen always says whether work is saved on the server, saved on this device, or waiting.
+5. **The college first.** The college's logo and name lead. KodSpot appears only in the footer.
+
+## 2. Tokens
+
+Tokens are CSS variables defined in Tailwind 4's `@theme`, with a light and a dark set. Components read tokens only, never raw values.
+
+| Group | Tokens |
+|---|---|
+| Colour roles | `surface`, `surface-raised`, `surface-sunken`, `text`, `text-muted`, `border`, `accent`, `on-accent`, `success`, `warning`, `danger`, `focus-ring` |
+| Type | `display`, `title`, `heading`, `body`, `label`, `numeric` (tabular figures for quantities and marks) |
+| Space | 4 px base: 4, 8, 12, 16, 24, 32, 48, 64 |
+| Radius | `sm`, `md`, `lg`, `pill` |
+| Elevation | `flat`, `raised`, `overlay` |
+| Motion | Durations 80, 150, 220, 320 ms; one standard easing; two spring presets, `gentle` and `snappy` |
+| Layout | Breakpoints: phone below 640 px, tablet 640 to 1023, laptop 1024 and up. Minimum touch target 44 px. |
+
+- Fonts are self-hosted variable fonts: at most two families, subset to Latin.
+- A tenant may set an accent colour. It is accepted only if text on it passes 4.5:1 and UI parts pass 3:1; the `on-accent` colour is computed.
+
+## 3. Visual direction
+
+Three token sets are built on the same components and shown at `/dev/ui` on four screens (student home, record editor, attendance scan, professor review), in light and dark, on phone and laptop, with motion.
+
+| Direction | Feel | Risk |
+|---|---|---|
+| 1. Mise | A calm chef's-journal look. Warm paper tones, serif headlines, photo-first cards, soft springs, photos that fly between screens. | Can feel quiet to students. |
+| 2. Pass | Bold and dark-first. One electric accent, oversized type, pill shapes that morph, a bento home, snappy motion. | Needs discipline in long forms. |
+| 3. Glasshouse | Depth and translucency. Layered glass sheets over food-photo colour, a floating tab bar, parallax. | Blur is costly on mid-range Android, so it is limited to small fixed surfaces with a solid fallback. |
+
+Kishan picks one on his own phone. The other two token sets are then deleted.
+
+## 4. Components
+
+Every component supports: default, hover, focus-visible, active, disabled, and where it applies loading and error.
+
+| Group | Components |
+|---|---|
+| Basics | Button, IconButton, Link, Text, Heading, Icon, Badge, Avatar (initials only), Divider, Skeleton, Spinner |
+| Inputs | TextField, TextArea, NumberField, QuantityField (number with unit), UnitPicker, Select, Combobox (ingredient search with aliases), Checkbox, Switch, RadioGroup, DatePicker, PasswordField, OtpField, Rating, CameraButton |
+| Layout | AppShell (bottom tabs on phone, side rail on laptop), PageHeader, Card, List, DataTable, Tabs, Accordion, Sheet, Dialog, Popover, Tooltip, Toast, Banner |
+| States | EmptyState, ErrorState, NoPermissionState, OfflineState, SyncChip |
+| Product | SessionCard, DishCard, IngredientLineRow, PaxScaler, PhotoGrid, StatusPill, QrDisplay, QrScanner, RosterList, ReviewPanel, MarksField, TemplatePicker, SharePreview, ConsentGate, InstallCoach, NotificationItem, AuditRow |
+
+Each component's section, written when it is built, has: purpose, props, states, accessibility notes, do and don't, and a link to its example at `/dev/ui`.
+
+## 5. The five screen states
+
+Every screen implements all five. A test opens each state.
+
+| State | Pattern |
+|---|---|
+| Loading | Skeletons shaped like the content. No spinner on a blank page. |
+| Empty | One sentence on what belongs here and one action to add it. |
+| Error | What went wrong in plain words, a retry button, and the request id for support. |
+| No permission | What the person cannot do and who can grant it. Never a blank screen. |
+| Offline | A banner, the cached content if any, and a count of changes waiting to sync. |
+
+## 6. Motion
+
+- Page and shared-element transitions use React's `<ViewTransition>`. Gestures, springs and layout changes use Motion.
+- Animate `transform` and `opacity` only. Nothing above 320 ms.
+- Motion never delays input: a field is editable the moment it is on screen.
+- `prefers-reduced-motion` switches every transition to a short fade through one token.
+- Blur and parallax are tested on a throttled mid-range profile before they ship.
+
+## 7. Accessibility
+
+- WCAG 2.2 AA. Text contrast 4.5:1, UI parts 3:1.
+- Every control works by keyboard and has a visible focus ring.
+- Touch targets are 44 px or more, with 8 px between them.
+- Every input has a visible label. Errors are text next to the field, not colour alone.
+- Status changes (saved, offline, synced) are announced through a live region.
+- The QR scanner has a manual fallback: the professor can mark attendance by hand.
+- axe runs on every screen state in CI.
+
+## 8. Performance budget
+
+| Measure | Budget |
+|---|---|
+| LCP, mid-range Android on 4G | Under 2.5 s |
+| First-load JavaScript, compressed | 170 KB or less |
+| Interaction to next paint | Under 200 ms |
+| Grammar checker | Loaded only when an editor opens |
+| Images | Thumbnails in lists, full size only on open |
+
+Lighthouse CI enforces the first three.
+
+## 9. Phone and laptop
+
+Both are first-class for professors and the principal. The same components adapt:
+
+| Screen | Phone | Laptop |
+|---|---|---|
+| Navigation | Bottom tab bar | Side rail |
+| Record editor | One column, sticky save state, camera button in thumb reach | Two columns: lines on the left, method and photos on the right |
+| Review queue | One record at a time, swipe to the next | List on the left, record in the middle, review panel on the right |
+| People, catalogue, audit | Cards with a search bar | Data tables with sort and filters |
+| Attendance window | Full-screen QR | QR beside the live roster |
+
+## 10. Words
+
+- Sentence case. Plain words. Say what happened and what to do next.
+- Every user-facing string lives in a message catalogue. Proposed library: Paraglide JS, where a wrong key is a compile error. Confirmed in Phase 0.
+- Dates, times and numbers are formatted with `Intl` in the tenant's time zone.
+
+## 11. PDF and share templates
+
+- Three PDF journal designs that match the chosen direction: college logo and header, student details, index, one section per dish, photos, sign-offs and blank signature spaces. A4, fonts embedded.
+- Three share-card designs, each in 1080×1350 and 1080×1920.
+- Both are Typst templates in `packages/render-templates`, with PNG snapshot tests.
+
+## 12. Changing the system
+
+- A screen may not use a raw HTML control or a one-off colour, size or shadow. If something is missing, add it to `packages/ui` first.
+- A new component ships with its states, its `/dev/ui` example, its axe check and its section in this file.

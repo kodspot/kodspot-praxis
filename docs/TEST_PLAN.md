@@ -1,0 +1,119 @@
+# Test plan
+
+How KodSpot Praxis is tested with no human tester. One person owns this product, so every layer is automated and "done" needs evidence. Last updated 3 Dec 2026.
+
+The commands below exist from Phase 0. Until then this file is the plan.
+
+## 1. Layers
+
+| Layer | Tool | Runs | Passes when |
+|---|---|---|---|
+| Static | tsc 7 (strict), Oxlint type-aware, Prettier | Stop hook, every PR | No errors |
+| Unit | Vitest 5.1 | Every PR | All green |
+| Integration | Vitest against real PostgreSQL 18 in Docker | Every PR | Migrations go up and down; the RLS catalog test passes; the tenant pool keeps tenants apart under concurrency |
+| Authorisation matrix | Generated from the route registry | Every PR | Every route refuses every role on another tenant's and another student's resource |
+| End to end | Playwright 1.65 | After each dev deploy | Every journey passes for every role, on phone and desktop projects, in Chromium and WebKit |
+| Offline | Playwright with the network off | After each dev deploy | Drafts, photos and submit sync once on reconnect |
+| Accessibility | @axe-core/playwright 4.14 | After each dev deploy | No violations on any screen state |
+| Visual | Playwright screenshots | After each dev deploy | No unexpected difference from the baseline |
+| PDF | Text extraction and page PNG snapshots | Every PR that touches templates | Every sheet field is present; snapshots match; size and page limits hold |
+| Load | k6 | Nightly, and before go-live | 100 students submit within 60 s; p95 under 800 ms; errors under 1% |
+| Security | ZAP baseline and API scan, Semgrep, gitleaks, dependency audit, Trivy | PR (static scans), nightly (ZAP) | No high findings; no secrets; no critical vulnerabilities |
+| Performance | Lighthouse CI, mobile preset | After each dev deploy | LCP under 2.5 s; JS budget holds |
+
+## 2. Commands
+
+| Command | Does |
+|---|---|
+| `pnpm typecheck`, `pnpm lint`, `pnpm format` | Static checks |
+| `pnpm test` | Unit tests |
+| `pnpm test:int` | Integration tests (starts PostgreSQL in Docker) |
+| `pnpm e2e` | Playwright against the local stack |
+| `pnpm e2e:dev` | Playwright against live dev |
+| `pnpm test:all` | Every layer, in order, with one summary |
+| `/test-all` | Claude Code command: runs `pnpm test:all` and reports |
+| `/fix-loop` | Claude Code command: the find-and-fix loop in section 6 |
+
+`E2E_BASE_URL` points the same suite at the local stack or at dev.
+
+## 3. Where tests run
+
+Kishan's workflow is the default: merge, deploy to dev, test against live dev, promote the same image.
+
+- **Dev is behind Cloudflare Access.** The suite signs in once with the Access service token, keeps the Access cookie in the browser context, and reuses it. Custom headers alone are not enough, because service-worker requests do not carry them.
+- **Each run makes its own synthetic college** through a dev-only test API guarded by `TEST_API_SECRET`. The app refuses to start if that secret is set while `APP_ENV=prod`.
+- **Cross-tenant tests use two real hosts,** `praxis-dev` and `praxis-dev-b`, so cookies and storage are separate exactly as for real colleges.
+- **Locally,** tenants are `*.localhost` hosts, which browsers treat as secure, so service workers and passkeys work.
+- **Visual baselines** are made only inside the Linux Playwright Docker image. Windows renders fonts differently.
+- **Heavy suites** (k6, ZAP) run at night IST against dev, which is CPU-capped. One full-class load run happens against the prod stack with a synthetic college before go-live.
+
+## 4. Test data
+
+- Seed factories only, with fixed seeds, so runs repeat exactly.
+- No real personal data anywhere: not in seeds, fixtures, logs or screenshots.
+- Names come from a fixed synthetic list. Emails use the `example.com` domain.
+- Passkeys use Chromium's virtual authenticator. Turnstile uses Cloudflare's dummy keys in local and dev.
+
+## 5. Journeys to tests
+
+Each acceptance criterion in `docs/SPEC.md` has at least one test that names it.
+
+| Journey | Spec file | Also covered by |
+|---|---|---|
+| J1 People and permissions | `e2e/journeys/j01-people.spec.ts` | Auth suite, authorisation matrix |
+| J2 Catalogue | `j02-catalogue.spec.ts` | Import integration tests |
+| J3 Sessions | `j03-sessions.spec.ts` | |
+| J4 Record auto-fill and editing | `j04-record.spec.ts` | Pax-scaling unit tests |
+| J5 Writing, photos, submit, offline | `j05-submit.spec.ts`, `offline/*.spec.ts` | Sync-rule unit tests, upload integration tests |
+| J6 Attendance | `j06-attendance.spec.ts` | Code and device-signature unit tests |
+| J7 Review and marking | `j07-review.spec.ts` | Visibility integration tests |
+| J8 PDF journal | `j08-pdf.spec.ts` | PDF layer |
+| J9 Social sharing | `j09-share.spec.ts` | Platform-rule unit tests |
+| J10 Announcements | `j10-announcements.spec.ts` | Push job integration tests |
+| J11 Showcase | `j11-showcase.spec.ts` | Consent tests |
+| J12 Block and delete | `j12-deletion.spec.ts` | Retention-engine integration tests |
+| Isolation | `e2e/isolation/cross-tenant.spec.ts`, `cross-student.spec.ts` | Authorisation matrix |
+
+## 6. The AI test loop
+
+**Playwright Test Agents.** Set up with `npx playwright init-agents --loop=claude`. It writes the planner, generator and healer agents under `.claude/agents/`, plus `.mcp.json` and `specs/`. Re-run it after every Playwright upgrade. The planner needs `tests/seed.spec.ts`.
+
+- The planner explores the running app and writes a plan in `specs/`.
+- The generator turns one plan item into a test, checking selectors live.
+- The healer repairs a failing test.
+
+Playwright's test MCP server is used only by these three agents. Every test run uses the CLI.
+
+**Healer rule.** The healer may change locators and waits only. It must never weaken or delete an assertion. A CI script fails any healer commit that removes or changes an `expect(` line, and the reviewer agent checks the same.
+
+**Find-and-fix loop (`/fix-loop`).**
+
+1. Run `pnpm test:all`.
+2. Collect each failure with its trace, screenshot and log lines.
+3. Decide for each: application bug or test bug.
+4. Application bug: confirm a failing test names it, then fix the application.
+5. Test bug: fix the locator or wait. If the assertion itself is wrong, stop and ask Kishan.
+6. Re-run the affected tests, then everything.
+7. Stop when green or after three rounds.
+8. Write `docs/qa/fix-loop-<date>.md`: what failed, the diagnosis, what changed, what is still red.
+
+Kishan reviews the diffs.
+
+## 7. End of every phase
+
+1. **Exploratory QA.** Open the running app in a browser and walk every journey built so far, per role, at phone and laptop widths: bad input, empty states, permissions, console and network errors. Write `docs/qa/phase-<n>.md` with screenshots, severity and steps to reproduce. Fix and re-run.
+2. **Independent review.** Write the phase diff to a file and run the `reviewer` subagent on it. Fix every FAIL.
+3. **Evidence.** The phase report quotes commands and their output and links screenshots. A claim without evidence does not count.
+
+## 8. Working rules
+
+- Tests are written with the feature, in the same commits.
+- A bug fix starts with a failing test.
+- A flaky test is fixed or deleted with a reason within one day. It is never retried into passing.
+- CI minutes on GitHub Free are limited (2,000 a month, to confirm). PR checks stay under 8 minutes. The full end-to-end suite can also be run from Kishan's PC with `pnpm e2e:dev`.
+
+## 9. Known limits
+
+- iOS Safari is approximated by Playwright's WebKit. Push, Add to Home Screen and the camera need a manual check on a real iPhone before go-live.
+- A real mid-range Android phone is needed once per phase for the performance and camera checks.
+- Email deliverability is checked by hand with seed inboxes in Phase 0.

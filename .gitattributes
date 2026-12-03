@@ -1,0 +1,6 @@
+# Keep LF in the repo: files written on Windows run in Linux containers.
+* text=auto eol=lf
+*.png binary
+*.jpg binary
+*.pdf binary
+*.woff2 binary

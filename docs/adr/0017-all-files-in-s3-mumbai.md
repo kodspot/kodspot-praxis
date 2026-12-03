@@ -1,0 +1,37 @@
+# ADR-0017: All files in S3 Mumbai
+
+Status: Accepted (Kishan, 3 Dec 2026). Supersedes ADR-0013.
+
+## Context
+
+ADR-0013 put dish photos and share images on Cloudflare R2 and everything else in S3 Mumbai. R2 has no India region and does not promise the country. On the same day Kishan decided that no file may be stored outside India.
+
+## Decision
+
+One object store: Amazon S3 in `ap-south-1` (Mumbai), in the company AWS account.
+
+| Bucket, one per environment | Holds | Key held by |
+|---|---|---|
+| Files | Dish photos and their sizes, share images, college logos and icons, PDF exports, selfies, parent-letter scans, data-export bundles | The app and worker |
+| Backup | Database backups and WAL, monthly log archives | The Postgres container only |
+
+- `media.kind` decides the key prefix and the lifecycle rule. Code never builds a bucket name or key by hand.
+- Buckets are private, with per-tenant prefixes. Objects under `incoming/` expire in 2 days.
+- Files are served by a 5-minute signed URL issued after an authorisation check.
+- The app's key cannot reach the backup bucket, so a break-in to the app cannot delete backups.
+- Local and CI use an S3 emulator in Docker, as before.
+- Cloudflare stays in front for DNS, Tunnel, Access, WAF and Turnstile. It carries traffic and stores no files.
+
+## Alternatives considered
+
+- **The split of ADR-0013.** Free downloads for photos, but the country for dish photos could not be promised.
+- **A second bucket for the sensitive kinds.** The app would hold both keys, so it adds upkeep without adding protection.
+
+## Consequences
+
+- "All stored files are in India" is now true without exceptions. The privacy notice and the lawyer's question list are shorter.
+- One provider and one set of app credentials for files.
+- AWS list prices for Mumbai, read from the AWS price list on 3 Dec 2026: storage $0.025 per GB a month, uploads $0.005 per 1,000, downloads $0.0004 per 1,000, data in free, data out free for the first 100 GB a month across the account and then $0.1093 per GB.
+- Estimate for one college, assuming 150 students, 45 records a year each and 6 photos a record: about 45 GB of new files a year. That is about $1 a month after the first year, rising by about $1 a month each year until retention removes old batches. Requests cost a few cents.
+- Watch data out. The service worker caches photos, so use should stay far below 100 GB a month. If it passes 50 GB, shrink the screen size or lengthen caching before paying for transfer.
+- Offered and not yet accepted: a second encrypted backup copy in the other AWS account, in Hyderabad, to survive an account lockout.
