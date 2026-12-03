@@ -105,6 +105,6 @@ Node 26, pnpm 12, TypeScript 7 strict, React 19.3 + Vite 8, Tailwind 4 + shadcn/
 - Typst templates receive JPEG only.
 - Instagram allows 5 hashtags. Platform rules are data in packages/shared.
 - Passkeys are bound to the host name.
-- Dish photos go to R2, everything sensitive to S3 Mumbai. `media.kind` decides; code never picks a bucket.
+- All files live in S3 Mumbai (ADR-0017). `media.kind` decides the key prefix and lifecycle; code never builds a key by hand.
 - Restore drills use a throwaway stack. Real data never enters dev.
 - One legal point is open: how long data is held after account deletion (docs/PRIVACY.md section 7).

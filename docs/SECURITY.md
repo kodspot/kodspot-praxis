@@ -154,7 +154,7 @@ Default permissions by role:
 ## 8. Data protection
 
 - In transit: TLS everywhere, including database connections between containers on the private Compose network.
-- At rest: encrypted EBS volume, S3 server-side encryption, R2 encryption at rest, backups encrypted by pgBackRest with a key also held off the VM.
+- At rest: encrypted EBS volume, S3 server-side encryption, backups encrypted by pgBackRest with a key also held off the VM.
 - Field-level: attendance window secrets are encrypted with `DATA_ENCRYPTION_KEY`. TOTP secrets are encrypted by the auth library.
 - Nothing personal is sent to the AI provider.
 

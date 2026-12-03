@@ -105,7 +105,7 @@ create policy tenant_isolation on work_records to praxis_app
 | `sync_commands` | Ids of offline commands already applied, so retries do nothing | `id` (client UUIDv7), `user_id`, `type`, `result` |
 | `media` | Every upload and generated file. The one media table. | `kind`, `store`, `owner_user_id`, `entity_type`, `entity_id`, `object_key`, `content_type`, `byte_size`, `sha256`, `variants jsonb`, `credit_text`, `position`, `captured_at`, `status`, `delete_after` |
 
-`work_records` is unique on `(tenant_id, student_id, session_id, dish_id)`. `media.kind` is one of `dish_photo`, `selfie`, `consent_scan`, `pdf_export`, `share_image`, `tenant_logo`, `tenant_icon`, `data_export`. The kind decides the store: `sensitive` (S3 Mumbai) or `media` (R2).
+`work_records` is unique on `(tenant_id, student_id, session_id, dish_id)`. `media.kind` is one of `dish_photo`, `selfie`, `consent_scan`, `pdf_export`, `share_image`, `tenant_logo`, `tenant_icon`, `data_export`. The kind decides the key prefix and the lifecycle rule. All files are in S3 Mumbai (ADR-0017).
 
 ### Assessment
 

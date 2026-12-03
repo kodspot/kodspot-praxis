@@ -1,6 +1,6 @@
 # ADR-0013: Storage split and data residency
 
-Status: Accepted (Kishan, 3 Dec 2026)
+Status: Superseded by ADR-0017 (Kishan, 3 Dec 2026)
 
 ## Context
 

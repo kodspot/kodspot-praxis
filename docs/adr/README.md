@@ -16,10 +16,11 @@ One file per significant decision. A decision is changed by adding a new ADR tha
 | [0010](0010-white-label-branding.md) | White-label branding and tenant domains |
 | [0011](0011-domain-and-email.md) | Domain and email sending |
 | [0012](0012-childrens-data.md) | Children's data |
-| [0013](0013-storage-split.md) | Storage split and data residency |
+| [0013](0013-storage-split.md) | Storage split and data residency (superseded by 0017) |
 | [0014](0014-jobs-on-postgres.md) | Background jobs on Postgres |
 | [0015](0015-sql-first-schema.md) | SQL-first schema |
 | [0016](0016-deploy-and-prod-gate.md) | Deploy pipeline and the prod approval gate |
+| [0017](0017-all-files-in-s3-mumbai.md) | All files in S3 Mumbai |
 
 ## Template
 

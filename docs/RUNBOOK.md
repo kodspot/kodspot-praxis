@@ -9,7 +9,7 @@ How to set up, deploy and operate KodSpot Praxis. Written before the system exis
 | GitHub | Private repo, Actions, GHCR | Kishan |
 | AWS company account (has the credits) | EC2 VM, disk, snapshots, S3, SSM, budgets | Kishan |
 | AWS personal account (has SES) | SES identity for `kodspot.online`, send-only SMTP user | Kishan |
-| Cloudflare (KodSpot) | DNS for `kodspot.online`, Tunnel, Access, WAF, Turnstile, R2 | Kishan |
+| Cloudflare (KodSpot) | DNS for `kodspot.online`, Tunnel, Access, WAF, Turnstile | Kishan |
 | Anthropic | API key for "Improve my method" | Kishan |
 | External monitor | Site-down and backup heartbeat checks | Kishan |
 
@@ -44,8 +44,8 @@ Do these once, in this order. Each needs Kishan, because each creates billable o
 2. EC2 `t4g.medium`, Ubuntu 24.04 LTS arm64, `ap-south-1`, 40 GB encrypted gp3, one public IPv4.
 3. Security group with zero inbound rules.
 4. Instance role with SSM access only. Shell access is through SSM Session Manager.
-5. Two S3 buckets, one for prod and one for dev (for example `praxis-prod-sensitive` and `praxis-dev-sensitive`; S3 names are global, so adjust if taken): private, versioning on, encryption on, lifecycle rules for `incoming/`.
-6. Two IAM users, one per environment, each limited to its own bucket.
+5. Four S3 buckets: a files bucket and a backup bucket for each of prod and dev (for example `praxis-prod-files` and `praxis-prod-backup`; S3 names are global, so adjust if taken). All private, with versioning and encryption on. Set old versions to expire, so a deleted file does not live on as a hidden version; the number of days is fixed in Phase 0B. The files buckets also get a 2-day expiry on `incoming/` and CORS for the app's own origins.
+6. Four IAM users: for each environment, an app user limited to its files bucket and a backup user limited to its backup bucket.
 7. A weekly EBS snapshot policy.
 8. A GitHub OIDC role allowed to run only the deploy SSM command. The dev role trusts the `main` branch; the prod role trusts `v*` tags.
 
@@ -61,7 +61,7 @@ Do these once, in this order. Each needs Kishan, because each creates billable o
 13. DNS records for `praxis`, `praxis-dev` and `praxis-dev-b` on `kodspot.online`, plus the SES DKIM, MAIL FROM and DMARC records.
 14. Two Tunnels, one per environment.
 15. An Access application covering both dev hosts, with Kishan's login and one service token for tests.
-16. Turnstile widget for prod. R2 buckets `praxis-prod-media` and `praxis-dev-media` with the `apac` hint, private, with CORS for the app's own origins.
+16. Turnstile widget for prod.
 
 **The VM**
 
@@ -74,7 +74,7 @@ Do these once, in this order. Each needs Kishan, because each creates billable o
 | Endpoint | Means |
 |---|---|
 | `/healthz` | The process is up |
-| `/readyz` | Database, job queue and both stores answer |
+| `/readyz` | Database, job queue and the file store answer |
 | `/version` | The image digest that is running |
 
 ## 6. Deploy
@@ -138,7 +138,7 @@ Imports validate every row, report errors without changing anything, and are saf
 2. Restore the database from pgBackRest.
 3. Point both Tunnels at the new VM.
 4. Replace the deploy trigger (the SSM step) with SSH over the Tunnel.
-5. Keep or move the S3 bucket; it only needs an S3-compatible store in India.
+5. Keep or move the S3 buckets; they only need an S3-compatible store in India.
 
 ## 12. Never
 

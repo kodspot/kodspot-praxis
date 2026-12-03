@@ -2,7 +2,7 @@
 
 The order of work for KodSpot Praxis: foundation, one slice per journey, hardening, launch. Journeys and their acceptance criteria are in `docs/SPEC.md`. Last updated 3 Dec 2026.
 
-**Status:** awaiting Kishan's approval. No phase has started.
+**Status:** approved by Kishan on 3 Dec 2026 with two changes: all files in S3 Mumbai (ADR-0017), and Phase 0 split into 0A (on the PC) and 0B (in the cloud). Phase 0A is in progress.
 
 ## Rules for every phase
 
@@ -17,14 +17,15 @@ The order of work for KodSpot Praxis: foundation, one slice per journey, hardeni
 
 | Phase | Builds | Journey | Needs from Kishan |
 |---|---|---|---|
-| 0 | Foundation | | GitHub repo; AWS and Cloudflare setup; logo and header files; pick the visual direction |
+| 0A | Foundation on the PC | | Docker Desktop running; pick the visual direction |
+| 0B | Foundation in the cloud | | About an hour for the AWS and Cloudflare setup; OK for one public IPv4; SES production access confirmed |
 | 1 | People and permissions | J1 | Sample of the people CSV |
 | 2 | Catalogue | J2 | Sample of the catalogue data |
 | 3 | Lab sessions | J3 | |
-| 4 | Record auto-fill and editing | J4 | Scan of the paper sheet |
+| 4 | Record auto-fill and editing | J4 | Photo or scan of the paper sheet, including its printed heading |
 | 5 | Writing, photos, submit, offline | J5 | Anthropic API key on the VM |
 | 6 | Review and marking | J7 | Marks maximum and visibility defaults confirmed with the college |
-| 7 | PDF journal | J8 | Pick among the PDF designs |
+| 7 | PDF journal | J8 | Pick among the PDF designs; the college's logo file |
 | 8 | Attendance | J6 | |
 | 9 | Announcements and push | J10 | A real iPhone and Android phone for one check |
 | 10 | Social sharing | J9 | Pick among the share-card designs |
@@ -35,30 +36,51 @@ The order of work for KodSpot Praxis: foundation, one slice per journey, hardeni
 
 The core lab loop (phases 1 to 7) comes first, so the college can start acceptance testing on dev while the rest is built.
 
+Feature phases can start once Phase 0A is done. Until Phase 0B is done there is no dev environment, so "on dev" in an exit criterion is met on the local stack and run again on dev when it exists. Recommended: do Phase 0B straight after 0A.
+
+The college logo is tenant data. A placeholder is used until the real file arrives, and it can be replaced at any time without a code change.
+
 ---
 
-## Phase 0: Foundation
+## Phase 0A: Foundation on the PC
 
-**Goal.** A deployed skeleton that proves the risky choices before any feature depends on them: tenancy, auth, the offline shell, rendering, deploy and restore.
+**Goal.** A running skeleton on the dev PC that proves the risky code choices before any feature depends on them: tenancy, auth, the offline shell and rendering. It needs no cloud account.
 
 **Deliverables.**
 
 - *Repo and guardrails:* pnpm monorepo, strict TypeScript 7, Oxlint, Prettier, lefthook pre-push guard, env schema with fail-fast validation, CI (static, unit, integration, scans), local stack (PostgreSQL, S3 emulator, Mailpit), `pnpm test:all`, `/test-all`, `/fix-loop`, the healer guard script, Playwright Test Agents set up.
 - *Data and identity:* `packages/db` with the first migrations (tenants, domains, branding, settings, users, roles, permissions, grants, consent ledger, audit log, status events, media), the tenant-aware pool, the RLS catalog test, seed factories, `pnpm admin tenant:create`. `packages/auth`: password with Argon2id and breach check, forced first password, MFA, passkeys, sessions, Turnstile. The route registry, `can()` and the generated authorisation matrix.
-- *Platform:* health endpoints, security headers and CSP, structured logs, error tracking, the storage client with both stores, the email adapter.
+- *Platform:* health endpoints, security headers and CSP, structured logs, error tracking, the storage client, the email adapter, the Docker image.
 - *UI system:* tokens, the component set, the app shell, the five states, and `/dev/ui` showing the three visual directions on four sample screens.
-- *Running for real:* Docker image, Compose files for dev and prod, cloud setup with Kishan (`docs/RUNBOOK.md` section 4), the dev deploy pipeline, backups and a first restore drill, the Playwright harness against live dev.
-- *Measurements:* Typst (one 30-dish journal and one share card: time, memory, size), Harper on a mid-range phone, email deliverability to seed inboxes, the ASVS Level 2 checklist file.
+- *Measurements:* Typst (one 30-dish journal and one share card: time, memory and size, in a container sized like the VM), Harper's download size and speed on a throttled profile, the ASVS Level 2 checklist file.
 
 **Areas touched.** Everything. All new.
 
-**Tests.** Migrations up and down. RLS catalog test. Tenant-pool isolation under concurrency. The same email in two tenants signs in to the right one. Every auth rule in `docs/SECURITY.md` section 2. Sign-in end to end for each role. Cross-tenant isolation across the two dev hosts, by screen and by API. axe and visual checks on `/dev/ui`.
+**Tests.** Migrations up and down. RLS catalog test. Tenant-pool isolation under concurrency. The same email in two tenants signs in to the right one. Every auth rule in `docs/SECURITY.md` section 2. Sign-in end to end for each role. Cross-tenant isolation across two local hosts, by screen and by API. axe and visual checks on `/dev/ui`.
 
 **Browser QA script.** Sign in as each role at phone and laptop widths. Try a wrong password until locked. Enrol MFA. Add and use a passkey. List and revoke sessions. Open every component in every state at `/dev/ui`, light and dark. Load the shell with the network off. Open college B's host with college A's cookie.
 
-**Risks.** Better Auth on the tenant-aware pool. Typst fit. Tool gaps around TypeScript 7. Cloud setup depends on Kishan's time. Inbox placement for `kodspot.online`. This phase is large; it is reported in four checkpoints matching the deliverable groups.
+**Risks.** Better Auth on the tenant-aware pool. Typst fit. Tool gaps around TypeScript 7. This phase is large; it is reported in four checkpoints matching the deliverable groups.
 
-**Exit criteria.** `pnpm test:all` green. Dev reachable behind Access with isolation tests passing on it. A restore-drill report exists. Typst targets set from measurement, or ADR-0006 revisited. Visual direction picked. Reviewer PASS. `docs/qa/phase-0.md` written.
+**Exit criteria.** `pnpm test:all` green on the local stack. Typst targets set from measurement, or ADR-0006 revisited. Visual direction picked. Reviewer PASS. `docs/qa/phase-0a.md` written.
+
+---
+
+## Phase 0B: Foundation in the cloud
+
+**Goal.** The same image running on the VM behind Cloudflare, deployed by the pipeline, backed up and proved restorable.
+
+**Deliverables.** Compose files for dev and prod. Cloud setup with Kishan (`docs/RUNBOOK.md` section 4). The dev deploy pipeline. Backups and a first restore drill. The Playwright harness against live dev. Email deliverability to seed inboxes. Harper on a real mid-range phone.
+
+**Areas touched.** `infra/`, `.github/workflows/`, `e2e/` configuration, docs.
+
+**Tests.** The full suite against live dev. Cross-tenant isolation across the two dev hosts. The restore drill's own checks.
+
+**Browser QA script.** Open dev without the Access login. Sign in on a real phone. Open college B's host with college A's cookie. Check `/version` after a deploy.
+
+**Risks.** Cloud setup depends on Kishan's time. Inbox placement for `kodspot.online`. Memory on the 4 GB VM with both stacks.
+
+**Exit criteria.** Dev reachable behind Access with isolation tests passing on it. A restore-drill report exists. Reviewer PASS. `docs/qa/phase-0b.md` written.
 
 ---
 

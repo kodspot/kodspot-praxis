@@ -18,7 +18,6 @@ flowchart TB
     edge["DNS, CDN, WAF, Turnstile"]
     access["Access login: dev only"]
     tunnel["Tunnel"]
-    r2[("R2: media store")]
   end
 
   subgraph vm["EC2 t4g.medium, Mumbai, zero inbound rules"]
@@ -38,7 +37,7 @@ flowchart TB
     bugs["Bugsink error tracker"]
   end
 
-  s3[("S3 Mumbai: sensitive store")]
+  s3[("S3 Mumbai: files and backups")]
   ses["Amazon SES Mumbai: other AWS account"]
   ai["Anthropic API"]
   push["Browser push services"]
@@ -55,9 +54,7 @@ flowchart TB
   wrk_p --> pg_p
   app_d --> pg_d
   wrk_d --> pg_d
-  app_p --> r2
   app_p --> s3
-  wrk_p --> r2
   wrk_p --> s3
   pg_p -- "backups, WAL" --> s3
   wrk_p --> ses
@@ -77,8 +74,8 @@ flowchart TB
 | Worker container | Image processing, PDF and share rendering, email, push, retention, scheduled tasks | pg-boss 12.40, sharp 0.35, Typst 0.15.1 |
 | Database | All data, the job queue, row-level security | PostgreSQL 18 |
 | Edge | TLS, CDN, WAF, bot check, dev login, tunnel | Cloudflare |
-| Sensitive store | Backups, PDFs, selfies, parent-letter scans, log archives | S3 `ap-south-1` |
-| Media store | Dish photos, share images, logos | Cloudflare R2 |
+| File store | Dish photos, share images, logos, PDFs, selfies, parent-letter scans, data exports | S3 `ap-south-1` |
+| Backup store | Database backups, WAL, log archives | S3 `ap-south-1`, separate bucket and key |
 | Email | Invites, resets, notices | Amazon SES Mumbai through SMTP |
 | AI | "Improve my method" | Claude Haiku 5.5 |
 | Error tracker | Errors from both stacks | Bugsink, self-hosted |
@@ -122,7 +119,7 @@ Code is organised by module inside `apps/api/src/modules/<name>` and `apps/web/s
 | Data | Synthetic | Synthetic only | Real |
 | Access | Open | Cloudflare Access login | Public |
 | Email | Mailpit | Mailpit | SES |
-| Storage | S3 emulator in Docker | Dev buckets on S3 and R2 | Prod buckets on S3 and R2 |
+| Storage | S3 emulator in Docker | Dev buckets on S3 Mumbai | Prod buckets on S3 Mumbai |
 | Turnstile | Dummy keys | Dummy keys | Real keys |
 | Limits | None | CPU and memory caps | Higher limits |
 | Deploy | `pnpm dev` | Automatic on merge to `main` | Manual, from a `v*` tag |
@@ -167,7 +164,7 @@ Split dev from prod when any of these happens: prod memory above 75% for a week,
 |---|---|---|
 | Compute | Docker Compose on any Linux VM | None |
 | Database | PostgreSQL | None |
-| Files | S3 API | None; S3 and R2 are two configurations of one client |
+| Files | S3 API | None; any S3-compatible store works |
 | Email | SMTP | None |
 | Config | Environment variables | None |
 | Deploy trigger | A shell script on the VM | The SSM command and OIDC role that call it |

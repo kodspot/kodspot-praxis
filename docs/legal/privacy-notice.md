@@ -45,15 +45,14 @@ We do not use advertising trackers. We do not do face matching.
 | Company | What for |
 |---|---|
 | Amazon Web Services | The server, file storage and email, in Mumbai |
-| Cloudflare | Network security, the "are you human" check, and storage of dish photos |
+| Cloudflare | Network security and the "are you human" check |
 | Anthropic | Rewriting method text when you ask. No personal data is sent. |
 | Google, Apple, Mozilla | Delivering push notifications to your browser |
 | [Brevo] | [Email, only if switched on during an outage] |
 
 ## Where it is kept
 
-- Your account, records, marks, attendance, PDFs, selfies, consent letters, backups and logs are kept in India (Mumbai).
-- Dish photos and share images are stored with Cloudflare in the Asia-Pacific region. The country is not guaranteed.
+- Your account, records, marks, attendance, dish photos, PDFs, selfies, consent letters, backups and logs are kept in India (Mumbai).
 
 ## How long we keep it
 

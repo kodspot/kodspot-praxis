@@ -78,7 +78,7 @@ Governed by the laws of India. [Lawyer to add jurisdiction and dispute process.]
 | Sub-processor | Service | Location |
 |---|---|---|
 | Amazon Web Services | Server, disk, file storage, email | India (Mumbai) |
-| Cloudflare | Network security, bot check, storage of dish photos and share images | Global network; dish photos in the Asia-Pacific region, country not guaranteed |
+| Cloudflare | Network security and bot check | Global network. Carries traffic and stores no files. |
 | Anthropic | Rewriting method text on request; no personal data sent | Outside India |
 | Google, Apple, Mozilla | Push notification delivery | Outside India |
 | [Brevo] | [Fallback email, only if switched on] | [EU] |

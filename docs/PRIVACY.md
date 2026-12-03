@@ -107,10 +107,9 @@ The value is not decided. Both are tested. Retention at course end + 1 year sati
 | Data | Where | Country |
 |---|---|---|
 | Database and job queue | Disk on the VM | India (Mumbai) |
-| Backups, PDFs, selfies, parent-letter scans, data exports, log archives | S3 `ap-south-1` | India (Mumbai) |
+| Dish photos, share images, college logos, PDFs, selfies, parent-letter scans, data exports, backups, log archives | S3 `ap-south-1` | India (Mumbai) |
 | Logs, error reports | The VM | India (Mumbai) |
 | Email | Amazon SES Mumbai | India |
-| Dish photos, share images, college logos | Cloudflare R2, Asia-Pacific hint | Asia-Pacific. The country is not guaranteed. |
 | Web traffic | Cloudflare's network | Passes through Cloudflare; TLS ends there |
 | "Improve my method" text | Anthropic | Outside India. Method text only, never personal data. |
 | Push messages | Google, Apple and Mozilla push services | Outside India. Encrypted title and link only. |
@@ -122,7 +121,7 @@ The value is not decided. Both are tested. Retention at course end + 1 year sati
 | Company | Used for |
 |---|---|
 | Amazon Web Services | Server, disk, file storage and email in Mumbai |
-| Cloudflare | Network security, bot check, dev login, storage of dish photos |
+| Cloudflare | Network security, bot check, dev login. Stores no files. |
 | Anthropic | Rewriting method text on request |
 | Google, Apple, Mozilla | Delivering push notifications to browsers |
 | Brevo | Email, only if switched on as a fallback during an SES outage |
@@ -142,8 +141,7 @@ The value is not decided. Both are tested. Retention at course end + 1 year sati
 3. Is a signed paper letter, matched by the college to its admission record, "verifiable consent" under Rule 10?
 4. When a minor with parental consent turns 18, must they consent again personally? Is the 30-day rule acceptable?
 5. For adult students, is the basis consent taken at admission or voluntary provision for a specified purpose?
-6. Is storing dish photos with Cloudflare outside India acceptable, and how should the notice word it?
-7. How long may consent proof and audit entries be kept after erasure?
-8. Who reports to the Board and to CERT-In: the college, KodSpot, or both?
-9. Who is named as the grievance contact for the college and for KodSpot?
-10. Are the five drafts in `docs/legal/` fit to sign and publish?
+6. How long may consent proof and audit entries be kept after erasure?
+7. Who reports to the Board and to CERT-In: the college, KodSpot, or both?
+8. Who is named as the grievance contact for the college and for KodSpot?
+9. Are the five drafts in `docs/legal/` fit to sign and publish?
