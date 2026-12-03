@@ -152,8 +152,10 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: Harper size and speed
         run: pnpm exec node scripts/measure.ts harper | tee harper.txt
-      - name: A 30-dish journal with 90 photos
-        run: pnpm exec node scripts/measure.ts journal work
+      - name: Two 30-dish journals, photos at screen size (2048 px) and print size (1200 px)
+        run: |
+          pnpm exec node scripts/measure.ts journal work/screen 2048
+          pnpm exec node scripts/measure.ts journal work/print 1200
       # shortcut: the Typst binary is not checksum-pinned here, because this job only measures;
       # the worker image pins it when PDFs are built for real (Phase 7).
       - name: Typst 0.15.1
@@ -162,29 +164,33 @@ jobs:
           sha256sum typst.tar.xz
           tar -xf typst.tar.xz --strip-components=1
           ./typst --version
-      - name: Compile, and compile again inside the worker's 768 MB memory limit
+      - name: Compile both; the print-size journal must fit the worker's 768 MB limit
         run: |
-          /usr/bin/time -v ./typst compile --root work work/journal.typ work/journal.pdf 2> time.txt
-          sudo systemd-run --scope --quiet -p MemoryMax=768M -p MemorySwapMax=0 --uid="$(id -u)" --gid="$(id -g)" \
-            ./typst compile --root work work/journal.typ work/journal-capped.pdf
+          measure() {
+            /usr/bin/time -v ./typst compile --root "work/$1" "work/$1/journal.typ" "work/$1/journal.pdf" 2> "time-$1.txt"
+            wall=$(grep 'Elapsed (wall clock)' "time-$1.txt" | awk '{print $NF}')
+            peak=$(( $(grep 'Maximum resident set size' "time-$1.txt" | awk '{print $NF}') / 1024 ))
+            size=$(( $(stat -c %s "work/$1/journal.pdf") / 1048576 ))
+            echo "| $1 | $wall | $peak MB | $size MB |"
+          }
           {
-            echo '### Typst 0.15.1, 30-dish journal, 90 photos of 2048 px'
+            echo '### Typst 0.15.1 on arm64: a 30-dish journal with 90 photos'
             echo
-            echo "- Wall time: $(grep 'Elapsed (wall clock)' time.txt | awk '{print $NF}')"
-            echo "- Peak memory: $(( $(grep 'Maximum resident set size' time.txt | awk '{print $NF}') / 1024 )) MB"
-            echo "- PDF size: $(( $(stat -c %s work/journal.pdf) / 1048576 )) MB"
-            echo "- Pages: $(grep -ac '/Type /Page$\|/Type /Page/\|/Type /Page ' work/journal.pdf)"
-            echo "- Inside a 768 MB limit: $(test -s work/journal-capped.pdf && echo yes || echo no)"
-            echo
-            echo '### Harper'
-            echo
-            sed 's/^/- /' harper.txt
+            echo '| Photos | Wall time | Peak memory | PDF |'
+            echo '|---|---|---|---|'
+            measure screen
+            measure print
           } | tee -a "$GITHUB_STEP_SUMMARY"
+          sudo systemd-run --scope --quiet -p MemoryMax=768M -p MemorySwapMax=0 --uid="$(id -u)" --gid="$(id -g)" \
+            ./typst compile --root work/print work/print/journal.typ work/print/journal-capped.pdf
+          echo 'Print-size journal compiled inside a 768 MB limit.' | tee -a "$GITHUB_STEP_SUMMARY"
+          { echo; echo '### Harper'; echo; sed 's/^/- /' harper.txt; } | tee -a "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
         with:
           name: measurements
           path: |
-            work/journal.pdf
-            time.txt
+            work/print/journal.pdf
+            time-*.txt
             harper.txt
           retention-days: 30

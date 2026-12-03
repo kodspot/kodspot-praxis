@@ -1,6 +1,7 @@
 // Phase 0A measurements (PLAN.md): Harper's size and speed, and the inputs for the Typst journal.
 //   node scripts/measure.ts harper
-//   node scripts/measure.ts journal <out-dir>   (writes journal.typ, journal.json and 90 photos)
+//   node scripts/measure.ts journal <out-dir> [photo-px]   (journal.typ, journal.json and 90 photos;
+//   2048 px is the screen size the photo pipeline makes, 1200 px a print size)
 import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -74,10 +75,10 @@ const DISHES = [
   'Tandoori Roti',
 ];
 
-/** A photo-like JPEG at the size the photo pipeline produces: 2048 px, quality 82. */
-async function photo(path: string, seed: number): Promise<void> {
-  const w = 2048;
-  const h = 1536;
+/** A photo-like JPEG, `size` px on its long side, quality 82. */
+async function photo(path: string, seed: number, size: number): Promise<void> {
+  const w = size;
+  const h = Math.round(size * 0.75);
   const hue = (seed * 47) % 360;
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}"><defs><radialGradient id="g" cx="${30 + (seed % 40)}%" cy="45%" r="70%"><stop offset="0" stop-color="hsl(${hue},70%,62%)"/><stop offset="0.6" stop-color="hsl(${(hue + 30) % 360},55%,40%)"/><stop offset="1" stop-color="hsl(${(hue + 200) % 360},30%,18%)"/></radialGradient></defs><rect width="100%" height="100%" fill="url(#g)"/><circle cx="${w / 2}" cy="${h / 2}" r="${h / 2.6}" fill="#f4efe6"/><circle cx="${w / 2}" cy="${h / 2}" r="${h / 3.6}" fill="hsl(${hue},65%,50%)"/></svg>`;
   // Noise makes the JPEG as hard to compress as a real photo.
@@ -98,7 +99,7 @@ async function photo(path: string, seed: number): Promise<void> {
     .toFile(path);
 }
 
-async function journal(out: string): Promise<void> {
+async function journal(out: string, size: number): Promise<void> {
   mkdirSync(join(out, 'photos'), { recursive: true });
   copyFileSync(
     join(repo, 'packages', 'render-templates', 'journal', 'journal.typ'),
@@ -122,7 +123,7 @@ async function journal(out: string): Promise<void> {
     photos: [0, 1, 2].map((p) => `photos/${i}-${p}.jpg`),
   }));
   for (const [i] of records.entries())
-    for (const p of [0, 1, 2]) await photo(join(out, 'photos', `${i}-${p}.jpg`), i * 3 + p);
+    for (const p of [0, 1, 2]) await photo(join(out, 'photos', `${i}-${p}.jpg`), i * 3 + p, size);
   writeFileSync(
     join(out, 'journal.json'),
     JSON.stringify({
@@ -137,7 +138,7 @@ async function journal(out: string): Promise<void> {
   console.log(`Wrote ${records.length} records and ${records.length * 3} photos to ${out}`);
 }
 
-const [command, out] = process.argv.slice(2);
+const [command, out, size] = process.argv.slice(2);
 if (command === 'harper') await harper();
-else if (command === 'journal' && out) await journal(out);
-else throw new Error('Usage: node scripts/measure.ts harper | journal <out-dir>');
+else if (command === 'journal' && out) await journal(out, Number(size ?? 2048));
+else throw new Error('Usage: node scripts/measure.ts harper | journal <out-dir> [photo-px]');
