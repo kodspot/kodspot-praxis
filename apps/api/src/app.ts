@@ -14,6 +14,7 @@ import { registerAuth } from './modules/auth.ts';
 import { registerBranding } from './modules/branding.ts';
 import { registerCore } from './modules/core.ts';
 import { registerTestApi } from './modules/test-api.ts';
+import { registerWeb } from './modules/web.ts';
 import { loadRequestUser } from './request-user.ts';
 import { createRouter, type Router } from './routes.ts';
 import { createTenantResolver } from './tenants.ts';
@@ -24,6 +25,8 @@ export interface AppOptions {
   authFor: (origin: string, appName: string) => Auth;
   version?: string;
   logger?: FastifyServerOptions['logger'];
+  /** The built web app to serve. Locally the Vite dev server serves it instead. */
+  webDist?: string;
 }
 
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
@@ -152,6 +155,7 @@ export async function buildApp(
   registerBranding(router);
   if (o.env.TEST_API_SECRET && o.env.APP_ENV !== 'prod')
     registerTestApi(router, o.db, o.env.TEST_API_SECRET);
+  if (o.webDist) await registerWeb(app, router, o.webDist);
 
   app.setErrorHandler((error, req, reply) => {
     if (error instanceof ZodError) {

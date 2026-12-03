@@ -77,3 +77,59 @@ jobs:
           pnpm db:migrate
           git diff --exit-code -I '^-- Dumped' packages/db/schema.sql packages/db/src/types.ts
       - run: pnpm test:int
+
+  image:
+    name: Docker image
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Build
+        run: docker build --tag praxis:ci .
+      - name: Starts and answers health checks
+        run: |
+          docker run --detach --name praxis --publish 127.0.0.1:3000:3000 \
+            -e APP_ENV=dev -e APP_BASE_DOMAIN=example.com \
+            -e DATABASE_URL_APP=postgres://ci:ci@127.0.0.1:1/ci \
+            -e AUTH_SECRET=ci-only-secret-that-is-at-least-32-chars \
+            -e TURNSTILE_SITE_KEY=1x00000000000000000000AA -e TURNSTILE_SECRET_KEY=1x0000000000000000000000000000000AA \
+            praxis:ci
+          for i in $(seq 1 30); do curl -fsS http://127.0.0.1:3000/healthz && break; sleep 1; done
+          curl -fsS http://127.0.0.1:3000/healthz
+          test "$(docker inspect --format '{{.Config.User}}' praxis:ci)" = node
+      - name: Show the logs if it did not start
+        if: failure()
+        run: docker logs praxis || true
+      - name: Vulnerabilities in the image (Trivy)
+        run: >
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock ghcr.io/aquasecurity/trivy:0.77.0
+          image --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 praxis:ci
+
+  e2e:
+    name: Browser tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          cache: true
+      - name: PostgreSQL 18 from the PostgreSQL apt repository
+        run: |
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+          sudo apt-get install -y --no-install-recommends postgresql-18
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec playwright install --with-deps chromium
+      - run: pnpm setup:local
+      - run: pnpm stack:up
+      - run: pnpm db:migrate
+      - run: pnpm db:seed
+      - run: pnpm e2e
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: playwright-report
+          path: |
+            playwright-report/
+            test-results/
+          retention-days: 7

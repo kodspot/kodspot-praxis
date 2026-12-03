@@ -29,7 +29,7 @@ export interface TestApp {
 }
 
 export async function startApp(
-  options: { env?: Partial<AppOptions['env']>; auth?: Partial<AuthOptions> } = {},
+  options: { env?: Partial<AppOptions['env']>; auth?: Partial<AuthOptions>; webDist?: string } = {},
 ): Promise<TestApp> {
   const waits: number[] = [];
   const resetMails: { to: string; url: string }[] = [];
@@ -48,7 +48,13 @@ export async function startApp(
     sleep: async (ms) => void waits.push(ms),
     ...options.auth,
   });
-  const { app, router } = await buildApp({ env, db, authFor, logger: false });
+  const { app, router } = await buildApp({
+    env,
+    db,
+    authFor,
+    logger: false,
+    ...(options.webDist ? { webDist: options.webDist } : {}),
+  });
   const scheme = env.APP_ENV === 'local' ? 'http' : 'https';
   return {
     router,

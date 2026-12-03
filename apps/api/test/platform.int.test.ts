@@ -1,5 +1,8 @@
 // The platform rules every route inherits: tenant from host, CSRF, headers, the route registry,
 // the generated authorisation matrix, and the dev-only test API.
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   closeDbs,
@@ -98,6 +101,38 @@ describe('platform', () => {
       ).toThrow('guarded routes need a permission');
     } finally {
       await broken.close();
+    }
+  });
+});
+
+describe('web app', () => {
+  it("serves the built app with the college's name, caches hashed files, and keeps paths inside the build", async () => {
+    const dist = mkdtempSync(join(tmpdir(), 'praxis-web-'));
+    mkdirSync(join(dist, 'assets'));
+    writeFileSync(
+      join(dist, 'index.html'),
+      '<html><head><meta name="theme-color" content="#f6f1e7" /><title>Praxis</title></head></html>',
+    );
+    writeFileSync(join(dist, 'assets', 'app-1234.js'), 'console.log(1)');
+    writeFileSync(join(dist, 'sw.js'), '// worker');
+    const web = await startApp({ webDist: dist });
+    try {
+      const page = await web.inject(a.host, { method: 'GET', url: '/some/screen' });
+      expect(page.headers['content-type']).toContain('text/html');
+      expect(page.body).toContain(`<title>${a.host.split('.')[0]}</title>`);
+      expect(page.headers['cache-control']).toBe('no-cache');
+      const asset = await web.inject(a.host, { method: 'GET', url: '/assets/app-1234.js' });
+      expect(asset.headers['cache-control']).toContain('immutable');
+      expect(
+        (await web.inject(a.host, { method: 'GET', url: '/sw.js' })).headers['cache-control'],
+      ).toBe('no-cache');
+      const escape = await web.inject(a.host, { method: 'GET', url: '/..%2Fpackage.json' });
+      expect(escape.body).not.toContain('"name"');
+      const api = await web.inject(a.host, { method: 'GET', url: '/api/nothing-here' });
+      expect(api.statusCode).toBe(404);
+      expect(api.json().error).toBe('not_found');
+    } finally {
+      await web.close();
     }
   });
 });

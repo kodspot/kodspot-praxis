@@ -16,7 +16,13 @@ const authFor = createAuthFactory({
   // shortcut: mail is not wired yet (Phase 1 adds the email job); no reset mail is sent until then.
   sendResetPassword: () => undefined,
 });
-const { app } = await buildApp({ env, db, authFor, version: process.env.APP_VERSION ?? 'local' });
+const { app } = await buildApp({
+  env,
+  db,
+  authFor,
+  version: process.env.APP_VERSION ?? 'local',
+  ...(process.env.WEB_DIST ? { webDist: process.env.WEB_DIST } : {}),
+});
 
 const port = Number(process.env.PORT ?? 3000);
 await app.listen({ host: env.APP_ENV === 'local' ? '127.0.0.1' : '0.0.0.0', port });

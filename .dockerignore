@@ -1,0 +1,16 @@
+# Never in the image: secrets, local data, dependencies built for another platform, test output.
+.env
+.env.*
+!.env.example
+secrets/
+.local/
+**/node_modules/
+**/dist/
+test-results/
+playwright-report/
+blob-report/
+coverage/
+.git/
+.claude/
+*.pem
+*.key
