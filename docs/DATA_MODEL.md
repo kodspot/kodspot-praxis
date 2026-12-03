@@ -83,7 +83,7 @@ create policy tenant_isolation on work_records to praxis_app
 | `terms` | One semester of one batch | `batch_id`, `semester_no`, `starts_on`, `ends_on` |
 | `subjects` | A syllabus subject | `programme_id`, `semester_no`, `code`, `name` |
 | `syllabus_items` | The dishes a subject covers | `subject_id`, `dish_id`, `position` |
-| `batch_members` | Who belongs to a batch, students and faculty alike | `batch_id`, `user_id`, `member_kind`, `subject_id`, `joined_on`, `left_on` |
+| `batch_members` | Who belongs to a batch, students and faculty alike. A change of batch closes the old row and opens a new one, so the history stays. A student has at most one open row. | `batch_id`, `user_id`, `member_kind`, `subject_id`, `joined_on`, `left_on` |
 
 ### Catalogue
 
@@ -131,7 +131,8 @@ create policy tenant_isolation on work_records to praxis_app
 |---|---|---|
 | `announcements` | What the principal publishes | `author_id`, `title`, `body`, `audience_type`, `audience_id`, `published_at` |
 | `notifications` | Each person's inbox. A read receipt is `read_at` on the row. | `user_id`, `type`, `title`, `body`, `link`, `source_announcement_id`, `pushed_at`, `read_at` |
-| `email_messages` | Delivery state of sent mail. No body is stored. | `user_id`, `template`, `status`, `provider_message_id`, `bounced_at` |
+| `email_messages` | Delivery state of sent mail. No body is stored. | `user_id`, `template`, `status`, `provider_message_id`, `error`, `sent_at`, `bounced_at` |
+| `invites` | A single-use invite link for a new person (J1.2). Only a SHA-256 hash of the token is stored; the link lives 7 days. | `user_id`, `token_hash`, `expires_at`, `used_at`, `created_by` |
 
 ### Showcase, exports, sharing
 
@@ -154,7 +155,7 @@ create policy tenant_isolation on work_records to praxis_app
 | `ai_cache` | Recent AI results by input hash | `input_hash`, `output`, `expires_at` |
 | `import_runs` | Bookkeeping for bulk imports | `kind`, `file_sha256`, `status`, `stats jsonb`, `errors jsonb`, `started_by` |
 
-`audit_log` has no update or delete grant, and a trigger refuses both. The job queue (pg-boss) keeps its own `pgboss` schema. Job payloads carry ids only.
+`audit_log` has no update or delete grant, and a trigger refuses both. The job queue (pg-boss) keeps its own `pgboss` schema, installed by a migration so the app role needs no schema rights; pg-boss reaches it through the tenant-aware pool. Its tables are global, not tenant tables, so the catalog test does not cover them. Job payloads carry ids only, with the tenant id, and the worker runs each job inside `runWithTenant()`.
 
 ## 5. Main relationships
 
@@ -266,7 +267,8 @@ Legal basis codes, all for the lawyer to confirm:
 | `rights_requests.details` | Legal, may hold personal details | Resolution + 1 year | LEGAL |
 | `audit_log` actor, entity ids, old and new values | Academic and usage | At least 1 year. On erasure the ids point at an empty tombstone. | SEC, LEGAL |
 | `notifications` | Usage | 1 year | EDU |
-| `email_messages` | Contact-related | 90 days | SEC |
+| `email_messages` (`error` may quote an address) | Contact-related | 90 days | SEC |
+| `invites.token_hash` | Secret, hashed | Until used, or 7 days | EDU |
 | `share_events` | Usage | 1 year | CONSENT |
 | `pdf_exports` file | Academic document | 30 days, then regenerated on request | EDU |
 | `ai_usage` | Usage | 13 months | EDU |

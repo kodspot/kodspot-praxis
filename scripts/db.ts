@@ -38,6 +38,9 @@ function generateTypes(url: string): void {
     typesFile,
     '--date-parser',
     'string',
+    // Our tables only: not dbmate's bookkeeping, not pg-boss's own schema.
+    '--include-pattern',
+    'public.*',
     '--exclude-pattern',
     'public.schema_migrations',
   ]);

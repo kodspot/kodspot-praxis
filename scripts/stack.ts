@@ -1,6 +1,7 @@
-// Local PostgreSQL 18 without Docker. `pnpm stack:up` starts it, `pnpm stack:down` stops it.
-// On Windows it uses EDB's portable binaries, downloaded once into .local/ (no install, no admin).
-// On Linux (CI) it uses the PGDG packages, or PG_BIN.
+// Local services without Docker: PostgreSQL 18 and Mailpit (catches every email; inbox at
+// http://127.0.0.1:18025). `pnpm stack:up` starts them, `pnpm stack:down` stops them.
+// PostgreSQL: EDB's portable build on Windows, the PGDG packages (or PG_BIN) on Linux.
+// Mailpit: the release binary. Every download is checked against a pinned SHA-256.
 import { createHash } from 'node:crypto';
 import {
   appendFileSync,
@@ -11,7 +12,9 @@ import {
   rmSync,
   writeFileSync,
 } from 'node:fs';
-import { join } from 'node:path';
+import { spawn } from 'node:child_process';
+import { connect } from 'node:net';
+import { basename, join } from 'node:path';
 import { Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { ensureCluster } from '@praxis/db/cluster';
@@ -43,36 +46,110 @@ function writeSettings(): void {
   if (!readFileSync(main, 'utf8').includes(include)) appendFileSync(main, `\n${include}\n`);
 }
 
+const MAILPIT =
+  process.platform === 'win32'
+    ? {
+        url: 'https://github.com/axllent/mailpit/releases/download/v1.34.0/mailpit-windows-amd64.zip',
+        sha256: '8f080d41374bf22686606374a0a483c8563c1bf29ae078179792392ff8c911d7',
+        binary: 'mailpit.exe',
+      }
+    : {
+        url: 'https://github.com/axllent/mailpit/releases/download/v1.34.0/mailpit-linux-amd64.tar.gz',
+        sha256: 'af236b42f171b1c74f0ac5ff444f44d36f2f2ecc0134f5a2f1d4e307e56a0d2c',
+        binary: 'mailpit',
+      };
+const MAIL_SMTP_PORT = 11025;
+const MAIL_WEB_PORT = 18025;
+const mailpitDir = join(localDir, 'mailpit');
+const mailpitPid = join(localDir, 'mailpit.pid');
+// Windows' own tar reads zip files; on Linux tar reads the gzip archive.
+const tar =
+  process.platform === 'win32'
+    ? join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'tar.exe')
+    : 'tar';
+
+/** Downloads to path, keeping the file only if its SHA-256 matches. */
+async function download(url: string, path: string, sha256: string): Promise<void> {
+  const response = await fetch(url);
+  if (!response.ok || !response.body) throw new Error(`Download failed: HTTP ${response.status}`);
+  const hash = createHash('sha256');
+  await pipeline(
+    response.body,
+    new Transform({
+      transform(chunk: Buffer, _encoding, done) {
+        hash.update(chunk);
+        done(null, chunk);
+      },
+    }),
+    createWriteStream(`${path}.part`),
+  );
+  if (hash.digest('hex') !== sha256) {
+    rmSync(`${path}.part`);
+    throw new Error(`${basename(path)} does not match its pinned SHA-256. Not installed.`);
+  }
+  // Rename only after the hash matched, so a half or wrong download is never used.
+  await import('node:fs/promises').then((fs) => fs.rename(`${path}.part`, path));
+}
+
 async function installWindowsBinaries(): Promise<void> {
   const zip = join(localDir, 'postgresql-18.7-1-windows-x64-binaries.zip');
   if (!existsSync(zip)) {
     console.log('Downloading PostgreSQL 18.7 portable binaries (about 390 MB, once)...');
-    const response = await fetch(ZIP_URL);
-    if (!response.ok || !response.body) throw new Error(`Download failed: HTTP ${response.status}`);
-    const hash = createHash('sha256');
-    await pipeline(
-      response.body,
-      new Transform({
-        transform(chunk: Buffer, _encoding, done) {
-          hash.update(chunk);
-          done(null, chunk);
-        },
-      }),
-      createWriteStream(`${zip}.part`),
-    );
-    if (hash.digest('hex') !== ZIP_SHA256) {
-      rmSync(`${zip}.part`);
-      throw new Error('The downloaded file does not match the pinned SHA-256. Not installed.');
-    }
-    // Rename only after the hash matched, so a half or wrong download is never used.
-    await import('node:fs/promises').then((fs) => fs.rename(`${zip}.part`, zip));
+    await download(ZIP_URL, zip, ZIP_SHA256);
   }
   const target = join(localDir, 'pg18');
   mkdirSync(target, { recursive: true });
-  // Windows' own tar reads zip files. Only the server, its libraries and share data are needed.
-  const tar = join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'tar.exe');
+  // Only the server, its libraries and share data are needed.
   run(tar, ['-xf', zip, '-C', target, 'pgsql/bin', 'pgsql/lib', 'pgsql/share']);
   rmSync(zip);
+}
+
+function portOpen(port: number): Promise<boolean> {
+  return new Promise((resolve) => {
+    const socket = connect({ host: '127.0.0.1', port, timeout: 500 });
+    socket.once('connect', () => resolve(socket.end() && true));
+    socket.once('error', () => resolve(false));
+    socket.once('timeout', () => resolve(socket.destroy() && false));
+  });
+}
+
+async function startMailpit(): Promise<void> {
+  const binary = join(mailpitDir, MAILPIT.binary);
+  if (!existsSync(binary)) {
+    const archive = join(localDir, basename(new URL(MAILPIT.url).pathname));
+    await download(MAILPIT.url, archive, MAILPIT.sha256);
+    mkdirSync(mailpitDir, { recursive: true });
+    run(tar, ['-xf', archive, '-C', mailpitDir]);
+    rmSync(archive);
+  }
+  if (await portOpen(MAIL_SMTP_PORT)) return;
+  const child = spawn(
+    binary,
+    [
+      '--smtp',
+      `127.0.0.1:${MAIL_SMTP_PORT}`,
+      '--listen',
+      `127.0.0.1:${MAIL_WEB_PORT}`,
+      '--smtp-auth-accept-any',
+      '--smtp-auth-allow-insecure',
+    ],
+    { detached: true, stdio: 'ignore' },
+  );
+  child.unref();
+  writeFileSync(mailpitPid, String(child.pid));
+  for (let i = 0; i < 50 && !(await portOpen(MAIL_SMTP_PORT)); i++) {
+    await new Promise((done) => setTimeout(done, 200));
+  }
+}
+
+function stopMailpit(): void {
+  if (!existsSync(mailpitPid)) return;
+  try {
+    process.kill(Number(readFileSync(mailpitPid, 'utf8')));
+  } catch {
+    // Already stopped.
+  }
+  rmSync(mailpitPid, { force: true });
 }
 
 async function up(): Promise<void> {
@@ -127,10 +204,16 @@ async function up(): Promise<void> {
     },
     ['praxis', 'praxis_test'],
   );
-  console.log(`PostgreSQL 18 is running on 127.0.0.1:${PORT}. Stop it with \`pnpm stack:down\`.`);
+  await startMailpit();
+  console.log(`PostgreSQL 18 is running on 127.0.0.1:${PORT}.`);
+  console.log(
+    `Mailpit catches email on 127.0.0.1:${MAIL_SMTP_PORT}; read it at http://127.0.0.1:${MAIL_WEB_PORT}.`,
+  );
+  console.log('Stop both with `pnpm stack:down`.');
 }
 
 function down(): void {
+  stopMailpit();
   if (!existsSync(dataDir)) return console.log('No local database.');
   const running =
     run(pgProgram('pg_ctl'), ['-D', dataDir, 'status'], { allowFail: true, quiet: true }) === 0;

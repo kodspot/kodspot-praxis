@@ -11,7 +11,8 @@
   },
   "dependencies": {
     "kysely": "catalog:",
-    "pg": "catalog:"
+    "pg": "catalog:",
+    "pg-boss": "12.40.0"
   },
   "devDependencies": {
     "@types/node": "catalog:",
