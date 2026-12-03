@@ -2,6 +2,8 @@
 // Migrations go up, all the way down and up again, so every down step runs on every test run.
 import { readdirSync } from 'node:fs';
 import { join } from 'node:path';
+import { createDb, syncPermissions } from '@praxis/db';
+import { PERMISSIONS } from '@praxis/shared';
 import { Client } from 'pg';
 import { dbmate } from './db.ts';
 import { addPgToPath, loadLocalEnv, need, repo } from './local.ts';
@@ -26,4 +28,10 @@ export default async function setup(): Promise<void> {
   dbmate(url.toString(), '--no-dump-schema', 'up');
   for (const _ of migrations) dbmate(url.toString(), '--no-dump-schema', 'rollback');
   dbmate(url.toString(), '--no-dump-schema', 'up');
+  const owner = createDb(url.toString(), { max: 1 });
+  try {
+    await syncPermissions(owner, PERMISSIONS);
+  } finally {
+    await owner.destroy();
+  }
 }

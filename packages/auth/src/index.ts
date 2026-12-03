@@ -1,1 +1,17 @@
+export { createAuthFactory, type Auth, type AuthOptions } from './auth.ts';
 export { hashPassword, PASSWORD_MAX, PASSWORD_MIN, verifyPassword } from './password.ts';
+export { createPerson, type NewPerson } from './people.ts';
+export {
+  sessionExpired,
+  sessionLimits,
+  shouldTouch,
+  STAFF_ROLES,
+  type SessionLimits,
+} from './session-policy.ts';
+export {
+  handleAuthRequest,
+  lookupSession,
+  toHeaders,
+  type PlainRequest,
+  type SessionLookup,
+} from './http.ts';

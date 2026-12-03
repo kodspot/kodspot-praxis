@@ -4,6 +4,8 @@
 //   rollback    undo the last migration, then dump and regenerate
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
+import { createDb, syncPermissions } from '@praxis/db';
+import { PERMISSIONS } from '@praxis/shared';
 import { resolveBinary } from 'dbmate';
 import { addPgToPath, loadLocalEnv, need, repo, run } from './local.ts';
 
@@ -51,6 +53,8 @@ if (import.meta.main) {
   if (command === 'new' && name) dbmate(url, 'new', name);
   else if (command === 'migrate') {
     dbmate(url, 'up');
+    const ownerDb = createDb(url, { max: 1 });
+    await syncPermissions(ownerDb, PERMISSIONS).finally(() => ownerDb.destroy());
     generateTypes(url);
   } else if (command === 'rollback') {
     dbmate(url, 'rollback');

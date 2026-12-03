@@ -1,0 +1,151 @@
+// Builds the real app on the test database and talks to it through Fastify's inject (no network).
+import { createHmac, randomBytes, randomUUID } from 'node:crypto';
+import { createAuthFactory, createPerson, type AuthOptions } from '@praxis/auth';
+import { createDb, runWithTenant, type Db } from '@praxis/db';
+import type { RoleKey } from '@praxis/shared';
+import type { InjectOptions, LightMyRequestResponse } from 'fastify';
+import { buildApp, type AppOptions } from '../src/app.ts';
+import { assignRole, createCollege } from '../src/colleges.ts';
+
+function testUrl(name: string): string {
+  const value = process.env[name];
+  if (!value) throw new Error(`${name} is not set. Run the tests through \`pnpm test:int\`.`);
+  return value;
+}
+
+export const db: Db = createDb(testUrl('TEST_DATABASE_URL_APP'), { max: 6 });
+export const platformDb: Db = createDb(testUrl('TEST_DATABASE_URL_PLATFORM'), { max: 2 });
+export const TEST_API_SECRET = randomBytes(24).toString('hex');
+
+export interface TestApp {
+  inject: (
+    host: string,
+    options: InjectOptions & { cookie?: string },
+  ) => Promise<LightMyRequestResponse>;
+  router: Awaited<ReturnType<typeof buildApp>>['router'];
+  close: () => Promise<void>;
+  waits: number[];
+  resetMails: { to: string; url: string }[];
+}
+
+export async function startApp(
+  options: { env?: Partial<AppOptions['env']>; auth?: Partial<AuthOptions> } = {},
+): Promise<TestApp> {
+  const waits: number[] = [];
+  const resetMails: { to: string; url: string }[] = [];
+  const env = {
+    APP_ENV: 'local' as const,
+    LOG_LEVEL: 'warn' as const,
+    TEST_API_SECRET,
+    ...options.env,
+  };
+  const authFor = createAuthFactory({
+    db,
+    secret: randomBytes(32).toString('hex'),
+    breachCheck: false,
+    clientIpHeader: 'x-praxis-client-ip',
+    sendResetPassword: (mail) => void resetMails.push(mail),
+    sleep: async (ms) => void waits.push(ms),
+    ...options.auth,
+  });
+  const { app, router } = await buildApp({ env, db, authFor, logger: false });
+  const scheme = env.APP_ENV === 'local' ? 'http' : 'https';
+  return {
+    router,
+    waits,
+    resetMails,
+    close: () => app.close(),
+    inject: async (host, { cookie, headers, ...rest }) => {
+      await app.ready();
+      return app.inject({
+        ...rest,
+        headers: {
+          host,
+          origin: `${scheme}://${host}`,
+          ...(cookie ? { cookie } : {}),
+          ...headers,
+        },
+      });
+    },
+  };
+}
+
+export async function closeDbs(): Promise<void> {
+  await Promise.all([db.destroy(), platformDb.destroy()]);
+}
+
+export interface College {
+  id: string;
+  host: string;
+}
+
+export async function newCollege(): Promise<College> {
+  const slug = `c-${randomUUID().slice(0, 8)}`;
+  const host = `${slug}.test.localhost`;
+  const id = await createCollege(platformDb, {
+    name: `Synthetic ${slug}`,
+    shortName: slug,
+    slug,
+    hosts: [host],
+  });
+  return { id, host };
+}
+
+export interface Person {
+  id: string;
+  email: string;
+  password: string;
+}
+
+export function newPerson(
+  college: College,
+  role: RoleKey,
+  overrides: { email?: string; mustChangePassword?: boolean } = {},
+): Promise<Person> {
+  const email = overrides.email ?? `${randomUUID()}@example.com`;
+  const password = `pw-${randomBytes(12).toString('hex')}`;
+  return runWithTenant(college.id, async () => {
+    const { id } = await createPerson(db, {
+      email,
+      name: 'Synthetic Person',
+      password,
+      mustChangePassword: overrides.mustChangePassword ?? false,
+    });
+    await assignRole(db, id, role);
+    return { id, email, password };
+  });
+}
+
+/** The cookie header for the session cookies a response set. */
+export function cookieFrom(response: LightMyRequestResponse): string {
+  return response.cookies.map((c) => `${c.name}=${c.value}`).join('; ');
+}
+
+export async function signIn(
+  app: TestApp,
+  college: College,
+  person: Pick<Person, 'email' | 'password'>,
+) {
+  const response = await app.inject(college.host, {
+    method: 'POST',
+    url: '/api/auth/sign-in/email',
+    payload: { email: person.email, password: person.password },
+  });
+  return { response, cookie: cookieFrom(response) };
+}
+
+/** RFC 6238 TOTP, as an authenticator app computes it. */
+export function totp(base32Secret: string, now = Date.now()): string {
+  const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+  let bits = '';
+  for (const char of base32Secret.replace(/=+$/, '').toUpperCase()) {
+    bits += alphabet.indexOf(char).toString(2).padStart(5, '0');
+  }
+  const key = Buffer.from(bits.match(/.{8}/g)?.map((b) => Number.parseInt(b, 2)) ?? []);
+  const counter = Buffer.alloc(8);
+  counter.writeBigUInt64BE(BigInt(Math.floor(now / 30_000)));
+  const mac = createHmac('sha1', key).update(counter).digest();
+  const offset = (mac.at(-1) ?? 0) & 0x0f;
+  const code = (mac.readUInt32BE(offset) & 0x7fffffff) % 1_000_000;
+  return code.toString().padStart(6, '0');
+}

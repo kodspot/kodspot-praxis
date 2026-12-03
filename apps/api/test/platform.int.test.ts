@@ -1,0 +1,149 @@
+// The platform rules every route inherits: tenant from host, CSRF, headers, the route registry,
+// the generated authorisation matrix, and the dev-only test API.
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import {
+  closeDbs,
+  newCollege,
+  newPerson,
+  signIn,
+  startApp,
+  TEST_API_SECRET,
+  type College,
+  type TestApp,
+} from './helpers.ts';
+
+let app: TestApp;
+let a: College;
+let b: College;
+
+beforeAll(async () => {
+  app = await startApp();
+  [a, b] = await Promise.all([newCollege(), newCollege()]);
+});
+afterAll(async () => {
+  await app.close();
+  await closeDbs();
+});
+
+describe('platform', () => {
+  it('answers health checks on any host', async () => {
+    expect((await app.inject('localhost', { method: 'GET', url: '/healthz' })).json()).toEqual({
+      ok: true,
+    });
+    expect((await app.inject('localhost', { method: 'GET', url: '/readyz' })).json()).toEqual({
+      ok: true,
+    });
+  });
+
+  it('refuses hosts that belong to no college', async () => {
+    const response = await app.inject('nowhere.test.localhost', {
+      method: 'GET',
+      url: '/api/bootstrap',
+    });
+    expect(response.statusCode).toBe(404);
+    expect(response.json().error).toBe('unknown_host');
+  });
+
+  it("serves each host its own college's branding, signed out", async () => {
+    const body = (await app.inject(a.host, { method: 'GET', url: '/api/bootstrap' })).json();
+    expect(body.user).toBeNull();
+    expect(body.tenant.shortName).toBe(a.host.split('.')[0]);
+  });
+
+  it('refuses state-changing requests from another origin or with no origin', async () => {
+    const payload = { email: 'x@example.com', password: 'whatever-long' };
+    const foreign = await app.inject(a.host, {
+      method: 'POST',
+      url: '/api/auth/sign-in/email',
+      payload,
+      headers: { origin: 'https://evil.example' },
+    });
+    expect(foreign.statusCode).toBe(403);
+    const none = await app.inject(a.host, {
+      method: 'POST',
+      url: '/api/auth/sign-in/email',
+      payload,
+      headers: { origin: '' },
+    });
+    expect(none.statusCode).toBe(403);
+  });
+
+  it('sends the security headers', async () => {
+    const secure = await startApp({ env: { APP_ENV: 'dev', TEST_API_SECRET: undefined } });
+    try {
+      const headers = (await secure.inject(a.host, { method: 'GET', url: '/api/bootstrap' }))
+        .headers;
+      const csp = String(headers['content-security-policy']);
+      expect(csp).toContain("default-src 'self'");
+      expect(csp).toContain("frame-ancestors 'none'");
+      expect(csp).toContain("object-src 'none'");
+      expect(csp).toContain('https://challenges.cloudflare.com');
+      expect(headers['strict-transport-security']).toContain('max-age=31536000');
+      expect(headers['x-content-type-options']).toBe('nosniff');
+      expect(headers['referrer-policy']).toBe('strict-origin-when-cross-origin');
+      expect(headers['cross-origin-opener-policy']).toBe('same-origin');
+      expect(String(headers['permissions-policy'])).toContain('camera=(self)');
+    } finally {
+      await secure.close();
+    }
+  });
+
+  it('refuses to start a route that declares no access', async () => {
+    const broken = await startApp();
+    try {
+      // The types already refuse this; prove the run-time check too, as plain JavaScript would call it.
+      const withoutPermission = { method: 'GET', url: '/x', handler: async () => ({}) };
+      expect(() =>
+        Reflect.apply(broken.router.guarded, broken.router, [withoutPermission]),
+      ).toThrow('guarded routes need a permission');
+    } finally {
+      await broken.close();
+    }
+  });
+});
+
+describe('authorisation matrix', () => {
+  it("refuses every guarded route when signed out and with another college's session", async () => {
+    const outsider = await newPerson(b, 'principal');
+    const { cookie: otherCollege } = await signIn(app, b, outsider);
+    const guarded = app.router.registered.filter((r) => 'permission' in r.access);
+    expect(guarded.length).toBeGreaterThan(0);
+    for (const route of guarded) {
+      for (const method of [route.method].flat()) {
+        for (const cookie of ['', otherCollege]) {
+          const response = await app.inject(a.host, { method, url: route.url, cookie });
+          expect(response.statusCode, `${method} ${route.url}`).toBe(401);
+        }
+      }
+    }
+  });
+});
+
+const make = (target: TestApp, secret?: string) =>
+  target.inject(a.host, {
+    method: 'POST',
+    url: '/api/test/people',
+    payload: { role: 'student' },
+    headers: secret ? { 'x-test-api-secret': secret } : {},
+  });
+
+describe('test API', () => {
+  it('creates a synthetic person only with the secret', async () => {
+    expect((await make(app)).statusCode).toBe(404);
+    expect((await make(app, 'wrong-secret')).statusCode).toBe(404);
+    const made = await make(app, TEST_API_SECRET);
+    expect(made.statusCode).toBe(200);
+    const person = made.json<{ email: string; password: string }>();
+    expect(person.email).toMatch(/@example\.com$/);
+    expect((await signIn(app, a, person)).response.statusCode).toBe(200);
+  });
+
+  it('does not exist in prod', async () => {
+    const prod = await startApp({ env: { APP_ENV: 'prod' } });
+    try {
+      expect((await make(prod, TEST_API_SECRET)).statusCode).toBe(404);
+    } finally {
+      await prod.close();
+    }
+  });
+});

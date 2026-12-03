@@ -110,10 +110,12 @@ Default permissions by role:
 
 **Rate limits (starting values, tuned in hardening)**
 
+A whole class shares the college's one public IP, so per-IP limits stay high and the per-account limits do the protecting. (Changed 4 Dec 2026: the first draft had 20 sign-ins per 15 minutes per IP, which would lock out a class signing in together.)
+
 | What | Limit |
 |---|---|
-| Sign-in | 5 per 15 minutes per account, 20 per 15 minutes per IP, delays from the 3rd failure, 15-minute lock after 10 |
-| Password reset | 3 per hour per account |
+| Sign-in | Per email, whether or not the account exists: delays of 1, 2, 4 and 8 s from the 3rd failure; paused until the window ends after 5 failures in 15 minutes; 15-minute lock after 10 failures without a success. Per IP: 200 per 15 minutes. |
+| Password reset | 3 per hour per account (Phase 1, with email); 60 per hour per IP |
 | Attendance scan | 10 per minute per student |
 | "Improve my method" | 5 per day per student, 30 per minute per tenant |
 | Photo upload | 60 per hour per student |

@@ -56,3 +56,22 @@ export function createDb(connectionString: string, options: { max?: number } = {
     }),
   });
 }
+
+/** Upserts the permission keys the code knows. Runs as the owner after migrations. */
+export async function syncPermissions(
+  db: Db,
+  permissions: Record<string, { module: string; description: string }>,
+): Promise<void> {
+  const rows = Object.entries(permissions).map(([key, p]) => ({ key, ...p }));
+  if (rows.length === 0) return;
+  await db
+    .insertInto('permissions')
+    .values(rows)
+    .onConflict((oc) =>
+      oc.column('key').doUpdateSet((eb) => ({
+        module: eb.ref('excluded.module'),
+        description: eb.ref('excluded.description'),
+      })),
+    )
+    .execute();
+}
