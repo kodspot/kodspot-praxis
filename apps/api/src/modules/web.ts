@@ -47,8 +47,8 @@ export async function registerWeb(
           immutable ? 'public, max-age=31536000, immutable' : 'no-cache',
         );
         // The path is checked above to stay inside the build folder, and the plugin confines it again.
-        // nosemgrep: javascript.express.security.audit.express-res-sendfile.express-res-sendfile
         // Forward slashes: on Windows relative() gives backslashes, which the plugin refuses.
+        // nosemgrep: javascript.express.security.audit.express-res-sendfile.express-res-sendfile
         return reply.sendFile(relative(dist, file).split(sep).join('/'));
       }
       if (!req.tenant) throw new Error('page without a college');

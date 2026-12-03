@@ -2,7 +2,7 @@
 
 How KodSpot Praxis is tested with no human tester. One person owns this product, so every layer is automated and "done" needs evidence. Last updated 3 Dec 2026.
 
-The commands below exist from Phase 0. Until then this file is the plan.
+All the commands below exist (Phase 0A). Browser tests run on phone and laptop projects in Chromium, plus an offline project against the production build; WebKit joins in CI in Phase 0B.
 
 ## 1. Layers
 

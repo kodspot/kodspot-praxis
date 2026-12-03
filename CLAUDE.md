@@ -2,7 +2,7 @@
 
 White-label PWA that replaces the paper Food Production Journal Sheet for a hotel-management college. Multi-tenant from the first migration: tenant = one college. Owner: Kishan (KodSpot). AI writes, reviews and tests the code. Kishan reviews and approves.
 
-**Status:** Phase 0A (foundation on the PC) is in progress. Commands marked "later" do not exist yet.
+**Status:** Phase 0A (foundation on the PC) is done: `docs/qa/phase-0a.md`. Phase 0B (cloud) waits for Kishan. Phase 1 is next.
 
 ## Hard rules
 
@@ -33,14 +33,15 @@ White-label PWA that replaces the paper Food Production Journal Sheet for a hote
 - Never send personal data to the AI provider.
 - List contradictions and better options for Kishan. Never change direction silently.
 
-## Commands (from Phase 0)
+## Commands
 
 | Task | Command |
 |---|---|
 | Install | `pnpm install` |
 | Create the local secrets file | `pnpm setup:local` |
 | Local PostgreSQL 18, no Docker needed | `pnpm stack:up`, `pnpm stack:down` |
-| Run everything locally | `pnpm dev` |
+| Run everything locally (API and web; open http://demo.localhost:5173) | `pnpm dev` |
+| Build the web app | `pnpm build` |
 | Type-check | `pnpm typecheck` |
 | Lint, format | `pnpm lint`, `pnpm format` |
 | Unit tests | `pnpm test` |
@@ -50,9 +51,9 @@ White-label PWA that replaces the paper Food Production Journal Sheet for a hote
 | Every layer | `pnpm test:all` (or `/test-all`) |
 | Find-and-fix loop | `/fix-loop` |
 | New migration | `pnpm db:new <name>` |
-| Migrate (also dumps schema.sql and regenerates types) | `pnpm db:migrate` |
+| Migrate (also dumps schema.sql, syncs permissions, regenerates types) | `pnpm db:migrate` |
 | Roll back the last migration locally | `pnpm db:rollback` |
-| Seed synthetic data | `pnpm db:seed` |
+| Seed two synthetic colleges, locally only (sign-ins in .local/seed-accounts.txt) | `pnpm db:seed` |
 | Super-admin CLI | `pnpm admin <command>` |
 
 ## Repo map
