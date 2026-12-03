@@ -2,7 +2,7 @@ packages:
   - apps/*
   - packages/*
 
-# Exact versions shared by more than one package. Read from the npm registry on 3 Dec 2026.
+# Exact versions shared by more than one package: the newest release at least 7 days old on 3 Dec 2026.
 catalog:
   '@types/node': 26.6.11
   typescript: 7.0.2
@@ -11,6 +11,15 @@ catalog:
 
 # `pnpm add` writes exact versions.
 saveExact: true
+
+# Supply-chain guards.
+# A release must be 7 days old before it can be installed. For an urgent security fix,
+# list the package under minimumReleaseAgeExclude with the reason.
+minimumReleaseAge: 10080
+# Dependencies of dependencies may come only from the registry, never from git or a URL.
+blockExoticSubdeps: true
+# Refuse an update that drops the publisher checks an earlier version had.
+trustPolicy: no-downgrade
 
 # Install scripts run only for the packages listed here.
 allowBuilds:

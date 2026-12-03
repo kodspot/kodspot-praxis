@@ -43,11 +43,14 @@ jobs:
           docker run --rm -v "$PWD:/repo"
           -e GIT_CONFIG_COUNT=1 -e GIT_CONFIG_KEY_0=safe.directory -e GIT_CONFIG_VALUE_0=/repo
           ghcr.io/gitleaks/gitleaks:v8.30.1 git /repo --redact --no-banner
+      # Each scan runs even when an earlier one fails, so one run shows every finding.
       - name: Risky code patterns (Semgrep)
+        if: ${{ !cancelled() }}
         run: >
           docker run --rm -v "$PWD:/src" semgrep/semgrep:1.188.0
           semgrep scan --config p/default --error --metrics off /src
       - name: Vulnerable dependencies and risky config (Trivy)
+        if: ${{ !cancelled() }}
         run: >
           docker run --rm -v "$PWD:/repo" ghcr.io/aquasecurity/trivy:0.77.0
           fs --scanners vuln,misconfig --severity HIGH,CRITICAL --exit-code 1 /repo

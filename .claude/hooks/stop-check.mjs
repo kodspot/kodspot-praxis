@@ -20,6 +20,8 @@ const scripts = JSON.parse(readFileSync(pkgPath, 'utf8')).scripts ?? {};
 const failures = [];
 for (const name of ['typecheck', 'lint']) {
   if (!scripts[name]) continue;
+  // The names are the two constants above. On Windows pnpm is a .cmd shim, which needs a shell.
+  // nosemgrep: javascript.lang.security.audit.spawn-shell-true.spawn-shell-true
   const run = spawnSync(`pnpm -s ${name}`, { cwd: root, encoding: 'utf8', shell: true });
   if (run.status !== 0) {
     failures.push(`pnpm ${name} failed:\n${`${run.stdout ?? ''}${run.stderr ?? ''}`.slice(-4000)}`);

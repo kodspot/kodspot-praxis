@@ -2,11 +2,11 @@
   "name": "kodspot-praxis",
   "private": true,
   "type": "module",
-  "packageManager": "pnpm@12.25.1",
+  "packageManager": "pnpm@12.23.0",
   "devEngines": {
     "runtime": {
       "name": "node",
-      "version": "26.14.0",
+      "version": "26.13.1",
       "onFail": "download"
     }
   },
@@ -23,9 +23,9 @@
   },
   "devDependencies": {
     "@types/node": "catalog:",
-    "lefthook": "2.2.4",
-    "oxlint": "1.96.0",
-    "oxlint-tsgolint": "7.0.2009",
+    "lefthook": "2.2.3",
+    "oxlint": "1.95.0",
+    "oxlint-tsgolint": "7.0.2008",
     "prettier": "3.10.1",
     "typescript": "catalog:",
     "vitest": "catalog:"
