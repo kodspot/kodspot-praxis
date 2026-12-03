@@ -2,7 +2,15 @@
 // On Windows it uses EDB's portable binaries, downloaded once into .local/ (no install, no admin).
 // On Linux (CI) it uses the PGDG packages, or PG_BIN.
 import { createHash } from 'node:crypto';
-import { createWriteStream, existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  appendFileSync,
+  createWriteStream,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { join } from 'node:path';
 import { Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
@@ -15,6 +23,25 @@ const ZIP_URL =
 const ZIP_SHA256 = 'ead0bbc27fb678fa24dcf86b738981323042abd073c744103bf7f3aed23f9a33';
 const dataDir = join(localDir, 'pgdata');
 const logFile = join(localDir, 'postgres.log');
+
+// Written on every start, so a changed setting always applies. TCP only: socket files would go to
+// a system folder that CI's user cannot write.
+const SETTINGS = [
+  `port = ${PORT}`,
+  "listen_addresses = '127.0.0.1'",
+  "unix_socket_directories = ''",
+  "shared_buffers = '64MB'",
+  'max_connections = 60',
+  "timezone = 'UTC'",
+  "log_timezone = 'UTC'",
+];
+
+function writeSettings(): void {
+  writeFileSync(join(dataDir, 'praxis.conf'), `${SETTINGS.join('\n')}\n`);
+  const main = join(dataDir, 'postgresql.conf');
+  const include = "include_if_exists = 'praxis.conf'";
+  if (!readFileSync(main, 'utf8').includes(include)) appendFileSync(main, `\n${include}\n`);
+}
 
 async function installWindowsBinaries(): Promise<void> {
   const zip = join(localDir, 'postgresql-18.7-1-windows-x64-binaries.zip');
@@ -79,13 +106,17 @@ async function up(): Promise<void> {
   const running =
     run(pgProgram('pg_ctl'), ['-D', dataDir, 'status'], { allowFail: true, quiet: true }) === 0;
   if (!running) {
-    const settings = `-p ${PORT} -c listen_addresses=127.0.0.1 -c shared_buffers=64MB -c max_connections=60 -c timezone=UTC`;
+    writeSettings();
     const started = run(
       pgProgram('pg_ctl'),
-      ['-D', dataDir, '-l', logFile, '-o', settings, '-w', '-t', '60', 'start'],
+      ['-D', dataDir, '-l', logFile, '-w', '-t', '60', 'start'],
       { allowFail: true, quiet: true },
     );
-    if (started !== 0) throw new Error(`PostgreSQL did not start. See ${logFile}`);
+    if (started !== 0) {
+      // The server log holds no secrets; its end says why the start failed.
+      const tail = existsSync(logFile) ? readFileSync(logFile, 'utf8').split('\n').slice(-15) : [];
+      throw new Error(`PostgreSQL did not start. Last lines of ${logFile}:\n${tail.join('\n')}`);
+    }
   }
   await ensureCluster(
     `postgres://postgres:${encodeURIComponent(superuserPassword)}@127.0.0.1:${PORT}/postgres`,
