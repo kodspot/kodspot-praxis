@@ -1,0 +1,106 @@
+// Phase 0A browser checks: sign-in, forced steps, passkeys, isolation by host, accessibility.
+import { expect, test } from '@playwright/test';
+import { otherCollegeURL } from '../playwright.config.ts';
+import { addVirtualAuthenticator, expectAccessible, makePerson, signIn } from './support.ts';
+
+test('a student signs in, sees their home, and signs out', async ({ page, request, baseURL }) => {
+  const student = await makePerson(request, String(baseURL), 'student');
+  await signIn(page, student);
+  await expect(page.getByRole('heading', { name: /Good to see you/ })).toBeVisible();
+  await page.getByRole('button', { name: 'Sign out' }).click();
+  await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible();
+});
+
+test('a wrong password says so without saying whether the account exists', async ({
+  page,
+  request,
+  baseURL,
+}) => {
+  const student = await makePerson(request, String(baseURL), 'student');
+  await signIn(page, { email: student.email, password: 'not-the-password' });
+  await expect(page.getByRole('alert')).toHaveText('That email and password do not match.');
+});
+
+test('the first sign-in asks for a new password before anything else', async ({
+  page,
+  request,
+  baseURL,
+}) => {
+  const student = await makePerson(request, String(baseURL), 'student', {
+    mustChangePassword: true,
+  });
+  await signIn(page, student);
+  await expect(page.getByRole('heading', { name: 'Choose your password' })).toBeVisible();
+  await page.getByLabel('Current password').fill(student.password);
+  await page.getByLabel('New password', { exact: true }).fill('a calm kitchen at dawn 2026');
+  await page.getByLabel('New password again').fill('a calm kitchen at dawn 2026');
+  await page.getByRole('button', { name: 'Save password' }).click();
+  await expect(page.getByRole('heading', { name: /Good to see you/ })).toBeVisible();
+});
+
+test('a professor must add a passkey first, then signs in with it', async ({
+  page,
+  request,
+  baseURL,
+  browserName,
+}) => {
+  test.skip(browserName !== 'chromium', 'The virtual authenticator is a Chromium DevTools feature');
+  await addVirtualAuthenticator(page);
+  const professor = await makePerson(request, String(baseURL), 'professor');
+  await signIn(page, professor);
+  await expect(page.getByRole('heading', { name: 'Secure your account' })).toBeVisible();
+  await page.getByRole('button', { name: 'Add a passkey' }).click();
+  // Registering the first passkey needed fingerprint or face, so this session counts as checked.
+  await expect(page.getByRole('heading', { name: /Good to see you/ })).toBeVisible();
+
+  await page.getByRole('button', { name: 'Sign out' }).click();
+  await page.getByRole('button', { name: 'Sign in with a passkey' }).click();
+  await expect(page.getByRole('heading', { name: /Good to see you/ })).toBeVisible();
+});
+
+test("one college's session cookie does nothing at another college's host", async ({
+  page,
+  context,
+  request,
+  baseURL,
+}) => {
+  const student = await makePerson(request, String(baseURL), 'student');
+  await signIn(page, student);
+  await expect(page.getByRole('heading', { name: /Good to see you/ })).toBeVisible();
+  // Browsers never send it there; prove the server refuses it even if it arrives.
+  const other = new URL(otherCollegeURL);
+  const cookies = await context.cookies();
+  await context.addCookies(cookies.map((c) => ({ ...c, domain: other.hostname })));
+  await page.goto(otherCollegeURL);
+  await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible();
+});
+
+test('the sign-in page is accessible', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible();
+  await expectAccessible(page);
+});
+
+for (const direction of ['Mise', 'Pass', 'Glasshouse']) {
+  test(`the ${direction} direction is accessible on every sample screen`, async ({ page }) => {
+    await page.goto('/dev/ui');
+    await page
+      .getByRole('radiogroup', { name: 'Direction' })
+      .getByRole('radio', { name: direction })
+      .click();
+    for (const screen of [
+      'Student home',
+      'Record editor',
+      'Attendance',
+      'Professor review',
+      'States',
+      'Components',
+    ]) {
+      await page
+        .getByRole('navigation', { name: 'Screens' })
+        .getByRole('button', { name: screen })
+        .click();
+      await expectAccessible(page);
+    }
+  });
+}

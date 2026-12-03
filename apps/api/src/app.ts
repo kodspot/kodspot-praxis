@@ -11,6 +11,7 @@ import Fastify, {
 } from 'fastify';
 import { ZodError } from 'zod';
 import { registerAuth } from './modules/auth.ts';
+import { registerBranding } from './modules/branding.ts';
 import { registerCore } from './modules/core.ts';
 import { registerTestApi } from './modules/test-api.ts';
 import { loadRequestUser } from './request-user.ts';
@@ -148,6 +149,7 @@ export async function buildApp(
   const router = createRouter(app, getUser);
   registerCore(router, o.db, o.version ?? 'local');
   registerAuth(router, { authFor, originOf, clientIp });
+  registerBranding(router);
   if (o.env.TEST_API_SECRET && o.env.APP_ENV !== 'prod')
     registerTestApi(router, o.db, o.env.TEST_API_SECRET);
 

@@ -8,28 +8,20 @@ const local = {
   AUTH_SECRET: 'a'.repeat(32),
   TURNSTILE_SITE_KEY: '1x00000000000000000000AA',
   TURNSTILE_SECRET_KEY: '1x0000000000000000000000000000000AA',
-  STORAGE_REGION: 'ap-south-1',
-  STORAGE_BUCKET: 'praxis-local-files',
-  STORAGE_ACCESS_KEY_ID: 'local-key',
-  STORAGE_SECRET_ACCESS_KEY: 'local-secret',
-  SMTP_HOST: '127.0.0.1',
-  SMTP_PORT: '1025',
-  SMTP_USER: '',
-  MAIL_FROM: 'no-reply@example.com',
+  LOG_LEVEL: '',
 };
 
 describe('parseEnv', () => {
   it('accepts a complete local configuration and applies defaults', () => {
     const env = parseEnv(local);
-    expect(env.LOG_LEVEL).toBe('info');
-    expect(env.SMTP_PORT).toBe(1025);
-    expect(env.SMTP_USER).toBeUndefined();
+    expect(env.LOG_LEVEL).toBe('info'); // empty means not set, so the default applies
+    expect(env.TEST_API_SECRET).toBeUndefined();
   });
 
   it('names every missing or bad variable in one error', () => {
     const { DATABASE_URL_APP: _db, ...rest } = local;
-    expect(() => parseEnv({ ...rest, MAIL_FROM: 'not-an-email' })).toThrow(
-      /DATABASE_URL_APP[\s\S]*MAIL_FROM/,
+    expect(() => parseEnv({ ...rest, APP_ENV: 'staging' })).toThrow(
+      /APP_ENV[\s\S]*DATABASE_URL_APP/,
     );
   });
 

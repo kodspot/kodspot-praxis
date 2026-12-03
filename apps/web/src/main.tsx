@@ -1,0 +1,34 @@
+import '@fontsource-variable/bricolage-grotesque/wght.css';
+import '@fontsource-variable/fraunces/wght.css';
+import '@fontsource-variable/instrument-sans/wght.css';
+import '@fontsource-variable/manrope/wght.css';
+import '@praxis/ui/styles.css';
+import { MotionProvider } from '@praxis/ui';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { RouterProvider } from '@tanstack/react-router';
+import { StrictMode } from 'react';
+import { createRoot } from 'react-dom/client';
+import { router } from './router.tsx';
+
+// Set by Vite at build time (vite.config.ts), so each release gets a new service-worker cache.
+declare const PRAXIS_BUILD_ID: string;
+
+const queryClient = new QueryClient({
+  defaultOptions: { queries: { refetchOnWindowFocus: false } },
+});
+
+const root = document.getElementById('root');
+if (!root) throw new Error('No #root element');
+createRoot(root).render(
+  <StrictMode>
+    <QueryClientProvider client={queryClient}>
+      <MotionProvider>
+        <RouterProvider router={router} />
+      </MotionProvider>
+    </QueryClientProvider>
+  </StrictMode>,
+);
+
+if (import.meta.env.PROD && 'serviceWorker' in navigator) {
+  void navigator.serviceWorker.register(`/sw.js?v=${PRAXIS_BUILD_ID}`);
+}

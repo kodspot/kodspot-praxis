@@ -1,0 +1,38 @@
+// End-to-end tests (TEST_PLAN.md). Run through the CLI: `pnpm e2e` (local stack) or
+// `pnpm e2e:dev` (live dev, E2E_BASE_URL set). Each college is its own host.
+import { existsSync } from 'node:fs';
+import { defineConfig, devices } from '@playwright/test';
+
+// The test API secret and other local values. Loaded, never printed.
+if (!process.env.E2E_BASE_URL && existsSync('.env.local')) process.loadEnvFile('.env.local');
+
+const baseURL = process.env.E2E_BASE_URL ?? 'http://demo.localhost:5173';
+export const otherCollegeURL = process.env.E2E_OTHER_URL ?? 'http://demo-b.localhost:5173';
+
+export default defineConfig({
+  testDir: 'e2e',
+  // One worker: the dev PC runs other work, and the dev VM is small.
+  workers: 1,
+  fullyParallel: false,
+  forbidOnly: !!process.env.CI,
+  retries: 0,
+  reporter: process.env.CI ? [['list'], ['html', { open: 'never' }]] : [['list']],
+  use: { baseURL, trace: 'retain-on-failure', screenshot: 'only-on-failure' },
+  projects: [
+    { name: 'phone', use: { ...devices['Pixel 7'] } },
+    {
+      name: 'laptop',
+      use: { ...devices['Desktop Chrome'], viewport: { width: 1280, height: 800 } },
+    },
+  ],
+  ...(process.env.E2E_BASE_URL
+    ? {}
+    : {
+        webServer: {
+          command: 'pnpm dev',
+          url: 'http://127.0.0.1:5173',
+          reuseExistingServer: true,
+          timeout: 90_000,
+        },
+      }),
+});

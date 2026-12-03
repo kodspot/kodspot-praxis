@@ -1,4 +1,4 @@
 {
   "extends": "./tsconfig.base.json",
-  "include": ["scripts", "*.ts", ".claude/hooks"]
+  "include": ["scripts", "*.ts", ".claude/hooks", "e2e"]
 }

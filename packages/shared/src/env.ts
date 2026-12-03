@@ -13,17 +13,6 @@ const schema = z
     AUTH_SECRET: z.string().min(32),
     TURNSTILE_SITE_KEY: z.string().min(1),
     TURNSTILE_SECRET_KEY: z.string().min(1),
-    STORAGE_ENDPOINT: z.url().optional(),
-    STORAGE_REGION: z.string().min(1),
-    STORAGE_BUCKET: z.string().min(1),
-    STORAGE_ACCESS_KEY_ID: z.string().min(1),
-    STORAGE_SECRET_ACCESS_KEY: z.string().min(1),
-    SMTP_HOST: z.string().min(1),
-    SMTP_PORT: z.coerce.number().int().positive(),
-    SMTP_USER: z.string().optional(),
-    SMTP_PASSWORD: z.string().optional(),
-    MAIL_FROM: z.email(),
-    SENTRY_DSN: z.url().optional(),
     TEST_API_SECRET: z.string().min(32).optional(),
   })
   .superRefine((env, ctx) => {

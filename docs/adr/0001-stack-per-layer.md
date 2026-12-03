@@ -18,7 +18,7 @@ One engineer owns the product and AI writes, reviews and tests all code. The sta
 | Web | React single-page PWA on Vite | 19.3.1 / 8.4.1 |
 | Routing and data | TanStack Router and TanStack Query | 1.170 / 5.108 |
 | Forms and validation | React Hook Form and Zod | 7.92 / 4.6.7 |
-| PWA | vite-plugin-pwa with Workbox | 2.0 / 7.4 |
+| PWA | Hand-written service worker (ADR-0004) | |
 | UI | Tailwind with shadcn/ui on Base UI, copied into `packages/ui` | 4.3.5 / 4.23 / 1.9 |
 | Motion | React `<ViewTransition>` and Motion | 19.3 / 14.14 |
 | API | Fastify with Zod contracts and generated OpenAPI | 5.12.8 |

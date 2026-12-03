@@ -6,7 +6,7 @@
 import { passkey } from '@better-auth/passkey';
 import type { Db } from '@praxis/db';
 import { betterAuth } from 'better-auth';
-import { APIError, createAuthMiddleware, isAPIError } from 'better-auth/api';
+import { APIError, createAuthMiddleware, getSessionFromCtx, isAPIError } from 'better-auth/api';
 import { captcha, haveIBeenPwned, twoFactor } from 'better-auth/plugins';
 import { hashPassword, PASSWORD_MAX, PASSWORD_MIN, verifyPassword } from './password.ts';
 import { clearAttempts, delayMs, isLocked, readAttempts, recordFailure } from './sign-in-guard.ts';
@@ -31,11 +31,56 @@ export type Auth = ReturnType<typeof buildAuth>;
 const DAY_S = 24 * 3600;
 // Signing in is allowed for these statuses only. Blocking also deletes the sessions.
 const ACTIVE_STATUSES = new Set(['active', 'invited']);
+// These record a passkey (with fingerprint or face) or second-factor check on the session.
+// Registering a passkey counts: it needs user verification, and FACTOR_PATHS makes sure only an
+// account's first factor can be registered without an earlier strong check.
 const STRONG_AUTH_PATHS = new Set([
+  '/passkey/verify-registration',
   '/passkey/verify-authentication',
   '/two-factor/verify-totp',
   '/two-factor/verify-backup-code',
 ]);
+// Managing second factors. Once an account has one, these need a strong check from the last
+// 10 minutes. Otherwise a stolen password could add the attacker's own factor or remove the
+// owner's, and walk past MFA.
+const FACTOR_PATHS = new Set([
+  '/passkey/generate-register-options',
+  '/passkey/verify-registration',
+  '/passkey/delete-passkey',
+  '/passkey/update-passkey',
+  '/two-factor/enable',
+  '/two-factor/disable',
+  '/two-factor/get-totp-uri',
+  '/two-factor/generate-backup-codes',
+]);
+/** How recent a passkey or code check must be for sensitive actions (SECURITY.md section 2). */
+export const STRONG_AUTH_WINDOW_MS = 10 * 60_000;
+
+/** True if the person has no second factor yet, or this session checked one in the last 10 minutes. */
+async function mayManageFactors(
+  db: Db,
+  userId: string,
+  token: string,
+  now: Date,
+): Promise<boolean> {
+  const [user, ownPasskey, session] = await Promise.all([
+    db.selectFrom('users').select('two_factor_enabled').where('id', '=', userId).executeTakeFirst(),
+    db
+      .selectFrom('auth_passkeys')
+      .select('id')
+      .where('user_id', '=', userId)
+      .limit(1)
+      .executeTakeFirst(),
+    db
+      .selectFrom('auth_sessions')
+      .select('last_strong_auth_at')
+      .where('token', '=', token)
+      .executeTakeFirst(),
+  ]);
+  if (!user?.two_factor_enabled && !ownPasskey) return true;
+  const at = session?.last_strong_auth_at;
+  return !!at && now.getTime() - at.getTime() < STRONG_AUTH_WINDOW_MS;
+}
 
 /** Returns the auth instance for an origin such as https://praxis.kodspot.online. */
 export function createAuthFactory(options: AuthOptions): (origin: string, appName: string) => Auth {
@@ -196,6 +241,19 @@ function buildAuth(o: AuthOptions, origin: string, appName: string) {
           }
           const wait = delayMs(attempts);
           if (wait > 0) await sleep(wait);
+        }
+        if (FACTOR_PATHS.has(ctx.path)) {
+          const current = await getSessionFromCtx(ctx);
+          // No session: the endpoint itself refuses the call.
+          if (
+            current &&
+            !(await mayManageFactors(o.db, current.user.id, current.session.token, new Date()))
+          ) {
+            throw new APIError('FORBIDDEN', {
+              message: 'Confirm with your passkey or authenticator code first.',
+              code: 'STRONG_AUTH_REQUIRED',
+            });
+          }
         }
         // A password change always ends every other session (SECURITY.md section 3).
         if (ctx.path === '/change-password') {

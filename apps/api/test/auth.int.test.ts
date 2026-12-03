@@ -309,6 +309,57 @@ describe('staff MFA', () => {
   });
 });
 
+describe('second factors', () => {
+  it('once an account has a passkey, a password-only session cannot add, remove or swap factors', async () => {
+    const professor = await newPerson(a, 'professor');
+    // A passkey from an earlier enrolment. Its key is never used here.
+    const { id: passkeyId } = await platformDb
+      .insertInto('auth_passkeys')
+      .values({
+        tenant_id: a.id,
+        user_id: professor.id,
+        public_key: 'unused',
+        credential_id: `cred-${professor.id}`,
+        counter: 0,
+        device_type: 'singleDevice',
+        backed_up: false,
+      })
+      .returning('id')
+      .executeTakeFirstOrThrow();
+    const { cookie } = await signIn(app, a, professor);
+    expect((await me(a, cookie)).json().mfaStepUpRequired).toBe(true);
+    const attempts = [
+      app.inject(a.host, {
+        method: 'GET',
+        url: '/api/auth/passkey/generate-register-options',
+        cookie,
+      }),
+      app.inject(a.host, {
+        method: 'POST',
+        url: '/api/auth/passkey/delete-passkey',
+        cookie,
+        payload: { id: passkeyId },
+      }),
+      app.inject(a.host, {
+        method: 'POST',
+        url: '/api/auth/two-factor/enable',
+        cookie,
+        payload: { password: professor.password },
+      }),
+    ];
+    for (const response of await Promise.all(attempts)) {
+      expect(response.statusCode).toBe(403);
+      expect(response.json().code).toBe('STRONG_AUTH_REQUIRED');
+    }
+    const left = await platformDb
+      .selectFrom('auth_passkeys')
+      .select('id')
+      .where('id', '=', passkeyId)
+      .execute();
+    expect(left).toHaveLength(1);
+  });
+});
+
 describe('breach check', () => {
   it('refuses a new password found in known breaches, sending only 5 hash characters', async () => {
     const checked = await startApp({ auth: { breachCheck: true } });

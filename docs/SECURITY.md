@@ -34,6 +34,7 @@ This table maps at chapter level. The requirement-by-requirement Level 2 checkli
 - First sign-in forces a new password.
 - MFA is mandatory for principal, professors and super-admin: TOTP with backup codes, or a passkey with fingerprint or face. Enrolment is forced before any other screen.
 - A passkey is offered to every user. User verification is always required. Passkeys are bound to the exact host name.
+- Once an account has a second factor, adding, removing or changing a factor (passkey or authenticator app) needs a passkey or code check from the last 10 minutes. Only the first factor can be set up from a password-only session, and that first passkey registration counts as the check. Without this, a stolen password could add the attacker's own factor and walk past MFA. (Found and fixed 4 Dec 2026, proved by an integration test.)
 - Sensitive staff actions need a passkey re-check within the last 10 minutes: marks sign-off or change, permission changes, block or delete, bulk actions, data exports.
 - Turnstile runs on sign-in and password reset.
 - Sign-in failures get progressive delays, then a temporary lock. The response never says whether the account exists.
@@ -170,6 +171,7 @@ A whole class shares the college's one public IP, so per-IP limits stay high and
 ## 10. Open points
 
 - The requirement-level ASVS checklist does not exist yet (Phase 0).
+- No email yet tells a person that a passkey was added or the password changed. It comes with email in Phase 1.
 - No automatic photo moderation at launch.
 - A live video relay of the attendance screen passes unless the location check is on (ADR-0008).
 - Branch protection on a private repo may need a paid GitHub plan. Until confirmed, a local hook and the Claude rules guard `main`.

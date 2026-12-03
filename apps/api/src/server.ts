@@ -10,12 +10,11 @@ const authFor = createAuthFactory({
   db,
   secret: env.AUTH_SECRET,
   breachCheck: true,
-  turnstile: { secretKey: env.TURNSTILE_SECRET_KEY },
+  // Off on the PC: Cloudflare's test keys still call Cloudflare on every sign-in. On in dev and prod.
+  turnstile: env.APP_ENV === 'local' ? undefined : { secretKey: env.TURNSTILE_SECRET_KEY },
   clientIpHeader: 'x-praxis-client-ip',
-  // shortcut: mail is not wired yet (Phase 1 adds the email job); reset links are refused until then.
-  sendResetPassword: () => {
-    throw new Error('Email is not set up yet');
-  },
+  // shortcut: mail is not wired yet (Phase 1 adds the email job); no reset mail is sent until then.
+  sendResetPassword: () => undefined,
 });
 const { app } = await buildApp({ env, db, authFor, version: process.env.APP_VERSION ?? 'local' });
 

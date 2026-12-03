@@ -39,6 +39,8 @@ Three token sets are built on the same components and shown at `/dev/ui` on four
 
 Kishan picks one on his own phone. The other two token sets are then deleted.
 
+Built in Phase 0A: `/dev/ui` shows student home, record editor, attendance, professor review, the five states and a component sheet, in each direction, light or dark, in a phone frame or at laptop width. "Use this look on this device" keeps the choice on that phone, so the real app can be tried in it. Dish pictures are original plates drawn as SVG from the dish name until real photos exist. axe finds no serious or critical issue on any of these screens in any direction.
+
 ## 4. Components
 
 Every component supports: default, hover, focus-visible, active, disabled, and where it applies loading and error.
@@ -110,7 +112,7 @@ Both are first-class for professors and the principal. The same components adapt
 ## 10. Words
 
 - Sentence case. Plain words. Say what happened and what to do next.
-- Every user-facing string lives in a message catalogue. Proposed library: Paraglide JS, where a wrong key is a compile error. Confirmed in Phase 0.
+- Every user-facing string lives in `apps/web/src/messages.ts`, a typed catalogue, so a wrong key is a compile error. A message-catalogue library (Paraglide JS was proposed) comes when a second language is needed; the keys stay. (Decided 4 Dec 2026: one language does not need the extra compiler step.)
 - Dates, times and numbers are formatted with `Intl` in the tenant's time zone.
 
 ## 11. PDF and share templates

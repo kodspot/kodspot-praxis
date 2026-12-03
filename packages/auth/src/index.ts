@@ -1,4 +1,4 @@
-export { createAuthFactory, type Auth, type AuthOptions } from './auth.ts';
+export { createAuthFactory, STRONG_AUTH_WINDOW_MS, type Auth, type AuthOptions } from './auth.ts';
 export { hashPassword, PASSWORD_MAX, PASSWORD_MIN, verifyPassword } from './password.ts';
 export { createPerson, type NewPerson } from './people.ts';
 export {

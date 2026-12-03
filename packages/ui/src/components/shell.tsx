@@ -1,0 +1,151 @@
+import { m } from 'motion/react';
+import type { MouseEvent, ReactNode } from 'react';
+import { Avatar } from './basics.tsx';
+
+export interface NavItem {
+  key: string;
+  label: string;
+  icon: ReactNode;
+  href: string;
+}
+
+/**
+ * Bottom tabs on a phone, a side rail on a laptop (DESIGN_SYSTEM.md section 9). Primary actions
+ * sit in the bottom third. In the glasshouse direction the tab bar floats.
+ */
+export function AppShell({
+  brand,
+  nav,
+  active,
+  user,
+  banner,
+  onNavigate,
+  children,
+}: {
+  brand: { name: string; mark?: ReactNode };
+  nav: NavItem[];
+  active: string;
+  user: { name: string; role: string };
+  banner?: ReactNode;
+  onNavigate?: (href: string) => void;
+  children: ReactNode;
+}) {
+  const go = (event: MouseEvent<HTMLAnchorElement>, href: string) => {
+    if (!onNavigate || event.metaKey || event.ctrlKey || event.shiftKey) return;
+    event.preventDefault();
+    onNavigate(href);
+  };
+  return (
+    // Container queries, not screen width: the shell adapts to the space it is given, so the
+    // phone preview at /dev/ui shows the phone layout even on a laptop.
+    <div className="@container min-h-dvh bg-backdrop text-text">
+      <div className="flex min-h-dvh">
+        <aside className="glass sticky top-0 hidden h-dvh w-64 shrink-0 flex-col border-r border-border bg-surface px-4 py-6 @5xl:flex">
+          <div className="flex items-center gap-3 px-2">
+            {brand.mark}
+            <span className="font-display text-lg font-semibold leading-tight">{brand.name}</span>
+          </div>
+          <nav aria-label="Main" className="mt-8 flex flex-col gap-1">
+            {nav.map((item) => (
+              <a
+                key={item.key}
+                href={item.href}
+                onClick={(e) => go(e, item.href)}
+                aria-current={item.key === active ? 'page' : undefined}
+                className="relative flex min-h-11 items-center gap-3 rounded-md px-3 font-medium text-text-muted transition-colors hover:text-text aria-[current=page]:text-text"
+              >
+                {item.key === active ? (
+                  <m.span
+                    layoutId="rail-active"
+                    className="absolute inset-0 rounded-md bg-accent-soft"
+                    transition={{ type: 'spring', stiffness: 500, damping: 40 }}
+                  />
+                ) : null}
+                <span className="relative [&>svg]:size-5">{item.icon}</span>
+                <span className="relative">{item.label}</span>
+              </a>
+            ))}
+          </nav>
+          <div className="mt-auto flex items-center gap-3 rounded-md px-2 py-2">
+            <Avatar name={user.name} />
+            <div className="min-w-0">
+              <p className="truncate font-semibold">{user.name}</p>
+              <p className="text-sm text-text-muted">{user.role}</p>
+            </div>
+          </div>
+        </aside>
+
+        <div className="flex min-w-0 flex-1 flex-col">
+          <header className="glass sticky top-0 z-20 flex items-center gap-3 border-b border-border bg-surface/90 px-4 py-3 @5xl:hidden">
+            {brand.mark}
+            <span className="font-display text-base font-semibold leading-tight">{brand.name}</span>
+            <span className="ml-auto">
+              <Avatar name={user.name} className="size-9" />
+            </span>
+          </header>
+          {banner}
+          <main
+            id="main"
+            className="mx-auto w-full max-w-5xl flex-1 px-4 pb-28 pt-5 sm:px-6 @5xl:pb-12 @5xl:pt-10"
+          >
+            {children}
+          </main>
+        </div>
+
+        <nav
+          aria-label="Main"
+          className="glass fixed inset-x-0 bottom-0 z-30 flex border-t border-border bg-surface-raised/95 px-2 pb-[max(env(safe-area-inset-bottom),0.5rem)] pt-1.5 @5xl:hidden in-data-[direction=glass]:inset-x-3 in-data-[direction=glass]:bottom-3 in-data-[direction=glass]:rounded-lg in-data-[direction=glass]:border in-data-[direction=glass]:shadow-overlay"
+        >
+          {nav.map((item) => (
+            <a
+              key={item.key}
+              href={item.href}
+              onClick={(e) => go(e, item.href)}
+              aria-current={item.key === active ? 'page' : undefined}
+              className="relative flex min-h-14 flex-1 flex-col items-center justify-center gap-0.5 text-[11px] font-semibold text-text-muted aria-[current=page]:text-text"
+            >
+              {item.key === active ? (
+                <m.span
+                  layoutId="tab-active"
+                  className="absolute inset-x-2 inset-y-1 rounded-md bg-accent-soft in-data-[direction=pass]:rounded-pill"
+                  transition={{ type: 'spring', stiffness: 500, damping: 38 }}
+                />
+              ) : null}
+              <span className="relative [&>svg]:size-5.5">{item.icon}</span>
+              <span className="relative">{item.label}</span>
+            </a>
+          ))}
+        </nav>
+      </div>
+    </div>
+  );
+}
+
+export function PageHeader({
+  eyebrow,
+  title,
+  action,
+  children,
+}: {
+  eyebrow?: ReactNode;
+  title: string;
+  action?: ReactNode;
+  children?: ReactNode;
+}) {
+  return (
+    <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
+      <div className="min-w-0">
+        {eyebrow ? (
+          <p className="mb-1 text-sm font-semibold uppercase tracking-[0.14em] text-accent-ink">
+            {eyebrow}
+          </p>
+        ) : null}
+        <h1 className="font-display text-3xl font-semibold tracking-tight sm:text-4xl in-data-[direction=pass]:text-4xl in-data-[direction=pass]:sm:text-5xl">
+          {title}
+        </h1>
+        {children ? <div className="mt-2 text-text-muted">{children}</div> : null}
+      </div>
+      {action}
+    </div>
+  );
+}
