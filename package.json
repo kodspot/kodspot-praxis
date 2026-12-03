@@ -1,0 +1,33 @@
+{
+  "name": "kodspot-praxis",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@12.23.0",
+  "devEngines": {
+    "runtime": {
+      "name": "node",
+      "version": "26.13.1",
+      "onFail": "download"
+    }
+  },
+  "scripts": {
+    "setup:local": "node scripts/setup-local.ts",
+    "stack:up": "docker compose -f infra/compose.local.yml --env-file .env.local up -d --wait",
+    "stack:down": "docker compose -f infra/compose.local.yml --env-file .env.local down",
+    "typecheck": "tsc --noEmit && pnpm -r typecheck",
+    "lint": "oxlint --type-aware --deny-warnings",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "test": "vitest run --project unit",
+    "prepare": "lefthook install"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:",
+    "lefthook": "2.2.3",
+    "oxlint": "1.95.0",
+    "oxlint-tsgolint": "7.0.2008",
+    "prettier": "3.10.1",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}

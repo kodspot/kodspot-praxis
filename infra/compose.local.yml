@@ -1,0 +1,38 @@
+# Local services for development and tests. Start with `pnpm stack:up`.
+# Values come from .env.local, which `pnpm setup:local` creates.
+# Ports are bound to this PC only and sit below Windows' reserved range.
+name: praxis-local
+
+services:
+  postgres:
+    # The AWS mirror of the official image: Docker Hub downloads were unreliable on the dev PC.
+    image: public.ecr.aws/docker/library/postgres:18.7
+    environment:
+      POSTGRES_DB: praxis
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Run pnpm setup:local first}
+      PRAXIS_OWNER_PASSWORD: ${PRAXIS_OWNER_PASSWORD:?Run pnpm setup:local first}
+      PRAXIS_APP_PASSWORD: ${PRAXIS_APP_PASSWORD:?Run pnpm setup:local first}
+      PRAXIS_PLATFORM_PASSWORD: ${PRAXIS_PLATFORM_PASSWORD:?Run pnpm setup:local first}
+    ports:
+      - 127.0.0.1:15432:5432
+    volumes:
+      - pgdata:/var/lib/postgresql
+      - ./postgres/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      # Over TCP on purpose: the temporary server that runs the init scripts listens on the socket only.
+      test: ['CMD', 'pg_isready', '-h', '127.0.0.1', '-U', 'postgres', '-d', 'praxis']
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  mailpit:
+    image: axllent/mailpit:v1.34.1
+    environment:
+      MP_SMTP_AUTH_ACCEPT_ANY: 'true'
+      MP_SMTP_AUTH_ALLOW_INSECURE: 'true'
+    ports:
+      - 127.0.0.1:11025:1025 # SMTP
+      - 127.0.0.1:18025:8025 # inbox in the browser
+
+volumes:
+  pgdata:

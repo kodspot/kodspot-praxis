@@ -1,0 +1,6 @@
+# Local git hooks. Installed by `pnpm install` (the prepare script).
+pre-push:
+  jobs:
+    - name: no push to main
+      run: node scripts/guard-push.ts
+      use_stdin: true
