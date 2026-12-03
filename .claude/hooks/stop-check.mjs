@@ -30,7 +30,9 @@ if (failures.length === 0) process.exit(0);
 // shortcut: blocks only the first stop, so a check that cannot pass does not loop forever
 if (input.stop_hook_active) {
   console.log(
-    JSON.stringify({ systemMessage: 'Type-check or lint is still failing. Run pnpm typecheck and pnpm lint.' }),
+    JSON.stringify({
+      systemMessage: 'Type-check or lint is still failing. Run pnpm typecheck and pnpm lint.',
+    }),
   );
   process.exit(0);
 }

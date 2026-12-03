@@ -1,0 +1,17 @@
+packages:
+  - apps/*
+  - packages/*
+
+# Exact versions shared by more than one package. Read from the npm registry on 3 Dec 2026.
+catalog:
+  '@types/node': 26.6.11
+  typescript: 7.0.2
+  vitest: 5.1.2
+  zod: 4.6.7
+
+# `pnpm add` writes exact versions.
+saveExact: true
+
+# Install scripts run only for the packages listed here.
+allowBuilds:
+  lefthook: true
