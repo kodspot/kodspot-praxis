@@ -22,6 +22,7 @@ White-label PWA that replaces the paper Food Production Journal Sheet for a hote
 
 - Never read, print or write env files or anything under `secrets/`. Scripts load them at run time.
 - Never push to `main`. Never deploy to prod. One feature branch per phase, small commits, tests and docs in the same commits.
+- Push the phase branch and open a pull request. Kishan merges every pull request himself. Never merge one.
 - Stop for Kishan's approval at the end of every phase, with a short report and evidence.
 - All database access goes through the tenant-aware pool in `packages/db`. Background jobs wrap work in `runWithTenant()`.
 - A route needs a permission key or `public: true`, or it does not register.
