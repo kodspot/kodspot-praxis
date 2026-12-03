@@ -10,7 +10,7 @@ The commands below exist from Phase 0. Until then this file is the plan.
 |---|---|---|---|
 | Static | tsc 7 (strict), Oxlint type-aware, Prettier | Stop hook, every PR | No errors |
 | Unit | Vitest 5.1 | Every PR | All green |
-| Integration | Vitest against real PostgreSQL 18 in Docker | Every PR | Migrations go up and down; the RLS catalog test passes; the tenant pool keeps tenants apart under concurrency |
+| Integration | Vitest against a real local PostgreSQL 18 | Every PR | Migrations go up and down; the RLS catalog test passes; the tenant pool keeps tenants apart under concurrency |
 | Authorisation matrix | Generated from the route registry | Every PR | Every route refuses every role on another tenant's and another student's resource |
 | End to end | Playwright 1.65 | After each dev deploy | Every journey passes for every role, on phone and desktop projects, in Chromium and WebKit |
 | Offline | Playwright with the network off | After each dev deploy | Drafts, photos and submit sync once on reconnect |
@@ -27,7 +27,7 @@ The commands below exist from Phase 0. Until then this file is the plan.
 |---|---|
 | `pnpm typecheck`, `pnpm lint`, `pnpm format` | Static checks |
 | `pnpm test` | Unit tests |
-| `pnpm test:int` | Integration tests (starts PostgreSQL in Docker) |
+| `pnpm test:int` | Integration tests (needs `pnpm stack:up`; resets the test database, runs every migration up, down and up again) |
 | `pnpm e2e` | Playwright against the local stack |
 | `pnpm e2e:dev` | Playwright against live dev |
 | `pnpm test:all` | Every layer, in order, with one summary |

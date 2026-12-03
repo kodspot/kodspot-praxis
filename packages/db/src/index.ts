@@ -1,0 +1,58 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
+import { Kysely, PostgresDialect } from 'kysely';
+import { Client, Pool, types } from 'pg';
+import type { DB } from './types.ts';
+
+export { sql, type Insertable, type Selectable, type Transaction, type Updateable } from 'kysely';
+export type { DB } from './types.ts';
+export type Db = Kysely<DB>;
+
+// Dates stay 'YYYY-MM-DD' strings. Parsing them into a JS Date shifts them by the local time zone.
+types.setTypeParser(types.builtins.DATE, (value) => value);
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const tenantContext = new AsyncLocalStorage<string>();
+
+/**
+ * Runs fn with a tenant in context. Every query inside it, including the auth library's,
+ * sees only that tenant's rows. Background jobs must wrap their work in this.
+ */
+export function runWithTenant<T>(tenantId: string, fn: () => T): T {
+  if (!UUID.test(tenantId)) throw new Error('runWithTenant needs a tenant id');
+  return tenantContext.run(tenantId, fn);
+}
+
+export function currentTenantId(): string | undefined {
+  return tenantContext.getStore();
+}
+
+/**
+ * The tenant-aware database (ADR-0002). Every connection checkout sets app.tenant_id from the
+ * context, or clears it, so row-level security applies to every query. With no tenant in
+ * context, tenant tables return no rows. Nothing else in the codebase may open a connection.
+ */
+export function createDb(connectionString: string, options: { max?: number } = {}): Db {
+  const pool = new Pool({ connectionString, max: options.max ?? 10 });
+  return new Kysely<DB>({
+    dialect: new PostgresDialect({
+      pool: {
+        // Kysely uses these to open a side connection that cancels a running query.
+        Client,
+        options: pool.options,
+        async connect() {
+          const client = await pool.connect();
+          try {
+            await client.query("select set_config('app.tenant_id', $1, false)", [
+              tenantContext.getStore() ?? '',
+            ]);
+          } catch (error) {
+            client.release(error instanceof Error ? error : true);
+            throw error;
+          }
+          return client;
+        },
+        end: () => pool.end(),
+      },
+    }),
+  });
+}

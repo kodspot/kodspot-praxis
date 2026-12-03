@@ -5,6 +5,9 @@ packages:
 # Exact versions shared by more than one package: the newest release at least 7 days old on 3 Dec 2026.
 catalog:
   '@types/node': 26.6.11
+  '@types/pg': 8.23.1
+  kysely: 0.29.9
+  pg: 8.23.1
   typescript: 7.0.2
   vitest: 5.1.2
   zod: 4.6.7

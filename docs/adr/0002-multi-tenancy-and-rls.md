@@ -16,7 +16,7 @@ Shared tables, one database, with isolation enforced by PostgreSQL.
 4. `tenant_id` columns default from the same setting. Application code never supplies it.
 5. The auth library is given the same pool, so its queries are tenant-scoped too, and the same email can exist in two colleges.
 6. Foreign keys between tenant tables are composite, `(tenant_id, id)`, so a row cannot reference another tenant's row. Row-level security alone does not stop that.
-7. Three database roles: `praxis_owner` (migrations), `praxis_app` (runtime, cannot bypass RLS), `praxis_platform` (super-admin CLI only, separate credentials).
+7. Three database roles: `praxis_owner` (migrations), `praxis_app` (runtime, cannot bypass RLS), `praxis_platform` (super-admin CLI only, separate credentials). The owner and platform roles bypass RLS: the owner so that `resolve_tenant()` and data migrations can see every college, the platform role so that the CLI can create colleges. Request code never uses either.
 8. A test reads the Postgres catalog and fails if any table lacks `tenant_id`, forced RLS or the policy, apart from a short allow-list of global tables.
 9. Record-level rules (own records, own batches) stay in `can()` in application code.
 

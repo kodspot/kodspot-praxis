@@ -25,13 +25,13 @@ One engineer owns the product and AI writes, reviews and tests all code. The sta
 | Database | PostgreSQL | 18 |
 | Queries | Kysely over node-postgres (ADR-0015) | 0.29.9 / 8.23 |
 | Jobs | pg-boss (ADR-0014) | 12.40 |
-| Auth | Better Auth (ADR-0005) | 1.7.29 |
+| Auth | Better Auth (ADR-0005) | 1.7.28 |
 | Images | sharp | 0.35.6 |
 | PDF and share images | Typst (ADR-0006) | 0.15.1 |
 | Unit and integration tests | Vitest | 5.1 |
 | End-to-end tests | Playwright | 1.65 |
 
-Exact versions are pinned when the repo is scaffolded and recorded in the lockfile. The API and the web build ship in one image on one origin.
+Exact versions are pinned when the repo is scaffolded and recorded in the lockfile. A release must be at least 7 days old before it is installed (pnpm `minimumReleaseAge`), so some pins sit one patch behind the versions above; the lockfile is the record. The API and the web build ship in one image on one origin.
 
 ## Alternatives considered
 

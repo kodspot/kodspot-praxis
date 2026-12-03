@@ -37,7 +37,7 @@ This table maps at chapter level. The requirement-by-requirement Level 2 checkli
 - Sensitive staff actions need a passkey re-check within the last 10 minutes: marks sign-off or change, permission changes, block or delete, bulk actions, data exports.
 - Turnstile runs on sign-in and password reset.
 - Sign-in failures get progressive delays, then a temporary lock. The response never says whether the account exists.
-- Auth is Better Auth 1.7.29, pinned and wrapped (ADR-0005). Every rule in this section has its own test.
+- Auth is Better Auth 1.7.28, pinned and wrapped (ADR-0005). Every rule in this section has its own test.
 
 ## 3. Sessions
 

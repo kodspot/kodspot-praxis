@@ -54,3 +54,26 @@ jobs:
         run: >
           docker run --rm -v "$PWD:/repo" ghcr.io/aquasecurity/trivy:0.77.0
           fs --scanners vuln,misconfig --severity HIGH,CRITICAL --exit-code 1 /repo
+
+  integration:
+    name: Database and integration tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          cache: true
+      - name: PostgreSQL 18 from the PostgreSQL apt repository
+        run: |
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+          sudo apt-get install -y --no-install-recommends postgresql-18
+      - run: pnpm install --frozen-lockfile
+      # Random throwaway secrets for this run only.
+      - run: pnpm setup:local
+      - run: pnpm stack:up
+      - name: schema.sql and the generated types match the migrations
+        run: |
+          pnpm db:migrate
+          git diff --exit-code -I '^-- Dumped' packages/db/schema.sql packages/db/src/types.ts
+      - run: pnpm test:int
