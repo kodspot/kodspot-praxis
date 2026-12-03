@@ -8,6 +8,8 @@ if (!process.env.E2E_BASE_URL && existsSync('.env.local')) process.loadEnvFile('
 
 const baseURL = process.env.E2E_BASE_URL ?? 'http://demo.localhost:5173';
 export const otherCollegeURL = process.env.E2E_OTHER_URL ?? 'http://demo-b.localhost:5173';
+// The production build served by the API itself, for the service-worker tests (local runs only).
+const builtURL = 'http://demo.localhost:3100';
 
 export default defineConfig({
   testDir: 'e2e',
@@ -19,20 +21,39 @@ export default defineConfig({
   reporter: process.env.CI ? [['list'], ['html', { open: 'never' }]] : [['list']],
   use: { baseURL, trace: 'retain-on-failure', screenshot: 'only-on-failure' },
   projects: [
-    { name: 'phone', use: { ...devices['Pixel 7'] } },
+    { name: 'phone', testIgnore: /offline/, use: { ...devices['Pixel 7'] } },
     {
       name: 'laptop',
+      testIgnore: /offline/,
       use: { ...devices['Desktop Chrome'], viewport: { width: 1280, height: 800 } },
     },
+    ...(process.env.E2E_BASE_URL
+      ? []
+      : [
+          {
+            name: 'offline',
+            testMatch: /offline/,
+            use: { ...devices['Pixel 7'], baseURL: builtURL },
+          },
+        ]),
   ],
   ...(process.env.E2E_BASE_URL
     ? {}
     : {
-        webServer: {
-          command: 'pnpm dev',
-          url: 'http://127.0.0.1:5173',
-          reuseExistingServer: true,
-          timeout: 90_000,
-        },
+        webServer: [
+          {
+            command: 'pnpm dev',
+            url: 'http://127.0.0.1:5173',
+            reuseExistingServer: true,
+            timeout: 90_000,
+          },
+          {
+            command: 'pnpm build && pnpm exec node apps/api/src/server.ts',
+            url: 'http://127.0.0.1:3100/healthz',
+            reuseExistingServer: true,
+            timeout: 120_000,
+            env: { PORT: '3100', WEB_DIST: 'apps/web/dist' },
+          },
+        ],
       }),
 });

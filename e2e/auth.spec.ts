@@ -109,13 +109,22 @@ test('the sign-in page is accessible', async ({ page }) => {
   await expectAccessible(page);
 });
 
-for (const direction of ['Mise', 'Pass', 'Glasshouse']) {
-  test(`the ${direction} direction is accessible on every sample screen`, async ({ page }) => {
+for (const [direction, mode] of ['Mise', 'Pass', 'Glasshouse'].flatMap(
+  (d) =>
+    [
+      [d, 'Light'],
+      [d, 'Dark'],
+    ] as const,
+)) {
+  test(`the ${direction} direction is accessible on every sample screen, ${mode.toLowerCase()}`, async ({
+    page,
+  }) => {
     await page.goto('/dev/ui');
     await page
       .getByRole('radiogroup', { name: 'Direction' })
       .getByRole('radio', { name: direction })
       .click();
+    await page.getByRole('radiogroup', { name: 'Mode' }).getByRole('radio', { name: mode }).click();
     for (const screen of [
       'Student home',
       'Record editor',

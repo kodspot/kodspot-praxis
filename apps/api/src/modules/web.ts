@@ -2,7 +2,7 @@
 // and colour in the page head. Files are sent by @fastify/static, which keeps every path inside
 // the build folder; its own routes are off, so this module's one route declares its access.
 import { existsSync, readFileSync, statSync } from 'node:fs';
-import { join, normalize, relative, sep } from 'node:path';
+import { join, normalize, relative, resolve, sep } from 'node:path';
 import fastifyStatic from '@fastify/static';
 import type { FastifyInstance } from 'fastify';
 import type { Router } from '../routes.ts';
@@ -17,8 +17,10 @@ const escapeHtml = (text: string) =>
 export async function registerWeb(
   app: FastifyInstance,
   router: Router,
-  dist: string,
+  distPath: string,
 ): Promise<void> {
+  // Absolute, as the static plugin requires; WEB_DIST may be given relative to the working folder.
+  const dist = resolve(distPath);
   if (!existsSync(join(dist, 'index.html'))) return;
   const template = readFileSync(join(dist, 'index.html'), 'utf8');
   const pageFor = (tenant: Tenant) =>
@@ -46,7 +48,8 @@ export async function registerWeb(
         );
         // The path is checked above to stay inside the build folder, and the plugin confines it again.
         // nosemgrep: javascript.express.security.audit.express-res-sendfile.express-res-sendfile
-        return reply.sendFile(relative(dist, file));
+        // Forward slashes: on Windows relative() gives backslashes, which the plugin refuses.
+        return reply.sendFile(relative(dist, file).split(sep).join('/'));
       }
       if (!req.tenant) throw new Error('page without a college');
       return reply.type('text/html').header('cache-control', 'no-cache').send(pageFor(req.tenant));

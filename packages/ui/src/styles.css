@@ -26,6 +26,7 @@
   --color-warning-soft: var(--warning-soft);
   --color-danger: var(--danger);
   --color-danger-soft: var(--danger-soft);
+  --color-on-danger: var(--on-danger);
   --color-focus-ring: var(--focus-ring);
   --font-display: var(--font-display);
   --font-body: var(--font-body);
@@ -64,6 +65,7 @@
   --warning: #855600;
   --warning-soft: #f6e6c4;
   --danger: #a3302a;
+  --on-danger: #ffffff;
   --danger-soft: #f6d9d5;
   --focus-ring: #7a3410;
   --shadow-raised: 0 1px 0 rgb(70 45 15 / 0.06), 0 10px 28px -16px rgb(70 45 15 / 0.35);
@@ -86,6 +88,7 @@
   --warning: #e9b44c;
   --warning-soft: #3a2c10;
   --danger: #f08a80;
+  --on-danger: #1d0f0e;
   --danger-soft: #3d1c19;
   --focus-ring: #f0a877;
   --shadow-raised: 0 1px 0 rgb(0 0 0 / 0.4), 0 12px 30px -18px rgb(0 0 0 / 0.8);
@@ -114,6 +117,7 @@
   --warning: #fcc542;
   --warning-soft: #33280b;
   --danger: #ff7a70;
+  --on-danger: #1d0f0e;
   --danger-soft: #3a1513;
   --focus-ring: #d4ff3a;
   --shadow-raised: 0 0 0 1px #2b2e33, 0 22px 44px -26px rgb(0 0 0 / 0.9);
@@ -131,11 +135,12 @@
   --on-accent: #ffffff;
   --accent-soft: #e6f3c4;
   --accent-ink: #355508;
-  --success: #1f7a43;
+  --success: #17663a;
   --success-soft: #d8f0e0;
   --warning: #855600;
   --warning-soft: #f7e8c2;
   --danger: #b3261e;
+  --on-danger: #ffffff;
   --danger-soft: #f7d8d5;
   --focus-ring: #355508;
   --shadow-raised: 0 0 0 1px #d4d4cd, 0 18px 36px -24px rgb(20 20 20 / 0.35);
@@ -164,6 +169,7 @@
   --warning: #7d5300;
   --warning-soft: rgb(200 140 0 / 0.16);
   --danger: #a32b24;
+  --on-danger: #ffffff;
   --danger-soft: rgb(163 43 36 / 0.12);
   --focus-ring: #0a5a3e;
   --shadow-raised: 0 1px 0 rgb(255 255 255 / 0.6) inset, 0 16px 40px -22px rgb(20 40 30 / 0.45);
@@ -189,6 +195,7 @@
   --warning: #f2c45a;
   --warning-soft: rgb(242 196 90 / 0.14);
   --danger: #ff8d84;
+  --on-danger: #1d0f0e;
   --danger-soft: rgb(255 141 132 / 0.14);
   --focus-ring: #7be3bb;
   --shadow-raised: 0 1px 0 rgb(255 255 255 / 0.06) inset, 0 18px 44px -24px rgb(0 0 0 / 0.8);

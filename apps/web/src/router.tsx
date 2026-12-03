@@ -110,7 +110,9 @@ function Root() {
     return (
       <FullPage>
         <ErrorState
-          title={unknown ? t.app.unknownHost : t.app.unreachable}
+          title={
+            unknown ? t.app.unknownHost : navigator.onLine ? t.app.unreachable : t.app.offlineStart
+          }
           requestId={error instanceof ApiError ? error.requestId : undefined}
           {...(unknown ? {} : { onRetry: () => void refetch(), retryLabel: t.app.retry })}
         />

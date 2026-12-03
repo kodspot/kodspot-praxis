@@ -16,7 +16,7 @@ const button = cva(
         primary: 'bg-accent text-on-accent shadow-raised hover:brightness-105',
         secondary: 'border border-border bg-surface-raised text-text hover:bg-surface-sunken',
         ghost: 'text-text hover:bg-surface-sunken',
-        danger: 'bg-danger text-surface-raised hover:brightness-105',
+        danger: 'bg-danger text-on-danger hover:brightness-105',
       },
       size: {
         sm: 'min-h-9 px-4 text-sm',

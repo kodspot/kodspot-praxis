@@ -7,6 +7,8 @@ export const t = {
     offline: 'You are offline. Your work is saved on this phone.',
     unknownHost: 'There is no college at this address.',
     unreachable: 'Praxis could not be reached.',
+    offlineStart:
+      'You are offline. Connect once to sign in; after that, Praxis opens without a network.',
     retry: 'Try again',
     poweredBy: 'Powered by KodSpot',
   },
