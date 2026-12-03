@@ -91,8 +91,11 @@ export async function buildApp(
     crossOriginOpenerPolicy: { policy: 'same-origin' },
     referrerPolicy: { policy: 'strict-origin-when-cross-origin' },
   });
-  app.addHook('onSend', async (_req, reply, payload) => {
+  app.addHook('onSend', async (req, reply, payload) => {
     reply.header('permissions-policy', PERMISSIONS_POLICY);
+    // API answers carry personal data: never stored by a browser or proxy (ASVS V14.3.2).
+    if (req.url.startsWith('/api/') && !reply.hasHeader('cache-control'))
+      reply.header('cache-control', 'no-store');
     return payload;
   });
 
@@ -150,7 +153,7 @@ export async function buildApp(
   };
 
   const router = createRouter(app, getUser);
-  registerCore(router, o.db, o.version ?? 'local');
+  registerCore(router, o.db, o.version ?? 'local', o.env.APP_ENV !== 'prod');
   registerAuth(router, { authFor, originOf, clientIp });
   registerBranding(router);
   if (o.env.TEST_API_SECRET && o.env.APP_ENV !== 'prod')

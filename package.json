@@ -29,7 +29,8 @@
     "dev": "node scripts/dev.ts",
     "build": "pnpm --filter @praxis/web build",
     "e2e": "playwright test",
-    "e2e:dev": "playwright test"
+    "e2e:dev": "playwright test",
+    "test:all": "node scripts/test-all.ts"
   },
   "devDependencies": {
     "@axe-core/playwright": "4.14.1",

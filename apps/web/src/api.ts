@@ -14,6 +14,7 @@ export interface Me {
 export interface Bootstrap {
   tenant: { name: string; shortName: string; appName: string; accentColor: string | null };
   user: Me | null;
+  devTools: boolean;
 }
 
 export class ApiError extends Error {

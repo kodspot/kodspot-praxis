@@ -10,7 +10,8 @@ WORKDIR /app
 FROM base AS build
 COPY . .
 # Install scripts are off: the only one sets up git hooks, and there is no .git here.
-RUN pnpm install --frozen-lockfile --ignore-scripts && pnpm build
+RUN pnpm install --frozen-lockfile --ignore-scripts && pnpm build \
+  && find apps/web/dist -name '*.map' -delete
 
 # Production dependencies of the API and the workspace packages it uses, nothing else.
 FROM base AS deps

@@ -29,6 +29,12 @@ jobs:
       - run: pnpm lint
       - run: pnpm format:check
       - run: pnpm test
+      - name: Healer commits never change assertions
+        if: github.event_name == 'pull_request'
+        run: |
+          git fetch --no-tags --depth=200 origin "${{ github.base_ref }}"
+          git fetch --no-tags --deepen=200 origin "${{ github.head_ref }}" || true
+          node scripts/healer-guard.ts "origin/${{ github.base_ref }}"
 
   scans:
     name: Security scans

@@ -1,0 +1,428 @@
+{
+  "sections": {
+    "V1.1": {
+      "status": "Partial",
+      "note": "Zod parses each input once at the route boundary; React escapes all output. Full review in Phase 13."
+    },
+    "V1.3": { "status": "Planned", "note": "Phase 5 (method text, photos) and Phase 13." },
+    "V1.4": {
+      "status": "N/A",
+      "note": "Managed runtime (Node). Native code only in maintained libraries (sharp, Argon2)."
+    },
+    "V1.5": { "status": "Met", "note": "JSON only; no object deserialisation of untrusted data." },
+    "V2.1": {
+      "status": "Partial",
+      "note": "Zod contract per route; business rules per journey in SPEC.md. Grows with each phase."
+    },
+    "V2.2": {
+      "status": "Partial",
+      "note": "Zod at every route boundary. More as features arrive."
+    },
+    "V2.3": {
+      "status": "Planned",
+      "note": "Status transitions from Phase 4, idempotency keys from Phase 5."
+    },
+    "V2.4": {
+      "status": "Partial",
+      "note": "Rate limits per session and per IP. Per-feature limits (AI, uploads, scans) in Phases 5 and 8."
+    },
+    "V3.2": {
+      "status": "Partial",
+      "note": "Correct Content-Type and nosniff on every response. Uploads served by signed URLs with a fixed type in Phase 5."
+    },
+    "V3.3": {
+      "status": "Met",
+      "note": "__Host- prefix, Secure, HttpOnly, SameSite=Lax on HTTPS hosts. Test: 'uses a __Host- Secure cookie on HTTPS hosts'."
+    },
+    "V3.4": {
+      "status": "Met",
+      "note": "HSTS one year, CSP with frame-ancestors 'none', nosniff, strict referrer policy; no CORS headers at all. Test: 'sends the security headers'."
+    },
+    "V3.7": { "status": "Planned", "note": "Phase 13." },
+    "V4.2": {
+      "status": "Planned",
+      "note": "Phase 0B: Cloudflare and Fastify parse message boundaries; checked when the edge is set up."
+    },
+    "V4.3": { "status": "N/A", "note": "No GraphQL." },
+    "V4.4": {
+      "status": "N/A",
+      "note": "No WebSockets; live screens use server-sent events (Phase 8)."
+    },
+    "V5.1": { "status": "Planned", "note": "Phase 5 (photos) and Phase 7 (PDFs)." },
+    "V5.2": {
+      "status": "Planned",
+      "note": "Phase 5: presigned upload with signed type and size, magic-byte check, re-encode."
+    },
+    "V5.3": {
+      "status": "Planned",
+      "note": "Phase 5: private S3 buckets, per-college prefixes, keys made by the server."
+    },
+    "V5.4": {
+      "status": "Planned",
+      "note": "Phase 5: 5-minute signed URLs after an authorisation check."
+    },
+    "V6.6": { "status": "N/A", "note": "No SMS or email sign-in codes." },
+    "V6.8": { "status": "N/A", "note": "No external identity provider." },
+    "V7.6": { "status": "N/A", "note": "No federated sign-in." },
+    "V9.1": {
+      "status": "N/A",
+      "note": "No self-contained tokens; sessions are server-side rows. Attendance codes (Phase 8) are short HMACs, covered by ADR-0008."
+    },
+    "V9.2": { "status": "N/A", "note": "No self-contained tokens." },
+    "V10.1": { "status": "N/A", "note": "No OAuth or OIDC in the app." },
+    "V10.2": { "status": "N/A", "note": "No OAuth client." },
+    "V10.3": { "status": "N/A", "note": "No OAuth resource server." },
+    "V10.4": { "status": "N/A", "note": "No OAuth authorisation server." },
+    "V10.5": { "status": "N/A", "note": "No OIDC client." },
+    "V10.6": { "status": "N/A", "note": "No OpenID provider." },
+    "V10.7": { "status": "N/A", "note": "No OAuth consent." },
+    "V11.1": {
+      "status": "Partial",
+      "note": "SECURITY.md sections 1 and 8. A cryptographic inventory list in Phase 13."
+    },
+    "V11.2": {
+      "status": "Partial",
+      "note": "Only maintained implementations (Node crypto, Argon2, the auth library); no home-made primitives. Crypto agility reviewed in Phase 13."
+    },
+    "V11.3": {
+      "status": "Partial",
+      "note": "TLS at Cloudflare (Phase 0B); TOTP secrets encrypted by the auth library; attendance secrets encrypted in Phase 8."
+    },
+    "V11.6": {
+      "status": "Planned",
+      "note": "Phase 8: P-256 device keys made by WebCrypto and never exported."
+    },
+    "V12.1": {
+      "status": "Planned",
+      "note": "Phase 0B: TLS ends at Cloudflare; the tunnel is encrypted."
+    },
+    "V12.2": { "status": "Planned", "note": "Phase 0B." },
+    "V12.3": {
+      "status": "Planned",
+      "note": "Phase 0B: services talk on a private Compose network; outbound calls use TLS."
+    },
+    "V13.1": {
+      "status": "Partial",
+      "note": "Every variable is named in .env.example and validated by the env schema (ARCHITECTURE.md section 10)."
+    },
+    "V13.2": {
+      "status": "Partial",
+      "note": "Three database roles with least privilege. Per-environment service credentials in Phase 0B."
+    },
+    "V14.1": {
+      "status": "Met",
+      "note": "DATA_MODEL.md section 8: every personal field with class, retention and legal basis."
+    },
+    "V14.2": {
+      "status": "Partial",
+      "note": "Logs redact cookies and tokens and carry ids only; URLs hold ids, never personal data. More in Phases 5 and 13."
+    },
+    "V15.1": {
+      "status": "Partial",
+      "note": "ADRs and SECURITY.md. Remediation time frames for dependencies written in Phase 13."
+    },
+    "V15.3": {
+      "status": "Partial",
+      "note": "Strict TypeScript, Zod at every boundary, response schemas that drop undeclared fields; handlers read parsed fields only."
+    },
+    "V16.1": { "status": "Planned", "note": "Phase 13: the log inventory." },
+    "V16.2": {
+      "status": "Partial",
+      "note": "Structured JSON logs with request id and UTC time; cookies and tokens redacted. Retention and archive in Phase 0B."
+    },
+    "V16.4": {
+      "status": "Planned",
+      "note": "Phase 0B and 13: logs kept on the VM, archived monthly to S3 Mumbai, not writable by the app."
+    },
+    "V17.1": { "status": "N/A", "note": "No WebRTC." },
+    "V17.2": { "status": "N/A", "note": "No WebRTC." },
+    "V17.3": { "status": "N/A", "note": "No WebRTC." }
+  },
+  "requirements": {
+    "V1.2.1": {
+      "status": "Met",
+      "note": "React escapes all text; the API answers JSON only, serialised by Fastify."
+    },
+    "V1.2.2": { "status": "Planned", "note": "Phase 1 onwards, as screens build links with data." },
+    "V1.2.3": {
+      "status": "Met",
+      "note": "JSON is produced by serialisers, never by string building."
+    },
+    "V1.2.4": {
+      "status": "Met",
+      "note": "Kysely and sql`` templates send values as parameters; no query is built from strings."
+    },
+    "V1.2.5": {
+      "status": "Met",
+      "note": "The app runs no OS commands. Typst (Phase 7) will run without a shell, with data passed as a file."
+    },
+    "V1.2.6": { "status": "N/A", "note": "No LDAP." },
+    "V1.2.7": { "status": "N/A", "note": "No XPath." },
+    "V1.2.8": {
+      "status": "N/A",
+      "note": "No LaTeX. Typst templates receive data as JSON, never as markup."
+    },
+    "V1.2.9": {
+      "status": "Planned",
+      "note": "Phase 2: ingredient search must escape user text before any regular expression."
+    },
+    "V3.5.1": {
+      "status": "Met",
+      "note": "Every state-changing request must carry this host's exact Origin. Test: 'refuses state-changing requests from another origin or with no origin'."
+    },
+    "V3.5.2": {
+      "status": "N/A",
+      "note": "The app does not rely on CORS preflight; there is no CORS."
+    },
+    "V3.5.3": { "status": "Met", "note": "Changes use POST; GET never changes state." },
+    "V3.5.4": {
+      "status": "Met",
+      "note": "Each college is its own host (ADR-0010); dev and prod are separate hosts."
+    },
+    "V3.5.5": { "status": "N/A", "note": "No postMessage." },
+    "V4.1.1": {
+      "status": "Met",
+      "note": "Fastify sets Content-Type with charset on every JSON and HTML response."
+    },
+    "V4.1.2": { "status": "Planned", "note": "Phase 0B: Cloudflare redirects HTTP to HTTPS." },
+    "V4.1.3": {
+      "status": "Met",
+      "note": "The client IP is taken only from cf-connecting-ip in dev and prod, which only Cloudflare can set: the VM has no inbound route."
+    },
+    "V6.1.1": {
+      "status": "Met",
+      "note": "SECURITY.md section 6: delays, pause and lock per email; per-IP limits."
+    },
+    "V6.1.2": {
+      "status": "Planned",
+      "note": "Phase 1: a list of college and product words refused in passwords."
+    },
+    "V6.1.3": {
+      "status": "Met",
+      "note": "SECURITY.md section 2: password, authenticator app and passkey are the only paths."
+    },
+    "V6.2.1": {
+      "status": "Met",
+      "note": "12 characters minimum. Test: 'refuses passwords shorter than 12 characters'."
+    },
+    "V6.2.2": {
+      "status": "Met",
+      "note": "Change password screen. Browser test: forced first password."
+    },
+    "V6.2.3": { "status": "Met", "note": "The current password is required to change it." },
+    "V6.2.4": {
+      "status": "Met",
+      "note": "Breach check on every new password (Have I Been Pwned). Test: 'refuses a new password found in known breaches'."
+    },
+    "V6.2.5": { "status": "Met", "note": "No composition rules." },
+    "V6.2.6": { "status": "Met", "note": "type=password with a show toggle." },
+    "V6.2.7": {
+      "status": "Met",
+      "note": "Paste and password managers work; autocomplete attributes are set."
+    },
+    "V6.2.8": {
+      "status": "Met",
+      "note": "The exact string is hashed; no trimming or case change."
+    },
+    "V6.2.9": { "status": "Met", "note": "Up to 128 characters." },
+    "V6.2.10": { "status": "Met", "note": "No forced rotation." },
+    "V6.2.11": { "status": "Planned", "note": "Phase 1, with V6.1.2." },
+    "V6.2.12": { "status": "Met", "note": "Breach check on change and reset. Test as V6.2.4." },
+    "V6.3.1": {
+      "status": "Met",
+      "note": "Delays from the third failure, pause after five, lock after ten, unknown emails too. Test: 'delays from the third failure and pauses after five'."
+    },
+    "V6.3.2": {
+      "status": "Met",
+      "note": "No default accounts. The CLI creates each college's principal with a one-time password."
+    },
+    "V6.3.3": {
+      "status": "Partial",
+      "note": "Staff must use MFA (tests). Students may sign in with a password alone; ASVS L2 asks for MFA for everyone. Decision for Kishan."
+    },
+    "V6.3.4": {
+      "status": "Met",
+      "note": "No other sign-in paths; sign-up is off. Test: 'has no public sign-up'."
+    },
+    "V6.4.1": {
+      "status": "Partial",
+      "note": "One-time passwords are random and must be changed at first sign-in, but do not expire yet. Invites with expiry in Phase 1."
+    },
+    "V6.4.2": { "status": "Met", "note": "No password hints or secret questions." },
+    "V6.4.3": {
+      "status": "Planned",
+      "note": "Phase 1 (email). A reset does not sign in, so MFA still applies."
+    },
+    "V6.4.4": {
+      "status": "Planned",
+      "note": "Phase 1: the principal resets a lost factor after checking identity in person."
+    },
+    "V6.5.1": {
+      "status": "Partial",
+      "note": "Backup codes work once. TOTP reuse inside its 30-second window to be checked in Phase 13."
+    },
+    "V6.5.2": {
+      "status": "Partial",
+      "note": "Backup codes are stored encrypted by the auth library, not hashed. Revisit in Phase 13."
+    },
+    "V6.5.3": {
+      "status": "Met",
+      "note": "TOTP seeds and backup codes come from the CSPRNG (auth library)."
+    },
+    "V6.5.4": { "status": "Met", "note": "6-digit TOTP; 10-character backup codes." },
+    "V6.5.5": { "status": "Met", "note": "TOTP period 30 seconds." },
+    "V7.1.1": {
+      "status": "Met",
+      "note": "SECURITY.md section 3: idle and absolute limits per role."
+    },
+    "V7.1.2": {
+      "status": "Met",
+      "note": "SECURITY.md section 3: any number of devices, each listed and revocable."
+    },
+    "V7.1.3": { "status": "N/A", "note": "No SSO." },
+    "V7.2.1": {
+      "status": "Met",
+      "note": "Every request checks the session server-side, plus our per-role rules."
+    },
+    "V7.2.2": { "status": "Met", "note": "Random reference tokens, one per sign-in." },
+    "V7.2.3": {
+      "status": "Met",
+      "note": "Tokens from the CSPRNG (auth library), unique by constraint."
+    },
+    "V7.2.4": {
+      "status": "Partial",
+      "note": "A new token at every sign-in. The passkey re-check makes a new session but does not yet end the old one (Phase 13)."
+    },
+    "V7.3.1": {
+      "status": "Met",
+      "note": "Idle limits per role. Test: 'ends a staff session after 12 idle hours'."
+    },
+    "V7.3.2": {
+      "status": "Met",
+      "note": "Absolute limits per role. Test: 'ends a student session 30 days after sign-in'."
+    },
+    "V7.4.1": { "status": "Met", "note": "Sign-out deletes the session row." },
+    "V7.4.2": {
+      "status": "Met",
+      "note": "A blocked account is refused and its session deleted on the next request. Test: 'refuses a blocked person'."
+    },
+    "V7.4.3": {
+      "status": "Met",
+      "note": "A password change ends every other session (test); the security screen offers 'sign out everywhere else' at any time (browser test)."
+    },
+    "V7.4.4": { "status": "Met", "note": "Sign out on the home screen." },
+    "V7.4.5": {
+      "status": "Planned",
+      "note": "Phase 1: the principal blocks a person, which ends their sessions."
+    },
+    "V7.5.1": {
+      "status": "Met",
+      "note": "Password change needs the current password; second-factor changes need a check in the last 10 minutes (test); email change is not offered."
+    },
+    "V7.5.2": {
+      "status": "Partial",
+      "note": "Sessions are listed and 'sign out everywhere else' works (browser test). A fresh check before ending sessions comes in Phase 13."
+    },
+    "V8.1.1": { "status": "Met", "note": "SECURITY.md section 4." },
+    "V8.1.2": {
+      "status": "Planned",
+      "note": "Field rules per module; marks visibility in Phase 6."
+    },
+    "V8.2.1": {
+      "status": "Met",
+      "note": "A route without a permission cannot register; can() on every route. Tests: registry and authorisation matrix."
+    },
+    "V8.2.2": {
+      "status": "Partial",
+      "note": "Tenant isolation by row-level security, proved by tests. Own-record and own-batch rules arrive with records (Phase 4)."
+    },
+    "V8.2.3": {
+      "status": "Partial",
+      "note": "Response schemas drop undeclared fields. Per-field permissions in Phase 6."
+    },
+    "V8.3.1": {
+      "status": "Met",
+      "note": "All checks are server-side; the web app's view of permissions is a hint only."
+    },
+    "V8.4.1": {
+      "status": "Met",
+      "note": "Row-level security on every tenant table, composite tenant keys, tenant-aware pool. Tests: catalog, isolation under concurrency, cross-college cookie."
+    },
+    "V11.4.1": { "status": "Met", "note": "SHA-256 and HMAC-SHA-256 only." },
+    "V11.4.2": {
+      "status": "Met",
+      "note": "Argon2id, 19 MiB, 2 iterations, 1 lane. Test: 'uses Argon2id with 19 MiB, 2 iterations and 1 lane'."
+    },
+    "V11.4.3": { "status": "Met", "note": "The audit chain uses SHA-256." },
+    "V11.4.4": { "status": "N/A", "note": "No keys are derived from passwords." },
+    "V11.5.1": {
+      "status": "Met",
+      "note": "node:crypto randomBytes and randomUUID for every secret; UUIDv7 only for ids."
+    },
+    "V13.3.1": {
+      "status": "Partial",
+      "note": "Secrets live only in root-readable env files on the VM and in Kishan's password manager. No vault on a single VM."
+    },
+    "V13.3.2": {
+      "status": "Partial",
+      "note": "The app's database role cannot bypass row-level security; per-bucket storage users in Phase 0B."
+    },
+    "V13.4.1": { "status": "Met", "note": ".git is excluded from the image (.dockerignore)." },
+    "V13.4.2": {
+      "status": "Met",
+      "note": "NODE_ENV=production; source maps removed from the image; the design preview and test API are off in prod."
+    },
+    "V13.4.3": {
+      "status": "Met",
+      "note": "No directory listings: files are served by exact path only."
+    },
+    "V13.4.4": { "status": "Met", "note": "TRACE is not routed." },
+    "V13.4.5": {
+      "status": "Met",
+      "note": "Only the documented health endpoints are public; no API documentation is exposed."
+    },
+    "V14.3.1": {
+      "status": "Planned",
+      "note": "Phase 5: offline data cleared at sign-out, with a warning for unsynced work."
+    },
+    "V14.3.2": { "status": "Met", "note": "Every API response sends Cache-Control: no-store." },
+    "V14.3.3": {
+      "status": "Partial",
+      "note": "localStorage holds only the chosen look. Offline drafts in IndexedDB from Phase 5."
+    },
+    "V15.2.1": {
+      "status": "Partial",
+      "note": "Pinned versions, a 7-day release age, Trivy and the dependency audit in CI. Remediation time frames in Phase 13."
+    },
+    "V15.2.2": {
+      "status": "Partial",
+      "note": "1 MiB body limit and rate limits; slow work moves to the job queue (Phases 5 and 7)."
+    },
+    "V15.2.3": {
+      "status": "Met",
+      "note": "The test API and design preview do not exist in prod. Test: 'does not exist in prod'."
+    },
+    "V16.3.1": {
+      "status": "Partial",
+      "note": "Every request is logged with route and status. Named sign-in events with the user id in Phase 13."
+    },
+    "V16.3.2": {
+      "status": "Met",
+      "note": "Refused access is logged with the user id, permission and route."
+    },
+    "V16.3.3": { "status": "Planned", "note": "Phase 13." },
+    "V16.3.4": { "status": "Met", "note": "Unexpected errors are logged with the request id." },
+    "V16.5.1": {
+      "status": "Met",
+      "note": "A generic message and the request id; never a stack trace."
+    },
+    "V16.5.2": {
+      "status": "Partial",
+      "note": "The web app shows an error state with retry. Graceful fallbacks for AI and email in Phases 5 and 1."
+    },
+    "V16.5.3": {
+      "status": "Partial",
+      "note": "Deny by default in routing and row-level security. Full review in Phase 13."
+    }
+  }
+}

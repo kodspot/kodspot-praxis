@@ -150,6 +150,10 @@ export function createRouter(
         const gate = gateFor(user, def.allowDuring);
         if (gate) return input.reply.code(403).send(gate);
         if (!can(user, def.permission)) {
+          input.req.log.warn(
+            { userId: user.id, permission: def.permission, route: def.url },
+            'access refused',
+          );
           return input.reply
             .code(403)
             .send({ error: 'forbidden', message: 'You do not have permission to do this.' });

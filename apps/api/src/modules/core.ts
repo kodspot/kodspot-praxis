@@ -27,9 +27,11 @@ const Bootstrap = z.object({
     accentColor: z.string().nullable(),
   }),
   user: MeView.nullable(),
+  /** The design preview at /dev/ui. Never in prod. */
+  devTools: z.boolean(),
 });
 
-export function registerCore(router: Router, db: Db, version: string): void {
+export function registerCore(router: Router, db: Db, version: string, devTools: boolean): void {
   router.open({
     method: 'GET',
     url: '/healthz',
@@ -66,7 +68,7 @@ export function registerCore(router: Router, db: Db, version: string): void {
       const user = await getUser();
       const tenant = req.tenant;
       if (!tenant) throw new Error('bootstrap without a tenant');
-      return { tenant, user: user ? meView(user) : null };
+      return { tenant, user: user ? meView(user) : null, devTools };
     },
   });
 

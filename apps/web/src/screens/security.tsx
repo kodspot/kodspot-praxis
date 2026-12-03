@@ -1,9 +1,17 @@
 // Account security: add a passkey, or set up an authenticator app with backup codes. Loaded only
 // when needed, so its QR encoder stays out of the first download.
 import { authClient } from '@praxis/auth/client';
-import { Button, Heading, OtpField, PasswordField } from '@praxis/ui';
+import {
+  Badge,
+  Button,
+  ErrorState,
+  Heading,
+  LoadingList,
+  OtpField,
+  PasswordField,
+} from '@praxis/ui';
 import { Fingerprint, ShieldCheck, Smartphone } from 'lucide-react';
-import { useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { encode } from 'uqr';
 import { field, isStaff, type Me } from '../api.ts';
 import { AuthLayout } from '../brand.tsx';
@@ -14,10 +22,13 @@ export function SecurityScreen({
   college,
   me,
   onDone,
+  forced = false,
 }: {
   college: string;
   me: Me;
   onDone?: () => void;
+  /** Shown as a forced first step: only the set-up, nothing else. */
+  forced?: boolean;
 }) {
   const refresh = useRefreshBootstrap();
   const [notice, setNotice] = useState<string>();
@@ -142,7 +153,99 @@ export function SecurityScreen({
           ) : null}
         </div>
       )}
+      {forced ? null : <Sessions />}
     </AuthLayout>
+  );
+}
+
+interface DeviceSession {
+  id: string;
+  token: string;
+  userAgent?: string | null | undefined;
+  updatedAt: Date;
+}
+
+/** A plain name for a device from its browser's user agent. */
+function deviceName(userAgent: string | null | undefined): string {
+  const ua = userAgent ?? '';
+  const device = /iPhone|iPad/.test(ua)
+    ? 'iPhone or iPad'
+    : /Android/.test(ua)
+      ? 'Android phone'
+      : /Windows/.test(ua)
+        ? 'Windows computer'
+        : /Mac OS X/.test(ua)
+          ? 'Mac'
+          : 'Device';
+  const browser = /Edg\//.test(ua)
+    ? 'Edge'
+    : /Chrome\//.test(ua)
+      ? 'Chrome'
+      : /Firefox\//.test(ua)
+        ? 'Firefox'
+        : /Safari\//.test(ua)
+          ? 'Safari'
+          : 'a browser';
+  return `${device}, ${browser}`;
+}
+
+/** Where the person is signed in, and a way to sign out everywhere else (SECURITY.md section 3). */
+function Sessions() {
+  const [sessions, setSessions] = useState<DeviceSession[]>();
+  const [current, setCurrent] = useState<string>();
+  const [failed, setFailed] = useState(false);
+  const load = useCallback(async () => {
+    setFailed(false);
+    const [list, mine] = await Promise.all([authClient.listSessions(), authClient.getSession()]);
+    if (list.error || !list.data) return setFailed(true);
+    setSessions(list.data);
+    setCurrent(mine.data?.session.token);
+  }, []);
+  useEffect(() => {
+    void load();
+  }, [load]);
+  const when = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+  return (
+    <section className="mt-8 border-t border-border pt-6" aria-labelledby="sessions-title">
+      <h3 id="sessions-title" className="font-display text-lg font-semibold">
+        {t.security.sessions}
+      </h3>
+      {failed ? (
+        <ErrorState
+          title={t.app.unreachable}
+          onRetry={() => void load()}
+          retryLabel={t.app.retry}
+        />
+      ) : !sessions ? (
+        <LoadingList rows={2} label={t.security.sessions} />
+      ) : (
+        <>
+          <ul className="mt-3 flex flex-col divide-y divide-border">
+            {sessions.map((s) => (
+              <li key={s.id} className="flex items-center gap-3 py-3">
+                <span className="min-w-0 flex-1">
+                  <span className="block font-semibold">{deviceName(s.userAgent)}</span>
+                  <span className="block text-sm text-text-muted">
+                    {t.security.lastActive} {when.format(new Date(s.updatedAt))}
+                  </span>
+                </span>
+                {s.token === current ? <Badge tone="success">{t.security.thisDevice}</Badge> : null}
+              </li>
+            ))}
+          </ul>
+          {sessions.length > 1 ? (
+            <Button
+              variant="secondary"
+              wide
+              className="mt-3"
+              onClick={() => void authClient.revokeOtherSessions().then(load)}
+            >
+              {t.security.signOutOthers}
+            </Button>
+          ) : null}
+        </>
+      )}
+    </section>
   );
 }
 

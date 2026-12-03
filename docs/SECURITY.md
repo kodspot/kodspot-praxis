@@ -4,26 +4,26 @@ The security rules for KodSpot Praxis and how each is proved. Target: OWASP ASVS
 
 ## 1. ASVS 5.0 chapter map
 
-This table maps at chapter level. The requirement-by-requirement Level 2 checklist is built from the official ASVS 5.0 file in Phase 0 and kept in `docs/qa/asvs-l2.md`. Chapter names here are from memory of ASVS 5.0.0 and are checked against that file then.
+This table maps at chapter level, with the chapter names of the official ASVS 5.0.0 file. The requirement-by-requirement Level 2 checklist is `docs/qa/asvs-l2.md`, generated from that file by `scripts/asvs.ts`. On 4 Dec 2026: 73 met, 60 partly met, 52 planned, 68 not applicable, of 253.
 
 | Chapter | How we meet it |
 |---|---|
-| V1 Encoding and sanitization | React escapes output. Student text is rendered as text, never as HTML. Typst and SQL inputs are passed as data, never built from strings. |
-| V2 Validation and business logic | Zod at every boundary. Status changes go through one transition function. Idempotency keys on writes. |
-| V3 Web frontend | CSP, security headers, no third-party scripts except Turnstile, host-only cookies. |
-| V4 API and web service | One contract per route, OpenAPI generated, same-origin only, no CORS. |
-| V5 File handling | Section 6. |
+| V1 Encoding and Sanitization | React escapes output. Student text is rendered as text, never as HTML. Typst and SQL inputs are passed as data, never built from strings. |
+| V2 Validation and Business Logic | Zod at every boundary. Status changes go through one transition function. Idempotency keys on writes. |
+| V3 Web Frontend Security | CSP, security headers, no third-party scripts except Turnstile, host-only cookies. |
+| V4 API and Web Service | One contract per route, OpenAPI generated, same-origin only, no CORS. |
+| V5 File Handling | Section 6. |
 | V6 Authentication | Section 2. |
-| V7 Session management | Section 3. |
-| V8 Authorisation | Sections 4 and 5. |
-| V9 Self-contained tokens | Not used for sessions. Attendance codes are short-lived HMACs (ADR-0008). |
+| V7 Session Management | Section 3. |
+| V8 Authorization | Sections 4 and 5. |
+| V9 Self-contained Tokens | Not used for sessions. Attendance codes are short-lived HMACs (ADR-0008). |
 | V10 OAuth and OIDC | Not used in the app. GitHub OIDC is used only by the deploy pipeline. |
 | V11 Cryptography | Argon2id, HMAC-SHA-256, WebCrypto P-256, TLS 1.2 or later. No home-made primitives. |
-| V12 Secure communication | TLS at Cloudflare, encrypted Tunnel to the VM, no open inbound port. |
+| V12 Secure Communication | TLS at Cloudflare, encrypted Tunnel to the VM, no open inbound port. |
 | V13 Configuration | Env schema validated at start-up. Secrets outside the repo. Dev and prod fully separate. |
-| V14 Data protection | PII inventory with retention, private buckets, encrypted backups, no personal data in logs. |
-| V15 Secure coding and architecture | Pinned dependencies, CI scans, route registry, reviewer agent. |
-| V16 Logging and error handling | Structured logs with ids, append-only audit log, alerts. |
+| V14 Data Protection | PII inventory with retention, private buckets, encrypted backups, no personal data in logs. |
+| V15 Secure Coding and Architecture | Pinned dependencies, CI scans, route registry, reviewer agent. |
+| V16 Security Logging and Error Handling | Structured logs with ids, append-only audit log, alerts. |
 | V17 WebRTC | Not used. |
 
 ## 2. Authentication
@@ -50,7 +50,7 @@ Sessions are server-side rows. The cookie is `__Host-` prefixed, HttpOnly, Secur
 | Principal, professor | 12 hours | 7 days |
 | Super-admin | 30 minutes | 12 hours |
 
-- Each person can list their sessions and sign out of all devices.
+- A person may be signed in on any number of devices at once; each is its own session, shown on the security screen with its device and last use. They can sign out of all other devices there at any time.
 - Blocking an account ends every session at once.
 - A password change ends all other sessions.
 - Every request checks that the session's tenant equals the host's tenant.
@@ -170,7 +170,7 @@ A whole class shares the college's one public IP, so per-IP limits stay high and
 
 ## 10. Open points
 
-- The requirement-level ASVS checklist does not exist yet (Phase 0).
+- ASVS V6.3.3 asks, at Level 2, for MFA or a passkey for every user. The spec makes MFA mandatory for staff only, so students may sign in with a password alone. Decision for Kishan.
 - No email yet tells a person that a passkey was added or the password changed. It comes with email in Phase 1.
 - No automatic photo moderation at launch.
 - A live video relay of the attendance screen passes unless the location check is on (ADR-0008).

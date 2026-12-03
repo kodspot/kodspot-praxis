@@ -75,6 +75,34 @@ test("one college's session cookie does nothing at another college's host", asyn
   await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible();
 });
 
+test('a person sees where they are signed in and signs out everywhere else', async ({
+  browser,
+  page,
+  request,
+  baseURL,
+}) => {
+  const student = await makePerson(request, String(baseURL), 'student');
+  const otherDevice = await browser.newContext({ baseURL: String(baseURL) });
+  const otherPage = await otherDevice.newPage();
+  try {
+    await signIn(otherPage, student);
+    await expect(otherPage.getByRole('heading', { name: /Good to see you/ })).toBeVisible();
+    await signIn(page, student);
+    await page.getByRole('button', { name: 'Account security' }).click();
+    const list = page
+      .getByRole('region', { name: 'Where you are signed in' })
+      .getByRole('listitem');
+    await expect(list).toHaveCount(2);
+    await expect(page.getByText('This device')).toBeVisible();
+    await page.getByRole('button', { name: 'Sign out everywhere else' }).click();
+    await expect(list).toHaveCount(1);
+    await otherPage.reload();
+    await expect(otherPage.getByRole('heading', { name: 'Sign in' })).toBeVisible();
+  } finally {
+    await otherDevice.close();
+  }
+});
+
 test('the sign-in page is accessible', async ({ page }) => {
   await page.goto('/');
   await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible();

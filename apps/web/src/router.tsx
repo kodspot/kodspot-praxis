@@ -64,7 +64,7 @@ function Gate({ data, path }: { data: Bootstrap; path: string }) {
   const offline = online ? null : <OfflineBanner message={t.app.offline} />;
   const college = data.tenant.appName;
   const me: Me | null = data.user;
-  if (path.startsWith('/dev/ui')) {
+  if (path.startsWith('/dev/ui') && data.devTools) {
     return (
       <Suspense
         fallback={
@@ -82,7 +82,7 @@ function Gate({ data, path }: { data: Bootstrap; path: string }) {
   if (me.mfaEnrolmentRequired)
     return (
       <Lazy>
-        <SecurityScreen college={college} me={me} />
+        <SecurityScreen college={college} me={me} forced />
       </Lazy>
     );
   if (me.mfaStepUpRequired) return <StepUpScreen college={college} />;

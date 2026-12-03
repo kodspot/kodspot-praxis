@@ -40,7 +40,8 @@ export default defineConfig({
   },
   build: {
     target: 'es2023',
-    sourcemap: true,
+    // Maps are written for the error tracker but not linked from the files, and the image drops them.
+    sourcemap: 'hidden',
     rolldownOptions: {
       output: {
         // React gets its own chunk. Otherwise it can land in the animation engine's chunk, and that

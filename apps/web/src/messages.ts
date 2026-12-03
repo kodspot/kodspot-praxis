@@ -65,6 +65,7 @@ export const t = {
     stepUp: 'Confirm with passkey',
     sessions: 'Where you are signed in',
     thisDevice: 'This device',
+    lastActive: 'Last used',
     signOutOthers: 'Sign out everywhere else',
   },
   home: {
