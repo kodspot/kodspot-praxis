@@ -1,0 +1,82 @@
+# Phase 1 report: people and permissions (J1)
+
+4 Dec 2026. Branch `phase-1-people`, stacked on `phase-0a-foundation`. Synthetic data only.
+
+## Result
+
+The principal can set up the college's programmes, batches, semesters and subjects, add people one by one or import a class, and control who may do what. New people get an emailed single-use link (sent by the new background worker) or a one-time password shown once. Students under 18 are marked, and their optional features stay locked until the principal records their parent's letter. Everything runs on the PC; the exit criterion "green on dev" waits for Phase 0B.
+
+| J1 criterion (SPEC.md) | Evidence |
+|---|---|
+| J1.1 Add a student (name, email, URN, date of birth, batch) and a professor | API: "adds a student with an emailed invite…", "adds a professor with a one-time password…". Browser: "a principal adds a student…" |
+| J1.2 Single-use invite link, or a one-time password shown once; the first sign-in forces a new password | API: invite link sets the password once, an expired link is refused, a one-time password forces a change. Worker: sends once, stores only the token's hash, keeps only the newest link, records failures without the address. Browser: email caught by Mailpit, link, new password, sign-in |
+| J1.3 CSV upload with a per-row report; the same file twice creates no duplicates | API: bad email, duplicate URN, unknown batch and missing date of birth reported per row; second run creates no one. Browser: paste, check, import, check again |
+| J1.4 Batch changes keep the history | API: the old membership is closed, a new one opened, audited |
+| J1.5 Grant and revoke catalogue editing; effective on the next request | API: the professor's permissions change on the next request, both ways |
+| J1.6 A professor cannot add or delete students, by screen or API | API: refused with 403; sees only their own batches' students. Browser: no add button, import refused. (Deleting people is J12.) |
+| J1.7 Staff enrol MFA before any other screen | Phase 0A auth tests; every staff browser test enrols a passkey first |
+| J1.8 Under 18 marked; optional features locked | API: date of birth kept only for minors; consent locked until a parent letter; withdrawing always works |
+| J1.9 No public sign-up; every action audited | Auth test "has no public sign-up"; the API tests assert the audit entries of every action (ids and field names only) |
+
+## Evidence
+
+`pnpm test:all` on 4 Dec 2026:
+
+```
+PASS  Type-check
+PASS  Lint
+PASS  Format
+PASS  Unit            30 tests
+PASS  Integration     81 tests
+PASS  Browser         37 tests (phone, laptop, offline)
+```
+
+First-load JavaScript: 164.3 KB compressed (budget 170 KB). The new screens load as their own chunks.
+
+### Browser QA script (PLAN.md Phase 1)
+
+| Step | Result |
+|---|---|
+| Add a student with a bad email, then a duplicate URN | API test (field errors returned per field); the form shows them next to the field |
+| Import a CSV with good and bad rows | Browser test |
+| As a professor, open the people URL directly | Browser test: own students only, no add button; import refused |
+| Create a student aged 17 and check the locked features | API test |
+| Record a parent letter and check they unlock | API test; the screen is built, not yet covered by a browser test |
+| Revoke a grant while the professor is signed in | API test: effective on the professor's next request |
+
+## How it works
+
+- **People without a password yet.** An invited person has no credential until they open the link, so nothing hashes an unusable password and nobody can sign in before then.
+- **Invite links.** The worker makes the token, emails it and stores only its SHA-256. The link carries it in the fragment (`/welcome#…`), which browsers never send to a server; the page wipes it from the address bar. It works once, for 7 days; a new invite ends earlier links.
+- **Sensitive actions** (grants, the import, a new one-time password) need a passkey or code check from the last 10 minutes; the screen asks for it and then runs the action again.
+- **Professors** see themselves and the students of the batches they teach; the query applies this.
+- **The privacy notice** is shown before anything else after sign-in, once per notice version.
+- **The worker** runs each job inside its college's tenant context and has its own settings, so the API holds no mail credentials. On the PC mail goes to Mailpit; `pnpm dev` runs the worker too.
+
+## Found and fixed during the phase
+
+- **Access checked after input.** The router parsed the request before checking who was asking, so a signed-out request with a bad body got a 400 with field details instead of a 401. Access is now checked first.
+- **Invite token lost in development.** React runs state set-up twice in development; the page read and wiped the token in the same step, so the second run found nothing. Found by the browser test.
+- **Test isolation.** The integration set-up kept the job queue's schema between runs, and the queue test could receive other tests' jobs. Both fixed.
+- **Rate limits that would turn away a class.** Better Auth's default per-IP limits on password changes and codes (3 per 10 seconds) would trip on a college's single IP; raised, with per-person locks doing the protecting.
+
+## Deferred, and where it went
+
+| Item | Why | Where |
+|---|---|---|
+| Bounce and complaint webhook | Needs the SES account | Phase 0B |
+| Scan of the parent letter | Needs the storage client | Phase 5 |
+| Parent letter for core use (tenant setting) | Waits for the lawyer (PRIVACY.md section 11, question 1) | When answered |
+| Editing and archiving programmes, batches, semesters, subjects | Creating them is enough to start | Phase 13, or sooner on request |
+| The principal's dashboard beyond links to people and programmes | Its content grows with the later journeys | Phases 3 to 11 |
+
+## Not checked
+
+- Real email delivery through SES and inbox placement: Phase 0B.
+- The college's own CSV format: no sample yet; the import uses our column names.
+- WebKit (iPhone) and real phones: Phase 0B.
+- The reviewer's verdict on this phase: see below.
+
+## Review
+
+Pending.
