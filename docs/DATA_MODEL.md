@@ -278,6 +278,7 @@ Legal basis codes, all for the lawyer to confirm:
 | `notifications` | Usage | 1 year | EDU |
 | `email_messages` (`error` may quote an address) | Contact-related | 90 days | SEC |
 | `invites.token_hash` | Secret, hashed | Until used, or 7 days | EDU |
+| `invites.user_id`, `created_by`, `used_at`, `expires_at` | Usage: who invited whom, and when the link was used | 30 days after use or expiry, then deleted by the retention job | SEC |
 | `share_events` | Usage | 1 year | CONSENT |
 | `pdf_exports` file | Academic document | 30 days, then regenerated on request | EDU |
 | `ai_usage` | Usage | 13 months | EDU |

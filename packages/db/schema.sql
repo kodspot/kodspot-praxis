@@ -2106,6 +2106,13 @@ CREATE UNIQUE INDEX batch_members_one_current_batch ON public.batch_members USIN
 
 
 --
+-- Name: batch_members_one_open_faculty; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX batch_members_one_open_faculty ON public.batch_members USING btree (tenant_id, batch_id, user_id) WHERE ((member_kind = 'faculty'::text) AND (left_on IS NULL));
+
+
+--
 -- Name: consent_entries_user; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -3125,4 +3132,5 @@ INSERT INTO public.schema_migrations (version) VALUES
     ('20261204100500'),
     ('20261204120000'),
     ('20261204120100'),
-    ('20261204120200');
+    ('20261204120200'),
+    ('20261204120300');

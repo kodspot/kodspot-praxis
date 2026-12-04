@@ -1,9 +1,17 @@
 // The college's academic structure (J1): programmes, batches, terms, subjects, and who teaches
 // which batch. Everyone with academic.read sees it; academic.manage changes it.
 import { writeAudit, type Db } from '@praxis/db';
-import type { RequestUser } from '@praxis/shared';
+import { can, setResourceRule, type RequestUser } from '@praxis/shared';
 import { z } from 'zod';
 import { HttpError, type Router } from '../routes.ts';
+
+// A professor sees the batches they teach; academic.manage (the principal) sees every batch.
+setResourceRule(
+  'academic.read',
+  (user, batch) =>
+    user.permissions.has('academic.manage') ||
+    (Array.isArray(batch.facultyIds) && batch.facultyIds.includes(user.id)),
+);
 
 const Code = z
   .string()
@@ -71,7 +79,7 @@ export function registerAcademic(router: Router, db: Db): void {
     url: '/api/academic',
     permission: 'academic.read',
     response: Structure,
-    handler: async () => {
+    handler: async ({ user }) => {
       const [programmes, batches, terms, subjects, members] = await Promise.all([
         db
           .selectFrom('programmes')
@@ -99,37 +107,49 @@ export function registerAcademic(router: Router, db: Db): void {
           .where('batch_members.left_on', 'is', null)
           .execute(),
       ]);
+      // Each batch is checked with can(): a professor keeps only the batches they teach, and only
+      // the programmes those batches belong to.
+      const facultyOf = (batchId: string) =>
+        members
+          .filter((m) => m.batch_id === batchId && m.member_kind === 'faculty')
+          .map((m) => m.id);
+      const visible = batches.filter((b) =>
+        can(user, 'academic.read', { batchId: b.id, facultyIds: facultyOf(b.id) }),
+      );
+      const manage = user.permissions.has('academic.manage');
       return {
-        programmes: programmes.map((p) => ({
-          id: p.id,
-          name: p.name,
-          code: p.code,
-          durationSemesters: p.duration_semesters,
-          batches: batches
-            .filter((b) => b.programme_id === p.id)
-            .map((b) => ({
-              id: b.id,
-              name: b.name,
-              startYear: b.start_year,
-              courseEndsOn: b.course_ends_on,
-              students: members.filter((m) => m.batch_id === b.id && m.member_kind === 'student')
-                .length,
-              faculty: members
-                .filter((m) => m.batch_id === b.id && m.member_kind === 'faculty')
-                .map((m) => ({ userId: m.id, name: m.name })),
-              terms: terms
-                .filter((t) => t.batch_id === b.id)
-                .map((t) => ({
-                  id: t.id,
-                  semesterNo: t.semester_no,
-                  startsOn: t.starts_on,
-                  endsOn: t.ends_on,
-                })),
-            })),
-          subjects: subjects
-            .filter((s) => s.programme_id === p.id)
-            .map((s) => ({ id: s.id, code: s.code, name: s.name, semesterNo: s.semester_no })),
-        })),
+        programmes: programmes
+          .filter((p) => manage || visible.some((b) => b.programme_id === p.id))
+          .map((p) => ({
+            id: p.id,
+            name: p.name,
+            code: p.code,
+            durationSemesters: p.duration_semesters,
+            batches: visible
+              .filter((b) => b.programme_id === p.id)
+              .map((b) => ({
+                id: b.id,
+                name: b.name,
+                startYear: b.start_year,
+                courseEndsOn: b.course_ends_on,
+                students: members.filter((m) => m.batch_id === b.id && m.member_kind === 'student')
+                  .length,
+                faculty: members
+                  .filter((m) => m.batch_id === b.id && m.member_kind === 'faculty')
+                  .map((m) => ({ userId: m.id, name: m.name })),
+                terms: terms
+                  .filter((t) => t.batch_id === b.id)
+                  .map((t) => ({
+                    id: t.id,
+                    semesterNo: t.semester_no,
+                    startsOn: t.starts_on,
+                    endsOn: t.ends_on,
+                  })),
+              })),
+            subjects: subjects
+              .filter((s) => s.programme_id === p.id)
+              .map((s) => ({ id: s.id, code: s.code, name: s.name, semesterNo: s.semester_no })),
+          })),
       };
     },
   });
@@ -285,21 +305,58 @@ export function registerAcademic(router: Router, db: Db): void {
         .executeTakeFirst();
       if (!teaches) throw new HttpError(400, 'not_staff', 'Only staff can teach a batch.');
       await db.transaction().execute(async (trx) => {
-        await trx
-          .insertInto('batch_members')
-          .values({
-            batch_id: params.id,
-            user_id: body.userId,
-            member_kind: 'faculty',
-            subject_id: body.subjectId ?? null,
-          })
-          .execute();
+        await unique(
+          trx
+            .insertInto('batch_members')
+            .values({
+              batch_id: params.id,
+              user_id: body.userId,
+              member_kind: 'faculty',
+              subject_id: body.subjectId ?? null,
+            })
+            .execute(),
+          'This person already teaches this batch.',
+          'userId',
+        );
         await writeAudit(trx, {
           actorId: user.id,
           action: 'faculty.assigned',
           entityType: 'batch',
           entityId: params.id,
           after: { userId: body.userId, subjectId: body.subjectId ?? null },
+          requestId: req.id,
+        });
+      });
+      return { ok: true as const };
+    },
+  });
+
+  // Taking a teacher off a batch closes their membership; the history stays.
+  router.guarded({
+    method: 'POST',
+    url: '/api/academic/batches/:id/faculty/:userId/remove',
+    permission: 'academic.manage',
+    params: z.object({ id: z.uuid(), userId: z.uuid() }),
+    response: z.object({ ok: z.literal(true) }),
+    handler: async ({ user, params, req }) => {
+      await db.transaction().execute(async (trx) => {
+        const closed = await trx
+          .updateTable('batch_members')
+          .set({ left_on: new Date().toISOString().slice(0, 10) })
+          .where('batch_id', '=', params.id)
+          .where('user_id', '=', params.userId)
+          .where('member_kind', '=', 'faculty')
+          .where('left_on', 'is', null)
+          .returning('id')
+          .executeTakeFirst();
+        if (!closed)
+          throw new HttpError(404, 'not_found', 'This person does not teach this batch.');
+        await writeAudit(trx, {
+          actorId: user.id,
+          action: 'faculty.removed',
+          entityType: 'batch',
+          entityId: params.id,
+          after: { userId: params.userId },
           requestId: req.id,
         });
       });

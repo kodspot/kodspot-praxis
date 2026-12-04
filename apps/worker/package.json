@@ -12,7 +12,8 @@
   "dependencies": {
     "@praxis/db": "workspace:*",
     "@praxis/shared": "workspace:*",
-    "nodemailer": "10.6.1"
+    "nodemailer": "10.6.1",
+    "zod": "catalog:"
   },
   "devDependencies": {
     "@praxis/api": "workspace:*",

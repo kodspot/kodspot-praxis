@@ -13,10 +13,11 @@ export const PASSWORD_MAX = 128;
  * Whether Have I Been Pwned knows this password, for passwords set outside the auth library's own
  * endpoints (the invite link). Only the first 5 characters of its SHA-1 leave the server.
  */
-export async function isBreached(password: string): Promise<boolean> {
+export async function isBreached(password: string, signal?: AbortSignal): Promise<boolean> {
   const sha1 = createHash('sha1').update(password).digest('hex').toUpperCase();
   const response = await fetch(`https://api.pwnedpasswords.com/range/${sha1.slice(0, 5)}`, {
     headers: { 'Add-Padding': 'true' },
+    ...(signal ? { signal } : {}),
   });
   if (!response.ok) throw new Error(`Breach check failed: HTTP ${response.status}`);
   const suffix = sha1.slice(5);

@@ -1,11 +1,12 @@
 // People and permissions (J1): list, add, edit, batch changes, invites, grants and CSV import.
 import { setPassword } from '@praxis/auth';
 import { sql, writeAudit, type Db, type Queue } from '@praxis/db';
-import { GRANTABLE, type RequestUser } from '@praxis/shared';
+import { can, GRANTABLE, type RequestUser } from '@praxis/shared';
 import { z } from 'zod';
 import { parseCsv } from '../csv.ts';
 import {
   conflicts,
+  endInvites,
   isMinor,
   NewPersonInput,
   onboard,
@@ -14,7 +15,7 @@ import {
   today,
   visibleTo,
 } from '../people.ts';
-import { HttpError, type Router } from '../routes.ts';
+import { HttpError, requireRecentCheck, uniqueOr409, type Router } from '../routes.ts';
 
 const PersonView = z.object({
   id: z.string(),
@@ -91,6 +92,11 @@ export function registerPeople(router: Router, db: Db, queue: Queue): void {
           .orderBy('email_messages.created_at', 'desc')
           .limit(1)
           .as('invite'),
+        // Who teaches the person's current batch: the people.read rule checks it.
+        sql<string[]>`coalesce((select array_agg(f.user_id) from batch_members s
+          join batch_members f on f.batch_id = s.batch_id and f.tenant_id = s.tenant_id
+          where s.user_id = users.id and s.member_kind = 'student' and s.left_on is null
+            and f.member_kind = 'faculty' and f.left_on is null), '{}')`.as('teacher_ids'),
       ]);
       if (query.q) {
         const like = `%${query.q.replaceAll(/[\\%_]/g, (c) => `\\${c}`)}%`;
@@ -109,8 +115,9 @@ export function registerPeople(router: Router, db: Db, queue: Queue): void {
         .execute();
       const day = today();
       return found
+        .filter((r) => can(user, 'people.read', { id: r.id, teacherIds: r.teacher_ids }))
         .filter((r) => !query.role || r.roles.includes(query.role))
-        .map((r) => ({
+        .map(({ teacher_ids: _teachers, ...r }) => ({
           ...r,
           minor: r.minor_until !== null && r.minor_until > day,
           invite: r.invite ?? null,
@@ -147,6 +154,9 @@ export function registerPeople(router: Router, db: Db, queue: Queue): void {
     response: z.object({ ok: z.literal(true) }),
     handler: async ({ user, params, body, req }) => {
       const person = await findPerson(db, user, params.id);
+      const emailChanges = body.email !== undefined && body.email !== person.email;
+      // A new email decides where sign-in links go: a sensitive change.
+      if (emailChanges) requireRecentCheck(user);
       const issues = await conflicts(db, {
         email: body.email !== person.email ? body.email : undefined,
         urn: body.urn && body.urn !== person.urn ? body.urn : undefined,
@@ -167,7 +177,11 @@ export function registerPeople(router: Router, db: Db, queue: Queue): void {
       };
       if (Object.keys(changes).length === 0) return { ok: true as const };
       await db.transaction().execute(async (trx) => {
-        await trx.updateTable('users').set(changes).where('id', '=', params.id).execute();
+        await uniqueOr409(
+          trx.updateTable('users').set(changes).where('id', '=', params.id).execute(),
+        );
+        // Links mailed to the old address stop working.
+        if (emailChanges) await endInvites(trx, params.id);
         // Field names only: the audit log holds no personal data.
         await writeAudit(trx, {
           actorId: user.id,
@@ -247,8 +261,14 @@ export function registerPeople(router: Router, db: Db, queue: Queue): void {
     response: z.object({ ok: z.literal(true) }),
     handler: async ({ user, params, req }) => {
       const person = await findPerson(db, user, params.id);
-      if (person.status !== 'invited' && person.status !== 'active')
-        throw new HttpError(409, 'inactive', 'This account is blocked or being deleted.');
+      // An active person has their own password: a new one goes through the one-time password,
+      // which needs the fresh check, never through a link to a possibly changed address.
+      if (person.status !== 'invited')
+        throw new HttpError(
+          409,
+          'already_active',
+          'This person has already set their password. Make a one-time password instead.',
+        );
       await db.transaction().execute((trx) => queueInvite(trx, queue, user, params.id, req.id));
       return { ok: true as const };
     },
@@ -268,6 +288,7 @@ export function registerPeople(router: Router, db: Db, queue: Queue): void {
       const password = oneTimePassword();
       await db.transaction().execute(async (trx) => {
         await setPassword(trx, params.id, password);
+        await endInvites(trx, params.id);
         await trx
           .updateTable('users')
           .set({ must_change_password: true })
@@ -419,10 +440,15 @@ const ImportReport = z.object({
 type ImportRow = z.output<typeof ImportRow>;
 
 const COLUMNS = ['name', 'email', 'urn', 'date_of_birth', 'programme', 'batch', 'role'] as const;
+// One import runs in one transaction that holds the college's audit lock: kept to a class list.
+const MAX_ROWS = 1000;
 
 /** Reads and checks every row. Nothing is written. */
 async function checkImport(db: Db, csv: string) {
-  const [header = [], ...lines] = parseCsv(csv);
+  const [first, ...records] = parseCsv(csv);
+  const header = first?.cells ?? [];
+  if (records.length > MAX_ROWS)
+    throw new HttpError(400, 'too_many_rows', `Import at most ${MAX_ROWS} rows at a time.`);
   const index = new Map(header.map((h, i) => [h.trim().toLowerCase().replaceAll(' ', '_'), i]));
   const missing = ['name', 'email'].filter((c) => !index.has(c));
   if (missing.length > 0)
@@ -443,7 +469,8 @@ async function checkImport(db: Db, csv: string) {
     .execute();
   const seen = new Set<string>();
   const rows: (ImportRow & { input?: NewPersonInput })[] = [];
-  for (const [n, line] of lines.entries()) {
+  for (const [n, record] of records.entries()) {
+    const line = record.cells;
     const problems: string[] = [];
     const batchName = cell(line, 'batch').toLowerCase();
     const programme = cell(line, 'programme').toLowerCase();
@@ -485,7 +512,7 @@ async function checkImport(db: Db, csv: string) {
     if (seen.has(key) || (urn && seen.has(`urn:${urn}`))) problems.push('Repeated in this file.');
     seen.add(key);
     if (urn) seen.add(`urn:${urn}`);
-    const row = { line: n + 2, name: cell(line, 'name'), problems };
+    const row = { line: record.line, name: cell(line, 'name'), problems };
     if (problems.length > 0 || !parsed.success) {
       rows.push({ ...row, status: 'error' });
       continue;

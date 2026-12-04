@@ -212,7 +212,21 @@ export async function buildApp(
         message: error instanceof Error ? error.message : 'Bad request',
       });
     }
-    req.log.error({ err: error }, 'request failed');
+    // A database error's message and detail can quote values (the email in a duplicate key):
+    // for those, only the code, constraint and table are logged.
+    const fromDatabase = typeof error === 'object' && error !== null && 'severity' in error;
+    req.log.error(
+      fromDatabase
+        ? {
+            db: {
+              code: Reflect.get(error, 'code'),
+              constraint: Reflect.get(error, 'constraint'),
+              table: Reflect.get(error, 'table'),
+            },
+          }
+        : { err: error },
+      'request failed',
+    );
     return reply.code(500).send({ error: 'server_error', requestId: req.id });
   });
   app.setNotFoundHandler((_req, reply) => reply.code(404).send({ error: 'not_found' }));

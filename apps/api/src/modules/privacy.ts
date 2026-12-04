@@ -46,11 +46,15 @@ export async function privacyState(db: Db, userId: string): Promise<z.input<type
     noticeVersion: NOTICE_VERSION,
     noticeAccepted: accepted,
     minor,
+    // For a minor both must allow it: the parent (letter) and the student, whose own switch-off
+    // stands whatever later letters say. For an adult, their own newest choice decides.
     purposes: OPTIONAL_PURPOSES.map((key) => {
       const mine = entries.filter((e) => e.purpose_key === key);
       const parent = mine.filter((e) => e.given_by === 'parent').at(-1);
-      const locked = minor && parent?.action !== 'given';
-      return { key, on: !locked && mine.at(-1)?.action === 'given', locked };
+      const self = mine.filter((e) => e.given_by === 'self').at(-1);
+      if (!minor) return { key, on: self?.action === 'given', locked: false };
+      const locked = parent?.action !== 'given';
+      return { key, on: !locked && self?.action !== 'withdrawn', locked };
     }),
   };
 }
@@ -157,11 +161,17 @@ export function registerPrivacy(router: Router, db: Db): void {
         throw new HttpError(400, 'not_a_minor', 'Parent letters are only for students under 18.');
       if (body.letterOn > today())
         throw new HttpError(400, 'future_letter', 'The letter date cannot be in the future.');
+      // Only what this letter changes is recorded: a purpose it repeats keeps the earlier entry.
+      const before = await privacyState(db, params.id);
+      const parentAllows = (key: string) =>
+        before.purposes.find((x) => x.key === key)?.locked === false;
+      const changed = body.purposes.filter((p) => p.given !== parentAllows(p.purpose));
+      if (changed.length === 0) return before;
       await db.transaction().execute(async (trx) => {
         await trx
           .insertInto('consent_entries')
           .values(
-            body.purposes.map((p) => ({
+            changed.map((p) => ({
               user_id: params.id,
               purpose_key: p.purpose,
               action: p.given ? ('given' as const) : ('withdrawn' as const),
@@ -179,7 +189,7 @@ export function registerPrivacy(router: Router, db: Db): void {
           action: 'consent.letter_recorded',
           entityType: 'user',
           entityId: params.id,
-          after: Object.fromEntries(body.purposes.map((p) => [p.purpose, p.given])),
+          after: Object.fromEntries(changed.map((p) => [p.purpose, p.given])),
           requestId: req.id,
         });
       });

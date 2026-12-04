@@ -102,6 +102,34 @@ export async function writeAudit(db: Db, entry: AuditEntry): Promise<void> {
     .execute();
 }
 
+/**
+ * Records a status change in the one status history (DATA_MODEL.md section 6), in the caller's
+ * transaction. The caller changes the status itself and calls this only if it really changed.
+ */
+export async function recordStatus(
+  db: Db,
+  entry: {
+    entityType: string;
+    entityId: string;
+    from: string | null;
+    to: string;
+    actorId?: string;
+    reason?: string;
+  },
+): Promise<void> {
+  await db
+    .insertInto('status_events')
+    .values({
+      entity_type: entry.entityType,
+      entity_id: entry.entityId,
+      from_status: entry.from,
+      to_status: entry.to,
+      actor_id: entry.actorId ?? null,
+      reason: entry.reason ?? null,
+    })
+    .execute();
+}
+
 /** Upserts the permission keys the code knows. Runs as the owner after migrations. */
 export async function syncPermissions(
   db: Db,

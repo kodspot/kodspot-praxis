@@ -53,8 +53,9 @@ This table maps at chapter level, with the chapter names of the official ASVS 5.
 
 - Only the principal adds people. A new person gets an emailed single-use link or a one-time password shown once on the principal's screen; either way the first password is their own choice.
 - The invite token is made by the worker, emailed, and stored only as its SHA-256. It works once, for 7 days, and a new invite ends the earlier links. It travels in the URL fragment (`/welcome#<token>`), so it never reaches a server log or a Referer, and the page wipes it from the address bar.
-- Grants, the CSV import and a new one-time password need a passkey or code check from the last 10 minutes.
-- A professor sees only themselves and the students of the batches they teach; the list query applies this, not the screen.
+- Grants, the CSV import, a new one-time password and changing someone's email need a passkey or code check from the last 10 minutes.
+- A link works only for someone who has never set a password; an active person gets a one-time password instead, so no link can reset an active account. Changing a person's email, or giving them a one-time password, ends their unused links. A link whose email failed to send is removed, so the earlier one keeps working.
+- A professor sees only themselves, the students of the batches they teach, and those batches; the queries apply this, and each record is checked again with can() and a record-level rule.
 - The API checks access before it reads any input, so a refusal never depends on the request's contents.
 - Every change in this journey writes an audit entry with ids only: field names, never values.
 
@@ -137,7 +138,7 @@ A whole class shares the college's one public IP, so per-IP limits stay high and
 | Sign-in | Per email, whether or not the account exists: delays of 1, 2, 4 and 8 s from the 3rd failure; paused until the window ends after 5 failures in 15 minutes; 15-minute lock after 10 failures without a success. Per IP: 200 per 15 minutes. |
 | Authenticator and backup codes | Per person: 5 wrong in a row lock codes for 15 minutes (at sign-in, the library's own lock). Per IP: 200 per 15 minutes; the library's default of 3 per 10 seconds would trip on staff sharing the college's IP. |
 | Password change | Per IP: 200 per 15 minutes (the library's default of 3 per 10 seconds would turn away a class making its first change together). A session and the current password are needed. |
-| Password reset | 3 per hour per account (Phase 1, with email); 60 per hour per IP |
+| Password reset by email | Not built yet (moved to Phase 13). Until then a forgotten password is replaced by a one-time password from the principal, which needs the 10-minute check |
 | Attendance scan | 10 per minute per student |
 | "Improve my method" | 5 per day per student, 30 per minute per tenant |
 | Photo upload | 60 per hour per student |
@@ -193,7 +194,7 @@ A whole class shares the college's one public IP, so per-IP limits stay high and
 ## 10. Open points
 
 - ASVS V6.3.3 asks, at Level 2, for MFA or a passkey for every user. The spec makes MFA mandatory for staff only, so students may sign in with a password alone. Decision for Kishan.
-- No email yet tells a person that a passkey was added or the password changed. It comes with email in Phase 1.
+- No email yet tells a person that a passkey was added or the password changed. The email job exists since Phase 1; these messages come in Phase 13.
 - No automatic photo moderation at launch.
 - A live video relay of the attendance screen passes unless the location check is on (ADR-0008).
 - Branch protection on a private repo may need a paid GitHub plan. Until confirmed, a local hook and the Claude rules guard `main`: changes reach it only through a pull request that Claude merges after CI is green and the reviewer passes (Kishan, 4 Dec 2026).

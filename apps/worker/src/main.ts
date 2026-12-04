@@ -9,7 +9,11 @@ import {
 } from '@praxis/db';
 import { parseWorkerEnv } from '@praxis/shared';
 import { createTransport } from 'nodemailer';
+import { z } from 'zod';
 import { markFailed, sendEmail, type Mailer } from './email.ts';
+
+// Job payloads are input like any other: checked before use (SECURITY.md section 6).
+const EmailJobData = z.object({ tenantId: z.uuid(), emailId: z.uuid() });
 
 const env = parseWorkerEnv(process.env);
 const db = createDb(env.DATABASE_URL_APP, { max: 4 });
@@ -39,7 +43,13 @@ await queue.work<EmailJob, unknown, { includeMetadata: true }>(
   { includeMetadata: true },
   async ([job]) => {
     if (!job) return;
-    const { tenantId, emailId } = job.data;
+    const parsed = EmailJobData.safeParse(job.data);
+    if (!parsed.success) {
+      // Never valid, so never retried.
+      console.error(`Email job ${job.id} has a bad payload; dropped.`);
+      return;
+    }
+    const { tenantId, emailId } = parsed.data;
     await runWithTenant(tenantId, async () => {
       try {
         await sendEmail(mailer, emailId);

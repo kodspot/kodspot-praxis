@@ -161,12 +161,26 @@ describe('invite email', () => {
         },
       },
     };
-    await expect(runWithTenant(a.id, () => sendEmail(refusing, id))).rejects.toThrow('unavailable');
+    const invitesBefore = await runWithTenant(a.id, () =>
+      db.selectFrom('invites').select('id').where('user_id', '=', a.studentId).execute(),
+    );
+    // What is thrown is what the queue stores: the class and code, never the address.
+    let thrown = '';
+    await runWithTenant(a.id, () => sendEmail(refusing, id)).catch((error: unknown) => {
+      thrown = String(error);
+    });
+    expect(thrown).toContain('550');
+    expect(thrown).not.toContain('@');
     const row = await runWithTenant(a.id, () =>
       db.selectFrom('email_messages').selectAll().where('id', '=', id).executeTakeFirstOrThrow(),
     );
     expect(row.status).toBe('queued');
     expect(row.error).toBe('Error: 550');
+    // The undelivered link is gone, so earlier links still work.
+    const invitesAfter = await runWithTenant(a.id, () =>
+      db.selectFrom('invites').select('id').where('user_id', '=', a.studentId).execute(),
+    );
+    expect(invitesAfter).toHaveLength(invitesBefore.length);
   });
 
   it("never sends another college's email", async () => {

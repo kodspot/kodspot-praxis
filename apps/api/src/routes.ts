@@ -25,6 +25,36 @@ declare module 'fastify' {
 
 type Out<S> = S extends z.ZodType ? z.output<S> : undefined;
 
+/** For a check that depends on the request, such as changing someone's email. */
+export function requireRecentCheck(user: RequestUser): void {
+  if (Date.now() - (user.strongAuthAt?.getTime() ?? 0) >= STRONG_AUTH_WINDOW_MS) {
+    throw new HttpError(
+      403,
+      'recent_check_required',
+      'Confirm with your passkey or authenticator code first.',
+    );
+  }
+}
+
+/**
+ * A unique-constraint race (two adds at once) becomes a 409 the form can show. The database's own
+ * message is dropped: it quotes the duplicate value, such as an email.
+ */
+export async function uniqueOr409<T>(work: Promise<T>): Promise<T> {
+  try {
+    return await work;
+  } catch (error) {
+    if (Reflect.get(Object(error), 'code') === '23505') {
+      throw new HttpError(
+        409,
+        'conflict',
+        'Someone in this college already has this email or URN.',
+      );
+    }
+    throw error;
+  }
+}
+
 /** A refusal a handler throws: the status, a stable code for the client, and field problems. */
 export class HttpError extends Error {
   readonly status: number;

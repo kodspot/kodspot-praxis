@@ -69,6 +69,8 @@ First-load JavaScript: 164.3 KB compressed (budget 170 KB). The new screens load
 | Parent letter for core use (tenant setting) | Waits for the lawyer (PRIVACY.md section 11, question 1) | When answered |
 | Editing and archiving programmes, batches, semesters, subjects | Creating them is enough to start | Phase 13, or sooner on request |
 | The principal's dashboard beyond links to people and programmes | Its content grows with the later journeys | Phases 3 to 11 |
+| Password reset by email, and emails telling a person that a passkey was added or the password changed | The email job exists; a forgotten password is covered by the principal's one-time password meanwhile | Phase 13 |
+| Default role permissions after a principal edits a role | Nothing edits roles yet; syncing defaults after each migration would put back a removed permission | When role editing is built |
 
 ## Not checked
 
@@ -77,6 +79,23 @@ First-load JavaScript: 164.3 KB compressed (budget 170 KB). The new screens load
 - WebKit (iPhone) and real phones: Phase 0B.
 - The reviewer's verdict on this phase: see below.
 
+## Deliberate readings of the spec
+
+- **J1.2, "either way, the first sign-in forces a new password".** With a one-time password it does. With an invite link the person chooses their password on the link page, before their first sign-in, so there is nothing left to force. Both satisfy the aim: no one signs in with a password someone else knows.
+- **The privacy notice** shown at first sign-in is a short placeholder. When the lawyer-approved notice (PRIVACY.md section 2) lands, `NOTICE_VERSION` goes up and everyone is asked again.
+
 ## Review
 
-Pending.
+**First review: FAIL.** Tenant isolation held. Five medium problems and a list of lows, all fixed except where noted:
+
+| # | Finding | Fix |
+|---|---|---|
+| 1 | A professor saw every batch | Batches are checked with can() and a record-level rule: a professor sees the batches they teach |
+| 2 | Re-inviting an active account skipped the 10-minute check (an open principal session could take a student account) | Links work only for people who never set a password; changing an email needs the check; active people get a one-time password |
+| 3 | Old invite links survived an email fix or a one-time password | Both end the unused links |
+| 4 | SMTP errors (with the address) reached the job queue's table | The worker throws only the error's class and code |
+| 5 | A later parent letter undid a student's own switch-off | For a minor, both the parent and the student must allow a purpose; a letter records only what it changes |
+| L | Row numbers drifted after blank or multi-line rows; no row cap; a failed send killed the working link; job payloads unchecked; database errors could log emails; the audit entry held whether someone was a minor; status changes unrecorded; no way to take a teacher off a batch; no per-role authorisation matrix; invite claim did not re-check expiry; breach check had no timeout; invites missing from the PII inventory; handlers did not call can() | All fixed, with tests (87 integration tests, including a matrix that tries every guarded route as each role without its permission) |
+| L | Role defaults re-synced after edits | Latent until roles can be edited: recorded above |
+
+**Second review:** see below.

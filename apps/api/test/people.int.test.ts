@@ -1,6 +1,7 @@
 // Journey J1, people and permissions (SPEC.md section 5), through the API.
 import { randomBytes } from 'node:crypto';
 import { hashToken, QUEUES, runWithTenant, type EmailJob } from '@praxis/db';
+import { DEFAULT_ROLES } from '@praxis/shared';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   closeDbs,
@@ -397,5 +398,159 @@ describe('privacy notice', () => {
     expect((await call('GET', '/api/me', cookie)).json().noticeRequired).toBe(true);
     await call('POST', '/api/me/privacy/notice', cookie);
     expect((await call('GET', '/api/me', cookie)).json().noticeRequired).toBe(false);
+  });
+});
+
+describe('review fixes', () => {
+  it('shows a professor only the batches they teach', async () => {
+    const professor = await newPerson(a, 'professor');
+    const session = await strongSession(app, a, professor);
+    const seen = async () =>
+      (await call('GET', '/api/academic', session))
+        .json<{ programmes: { batches: { id: string }[] }[] }>()
+        .programmes.flatMap((pr) => pr.batches.map((b) => b.id));
+    expect(await seen()).toEqual([]);
+    await call('POST', `/api/academic/batches/${batchId}/faculty`, boss, { userId: professor.id });
+    expect(await seen()).toEqual([batchId]);
+    const again = await call('POST', `/api/academic/batches/${batchId}/faculty`, boss, {
+      userId: professor.id,
+    });
+    expect(again.statusCode).toBe(409);
+    await call('POST', `/api/academic/batches/${batchId}/faculty/${professor.id}/remove`, boss);
+    expect(await seen()).toEqual([]);
+  });
+
+  it('sends invite links only to people who have not set a password, and ends old links when the email changes', async () => {
+    // Someone who set their own password cannot be sent a link.
+    const active = await newPerson(a, 'student');
+    const resend = await call('POST', `/api/people/${active.id}/invite`, boss);
+    expect(resend.json().error).toBe('already_active');
+    const sneaky = randomBytes(32).toString('base64url');
+    await runWithTenant(a.id, () =>
+      db
+        .insertInto('invites')
+        .values({
+          user_id: active.id,
+          token_hash: hashToken(sneaky),
+          expires_at: new Date(Date.now() + 86_400_000),
+          created_by: principal.id,
+        })
+        .execute(),
+    );
+    const takeover = await call('POST', '/api/invites/accept', '', {
+      token: sneaky,
+      password: 'a-taken-over-password',
+    });
+    expect(takeover.json().error).toBe('invite_invalid');
+
+    // An invited person's link stops working once their email is corrected.
+    const { id } = (await call('POST', '/api/people', boss, student())).json<{ id: string }>();
+    const token = randomBytes(32).toString('base64url');
+    await runWithTenant(a.id, () =>
+      db
+        .insertInto('invites')
+        .values({
+          user_id: id,
+          token_hash: hashToken(token),
+          expires_at: new Date(Date.now() + 86_400_000),
+          created_by: principal.id,
+        })
+        .execute(),
+    );
+    const fixed = await call('PATCH', `/api/people/${id}`, boss, {
+      email: `fixed-${randomBytes(4).toString('hex')}@example.com`,
+    });
+    expect(fixed.statusCode).toBe(200);
+    const old = await call('POST', '/api/invites/accept', '', {
+      token,
+      password: 'a-chosen-password-2026',
+    });
+    expect(old.json().error).toBe('invite_invalid');
+  });
+
+  it('needs a fresh check to change an email, but not a name', async () => {
+    const { id } = (await call('POST', '/api/people', boss, student())).json<{ id: string }>();
+    await platformDb
+      .updateTable('auth_sessions')
+      .set({ last_strong_auth_at: new Date(Date.now() - 11 * 60_000) })
+      .where('user_id', '=', principal.id)
+      .execute();
+    try {
+      const email = await call('PATCH', `/api/people/${id}`, boss, {
+        email: `late-${randomBytes(4).toString('hex')}@example.com`,
+      });
+      expect(email.json().error).toBe('recent_check_required');
+      expect(
+        (await call('PATCH', `/api/people/${id}`, boss, { name: 'Renamed Synthetic' })).statusCode,
+      ).toBe(200);
+    } finally {
+      await platformDb
+        .updateTable('auth_sessions')
+        .set({ last_strong_auth_at: new Date() })
+        .where('user_id', '=', principal.id)
+        .execute();
+    }
+  });
+
+  it("keeps a student's own switch-off when a later parent letter comes in", async () => {
+    const minor = student({ dateOfBirth: yearsAgo(16), onboarding: 'password' });
+    const { id, oneTimePassword } = (await call('POST', '/api/people', boss, minor)).json<{
+      id: string;
+      oneTimePassword: string;
+    }>();
+    const letter = (purposes: { purpose: string; given: boolean }[]) =>
+      call('POST', `/api/people/${id}/parent-letter`, boss, {
+        letterOn: yearsAgo(0),
+        verified: true,
+        purposes,
+      });
+    await letter([{ purpose: 'social_sharing', given: true }]);
+    const { cookie } = await signIn(app, a, { email: minor.email, password: oneTimePassword });
+    await call('POST', '/api/auth/change-password', cookie, {
+      currentPassword: oneTimePassword,
+      newPassword: 'the-students-own-password',
+    });
+    const own = await signIn(app, a, { email: minor.email, password: 'the-students-own-password' });
+    await call('POST', '/api/me/privacy/consents', own.cookie, {
+      purpose: 'social_sharing',
+      on: false,
+    });
+    const second = await letter([
+      { purpose: 'social_sharing', given: true },
+      { purpose: 'location_check', given: true },
+    ]);
+    const purposes = second.json<{ purposes: { key: string; on: boolean; locked: boolean }[] }>()
+      .purposes;
+    expect(purposes).toContainEqual({ key: 'social_sharing', on: false, locked: false });
+    expect(purposes).toContainEqual({ key: 'location_check', on: true, locked: false });
+  });
+
+  it('refuses every guarded route to a role that lacks its permission', async () => {
+    const pupil = await newPerson(a, 'student');
+    const professor = await newPerson(a, 'professor');
+    const sessions = {
+      student: (await signIn(app, a, pupil)).cookie,
+      professor: await strongSession(app, a, professor),
+    } as const;
+    const guarded = app.router.registered.flatMap((r) =>
+      'permission' in r.access ? [{ ...r, permission: r.access.permission }] : [],
+    );
+    expect(guarded.length).toBeGreaterThan(10);
+    for (const role of ['student', 'professor'] as const) {
+      const held = new Set<string>(DEFAULT_ROLES[role].permissions);
+      for (const route of guarded) {
+        if (held.has(route.permission)) continue;
+        const url = route.url.replaceAll(/:\w+/g, '00000000-0000-7000-8000-000000000000');
+        for (const method of [route.method].flat()) {
+          const response = await app.inject(a.host, {
+            method,
+            url,
+            cookie: sessions[role],
+            ...(method === 'GET' ? {} : { payload: {} }),
+          });
+          expect(response.json().error, `${role} ${method} ${route.url}`).toBe('forbidden');
+        }
+      }
+    }
   });
 });

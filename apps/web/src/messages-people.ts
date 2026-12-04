@@ -73,6 +73,8 @@ export const p = {
     letterOn: 'Date on the letter',
     verified: 'I checked the letter against the admission record',
     record: 'Record the letter',
+    nowOn: 'On now',
+    nowOff: 'Off now',
     recorded: 'Recorded.',
     purposes: {
       social_sharing: 'Share their dishes on social media',
@@ -113,6 +115,7 @@ export const p = {
     addTerm: 'Add a semester',
     addSubject: 'Add a subject',
     addTeacher: 'Add a teacher',
+    removeTeacher: 'Remove',
     programmeName: 'Programme name',
     code: 'Short code',
     semesters: 'Number of semesters',

@@ -624,12 +624,14 @@ function ParentLetter({ person }: { person: Person }) {
         />
       ) : (
         privacy.data.purposes.map((x) => (
-          <Switch
-            key={x.key}
-            label={p.person.purposes[x.key] ?? x.key}
-            checked={wanted[x.key] ?? !x.locked}
-            onCheckedChange={(on) => setWanted((w) => ({ ...w, [x.key]: on }))}
-          />
+          <div key={x.key}>
+            <Switch
+              label={p.person.purposes[x.key] ?? x.key}
+              checked={wanted[x.key] ?? !x.locked}
+              onCheckedChange={(on) => setWanted((w) => ({ ...w, [x.key]: on }))}
+            />
+            <p className="text-xs text-text-muted">{x.on ? p.person.nowOn : p.person.nowOff}</p>
+          </div>
         ))
       )}
       <TextField

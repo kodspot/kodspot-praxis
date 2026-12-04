@@ -3,10 +3,10 @@
 import { randomBytes } from 'node:crypto';
 import { createPerson } from '@praxis/auth';
 import { inTransaction, QUEUES, writeAudit, type Db, type Queue } from '@praxis/db';
-import type { RequestUser } from '@praxis/shared';
+import { setResourceRule, type RequestUser } from '@praxis/shared';
 import { z } from 'zod';
 import { assignRole } from './colleges.ts';
-import { HttpError } from './routes.ts';
+import { HttpError, uniqueOr409 } from './routes.ts';
 
 export const NewPersonInput = z
   .object({
@@ -98,19 +98,22 @@ export async function onboard(
     throw new HttpError(409, 'conflict', 'Check the highlighted fields.', issues);
   const minor = p.dateOfBirth !== undefined && isMinor(p.dateOfBirth, today());
   const password = p.onboarding === 'password' ? oneTimePassword() : undefined;
-  const { id } = await createPerson(trx, {
-    email: p.email,
-    name: p.name,
-    urn: p.urn,
-    // Kept only while the person is under 18 (DATA_MODEL section 8).
-    dateOfBirth: minor ? p.dateOfBirth : undefined,
-    password,
-    mustChangePassword: true,
-    status: 'invited',
-  });
+  const { id } = await uniqueOr409(
+    createPerson(trx, {
+      email: p.email,
+      name: p.name,
+      urn: p.urn,
+      // Kept only while the person is under 18 (DATA_MODEL section 8).
+      dateOfBirth: minor ? p.dateOfBirth : undefined,
+      password,
+      mustChangePassword: true,
+      status: 'invited',
+    }),
+  );
   await assignRole(trx, id, p.role);
   const audit = { actorId: actor.id, entityType: 'user', entityId: id, requestId };
-  await writeAudit(trx, { ...audit, action: 'person.created', after: { role: p.role, minor } });
+  // The role only: whether someone is a minor is not kept in the append-only log.
+  await writeAudit(trx, { ...audit, action: 'person.created', after: { role: p.role } });
   if (p.batchId) {
     await trx
       .insertInto('batch_members')
@@ -161,6 +164,27 @@ export async function queueInvite(
  * Whom a person may see: everyone with people.manage (the principal); otherwise themselves and the
  * students of the batches they currently teach (SECURITY.md section 4).
  */
+// The record-level rule behind visibleTo(), checked with can() on each person a list returns.
+setResourceRule(
+  'people.read',
+  (user, person) =>
+    user.permissions.has('people.manage') ||
+    person.id === user.id ||
+    (Array.isArray(person.teacherIds) && person.teacherIds.includes(user.id)),
+);
+
+/** Ends a person's unused invite links: after an email fix, a one-time password, or a new link. */
+export async function endInvites(trx: Db, userId: string): Promise<void> {
+  const now = new Date();
+  await trx
+    .updateTable('invites')
+    .set({ expires_at: now })
+    .where('user_id', '=', userId)
+    .where('used_at', 'is', null)
+    .where('expires_at', '>', now)
+    .execute();
+}
+
 export function visibleTo(db: Db, user: RequestUser) {
   const base = db.selectFrom('users');
   if (user.permissions.has('people.manage')) return base;

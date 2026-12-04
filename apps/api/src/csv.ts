@@ -1,16 +1,32 @@
+export interface CsvRecord {
+  /** The spreadsheet row the record starts on, counting from 1: what a person sees. */
+  line: number;
+  cells: string[];
+}
+
 /**
  * Parses CSV text as spreadsheets save it (RFC 4180): quoted fields, doubled quotes inside them,
- * CRLF or LF line ends, an optional byte-order mark. Blank lines are dropped.
+ * line breaks inside quotes, CRLF or LF line ends, an optional byte-order mark. Blank lines are
+ * dropped, but every record keeps the row it starts on, so reports name the right row.
  */
-export function parseCsv(text: string): string[][] {
-  const rows: string[][] = [];
-  let row: string[] = [];
+export function parseCsv(text: string): CsvRecord[] {
+  const records: CsvRecord[] = [];
+  let cells: string[] = [];
   let field = '';
   let quoted = false;
+  let line = 1;
+  let start = 1;
   const input = text.startsWith('﻿') ? text.slice(1) : text;
+  const end = () => {
+    cells.push(field);
+    if (cells.some((c) => c.trim() !== '')) records.push({ line: start, cells });
+    cells = [];
+    field = '';
+  };
   for (let i = 0; i < input.length; i++) {
     const c = input[i];
     if (quoted) {
+      if (c === '\n') line++;
       if (c !== '"') field += c;
       else if (input[i + 1] === '"') {
         field += '"';
@@ -18,19 +34,15 @@ export function parseCsv(text: string): string[][] {
       } else quoted = false;
     } else if (c === '"' && field === '') quoted = true;
     else if (c === ',') {
-      row.push(field);
+      cells.push(field);
       field = '';
     } else if (c === '\n' || c === '\r') {
       if (c === '\r' && input[i + 1] === '\n') i++;
-      row.push(field);
-      rows.push(row);
-      row = [];
-      field = '';
+      end();
+      line++;
+      start = line;
     } else field += c;
   }
-  if (field !== '' || row.length > 0) {
-    row.push(field);
-    rows.push(row);
-  }
-  return rows.filter((r) => r.some((f) => f.trim() !== ''));
+  if (field !== '' || cells.length > 0) end();
+  return records;
 }

@@ -41,6 +41,13 @@ export default function AcademicScreen({ data, me }: { data: Bootstrap; me: Me }
   const manage = can(me, 'academic.manage');
   const academic = useQuery({ ...academicQuery, enabled: allowed });
   const [form, setForm] = useState<Form>();
+  const queryClient = useQueryClient();
+  const removal = useAction();
+  const removeTeacher = (batchId: string, userId: string) =>
+    void removal.run(async () => {
+      await apiJson(`/api/academic/batches/${batchId}/faculty/${userId}/remove`, 'POST');
+      await queryClient.invalidateQueries({ queryKey: ['academic'] });
+    });
 
   const add = (next: Form, label: string) =>
     manage ? (
@@ -92,11 +99,29 @@ export default function AcademicScreen({ data, me }: { data: Bootstrap; me: Me }
                       {p.academic.students(b.students)}
                     </span>
                   </div>
-                  <p className="text-sm text-text-muted">
-                    {b.faculty.length > 0
-                      ? b.faculty.map((f) => f.name).join(', ')
-                      : p.academic.noTeachers}
-                  </p>
+                  {b.faculty.length > 0 ? (
+                    <ul className="flex flex-wrap gap-2">
+                      {b.faculty.map((f) => (
+                        <li
+                          key={f.userId}
+                          className="flex items-center gap-1 text-sm text-text-muted"
+                        >
+                          {f.name}
+                          {manage ? (
+                            <Button
+                              variant="ghost"
+                              disabled={removal.busy}
+                              onClick={() => removeTeacher(b.id, f.userId)}
+                            >
+                              {p.academic.removeTeacher}
+                            </Button>
+                          ) : null}
+                        </li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <p className="text-sm text-text-muted">{p.academic.noTeachers}</p>
+                  )}
                   {b.terms.length > 0 ? (
                     <p className="tabular text-sm text-text-muted">
                       {b.terms
