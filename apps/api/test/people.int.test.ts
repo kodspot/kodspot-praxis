@@ -477,8 +477,9 @@ describe('review fixes', () => {
     expect(old.json().error).toBe('invite_invalid');
   });
 
-  it('needs a fresh check to change an email, but not a name', async () => {
+  it('needs a fresh check to change an email or date of birth, or to put a teacher on a batch, but not for a name', async () => {
     const { id } = (await call('POST', '/api/people', boss, student())).json<{ id: string }>();
+    const teacher = await newPerson(a, 'professor');
     await platformDb
       .updateTable('auth_sessions')
       .set({ last_strong_auth_at: new Date(Date.now() - 11 * 60_000) })
@@ -489,6 +490,19 @@ describe('review fixes', () => {
         email: `late-${randomBytes(4).toString('hex')}@example.com`,
       });
       expect(email.json().error).toBe('recent_check_required');
+      const birth = await call('PATCH', `/api/people/${id}`, boss, { dateOfBirth: yearsAgo(19) });
+      expect(birth.json().error).toBe('recent_check_required');
+      const assign = await call('POST', `/api/academic/batches/${batchId}/faculty`, boss, {
+        userId: teacher.id,
+      });
+      expect(assign.json().error).toBe('recent_check_required');
+      const withBatch = await call('POST', '/api/people', boss, {
+        name: 'Ravi Synthetic',
+        email: `${randomBytes(6).toString('hex')}@example.com`,
+        role: 'professor',
+        batchId,
+      });
+      expect(withBatch.json().error).toBe('recent_check_required');
       expect(
         (await call('PATCH', `/api/people/${id}`, boss, { name: 'Renamed Synthetic' })).statusCode,
       ).toBe(200);
@@ -526,6 +540,11 @@ describe('review fixes', () => {
         .execute(),
     );
     const made = await call('POST', `/api/people/${id}/one-time-password`, boss);
+    // The invite email still waiting to be sent is called off: it would have made a new link.
+    const queued = await runWithTenant(a.id, () =>
+      db.selectFrom('email_messages').select('status').where('user_id', '=', id).execute(),
+    );
+    expect(queued.map((q) => q.status)).toEqual(['failed']);
     const { oneTimePassword } = made.json<{ oneTimePassword: string }>();
     const stale = await call('POST', '/api/invites/accept', '', {
       token,
@@ -593,6 +612,22 @@ describe('review fixes', () => {
       .purposes;
     expect(purposes).toContainEqual({ key: 'social_sharing', on: false, locked: false });
     expect(purposes).toContainEqual({ key: 'location_check', on: true, locked: false });
+    // Each letter is recorded in full, also where it repeats the one before, and audited.
+    const entries = await runWithTenant(a.id, () =>
+      db
+        .selectFrom('consent_entries')
+        .select('purpose_key')
+        .where('user_id', '=', id)
+        .where('given_by', '=', 'parent')
+        .execute(),
+    );
+    expect(entries.map((e) => e.purpose_key).toSorted()).toEqual([
+      'location_check',
+      'social_sharing',
+      'social_sharing',
+    ]);
+    const letters = (await auditActions(id)).filter((x) => x === 'consent.letter_recorded');
+    expect(letters).toHaveLength(2);
   });
 
   it('refuses every guarded route to a role that lacks its permission', async () => {

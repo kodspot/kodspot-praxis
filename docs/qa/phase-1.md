@@ -113,4 +113,20 @@ First-load JavaScript: 164.3 KB compressed (budget 170 KB). The new screens load
 
 Two points the reviewer raised for Kishan, decided here as stricter defaults: assigning a teacher to a batch (which opens its students' records) and changing a date of birth (which decides the minor lock) now need the 10-minute check, like grants.
 
-**Third review:** see below.
+**Third review: one medium and four lows, all fixed:**
+
+| # | Finding | Fix |
+|---|---|---|
+| P1 | The "add a teacher" form could not pass the new 10-minute check | The form asks for the check and then tries again, like the person sheet |
+| P2 | Adding a professor with a batch put them on the batch without the check | Same check there; the add form asks for it |
+| P3 | The new checks and the repeated parent letter had no tests | Tests added |
+| P4 | SECURITY.md did not list the new checked actions | Listed |
+| P5 | An invite email being sent, or still queued, could deliver a working link after a one-time password was issued | The one-time password waits for a send in progress and ends its link, and calls off invite emails still queued; test |
+
+Also decided here: the parent-letter form starts with every purpose off, and the principal ticks what the letter ticks, because each recorded letter now writes an entry for every purpose.
+
+Known and left: a link being accepted at the same instant as an email fix can make the database abort one of the two requests with an error. Either outcome is safe; the person retries.
+
+Not covered by a browser test: the re-check sheet opening from the teacher form (the server rule is tested; the sheet is the one the people screen uses).
+
+**Fourth review:** see below.

@@ -268,7 +268,9 @@ function AddPersonSheet({
   batches: { value: string; label: string }[];
 }) {
   const queryClient = useQueryClient();
-  const { busy, error, issues, run } = useAction();
+  // Adding a professor straight onto a batch needs a fresh check, like adding a teacher.
+  const recheck = useRecheck();
+  const { busy, error, issues, run } = useAction(recheck);
   const [role, setRole] = useState('student');
   const [oneTime, setOneTime] = useState<string>();
   const [notice, setNotice] = useState<string>();
@@ -367,6 +369,7 @@ function AddPersonSheet({
           </Button>
         </form>
       )}
+      {recheck.sheet}
     </Sheet>
   );
 }
@@ -602,7 +605,7 @@ function ParentLetter({ person }: { person: Person }) {
         verified,
         purposes: (privacy.data?.purposes ?? []).map((x) => ({
           purpose: x.key,
-          given: wanted[x.key] ?? !x.locked,
+          given: wanted[x.key] ?? false,
         })),
       });
       await queryClient.invalidateQueries({ queryKey: key });
@@ -627,7 +630,7 @@ function ParentLetter({ person }: { person: Person }) {
           <div key={x.key}>
             <Switch
               label={p.person.purposes[x.key] ?? x.key}
-              checked={wanted[x.key] ?? !x.locked}
+              checked={wanted[x.key] ?? false}
               onCheckedChange={(on) => setWanted((w) => ({ ...w, [x.key]: on }))}
             />
             <p className="text-xs text-text-muted">{x.on ? p.person.nowOn : p.person.nowOff}</p>

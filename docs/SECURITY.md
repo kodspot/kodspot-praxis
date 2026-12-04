@@ -53,8 +53,8 @@ This table maps at chapter level, with the chapter names of the official ASVS 5.
 
 - Only the principal adds people. A new person gets an emailed single-use link or a one-time password shown once on the principal's screen; either way the first password is their own choice.
 - The invite token is made by the worker, emailed, and stored only as its SHA-256. It works once, for 7 days, and a new invite ends the earlier links. It travels in the URL fragment (`/welcome#<token>`), so it never reaches a server log or a Referer, and the page wipes it from the address bar.
-- Grants, the CSV import, a new one-time password and changing someone's email need a passkey or code check from the last 10 minutes.
-- A link works only for someone who has never set a password; an active person gets a one-time password instead, so no link can reset an active account. Changing a person's email, or giving them a one-time password, ends their unused links. A link whose email failed to send is removed, so the earlier one keeps working.
+- Grants, the CSV import, a new one-time password, changing someone's email or date of birth, and putting a teacher on a batch (also when adding a professor with a batch) need a passkey or code check from the last 10 minutes.
+- A link works only for someone who has never set a password; an active person gets a one-time password instead, so no link can reset an active account. Changing a person's email, or giving them a one-time password, ends their unused links; a one-time password also calls off invite emails still waiting to be sent. A link whose email failed to send is removed, so the earlier one keeps working.
 - A professor sees only themselves, the students of the batches they teach, and those batches; the queries apply this, and each record is checked again with can() and a record-level rule.
 - The API checks access before it reads any input, so a refusal never depends on the request's contents.
 - Every change in this journey writes an audit entry with ids only: field names, never values.

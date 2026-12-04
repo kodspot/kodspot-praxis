@@ -131,8 +131,12 @@ export function registerPeople(router: Router, db: Db, queue: Queue): void {
     permission: 'people.manage',
     body: NewPersonInput,
     response: z.object({ id: z.string(), oneTimePassword: z.string().optional() }),
-    handler: async ({ user, body, req }) =>
-      db.transaction().execute((trx) => onboard(trx, queue, user, body, req.id)),
+    handler: async ({ user, body, req }) => {
+      // Putting a professor on a batch opens its students' records to them, as the faculty
+      // route does: the same fresh check.
+      if (body.role === 'professor' && body.batchId) requireRecentCheck(user);
+      return db.transaction().execute((trx) => onboard(trx, queue, user, body, req.id));
+    },
   });
 
   router.guarded({
@@ -288,13 +292,22 @@ export function registerPeople(router: Router, db: Db, queue: Queue): void {
         throw new HttpError(409, 'inactive', 'This account is blocked or being deleted.');
       const password = oneTimePassword();
       await db.transaction().execute(async (trx) => {
-        await setPassword(trx, params.id, password);
-        await endInvites(trx, params.id);
+        // The person's row first: an invite email being sent right now holds it, so this waits
+        // and then ends that link too. Invite emails still queued are called off.
         await trx
           .updateTable('users')
           .set({ must_change_password: true })
           .where('id', '=', params.id)
           .execute();
+        await trx
+          .updateTable('email_messages')
+          .set({ status: 'failed', error: 'replaced by a one-time password' })
+          .where('user_id', '=', params.id)
+          .where('template', '=', 'invite')
+          .where('status', '=', 'queued')
+          .execute();
+        await endInvites(trx, params.id);
+        await setPassword(trx, params.id, password);
         await trx.deleteFrom('auth_sessions').where('user_id', '=', params.id).execute();
         await writeAudit(trx, {
           actorId: user.id,

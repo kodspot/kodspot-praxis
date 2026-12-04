@@ -69,7 +69,7 @@ export const p = {
     revoke: 'Take back',
     letterTitle: 'Parent letter',
     letterLead:
-      'This student is under 18. Optional features stay off until you record their parent’s signed letter.',
+      'This student is under 18. Optional features stay off until you record their parent’s signed letter. Tick exactly what this letter ticks.',
     letterOn: 'Date on the letter',
     verified: 'I checked the letter against the admission record',
     record: 'Record the letter',

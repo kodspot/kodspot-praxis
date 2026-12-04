@@ -14,7 +14,7 @@ import {
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Plus } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
-import { useAction } from '../action.tsx';
+import { useAction, useRecheck } from '../action.tsx';
 import { ApiError, apiJson, can, field, type Bootstrap, type Me } from '../api.ts';
 import { p } from '../messages-people.ts';
 import { t } from '../messages.ts';
@@ -185,7 +185,9 @@ export default function AcademicScreen({ data, me }: { data: Bootstrap; me: Me }
 
 function FormSheet({ form, onClose }: { form: Form; onClose: () => void }) {
   const queryClient = useQueryClient();
-  const action = useAction();
+  // Adding a teacher needs a fresh passkey or code check; the sheet asks for it and tries again.
+  const recheck = useRecheck();
+  const action = useAction(recheck);
   const people = useQuery({ ...peopleQuery, enabled: form.kind === 'teacher' });
   const teachers = (people.data ?? [])
     .filter((x) => x.roles.includes('professor') || x.roles.includes('principal'))
@@ -343,6 +345,7 @@ function FormSheet({ form, onClose }: { form: Form; onClose: () => void }) {
           {p.academic.save}
         </Button>
       </form>
+      {recheck.sheet}
     </Sheet>
   );
 }
