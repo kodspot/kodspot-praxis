@@ -19,8 +19,23 @@ const authFor = createAuthFactory({
 });
 const queue = createQueue(db, 'sender');
 queue.on('error', (error) => console.error(`Queue error: ${error.message}`));
-await queue.start();
-await ensureQueues(queue);
+// Started in the background, retrying: if the database is down when the API starts, the API still
+// answers health checks (and /readyz says the database is down) instead of crashing in a loop.
+// Until it is up, a request that queues an email fails, as any database write would.
+void (async () => {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      await queue.start();
+      await ensureQueues(queue);
+      return;
+    } catch (error) {
+      console.error(
+        `Job queue not started (try ${attempt}): ${error instanceof Error ? error.message : 'error'}`,
+      );
+      await new Promise((done) => setTimeout(done, Math.min(30_000, attempt * 2_000)));
+    }
+  }
+})();
 const { app } = await buildApp({
   env,
   db,
