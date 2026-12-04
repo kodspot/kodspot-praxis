@@ -65,6 +65,8 @@ function Gate({ data, path }: { data: Bootstrap; path: string }) {
     );
   }
   if (!me) return <SignInScreen college={college} />;
+  // Same order as the API's gates (routes.ts): the factor check first.
+  if (me.mfaStepUpRequired) return <StepUpScreen college={college} />;
   if (me.mustChangePassword) return <ChangePasswordScreen college={college} />;
   if (me.mfaEnrolmentRequired)
     return (
@@ -72,7 +74,6 @@ function Gate({ data, path }: { data: Bootstrap; path: string }) {
         <SecurityScreen college={college} me={me} forced />
       </Lazy>
     );
-  if (me.mfaStepUpRequired) return <StepUpScreen college={college} />;
   if (path.startsWith('/security'))
     return (
       <Lazy>

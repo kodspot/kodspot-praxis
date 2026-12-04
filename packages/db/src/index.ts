@@ -59,10 +59,13 @@ export function createDb(connectionString: string, options: { max?: number } = {
   });
 }
 
-export interface AuditEntry {
-  /** A person of the college. Platform tools and background jobs have none. */
-  actorId?: string;
-  actorKind?: 'user' | 'platform' | 'system';
+/** Who acted: a person of the college must be named; platform tools and jobs name no one. */
+export type AuditActor =
+  { actorKind?: 'user'; actorId: string } | { actorKind: 'platform' | 'system'; actorId?: never };
+
+export type AuditEntry = AuditActor & AuditFields;
+
+interface AuditFields {
   /** For example person.created or role.assigned. */
   action: string;
   entityType: string;

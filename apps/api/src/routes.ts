@@ -87,6 +87,14 @@ export function gateFor(
   user: RequestUser,
   allowDuring: readonly Gate[] = [],
 ): { error: GateError; message: string } | null {
+  // The factor check comes first: a session that has not proved its factor cannot even set the
+  // password, so whoever reads a one-time password cannot take the account with it alone.
+  if (user.mfaStepUpRequired && !allowDuring.includes('mfa')) {
+    return {
+      error: 'mfa_step_up_required',
+      message: 'Confirm with your passkey or authenticator code first.',
+    };
+  }
   if (user.mustChangePassword && !allowDuring.includes('password_change')) {
     return { error: 'password_change_required', message: 'Choose a new password first.' };
   }
@@ -95,9 +103,6 @@ export function gateFor(
       error: 'mfa_enrolment_required',
       message: 'Set up a passkey or an authenticator app first.',
     };
-  }
-  if (user.mfaStepUpRequired && !allowDuring.includes('mfa')) {
-    return { error: 'mfa_step_up_required', message: 'Confirm with your passkey first.' };
   }
   return null;
 }

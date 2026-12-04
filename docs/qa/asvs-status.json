@@ -259,7 +259,7 @@
     },
     "V6.5.1": {
       "status": "Partial",
-      "note": "Backup codes work once. TOTP reuse inside its 30-second window to be checked in Phase 13."
+      "note": "Backup codes work once, at sign-in and at the staff check (test: signs in with a backup code once). TOTP reuse inside its 30-second window to be checked in Phase 13."
     },
     "V6.5.2": {
       "status": "Partial",
@@ -317,7 +317,7 @@
     },
     "V7.5.1": {
       "status": "Met",
-      "note": "Password change needs the current password and a different new one; second-factor changes need a check in the last 10 minutes; the library's update-user endpoint (name, image) is not served and email change is not offered. Tests: second factors, auth endpoints, same password."
+      "note": "Password change needs the current password and a different new one; second-factor changes need a check in the last 10 minutes, and a first factor a password sign-in in the last 10 minutes; the library's update-user endpoint (name, image) is not served and email change is not offered. Tests: second factors, auth endpoints, same password, sessions."
     },
     "V7.5.2": {
       "status": "Partial",

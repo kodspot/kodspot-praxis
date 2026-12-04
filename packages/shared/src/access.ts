@@ -41,6 +41,11 @@ export interface RequestUser {
 export type ResourceRule = (user: RequestUser, resource: Record<string, unknown>) => boolean;
 const RESOURCE_RULES: Partial<Record<PermissionKey, ResourceRule>> = {};
 
+/** A module adds the record-level rule for its permission once, when it loads. */
+export function setResourceRule(action: PermissionKey, rule: ResourceRule): void {
+  RESOURCE_RULES[action] = rule;
+}
+
 /** The route-level check: does the person hold the permission at all? */
 export function hasPermission(user: RequestUser | null, action: PermissionKey): boolean {
   return !!user && user.permissions.has(action);

@@ -64,7 +64,11 @@ const FACTOR_PATHS = new Set([
 /** How recent a passkey or code check must be for sensitive actions (SECURITY.md section 2). */
 export const STRONG_AUTH_WINDOW_MS = 10 * 60_000;
 
-/** True if the person has no second factor yet, or this session checked one in the last 10 minutes. */
+/**
+ * True if this session checked a passkey or code in the last 10 minutes; or, for a person with no
+ * factor yet, if they signed in with their password in the last 10 minutes. An old session, say
+ * one left open on a lab computer, can never add a passkey that would sign its holder in.
+ */
 async function mayManageFactors(
   db: Db,
   userId: string,
@@ -81,13 +85,14 @@ async function mayManageFactors(
       .executeTakeFirst(),
     db
       .selectFrom('auth_sessions')
-      .select('last_strong_auth_at')
+      .select(['created_at', 'last_strong_auth_at'])
       .where('token', '=', token)
       .executeTakeFirst(),
   ]);
-  if (!user?.two_factor_enabled && !ownPasskey) return true;
-  const at = session?.last_strong_auth_at;
-  return !!at && now.getTime() - at.getTime() < STRONG_AUTH_WINDOW_MS;
+  const recent = (at: Date | null | undefined) =>
+    !!at && now.getTime() - at.getTime() < STRONG_AUTH_WINDOW_MS;
+  if (recent(session?.last_strong_auth_at)) return true;
+  return !user?.two_factor_enabled && !ownPasskey && recent(session?.created_at);
 }
 
 /** Returns the auth instance for an origin such as https://praxis.kodspot.online. */
@@ -203,6 +208,8 @@ function buildAuth(o: AuthOptions, origin: string, appName: string) {
         // The library's default is 3 per 10 s per IP: a class making its forced first password
         // change together, from the college's one IP, would be turned away.
         '/change-password': { window: 900, max: 200 },
+        // Same for codes (the plugin's own rule is 3 per 10 s): wrong codes are counted per person.
+        '/two-factor/*': { window: 900, max: 200 },
         '/request-password-reset': { window: 3600, max: 60 },
       },
     },

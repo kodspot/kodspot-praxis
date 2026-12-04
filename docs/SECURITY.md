@@ -33,11 +33,13 @@ This table maps at chapter level, with the chapter names of the official ASVS 5.
 - New and changed passwords are checked against known breaches through the Have I Been Pwned range API. Only the first 5 characters of a hash leave the server.
 - First sign-in forces a new password, and it must differ from the one-time password.
 - MFA is mandatory for principal, professors and super-admin: TOTP with backup codes, or a passkey with fingerprint or face. Enrolment is forced before any other screen.
-- Every staff session must check its passkey or code before anything else, including one opened before the factor was set up and a "trusted device" one. Setting up an authenticator app, or passing its code at sign-in, ends the person's sessions that never checked one. (Review finding, 4 Dec 2026.)
+- Backup codes (shown once when the authenticator app is set up) work at sign-in and at the check, each once.
+- The security screen lists a person's passkeys; removing one needs the 10-minute check.
+- Every staff session must check its passkey or code before anything else, even before a forced new password, including one opened before the factor was set up and a "trusted device" one. Setting up an authenticator app, or passing its code at sign-in, ends the person's sessions that never checked one. (Review finding, 4 Dec 2026.)
 - While a forced step is pending (new password, MFA set-up, the check), the auth endpoints serve only what completes it, and sign-out.
 - Only the auth endpoints the app uses are served (sign-in, sign-out, password change, authenticator set-up and code, passkey set-up and sign-in). The library's others, such as update-user, list-sessions and account linking, answer 404, so nothing bypasses the route registry and the audit log.
 - A passkey is offered to every user. User verification is always required. Passkeys are bound to the exact host name.
-- Once an account has a second factor, adding, removing or changing a factor (passkey or authenticator app) needs a passkey or code check from the last 10 minutes. Only the first factor can be set up from a password-only session, and that first passkey registration counts as the check. Without this, a stolen password could add the attacker's own factor and walk past MFA. (Found and fixed 4 Dec 2026, proved by an integration test.)
+- Once an account has a second factor, adding, removing or changing a factor (passkey or authenticator app) needs a passkey or code check from the last 10 minutes. The first factor needs a password sign-in from the last 10 minutes, so a session left open (say on a lab computer) can never add a passkey; that first passkey registration then counts as the check. Without this, a stolen password could add the attacker's own factor and walk past MFA. (Found and fixed 4 Dec 2026, proved by an integration test.)
 - Sensitive staff actions need a passkey re-check within the last 10 minutes: marks sign-off or change, permission changes, block or delete, bulk actions, data exports.
 - Turnstile runs on sign-in and password reset.
 - Sign-in failures get progressive delays, then a temporary lock. The response never says whether the account exists. Each attempt is counted before its password is checked, so parallel guesses cannot share one count.
@@ -122,6 +124,7 @@ A whole class shares the college's one public IP, so per-IP limits stay high and
 | What | Limit |
 |---|---|
 | Sign-in | Per email, whether or not the account exists: delays of 1, 2, 4 and 8 s from the 3rd failure; paused until the window ends after 5 failures in 15 minutes; 15-minute lock after 10 failures without a success. Per IP: 200 per 15 minutes. |
+| Authenticator and backup codes | Per person: 5 wrong in a row lock codes for 15 minutes (at sign-in, the library's own lock). Per IP: 200 per 15 minutes; the library's default of 3 per 10 seconds would trip on staff sharing the college's IP. |
 | Password change | Per IP: 200 per 15 minutes (the library's default of 3 per 10 seconds would turn away a class making its first change together). A session and the current password are needed. |
 | Password reset | 3 per hour per account (Phase 1, with email); 60 per hour per IP |
 | Attendance scan | 10 per minute per student |

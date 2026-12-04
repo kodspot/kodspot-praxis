@@ -6,20 +6,30 @@ import { execFileSync } from 'node:child_process';
 
 const HEALER = /^test\(heal\):/;
 // expect(…), expect.poll(…), expect.soft(…), and a matcher Prettier moved to its own line:
-// ").toBe(401);", ".not.toBeVisible()", ".resolves.toEqual(…)".
-const ASSERTION = /\bexpect\b|^\s*\)*\s*\.(?:not\.|resolves\.|rejects\.)*(?:to[A-Z]\w*|poll)\(/;
+// ").toBe(401);", "})).toBeVisible()", ".not.toBeVisible()", ".resolves.toEqual(…)".
+const ASSERTION = /\bexpect\b|^\s*[)\]}]*\s*\.(?:not\.|resolves\.|rejects\.)*(?:to[A-Z]\w*|poll)\(/;
 const PARKED = /\b(?:test|it|describe)(?:\.describe)?\.(?:skip|fixme|fail|only)\b/;
+// What a healer may change: how an element is found and acted on, and how long to wait. Also
+// blank lines, comments and closing brackets.
+const LOCATOR_OR_WAIT =
+  /\b(?:getBy\w+|locator|frameLocator|waitFor\w*|timeout|goto|click|dblclick|fill|press|pressSequentially|check|uncheck|selectOption|hover|focus|setInputFiles|dragTo|filter|nth|first|last)\b/;
+const NEUTRAL = /^(?:$|\/\/|\/\*|\*|[)\]};,\s]+$)/;
 
 /**
- * What a unified diff did to the tests that a healer may not do: assertion lines removed or
- * changed (a changed line shows as removed then added), and tests skipped, parked or focused.
+ * What a unified diff did to the tests that a healer may not do: an assertion line removed or
+ * changed (a changed line shows as removed then added), any other removed line that is not about
+ * a locator or a wait (such as part of an expected value), and tests skipped, parked or focused.
  */
 export function weakenings(diff: string): string[] {
   const found: string[] = [];
   for (const line of diff.split('\n')) {
     if (line.startsWith('---') || line.startsWith('+++')) continue;
     const text = line.slice(1).trim();
-    if (line.startsWith('-') && ASSERTION.test(text)) found.push(`removed: ${text}`);
+    if (line.startsWith('-')) {
+      if (ASSERTION.test(text)) found.push(`removed: ${text}`);
+      else if (!NEUTRAL.test(text) && !LOCATOR_OR_WAIT.test(text))
+        found.push(`removed, not a locator or wait: ${text}`);
+    }
     if (line.startsWith('+') && PARKED.test(text)) found.push(`added: ${text}`);
   }
   return found;

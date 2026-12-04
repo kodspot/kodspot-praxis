@@ -64,8 +64,9 @@ export function reserveAttempt(
 ): Promise<{ locked: boolean; previous: Attempts }> {
   const hash = emailHash(email);
   return db.transaction().execute(async (trx) => {
-    // The row must exist to be locked; otherwise two first attempts would both find nothing.
-    await trx
+    // One statement makes the row if needed, locks it until the transaction ends and returns it:
+    // there is no moment in between when another request could delete it.
+    const previous = await trx
       .insertInto('auth_sign_in_attempts')
       .values({
         email_hash: hash,
@@ -73,13 +74,12 @@ export function reserveAttempt(
         window_failures: 0,
         consecutive_failures: 0,
       })
-      .onConflict((oc) => oc.columns(['tenant_id', 'email_hash']).doNothing())
-      .execute();
-    const previous = await trx
-      .selectFrom('auth_sign_in_attempts')
-      .select(['window_started_at', 'window_failures', 'consecutive_failures', 'locked_until'])
-      .where('email_hash', '=', hash)
-      .forUpdate()
+      .onConflict((oc) =>
+        oc.columns(['tenant_id', 'email_hash']).doUpdateSet((eb) => ({
+          email_hash: eb.ref('excluded.email_hash'),
+        })),
+      )
+      .returning(['window_started_at', 'window_failures', 'consecutive_failures', 'locked_until'])
       .executeTakeFirstOrThrow();
     if (isLocked(previous, now)) return { locked: true, previous };
     await trx
