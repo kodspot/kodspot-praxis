@@ -22,8 +22,8 @@ The foundation runs end to end on the dev PC with no Docker and no cloud account
 PASS  Type-check
 PASS  Lint
 PASS  Format
-PASS  Unit            23 tests
-PASS  Integration     56 tests
+PASS  Unit            25 tests
+PASS  Integration     58 tests
 PASS  Browser         29 tests (phone, laptop, offline)
 ```
 
@@ -99,7 +99,19 @@ The reviewer agent read the whole diff against SPEC, DATA_MODEL, SECURITY and PR
 
 Found while fixing: Better Auth allows 3 password changes per 10 seconds per IP by default, which would turn away a class making its forced first change together from the college's one IP. Raised to 200 per 15 minutes per IP, like sign-in.
 
-**Second review:** see below.
+**Second review: FAIL.** All 18 findings confirmed fixed. It found two medium and five low problems that the fixes introduced or left, all fixed:
+
+| # | Finding | Fix |
+|---|---|---|
+| M1 | Backup codes could not be used anywhere: the allow-list refused their endpoint and no screen took one | Allowed at sign-in and at the staff check; both screens take a backup code; test that a code works once |
+| M2 | With the library's 24-hour rule off, a session of any age could add a first passkey, which the owner could neither see nor remove | A first factor needs a password sign-in from the last 10 minutes; the security screen lists passkeys and removes one after the 10-minute check |
+| L1 | A forced new password came before the factor check, so a one-time password alone could reset a staff password | The factor check comes first, in the API and in the web app; test |
+| L2 | An audit entry could claim a person did something without naming them | The audit entry type requires the person for user actions; the database check that both ways match comes with a Phase 1 migration |
+| L3 | A sign-in at the same moment as another person's success could answer 500 | One statement creates, locks and returns the attempts row |
+| L4 | Authenticator codes were limited to 3 per 10 seconds per IP, which a staff room on the college IP would trip | 200 per 15 minutes per IP; per-person locks do the protecting; "try again in a moment" on the screens |
+| L5 | Test gaps: the healer guard missed changed expected values; the staff factor assertions were lost; no test of can() without a record | The guard refuses any removed line that is not a locator or wait; assertions restored; unit test |
+
+**Third review:** see below.
 
 ## Changes from the approved plan
 

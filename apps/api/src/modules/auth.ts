@@ -14,10 +14,14 @@ const ALLOWED = new Set([
   'POST /api/auth/change-password',
   'POST /api/auth/two-factor/enable',
   'POST /api/auth/two-factor/verify-totp',
+  'POST /api/auth/two-factor/verify-backup-code',
   'GET /api/auth/passkey/generate-register-options',
   'POST /api/auth/passkey/verify-registration',
   'GET /api/auth/passkey/generate-authenticate-options',
   'POST /api/auth/passkey/verify-authentication',
+  // The security screen lists a person's passkeys; removing one needs the 10-minute check.
+  'GET /api/auth/passkey/list-user-passkeys',
+  'POST /api/auth/passkey/delete-passkey',
 ]);
 
 // While a forced step is pending, only what completes it, and signing out.
@@ -32,6 +36,7 @@ const DURING_GATE: Record<GateError, ReadonlySet<string>> = {
   ]),
   mfa_step_up_required: new Set([
     'POST /api/auth/two-factor/verify-totp',
+    'POST /api/auth/two-factor/verify-backup-code',
     'GET /api/auth/passkey/generate-authenticate-options',
     'POST /api/auth/passkey/verify-authentication',
     'POST /api/auth/sign-out',

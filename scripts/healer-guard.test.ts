@@ -31,6 +31,7 @@ it('finds matchers that Prettier put on their own line, and expect.poll', () => 
     'removed: .not.toBeVisible();',
     'removed: .poll(() => page.evaluate(() => navigator.onLine))',
     'removed: await expect.poll(async () => count()).toBe(2);',
+    "removed, not a locator or wait: const name = 'toBe(';",
   ]);
 });
 
@@ -43,6 +44,21 @@ it('finds tests that were skipped, parked, marked to fail or focused', () => {
     '+  test.slow();',
   ].join('\n');
   expect(weakenings(diff)).toHaveLength(4);
+});
+
+it('finds a changed expected value inside a multi-line matcher, and a matcher after brackets', () => {
+  const diff = [
+    "-    actor_kind: 'platform',",
+    '-  })).toBeVisible();',
+    '-  });',
+    '-',
+    '-  // the old locator',
+    "-  await page.locator('#save').click({ timeout: 5000 });",
+  ].join('\n');
+  expect(weakenings(diff)).toEqual([
+    "removed, not a locator or wait: actor_kind: 'platform',",
+    'removed: })).toBeVisible();',
+  ]);
 });
 
 it('finds nothing in a diff that only adds assertions', () => {

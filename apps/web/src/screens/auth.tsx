@@ -41,8 +41,39 @@ function signInError(code: string | undefined): string {
   return t.signIn.failed;
 }
 
-export function codeError(code: string | undefined): string {
-  return code === 'CODES_PAUSED' ? t.signIn.codesPaused : t.signIn.codeFailed;
+/** What to say when a code or backup code is refused. */
+export function codeError(failure: { code?: string | undefined; status?: number }): string {
+  if (failure.code === 'CODES_PAUSED') return t.signIn.codesPaused;
+  if (failure.code === 'INVALID_BACKUP_CODE') return t.signIn.backupFailed;
+  // A 429 with no code of ours: the network as a whole sent too many requests.
+  if (failure.status === 429) return t.signIn.busy;
+  return t.signIn.codeFailed;
+}
+
+/** For a lost phone: one of the backup codes shown when the authenticator app was set up. */
+function BackupCode({ busy, onCode }: { busy: boolean; onCode: (code: string) => void }) {
+  return (
+    <details className="mt-6 rounded-md border border-border p-4">
+      <summary className="cursor-pointer font-semibold">{t.signIn.useBackup}</summary>
+      <form
+        className="mt-4 flex flex-col gap-3"
+        onSubmit={(event) => {
+          event.preventDefault();
+          onCode(field(new FormData(event.currentTarget), 'backup').trim());
+        }}
+      >
+        <TextField
+          label={t.signIn.backupCode}
+          name="backup"
+          autoComplete="one-time-code"
+          required
+        />
+        <Button type="submit" variant="secondary" loading={busy}>
+          {t.signIn.backupSubmit}
+        </Button>
+      </form>
+    </details>
+  );
 }
 
 function ErrorText({ error }: { error: string | undefined }) {
@@ -76,7 +107,15 @@ export function SignInScreen({ college }: { college: string }) {
   const onCode = (code: string) =>
     run(async () => {
       const { error: failure } = await authClient.twoFactor.verifyTotp({ code });
-      if (failure) return codeError(failure.code);
+      if (failure) return codeError(failure);
+      await refresh();
+      return undefined;
+    });
+
+  const onBackup = (code: string) =>
+    run(async () => {
+      const { error: failure } = await authClient.twoFactor.verifyBackupCode({ code });
+      if (failure) return codeError(failure);
       await refresh();
       return undefined;
     });
@@ -95,6 +134,7 @@ export function SignInScreen({ college }: { college: string }) {
         <Heading level={2}>{t.signIn.codeTitle}</Heading>
         <p className="mb-6 mt-2 text-text-muted">{t.signIn.codeLead}</p>
         <OtpField label={t.signIn.code} error={error} onComplete={onCode} disabled={busy} />
+        <BackupCode busy={busy} onCode={(code) => void onBackup(code)} />
       </AuthLayout>
     );
   }
@@ -214,10 +254,17 @@ export function StepUpScreen({ college }: { college: string }) {
       await refresh();
       return undefined;
     });
+  const withBackup = (code: string) =>
+    run(async () => {
+      const { error: failure } = await authClient.twoFactor.verifyBackupCode({ code });
+      if (failure) return codeError(failure);
+      await refresh();
+      return undefined;
+    });
   const withCode = (code: string) =>
     run(async () => {
       const { error: failure } = await authClient.twoFactor.verifyTotp({ code });
-      if (failure) return codeError(failure.code);
+      if (failure) return codeError(failure);
       await refresh();
       return undefined;
     });
@@ -233,6 +280,7 @@ export function StepUpScreen({ college }: { college: string }) {
         </Button>
         <OtpField label={t.security.stepUpCode} onComplete={withCode} disabled={busy} />
       </div>
+      <BackupCode busy={busy} onCode={(code) => void withBackup(code)} />
     </AuthLayout>
   );
 }

@@ -34,6 +34,7 @@ export function SecurityScreen({
   const [notice, setNotice] = useState<string>();
   const [totp, setTotp] = useState<{ uri: string; codes: string[] }>();
   const [verified, setVerified] = useState(false);
+  const [added, setAdded] = useState(0);
   const { busy, error, run } = useAuthAction();
 
   const addPasskey = () =>
@@ -45,6 +46,7 @@ export function SecurityScreen({
           : t.security.passkeyFailed;
       }
       setNotice(t.security.passkeyAdded);
+      setAdded((n) => n + 1);
       await refresh();
       return undefined;
     });
@@ -63,7 +65,7 @@ export function SecurityScreen({
   const verify = (code: string) =>
     run(async () => {
       const { error: failure } = await authClient.twoFactor.verifyTotp({ code });
-      if (failure) return codeError(failure.code);
+      if (failure) return codeError(failure);
       setVerified(true);
       return undefined;
     });
@@ -150,8 +152,88 @@ export function SecurityScreen({
           ) : null}
         </div>
       )}
+      {forced ? null : <Passkeys added={added} />}
       {forced ? null : <Sessions />}
     </AuthLayout>
+  );
+}
+
+interface OwnPasskey {
+  id: string;
+  name?: string | null | undefined;
+  createdAt: Date | string;
+}
+
+/** The person's passkeys, so one added from a forgotten session can be seen and removed. */
+function Passkeys({ added }: { added: number }) {
+  const [keys, setKeys] = useState<OwnPasskey[]>();
+  const [failed, setFailed] = useState(false);
+  const { busy, error, run } = useAuthAction();
+  const load = useCallback(async () => {
+    setFailed(false);
+    try {
+      const { data, error: failure } = await authClient.passkey.listUserPasskeys();
+      if (failure || !data) return setFailed(true);
+      return setKeys(data);
+    } catch {
+      return setFailed(true);
+    }
+  }, []);
+  useEffect(() => {
+    void load();
+  }, [load, added]);
+  const remove = (id: string) =>
+    run(async () => {
+      const { error: failure } = await authClient.passkey.deletePasskey({ id });
+      if (failure)
+        return 'code' in failure && failure.code === 'STRONG_AUTH_REQUIRED'
+          ? t.security.reauth
+          : t.security.removeFailed;
+      await load();
+      return undefined;
+    });
+  const when = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' });
+  return (
+    <section className="mt-8 border-t border-border pt-6" aria-labelledby="passkeys-title">
+      <h3 id="passkeys-title" className="font-display text-lg font-semibold">
+        {t.security.passkeys}
+      </h3>
+      {error ? (
+        <p
+          role="alert"
+          className="mt-3 rounded-md bg-danger-soft px-4 py-3 text-sm font-medium text-danger"
+        >
+          {error}
+        </p>
+      ) : null}
+      {failed ? (
+        <ErrorState
+          title={navigator.onLine ? t.app.unreachable : t.app.offlineAction}
+          onRetry={() => void load()}
+          retryLabel={t.app.retry}
+        />
+      ) : !keys ? (
+        <LoadingList rows={1} label={t.security.passkeys} />
+      ) : keys.length === 0 ? (
+        <p className="mt-3 text-text-muted">{t.security.noPasskeys}</p>
+      ) : (
+        <ul className="mt-3 flex flex-col divide-y divide-border">
+          {keys.map((k) => (
+            <li key={k.id} className="flex items-center gap-3 py-3">
+              <span className="min-w-0 flex-1">
+                <span className="block font-semibold">{k.name || t.security.passkeyName}</span>
+                <span className="block text-sm text-text-muted">
+                  {t.security.addedOn} {when.format(new Date(k.createdAt))}
+                </span>
+              </span>
+              <Button variant="ghost" disabled={busy} onClick={() => void remove(k.id)}>
+                {t.security.remove}
+              </Button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
   );
 }
 
