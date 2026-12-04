@@ -2,7 +2,7 @@
 
 The order of work for KodSpot Praxis: foundation, one slice per journey, hardening, launch. Journeys and their acceptance criteria are in `docs/SPEC.md`. Last updated 3 Dec 2026.
 
-**Status:** approved by Kishan on 3 Dec 2026 with two changes: all files in S3 Mumbai (ADR-0017), and Phase 0 split into 0A (on the PC) and 0B (in the cloud). Phase 0A is done (`docs/qa/phase-0a.md`). Phase 0B waits for Kishan's cloud setup. Phase 1 is next.
+**Status:** approved by Kishan on 3 Dec 2026 with two changes: all files in S3 Mumbai (ADR-0017), and Phase 0 split into 0A (on the PC) and 0B (in the cloud). Phase 0A is done (`docs/qa/phase-0a.md`). Phase 1 is built (`docs/qa/phase-1.md`). Phase 0B waits for Kishan's cloud setup. Phase 2 is next.
 
 ## Rules for every phase
 

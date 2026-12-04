@@ -47,6 +47,15 @@ This table maps at chapter level, with the chapter names of the official ASVS 5.
 - The library's own "fresh session" rule is off: it would stop students adding a passkey after the first day. The 10-minute check above guards factor changes instead.
 - Auth is Better Auth 1.7.28, pinned and wrapped (ADR-0005). Every rule in this section has its own test.
 
+## 2a. People and invites (Phase 1)
+
+- Only the principal adds people. A new person gets an emailed single-use link or a one-time password shown once on the principal's screen; either way the first password is their own choice.
+- The invite token is made by the worker, emailed, and stored only as its SHA-256. It works once, for 7 days, and a new invite ends the earlier links. It travels in the URL fragment (`/welcome#<token>`), so it never reaches a server log or a Referer, and the page wipes it from the address bar.
+- Grants, the CSV import and a new one-time password need a passkey or code check from the last 10 minutes.
+- A professor sees only themselves and the students of the batches they teach; the list query applies this, not the screen.
+- The API checks access before it reads any input, so a refusal never depends on the request's contents.
+- Every change in this journey writes an audit entry with ids only: field names, never values.
+
 ## 3. Sessions
 
 Sessions are server-side rows. The cookie is `__Host-` prefixed, HttpOnly, Secure, SameSite=Lax, and set for the host only, never for the parent domain.

@@ -15,7 +15,7 @@ const write = (tenant: TestTenant, n: number) =>
   runWithTenant(tenant.id, () =>
     appDb
       .insertInto('audit_log')
-      .values({ action: 'test.write', entity_type: 'test', after: { n } })
+      .values({ action: 'test.write', entity_type: 'test', actor_kind: 'system', after: { n } })
       .execute(),
   );
 
@@ -59,6 +59,17 @@ describe('audit log', () => {
         from audit_log order by seq desc limit 1`.execute(appDb),
     );
     expect(rows[0]).toEqual({ changed: false, moved: false });
+  });
+
+  it("refuses a person's action that does not name the person", async () => {
+    await expect(
+      runWithTenant(a.id, () =>
+        appDb
+          .insertInto('audit_log')
+          .values({ action: 'test.write', entity_type: 'test', actor_kind: 'user' })
+          .execute(),
+      ),
+    ).rejects.toThrow(/audit_log_actor/);
   });
 
   it('names no person for entries made by the platform or a job', async () => {
