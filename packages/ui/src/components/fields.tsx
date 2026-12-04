@@ -1,7 +1,13 @@
 import { Field } from '@base-ui/react/field';
 import { OTPField } from '@base-ui/react/otp-field';
 import { Eye, EyeOff, Minus, Plus } from 'lucide-react';
-import { useState, type InputHTMLAttributes, type ReactNode } from 'react';
+import {
+  useState,
+  type InputHTMLAttributes,
+  type ReactNode,
+  type SelectHTMLAttributes,
+  type TextareaHTMLAttributes,
+} from 'react';
 import { cn } from './basics.tsx';
 
 const control =
@@ -26,6 +32,79 @@ export function TextField({
     <Field.Root invalid={!!error} className={cn('flex flex-col gap-1.5', className)}>
       <Field.Label className="text-sm font-semibold text-text">{label}</Field.Label>
       <Field.Control className={control} aria-invalid={!!error || undefined} {...input} />
+      {description ? (
+        <Field.Description className="text-sm text-text-muted">{description}</Field.Description>
+      ) : null}
+      {error ? (
+        <p role="alert" className="text-sm font-medium text-danger">
+          {error}
+        </p>
+      ) : null}
+    </Field.Root>
+  );
+}
+
+/** The phone's own picker: the most usable choice list on a small screen. */
+export function SelectField({
+  label,
+  description,
+  error,
+  className,
+  options,
+  ...select
+}: FieldProps &
+  SelectHTMLAttributes<HTMLSelectElement> & {
+    options: { value: string; label: string }[];
+  }) {
+  return (
+    <Field.Root invalid={!!error} className={cn('flex flex-col gap-1.5', className)}>
+      <Field.Label className="text-sm font-semibold text-text">{label}</Field.Label>
+      <Field.Control
+        render={
+          <select
+            className={cn(control, 'appearance-auto pr-3')}
+            aria-invalid={!!error || undefined}
+            {...select}
+          >
+            {options.map((o) => (
+              <option key={o.value} value={o.value}>
+                {o.label}
+              </option>
+            ))}
+          </select>
+        }
+      />
+      {description ? (
+        <Field.Description className="text-sm text-text-muted">{description}</Field.Description>
+      ) : null}
+      {error ? (
+        <p role="alert" className="text-sm font-medium text-danger">
+          {error}
+        </p>
+      ) : null}
+    </Field.Root>
+  );
+}
+
+export function TextAreaField({
+  label,
+  description,
+  error,
+  className,
+  ...area
+}: FieldProps & TextareaHTMLAttributes<HTMLTextAreaElement>) {
+  return (
+    <Field.Root invalid={!!error} className={cn('flex flex-col gap-1.5', className)}>
+      <Field.Label className="text-sm font-semibold text-text">{label}</Field.Label>
+      <Field.Control
+        render={
+          <textarea
+            className={cn(control, 'min-h-40 py-3 font-mono text-sm')}
+            aria-invalid={!!error || undefined}
+            {...area}
+          />
+        }
+      />
       {description ? (
         <Field.Description className="text-sm text-text-muted">{description}</Field.Description>
       ) : null}

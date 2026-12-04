@@ -1,4 +1,4 @@
-import { ErrorState, LoadingList, OfflineBanner } from '@praxis/ui';
+import { ErrorState, LoadingList } from '@praxis/ui';
 import { useQuery } from '@tanstack/react-query';
 import {
   createRootRoute,
@@ -10,7 +10,6 @@ import {
 import { lazy, Suspense, type ReactNode } from 'react';
 import { ApiError, bootstrapQuery, type Bootstrap, type Me } from './api.ts';
 import { t } from './messages.ts';
-import { useOnline } from './online.ts';
 import { ChangePasswordScreen, SignInScreen, StepUpScreen } from './screens/auth.tsx';
 import { HomeScreen } from './screens/home.tsx';
 
@@ -19,6 +18,15 @@ const DevUi = lazy(() => import('./dev-ui/dev-ui.tsx'));
 const SecurityScreen = lazy(() =>
   import('./screens/security.tsx').then((m) => ({ default: m.SecurityScreen })),
 );
+// Phase 1 screens: separate chunks, loaded when first opened.
+const PeopleScreen = lazy(() => import('./screens/people.tsx'));
+const ImportScreen = lazy(() => import('./screens/import.tsx'));
+const AcademicScreen = lazy(() => import('./screens/academic.tsx'));
+const PrivacyScreen = lazy(() => import('./screens/privacy.tsx'));
+const NoticeScreen = lazy(() =>
+  import('./screens/privacy.tsx').then((m) => ({ default: m.NoticeScreen })),
+);
+const WelcomeScreen = lazy(() => import('./screens/welcome.tsx'));
 
 function FullPage({ children }: { children: ReactNode }) {
   return (
@@ -47,8 +55,6 @@ function Lazy({ children }: { children: ReactNode }) {
  * MFA set-up, passkey re-check) shows before anything else (SECURITY.md section 2).
  */
 function Gate({ data, path }: { data: Bootstrap; path: string }) {
-  const online = useOnline();
-  const offline = online ? null : <OfflineBanner message={t.app.offline} />;
   const college = data.tenant.appName;
   const me: Me | null = data.user;
   if (path.startsWith('/dev/ui') && data.devTools) {
@@ -64,6 +70,13 @@ function Gate({ data, path }: { data: Bootstrap; path: string }) {
       </Suspense>
     );
   }
+  // The invite link works signed out: it is how a new person sets their first password.
+  if (path.startsWith('/welcome'))
+    return (
+      <Lazy>
+        <WelcomeScreen college={college} />
+      </Lazy>
+    );
   if (!me) return <SignInScreen college={college} />;
   // Same order as the API's gates (routes.ts): the factor check first.
   if (me.mfaStepUpRequired) return <StepUpScreen college={college} />;
@@ -74,13 +87,29 @@ function Gate({ data, path }: { data: Bootstrap; path: string }) {
         <SecurityScreen college={college} me={me} forced />
       </Lazy>
     );
+  if (me.noticeRequired)
+    return (
+      <Lazy>
+        <NoticeScreen college={college} />
+      </Lazy>
+    );
   if (path.startsWith('/security'))
     return (
       <Lazy>
         <SecurityScreen college={college} me={me} />
       </Lazy>
     );
-  return <HomeScreen tenant={data.tenant} me={me} offline={offline} />;
+  const screen =
+    path === '/people/import' ? (
+      <ImportScreen data={data} me={me} />
+    ) : path.startsWith('/people') ? (
+      <PeopleScreen data={data} me={me} />
+    ) : path.startsWith('/academic') ? (
+      <AcademicScreen data={data} me={me} />
+    ) : path.startsWith('/privacy') ? (
+      <PrivacyScreen data={data} me={me} />
+    ) : null;
+  return screen ? <Lazy>{screen}</Lazy> : <HomeScreen data={data} me={me} />;
 }
 
 function Root() {
@@ -118,9 +147,16 @@ function Root() {
 const rootRoute = createRootRoute({ component: Root });
 // Screens are chosen by Gate from the session's state; these routes give each one an address.
 const routeTree = rootRoute.addChildren(
-  ['/', '/security', '/dev/ui'].map((path) =>
-    createRoute({ getParentRoute: () => rootRoute, path }),
-  ),
+  [
+    '/',
+    '/security',
+    '/dev/ui',
+    '/people',
+    '/people/import',
+    '/academic',
+    '/privacy',
+    '/welcome',
+  ].map((path) => createRoute({ getParentRoute: () => rootRoute, path })),
 );
 
 export const router = createRouter({ routeTree });

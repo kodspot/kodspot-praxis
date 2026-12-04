@@ -1,0 +1,57 @@
+// The signed-in frame shared by every screen: navigation shows only what the person may open.
+import { AppShell, OfflineBanner, type NavItem } from '@praxis/ui';
+import { useNavigate } from '@tanstack/react-router';
+import { GraduationCap, Home, Palette, ShieldCheck, UsersRound, Lock } from 'lucide-react';
+import type { ReactNode } from 'react';
+import { can, type Bootstrap, type Me } from './api.ts';
+import { CollegeMark } from './brand.tsx';
+import { t } from './messages.ts';
+import { useOnline } from './online.ts';
+
+const ROLE_NAMES: Record<string, string> = {
+  principal: 'Principal',
+  professor: 'Professor',
+  student: 'Student',
+  super_admin: 'Super-admin',
+};
+
+export function Shell({
+  data,
+  me,
+  active,
+  children,
+}: {
+  data: Bootstrap;
+  me: Me;
+  active: string;
+  children: ReactNode;
+}) {
+  const navigate = useNavigate();
+  const online = useOnline();
+  const nav: NavItem[] = [
+    { key: 'home', label: t.nav.today, icon: <Home />, href: '/' },
+    ...(can(me, 'people.read')
+      ? [{ key: 'people', label: t.nav.people, icon: <UsersRound />, href: '/people' }]
+      : []),
+    ...(can(me, 'academic.read')
+      ? [{ key: 'academic', label: t.nav.academic, icon: <GraduationCap />, href: '/academic' }]
+      : []),
+    { key: 'privacy', label: t.nav.privacy, icon: <Lock />, href: '/privacy' },
+    { key: 'security', label: t.nav.security, icon: <ShieldCheck />, href: '/security' },
+    ...(data.devTools
+      ? [{ key: 'design', label: t.nav.design, icon: <Palette />, href: '/dev/ui' }]
+      : []),
+  ];
+  return (
+    <AppShell
+      brand={{ name: data.tenant.appName, mark: <CollegeMark name={data.tenant.name} /> }}
+      nav={nav}
+      active={active}
+      user={{ name: me.name, role: me.roles.map((r) => ROLE_NAMES[r] ?? r).join(', ') }}
+      banner={online ? null : <OfflineBanner message={t.app.offline} />}
+      onNavigate={(href) => void navigate({ to: href })}
+    >
+      {children}
+    </AppShell>
+  );
+}

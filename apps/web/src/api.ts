@@ -9,7 +9,10 @@ export interface Me {
   mustChangePassword: boolean;
   mfaEnrolmentRequired: boolean;
   mfaStepUpRequired: boolean;
+  noticeRequired: boolean;
 }
+
+export const can = (me: Me, permission: string) => me.permissions.includes(permission);
 
 export interface Bootstrap {
   tenant: { name: string; shortName: string; appName: string; accentColor: string | null };
@@ -21,30 +24,54 @@ export class ApiError extends Error {
   readonly status: number;
   readonly code: string;
   readonly requestId: string | undefined;
-  constructor(status: number, code: string, message: string, requestId?: string) {
+  /** Field problems, by field name. */
+  readonly issues: Record<string, string>;
+  constructor(
+    status: number,
+    code: string,
+    message: string,
+    requestId?: string,
+    issues: { path: string; message: string }[] = [],
+  ) {
     super(message);
     this.status = status;
     this.code = code;
     this.requestId = requestId;
+    this.issues = Object.fromEntries(issues.map((i) => [i.path, i.message]));
   }
 }
 
 /** Calls our API. Throws ApiError with the server's error code, or the network's error offline. */
-export async function apiJson<T>(path: string, method: 'GET' | 'POST' = 'GET'): Promise<T> {
+export async function apiJson<T>(
+  path: string,
+  method: 'GET' | 'POST' | 'PATCH' = 'GET',
+  payload?: unknown,
+): Promise<T> {
   const response = await fetch(path, {
     method,
-    headers: { accept: 'application/json' },
+    headers: {
+      accept: 'application/json',
+      ...(payload === undefined ? {} : { 'content-type': 'application/json' }),
+    },
     credentials: 'same-origin',
+    ...(payload === undefined ? {} : { body: JSON.stringify(payload) }),
   });
   const body: unknown = await response.json().catch(() => null);
   if (!response.ok) {
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- our API's error shape; every field is optional
-    const error = (body ?? {}) as { error?: string; message?: string; requestId?: string };
+    const error = (body ?? {}) as {
+      error?: string;
+      message?: string;
+      requestId?: string;
+      issues?: { path: string; message: string }[];
+    };
     throw new ApiError(
       response.status,
       error.error ?? 'error',
-      error.message ?? response.statusText,
+      error.message ??
+        (error.issues?.length ? 'Check the highlighted fields.' : response.statusText),
       error.requestId,
+      error.issues,
     );
   }
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the server checks every response against its schema and strips unknown fields

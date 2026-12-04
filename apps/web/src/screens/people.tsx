@@ -1,0 +1,649 @@
+// People (J1): the list, adding a person, and one person's details, batch, sign-in, permissions
+// and parent letter. Loaded only when opened.
+import {
+  Avatar,
+  Badge,
+  Button,
+  Card,
+  EmptyState,
+  ErrorState,
+  LoadingList,
+  NoPermissionState,
+  PageHeader,
+  SelectField,
+  Sheet,
+  Switch,
+  TextField,
+} from '@praxis/ui';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useNavigate } from '@tanstack/react-router';
+import { Copy, FileUp, UserPlus } from 'lucide-react';
+import { useState, type FormEvent } from 'react';
+import { useAction, useRecheck } from '../action.tsx';
+import { ApiError, apiJson, can, field, type Bootstrap, type Me } from '../api.ts';
+import { p } from '../messages-people.ts';
+import { t } from '../messages.ts';
+import { Shell } from '../shell.tsx';
+
+export interface Person {
+  id: string;
+  name: string;
+  email: string;
+  urn: string | null;
+  roles: string[];
+  status: string;
+  minor: boolean;
+  batch: { id: string; name: string } | null;
+  invite: string | null;
+}
+
+export interface Structure {
+  programmes: {
+    id: string;
+    name: string;
+    code: string;
+    durationSemesters: number;
+    batches: {
+      id: string;
+      name: string;
+      startYear: number;
+      courseEndsOn: string;
+      students: number;
+      faculty: { userId: string; name: string }[];
+      terms: { id: string; semesterNo: number; startsOn: string; endsOn: string }[];
+    }[];
+    subjects: { id: string; code: string; name: string; semesterNo: number }[];
+  }[];
+}
+
+export const peopleQuery = {
+  queryKey: ['people'],
+  queryFn: () => apiJson<Person[]>('/api/people'),
+};
+export const academicQuery = {
+  queryKey: ['academic'],
+  queryFn: () => apiJson<Structure>('/api/academic'),
+};
+
+export function batchOptions(structure: Structure | undefined) {
+  return (
+    structure?.programmes.flatMap((pr) =>
+      pr.batches.map((b) => ({ value: b.id, label: `${pr.code} · ${b.name}` })),
+    ) ?? []
+  );
+}
+
+/** A form value, or undefined when left empty, so optional fields are simply not sent. */
+const optional = (form: FormData, name: string) => field(form, name).trim() || undefined;
+
+const toneOf = (status: string) =>
+  status === 'active'
+    ? 'success'
+    : status === 'invited'
+      ? 'accent'
+      : status === 'blocked'
+        ? 'danger'
+        : 'neutral';
+
+function Notice({ children }: { children: string | undefined }) {
+  return children ? (
+    <p className="rounded-md bg-success-soft px-4 py-3 text-sm font-medium text-success">
+      {children}
+    </p>
+  ) : null;
+}
+
+function Problem({ children }: { children: string | undefined }) {
+  return children ? (
+    <p role="alert" className="rounded-md bg-danger-soft px-4 py-3 text-sm font-medium text-danger">
+      {children}
+    </p>
+  ) : null;
+}
+
+function OneTimePassword({ value, onDone }: { value: string; onDone: () => void }) {
+  return (
+    <div className="flex flex-col gap-4">
+      <p className="text-text-muted">{p.form.oneTimeLead}</p>
+      <p className="tabular rounded-md bg-surface-sunken p-4 text-center font-mono text-xl tracking-wider">
+        {value}
+      </p>
+      <Button variant="secondary" onClick={() => void navigator.clipboard.writeText(value)}>
+        <Copy aria-hidden className="size-4" />
+        {p.form.copy}
+      </Button>
+      <Button size="lg" wide onClick={onDone}>
+        {p.form.done}
+      </Button>
+    </div>
+  );
+}
+
+export default function PeopleScreen({ data, me }: { data: Bootstrap; me: Me }) {
+  const navigate = useNavigate();
+  const allowed = can(me, 'people.read');
+  const manage = can(me, 'people.manage');
+  const people = useQuery({ ...peopleQuery, enabled: allowed });
+  const academic = useQuery({ ...academicQuery, enabled: can(me, 'academic.read') });
+  const [search, setSearch] = useState('');
+  const [adding, setAdding] = useState(false);
+  const [openId, setOpenId] = useState<string>();
+  const others = (people.data ?? []).filter((x) => x.id !== me.id);
+  const needle = search.trim().toLowerCase();
+  const shown = needle
+    ? others.filter((x) =>
+        [x.name, x.email, x.urn ?? ''].some((v) => v.toLowerCase().includes(needle)),
+      )
+    : others;
+  const open = others.find((x) => x.id === openId);
+
+  let body;
+  if (!allowed || (people.error instanceof ApiError && people.error.status === 403)) {
+    body = <NoPermissionState title={p.people.noPermission} />;
+  } else if (people.isPending) {
+    body = <LoadingList rows={4} label={p.people.loading} />;
+  } else if (people.error) {
+    body = (
+      <ErrorState
+        title={navigator.onLine ? p.people.unreachable : t.app.offlineAction}
+        onRetry={() => void people.refetch()}
+        retryLabel={t.app.retry}
+      />
+    );
+  } else if (others.length === 0) {
+    body = (
+      <EmptyState
+        title={p.people.emptyTitle}
+        action={
+          manage ? (
+            <Button onClick={() => setAdding(true)}>
+              <UserPlus aria-hidden className="size-4" />
+              {p.people.add}
+            </Button>
+          ) : null
+        }
+      >
+        {manage ? p.people.empty : p.people.emptyProfessor}
+      </EmptyState>
+    );
+  } else {
+    body = (
+      <>
+        <TextField
+          label={p.people.search}
+          type="search"
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+          className="mb-4"
+        />
+        {shown.length === 0 ? (
+          <EmptyState title={p.people.noMatch} />
+        ) : (
+          <Card className="px-4">
+            <ul>
+              {shown.map((x) => (
+                <li key={x.id} className="border-b border-border last:border-b-0">
+                  <button
+                    type="button"
+                    disabled={!manage}
+                    onClick={() => setOpenId(x.id)}
+                    className="flex min-h-16 w-full items-center gap-3 py-2.5 text-left disabled:cursor-default"
+                  >
+                    <Avatar name={x.name} />
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate font-semibold">{x.name}</span>
+                      <span className="block truncate text-sm text-text-muted">
+                        {[
+                          x.email,
+                          x.urn,
+                          x.batch?.name ?? (x.roles.includes('student') ? p.people.noBatch : null),
+                        ]
+                          .filter(Boolean)
+                          .join(' · ')}
+                      </span>
+                    </span>
+                    {x.minor ? <Badge tone="warning">{p.people.minor}</Badge> : null}
+                    {x.invite === 'failed' || x.invite === 'bounced' ? (
+                      <Badge tone="danger">{p.people.inviteFailed}</Badge>
+                    ) : null}
+                    <Badge tone={toneOf(x.status)}>{p.people.status[x.status] ?? x.status}</Badge>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </Card>
+        )}
+      </>
+    );
+  }
+
+  return (
+    <Shell data={data} me={me} active="people">
+      <PageHeader
+        title={p.people.title}
+        action={
+          manage ? (
+            <div className="flex flex-wrap gap-2">
+              <Button variant="secondary" onClick={() => void navigate({ to: '/people/import' })}>
+                <FileUp aria-hidden className="size-4" />
+                {p.people.import}
+              </Button>
+              <Button onClick={() => setAdding(true)}>
+                <UserPlus aria-hidden className="size-4" />
+                {p.people.add}
+              </Button>
+            </div>
+          ) : null
+        }
+      >
+        {manage ? p.people.lead : p.people.leadProfessor}
+      </PageHeader>
+      {body}
+      {manage ? (
+        <AddPersonSheet
+          open={adding}
+          onOpenChange={setAdding}
+          batches={batchOptions(academic.data)}
+        />
+      ) : null}
+      {open ? (
+        <PersonSheet
+          me={me}
+          person={open}
+          batches={batchOptions(academic.data)}
+          onClose={() => setOpenId(undefined)}
+        />
+      ) : null}
+    </Shell>
+  );
+}
+
+function AddPersonSheet({
+  open,
+  onOpenChange,
+  batches,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  batches: { value: string; label: string }[];
+}) {
+  const queryClient = useQueryClient();
+  const { busy, error, issues, run } = useAction();
+  const [role, setRole] = useState('student');
+  const [oneTime, setOneTime] = useState<string>();
+  const [notice, setNotice] = useState<string>();
+
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const formElement = event.currentTarget;
+    const form = new FormData(formElement);
+    const student = role === 'student';
+    void run(async () => {
+      const made = await apiJson<{ oneTimePassword?: string }>('/api/people', 'POST', {
+        name: field(form, 'name'),
+        email: field(form, 'email'),
+        role,
+        urn: student ? optional(form, 'urn') : undefined,
+        dateOfBirth: student ? optional(form, 'dateOfBirth') : undefined,
+        batchId: optional(form, 'batchId'),
+        onboarding: field(form, 'onboarding') || 'invite',
+      });
+      await queryClient.invalidateQueries({ queryKey: ['people'] });
+      formElement.reset();
+      if (made.oneTimePassword) setOneTime(made.oneTimePassword);
+      else setNotice(p.form.invited);
+    });
+  }
+
+  const close = (next: boolean) => {
+    onOpenChange(next);
+    if (!next) {
+      setOneTime(undefined);
+      setNotice(undefined);
+    }
+  };
+
+  return (
+    <Sheet open={open} onOpenChange={close} title={oneTime ? p.form.oneTimeTitle : p.people.add}>
+      {oneTime ? (
+        <OneTimePassword value={oneTime} onDone={() => close(false)} />
+      ) : (
+        <form onSubmit={submit} className="flex flex-col gap-4" noValidate>
+          <Notice>{notice}</Notice>
+          <SelectField
+            label={p.form.role}
+            name="role"
+            value={role}
+            onChange={(e) => setRole(e.target.value)}
+            options={[
+              { value: 'student', label: p.form.student },
+              { value: 'professor', label: p.form.professor },
+            ]}
+          />
+          <TextField
+            label={p.form.name}
+            name="name"
+            autoComplete="off"
+            required
+            error={issues.name}
+          />
+          <TextField label={p.form.email} name="email" type="email" required error={issues.email} />
+          {role === 'student' ? (
+            <>
+              <TextField
+                label={p.form.urn}
+                name="urn"
+                description={p.form.urnHint}
+                required
+                error={issues.urn}
+              />
+              <TextField
+                label={p.form.birth}
+                name="dateOfBirth"
+                type="date"
+                description={p.form.birthHint}
+                required
+                error={issues.dateOfBirth}
+              />
+            </>
+          ) : null}
+          <SelectField
+            label={p.form.batch}
+            name="batchId"
+            options={[{ value: '', label: p.form.noBatch }, ...batches]}
+            error={issues.batchId}
+          />
+          <SelectField
+            label={p.form.onboarding}
+            name="onboarding"
+            options={[
+              { value: 'invite', label: p.form.invite },
+              { value: 'password', label: p.form.password },
+            ]}
+          />
+          <Problem>{error}</Problem>
+          <Button type="submit" size="lg" wide loading={busy}>
+            {p.form.save}
+          </Button>
+        </form>
+      )}
+    </Sheet>
+  );
+}
+
+interface Grant {
+  id: string;
+  permission: string;
+  validUntil: string | null;
+  revokedAt: string | null;
+}
+
+interface Privacy {
+  minor: boolean;
+  purposes: { key: string; on: boolean; locked: boolean }[];
+}
+
+function PersonSheet({
+  me,
+  person,
+  batches,
+  onClose,
+}: {
+  me: Me;
+  person: Person;
+  batches: { value: string; label: string }[];
+  onClose: () => void;
+}) {
+  const queryClient = useQueryClient();
+  const recheck = useRecheck();
+  const details = useAction(recheck);
+  const access = useAction(recheck);
+  const [notice, setNotice] = useState<string>();
+  const [oneTime, setOneTime] = useState<string>();
+  const student = person.roles.includes('student');
+  const professor = person.roles.includes('professor');
+  const refresh = () => queryClient.invalidateQueries({ queryKey: ['people'] });
+
+  function saveDetails(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    const changes = {
+      ...(field(form, 'name') !== person.name ? { name: field(form, 'name') } : {}),
+      ...(field(form, 'email') !== person.email ? { email: field(form, 'email') } : {}),
+      ...((optional(form, 'urn') ?? null) !== person.urn
+        ? { urn: optional(form, 'urn') ?? null }
+        : {}),
+      ...(optional(form, 'dateOfBirth') ? { dateOfBirth: optional(form, 'dateOfBirth') } : {}),
+    };
+    void details.run(async () => {
+      await apiJson(`/api/people/${person.id}`, 'PATCH', changes);
+      await refresh();
+      setNotice(p.person.changes);
+    });
+  }
+
+  function move(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const batchId = field(new FormData(event.currentTarget), 'batchId');
+    void details.run(async () => {
+      await apiJson(`/api/people/${person.id}/batch`, 'POST', { batchId });
+      await refresh();
+      setNotice(p.person.moved);
+    });
+  }
+
+  return (
+    <Sheet
+      open
+      onOpenChange={(next) => (next ? undefined : onClose())}
+      title={oneTime ? p.form.oneTimeTitle : person.name}
+      description={oneTime ? undefined : person.email}
+    >
+      {oneTime ? (
+        <OneTimePassword value={oneTime} onDone={() => setOneTime(undefined)} />
+      ) : (
+        <div className="flex flex-col gap-8">
+          <Notice>{notice}</Notice>
+          <form onSubmit={saveDetails} className="flex flex-col gap-4" noValidate>
+            <h3 className="font-display text-lg font-semibold">{p.person.edit}</h3>
+            <TextField
+              label={p.form.name}
+              name="name"
+              defaultValue={person.name}
+              error={details.issues.name}
+            />
+            <TextField
+              label={p.form.email}
+              name="email"
+              type="email"
+              defaultValue={person.email}
+              error={details.issues.email}
+            />
+            {student ? (
+              <>
+                <TextField
+                  label={p.form.urn}
+                  name="urn"
+                  defaultValue={person.urn ?? ''}
+                  error={details.issues.urn}
+                />
+                <TextField
+                  label={p.form.birth}
+                  name="dateOfBirth"
+                  type="date"
+                  description={p.form.birthHint}
+                  error={details.issues.dateOfBirth}
+                />
+              </>
+            ) : null}
+            <Problem>{details.error}</Problem>
+            <Button type="submit" variant="secondary" loading={details.busy}>
+              {p.person.saveChanges}
+            </Button>
+          </form>
+
+          {student ? (
+            <form onSubmit={move} className="flex flex-col gap-4">
+              <h3 className="font-display text-lg font-semibold">{p.person.batchTitle}</h3>
+              <SelectField
+                label={p.form.batch}
+                name="batchId"
+                defaultValue={person.batch?.id ?? batches[0]?.value}
+                options={batches}
+              />
+              <Button type="submit" variant="secondary" disabled={batches.length === 0}>
+                {p.person.move}
+              </Button>
+            </form>
+          ) : null}
+
+          <section className="flex flex-col gap-3">
+            <h3 className="font-display text-lg font-semibold">{p.person.access}</h3>
+            <Problem>{access.error}</Problem>
+            <Button
+              variant="secondary"
+              loading={access.busy}
+              onClick={() =>
+                void access.run(async () => {
+                  await apiJson(`/api/people/${person.id}/invite`, 'POST');
+                  await refresh();
+                  setNotice(p.person.resent);
+                })
+              }
+            >
+              {p.person.resend}
+            </Button>
+            <Button
+              variant="ghost"
+              onClick={() =>
+                void access.run(async () => {
+                  const made = await apiJson<{ oneTimePassword: string }>(
+                    `/api/people/${person.id}/one-time-password`,
+                    'POST',
+                  );
+                  setOneTime(made.oneTimePassword);
+                })
+              }
+            >
+              {p.person.newPassword}
+            </Button>
+          </section>
+
+          {professor && can(me, 'permissions.manage') ? (
+            <Grants person={person} recheck={recheck} />
+          ) : null}
+          {student && person.minor && can(me, 'consent.record') ? (
+            <ParentLetter person={person} />
+          ) : null}
+        </div>
+      )}
+      {recheck.sheet}
+    </Sheet>
+  );
+}
+
+function Grants({ person, recheck }: { person: Person; recheck: ReturnType<typeof useRecheck> }) {
+  const queryClient = useQueryClient();
+  const key = ['grants', person.id];
+  const grants = useQuery({
+    queryKey: key,
+    queryFn: () => apiJson<Grant[]>(`/api/people/${person.id}/grants`),
+  });
+  const action = useAction(recheck);
+  const active = grants.data?.find(
+    (g) =>
+      g.permission === 'catalogue.edit' &&
+      !g.revokedAt &&
+      (!g.validUntil || new Date(g.validUntil) > new Date()),
+  );
+  const toggle = (on: boolean) =>
+    void action.run(async () => {
+      if (on)
+        await apiJson(`/api/people/${person.id}/grants`, 'POST', { permission: 'catalogue.edit' });
+      else if (active) await apiJson(`/api/people/${person.id}/grants/${active.id}/revoke`, 'POST');
+      await queryClient.invalidateQueries({ queryKey: key });
+    });
+  return (
+    <section className="flex flex-col gap-3">
+      <h3 className="font-display text-lg font-semibold">{p.person.grantsTitle}</h3>
+      {grants.isPending ? (
+        <LoadingList rows={1} label={p.person.grantsTitle} />
+      ) : grants.error ? (
+        <ErrorState
+          title={t.app.unreachable}
+          onRetry={() => void grants.refetch()}
+          retryLabel={t.app.retry}
+        />
+      ) : (
+        <Switch label={p.person.catalogue} checked={!!active} onCheckedChange={toggle} />
+      )}
+      <Problem>{action.error}</Problem>
+    </section>
+  );
+}
+
+function ParentLetter({ person }: { person: Person }) {
+  const queryClient = useQueryClient();
+  const key = ['privacy', person.id];
+  const privacy = useQuery({
+    queryKey: key,
+    queryFn: () => apiJson<Privacy>(`/api/people/${person.id}/privacy`),
+  });
+  const [wanted, setWanted] = useState<Record<string, boolean>>({});
+  const [verified, setVerified] = useState(false);
+  const [notice, setNotice] = useState<string>();
+  const action = useAction();
+  function record(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const letterOn = field(new FormData(event.currentTarget), 'letterOn');
+    void action.run(async () => {
+      await apiJson(`/api/people/${person.id}/parent-letter`, 'POST', {
+        letterOn,
+        verified,
+        purposes: (privacy.data?.purposes ?? []).map((x) => ({
+          purpose: x.key,
+          given: wanted[x.key] ?? !x.locked,
+        })),
+      });
+      await queryClient.invalidateQueries({ queryKey: key });
+      setNotice(p.person.recorded);
+    });
+  }
+  return (
+    <form onSubmit={record} className="flex flex-col gap-3">
+      <h3 className="font-display text-lg font-semibold">{p.person.letterTitle}</h3>
+      <p className="text-text-muted">{p.person.letterLead}</p>
+      <Notice>{notice}</Notice>
+      {privacy.isPending ? (
+        <LoadingList rows={2} label={p.person.letterTitle} />
+      ) : privacy.error ? (
+        <ErrorState
+          title={t.app.unreachable}
+          onRetry={() => void privacy.refetch()}
+          retryLabel={t.app.retry}
+        />
+      ) : (
+        privacy.data.purposes.map((x) => (
+          <Switch
+            key={x.key}
+            label={p.person.purposes[x.key] ?? x.key}
+            checked={wanted[x.key] ?? !x.locked}
+            onCheckedChange={(on) => setWanted((w) => ({ ...w, [x.key]: on }))}
+          />
+        ))
+      )}
+      <TextField
+        label={p.person.letterOn}
+        name="letterOn"
+        type="date"
+        required
+        error={action.issues.letterOn}
+      />
+      <Switch label={p.person.verified} checked={verified} onCheckedChange={setVerified} />
+      <Problem>{action.error}</Problem>
+      <Button type="submit" variant="secondary" disabled={!verified} loading={action.busy}>
+        {p.person.record}
+      </Button>
+    </form>
+  );
+}
