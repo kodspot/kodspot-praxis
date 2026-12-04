@@ -6,6 +6,7 @@ import { can, type Me } from '../api.ts';
 import { s, sessionTitle } from '../messages-sessions.ts';
 import { t } from '../messages.ts';
 import { sessionsQuery } from '../sessions-data.ts';
+import { OpenDish } from './open-dish.tsx';
 
 /** Today's sessions (J3.2): a student's batch, or the batches a professor teaches. */
 export default function Today({ me, onOpen }: { me: Me; onOpen: () => void }) {
@@ -54,6 +55,11 @@ export default function Today({ me, onOpen }: { me: Me; onOpen: () => void }) {
           dishes={x.dishes.map((d) => d.name)}
           status="open"
           statusLabel={x.kind === 'outside_activity' ? s.kinds.outside_activity : s.today}
+          action={
+            x.kind === 'kitchen_lab' && can(me, 'records.write') ? (
+              <OpenDish session={x} />
+            ) : undefined
+          }
         />
       ))}
     </section>

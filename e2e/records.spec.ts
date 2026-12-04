@@ -1,0 +1,166 @@
+// Journey J4 in the browser: a student opens today's dish and gets a filled sheet, changes pax after
+// editing one line by hand, requests a missing ingredient that the principal then adds, and the
+// record saves itself; another student cannot open it.
+import { randomBytes } from 'node:crypto';
+import { expect, test, type Page } from '@playwright/test';
+import {
+  addVirtualAuthenticator,
+  expectAccessible,
+  makePerson,
+  signIn,
+  type TestPerson,
+} from './support.ts';
+
+test.skip(({ browserName }) => browserName !== 'chromium', 'Staff sign in with a virtual passkey');
+
+const tag = () => randomBytes(3).toString('hex');
+const today = () =>
+  new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date());
+
+async function staff(page: Page, person: TestPerson) {
+  await addVirtualAuthenticator(page);
+  await signIn(page, person);
+  await page.getByRole('button', { name: 'Add a passkey' }).click();
+  await expect(page.getByRole('heading', { name: /Good to see you/ })).toBeVisible();
+}
+
+/** A call the signed-in page makes itself. Returns the parsed answer. */
+async function api(page: Page, method: string, path: string, data?: object): Promise<unknown> {
+  const result = await page.evaluate(
+    async ([verb, url, body]) => {
+      const response = await fetch(url, {
+        method: verb,
+        headers: { 'content-type': 'application/json' },
+        ...(body ? { body: JSON.stringify(body) } : {}),
+      });
+      return { status: response.status, text: await response.text() };
+    },
+    [method, path, data] as const,
+  );
+  expect(result.status, result.text).toBe(200);
+  return JSON.parse(result.text);
+}
+const idOf = (value: unknown) => String(Reflect.get(Object(value), 'id') ?? '');
+
+test('a student fills a sheet from the catalogue, rescales it and requests an ingredient', async ({
+  browser,
+  request,
+  baseURL,
+}) => {
+  test.slow();
+  const base = String(baseURL);
+  const t = tag();
+  const newPage = async () => (await browser.newContext()).newPage();
+  const [principal, student, other] = await Promise.all([
+    makePerson(request, base, 'principal'),
+    makePerson(request, base, 'student'),
+    makePerson(request, base, 'student'),
+  ]);
+
+  // The principal: a dish with three lines, a batch, today's lab.
+  const boss = await newPage();
+  await staff(boss, principal);
+  const listed = await api(boss, 'GET', '/api/catalogue/units');
+  const units = (Array.isArray(listed) ? listed : []).map((u: unknown) => ({
+    id: idOf(u),
+    code: String(Reflect.get(Object(u), 'code') ?? ''),
+  }));
+  const unit = (code: string) => units.find((u) => u.code === code)?.id ?? '';
+  const ingredient = async (name: string, code: string) =>
+    idOf(
+      await api(boss, 'POST', '/api/catalogue/ingredients', { name, defaultUnitId: unit(code) }),
+    );
+  const rice = await ingredient(`Rice ${t}`, 'g');
+  const ghee = await ingredient(`Ghee ${t}`, 'ml');
+  const salt = await ingredient(`Salt ${t}`, 'g');
+  const dishName = `Jeera rice ${t}`;
+  const dishId = idOf(
+    await api(boss, 'POST', '/api/catalogue/dishes', {
+      code: `JR-${t}`,
+      name: dishName,
+      basePax: 4,
+      lines: [
+        { ingredientId: rice, quantity: 250, unitId: unit('g'), miseEnPlace: 'washed' },
+        { ingredientId: ghee, quantity: 30, unitId: unit('ml') },
+        { ingredientId: salt, quantity: 5, unitId: unit('g') },
+      ],
+    }),
+  );
+  const programmeId = idOf(
+    await api(boss, 'POST', '/api/academic/programmes', {
+      name: `Programme ${t}`,
+      code: `P-${t}`,
+      durationSemesters: 6,
+    }),
+  );
+  const batchId = idOf(
+    await api(boss, 'POST', '/api/academic/batches', {
+      programmeId,
+      name: `Lab ${t}`,
+      startYear: 2026,
+      courseEndsOn: '2029-05-31',
+    }),
+  );
+  await api(boss, 'POST', `/api/people/${student.id}/batch`, { batchId });
+  await api(boss, 'POST', `/api/people/${other.id}/batch`, { batchId });
+  await api(boss, 'POST', '/api/sessions', {
+    kind: 'kitchen_lab',
+    batchId,
+    scheduledOn: today(),
+    startTime: '09:30',
+    dishIds: [dishId],
+  });
+
+  // The student opens the dish from the home screen: a filled sheet.
+  const pupil = await newPage();
+  await signIn(pupil, student);
+  await pupil.getByRole('button', { name: `Open ${dishName}` }).click();
+  await expect(pupil.getByRole('heading', { name: dishName })).toBeVisible();
+  await expect(pupil.getByLabel('Ingredient 1', { exact: true })).toHaveValue(`Rice ${t}`);
+  await expect(pupil.getByLabel('Quantity').first()).toHaveValue('250');
+
+  // Ghee by hand, then pax several times: rice scales, ghee keeps its value and is marked.
+  await pupil.getByLabel('Quantity').nth(1).fill('45');
+  for (let i = 0; i < 4; i++) await pupil.getByRole('button', { name: 'More people' }).click();
+  await expect(pupil.getByLabel('Pax')).toHaveValue('8');
+  await expect(pupil.getByLabel('Quantity').first()).toHaveValue('500');
+  await expect(pupil.getByLabel('Quantity').nth(1)).toHaveValue('45');
+  await expect(pupil.getByText('Changed by you: pax changes leave it alone')).toHaveCount(1);
+
+  // A missing ingredient becomes a request.
+  const missing = `Kasuri methi ${t}`;
+  await pupil.getByRole('button', { name: 'Add an ingredient' }).click();
+  await pupil.getByLabel('Ingredient 4', { exact: true }).fill(missing);
+  await pupil.getByLabel('Quantity').nth(3).fill('2');
+  await expect(pupil.getByText('Requested: waiting for the catalogue')).toBeVisible();
+  await expect(pupil.getByRole('status').filter({ hasText: 'Saved' })).toBeVisible();
+  await expectAccessible(pupil);
+
+  // Saved on the server: a fresh load shows the same sheet.
+  const url = pupil.url();
+  await pupil.reload();
+  await expect(pupil.getByLabel('Pax')).toHaveValue('8');
+  await expect(pupil.getByLabel('Quantity').nth(1)).toHaveValue('45');
+  await expect(pupil.getByLabel('Ingredient 4', { exact: true })).toHaveValue(missing);
+
+  // The principal adds it to the catalogue from the queue; the line links to it.
+  await boss.goto('/catalogue');
+  await boss.getByRole('tab', { name: 'Requests' }).click();
+  await boss.getByRole('button', { name: new RegExp(missing) }).click();
+  const sheet = boss.getByRole('dialog');
+  await sheet.getByLabel('Name', { exact: true }).fill(`Dried fenugreek ${t}`);
+  await sheet.getByRole('button', { name: 'Add to the catalogue' }).click();
+  await expect(sheet).toBeHidden();
+  await pupil.reload();
+  await expect(pupil.getByLabel('Ingredient 4', { exact: true })).toHaveValue(
+    `Dried fenugreek ${t}`,
+  );
+  await expect(pupil.getByText('Requested: waiting for the catalogue')).toHaveCount(0);
+
+  // Another student of the same batch cannot open it.
+  const peer = await newPage();
+  await signIn(peer, other);
+  await expect(peer.getByRole('heading', { name: /Good to see you/ })).toBeVisible();
+  await peer.goto(url);
+  await expect(peer.getByText('There is no such record, or it is not yours to see.')).toBeVisible();
+});

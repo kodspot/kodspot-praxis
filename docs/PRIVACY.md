@@ -87,6 +87,7 @@ The retention engine is a nightly job. Every rule below is a tenant setting with
 | AI cache, offline command ids | 30 days | Deleted |
 | Email delivery rows | 90 days | Deleted |
 | Catalogue import runs (who started them) | 1 year | Deleted |
+| Ingredient requests (who asked, who decided, the note) | 1 year after the decision | Deleted |
 | Auth sessions | Expiry + 30 days | Deleted |
 | Logs | 400 days | Deleted |
 | Backups | 35 days | Deleted; erased data leaves the backups within 35 days |

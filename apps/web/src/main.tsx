@@ -8,13 +8,20 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { RouterProvider } from '@tanstack/react-router';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
+import { ApiError } from './api.ts';
 import { router } from './router.tsx';
 
 // Set by Vite at build time (vite.config.ts), so each release gets a new service-worker cache.
 declare const PRAXIS_BUILD_ID: string;
 
 const queryClient = new QueryClient({
-  defaultOptions: { queries: { refetchOnWindowFocus: false } },
+  defaultOptions: {
+    queries: {
+      refetchOnWindowFocus: false,
+      // A refusal or a missing record will not change on a retry: show it at once.
+      retry: (count, error) => !(error instanceof ApiError && error.status < 500) && count < 3,
+    },
+  },
 });
 
 const root = document.getElementById('root');

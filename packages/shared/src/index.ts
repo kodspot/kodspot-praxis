@@ -15,10 +15,15 @@ export { parseEnv, parseWorkerEnv, type Env, type WorkerEnv } from './env.ts';
 export { NOTICE_VERSION, OPTIONAL_PURPOSES, type OptionalPurpose } from './privacy.ts';
 export {
   ITEM_STATUS,
+  RECORD_STATUS,
+  REQUEST_STATUS,
   SESSION_STATUS,
   USER_STATUS,
+  type RecordStatus,
+  type RequestStatus,
   type ItemStatus,
   type SessionStatus,
   type UserStatus,
 } from './status.ts';
 export { DEFAULT_UNITS, normalizeName } from './catalogue.ts';
+export { formatQuantity, QUANTITY_MAX, QUANTITY_STEP, scaleQuantity } from './scaling.ts';

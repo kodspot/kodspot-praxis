@@ -30,6 +30,11 @@ export const PERMISSIONS = {
     module: 'sessions',
     description: 'See lab sessions: all, the batches you teach, or your own batch',
   },
+  'records.read': {
+    module: 'records',
+    description: 'See lab records: all, the batches you teach, or your own',
+  },
+  'records.write': { module: 'records', description: 'Fill in your own lab records' },
   'sessions.manage': {
     module: 'sessions',
     description: 'Plan, change and cancel lab sessions: all batches, or the batches you teach',
@@ -57,6 +62,7 @@ export const DEFAULT_ROLES: Record<RoleKey, { name: string; permissions: Permiss
       'catalogue.edit',
       'sessions.read',
       'sessions.manage',
+      'records.read',
     ],
   },
   professor: {
@@ -68,9 +74,19 @@ export const DEFAULT_ROLES: Record<RoleKey, { name: string; permissions: Permiss
       'catalogue.read',
       'sessions.read',
       'sessions.manage',
+      'records.read',
     ],
   },
-  student: { name: 'Student', permissions: ['profile.read', 'catalogue.read', 'sessions.read'] },
+  student: {
+    name: 'Student',
+    permissions: [
+      'profile.read',
+      'catalogue.read',
+      'sessions.read',
+      'records.read',
+      'records.write',
+    ],
+  },
   super_admin: { name: 'Super-admin', permissions: ['profile.read'] },
 };
 

@@ -22,3 +22,20 @@ export const SESSION_STATUS = {
   archived: 'archived',
 } as const;
 export type SessionStatus = (typeof SESSION_STATUS)[keyof typeof SESSION_STATUS];
+
+/** A student's record. Submitting (Phase 5) locks it; review (Phase 7) follows. */
+export const RECORD_STATUS = {
+  draft: 'draft',
+  submitted: 'submitted',
+  reviewed: 'reviewed',
+} as const;
+export type RecordStatus = (typeof RECORD_STATUS)[keyof typeof RECORD_STATUS];
+
+/** A request for an ingredient the catalogue lacks. */
+export const REQUEST_STATUS = {
+  open: 'open',
+  approved: 'approved',
+  rejected: 'rejected',
+  merged: 'merged',
+} as const;
+export type RequestStatus = (typeof REQUEST_STATUS)[keyof typeof REQUEST_STATUS];

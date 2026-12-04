@@ -18,6 +18,7 @@ import { registerCore } from './modules/core.ts';
 import { registerInvites } from './modules/invites.ts';
 import { registerPeople } from './modules/people.ts';
 import { registerPrivacy } from './modules/privacy.ts';
+import { registerRecords } from './modules/records.ts';
 import { registerSessions } from './modules/sessions.ts';
 import { registerTestApi } from './modules/test-api.ts';
 import { registerWeb } from './modules/web.ts';
@@ -186,6 +187,7 @@ export async function buildApp(
   registerAcademic(router, o.db);
   registerCatalogue(router, o.db);
   registerSessions(router, o.db);
+  registerRecords(router, o.db);
   registerInvites(router, o.db, o.breachCheck);
   registerPrivacy(router, o.db);
   if (o.env.TEST_API_SECRET && o.env.APP_ENV !== 'prod')

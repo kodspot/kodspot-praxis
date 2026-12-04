@@ -48,7 +48,7 @@ const DishIds = z
   .array(z.uuid())
   .max(MAX_DISHES, `At most ${MAX_DISHES} dishes`)
   .refine((list) => new Set(list).size === list.length, 'A dish is on the menu twice');
-const LabDay = z.iso
+export const LabDay = z.iso
   .date()
   .refine((day) => day >= '2000-01-01' && day <= '2100-12-31', 'A day between 2000 and 2100');
 const Changes = z.object({
