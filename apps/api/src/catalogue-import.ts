@@ -49,8 +49,7 @@ function table(csv: string, required: string[], file: ImportProblem['file']) {
   }));
 }
 
-const numberOr = (text: string): number | null | undefined =>
-  text === '' ? null : Number.isFinite(Number(text)) ? Number(text) : undefined;
+const numberOr = (text: string): number | null => (text === '' ? null : Number(text));
 
 class RolledBack extends Error {}
 

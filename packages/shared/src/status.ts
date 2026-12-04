@@ -9,3 +9,7 @@ export const USER_STATUS = {
   erased: 'erased',
 } as const;
 export type UserStatus = (typeof USER_STATUS)[keyof typeof USER_STATUS];
+
+/** Ingredients, dishes, batches and other items that are archived, never deleted. */
+export const ITEM_STATUS = { active: 'active', archived: 'archived' } as const;
+export type ItemStatus = (typeof ITEM_STATUS)[keyof typeof ITEM_STATUS];

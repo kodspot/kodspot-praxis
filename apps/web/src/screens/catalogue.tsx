@@ -228,7 +228,7 @@ function Ingredients({ edit }: { edit: boolean }) {
       {open ? (
         <IngredientSheet
           ingredient={open === 'new' ? undefined : open}
-          units={units.data ?? []}
+          units={units}
           onClose={() => setOpen(undefined)}
         />
       ) : null}
@@ -242,7 +242,7 @@ function IngredientSheet({
   onClose,
 }: {
   ingredient: Ingredient | undefined;
-  units: Unit[];
+  units: { data: Unit[] | undefined; error: unknown; refetch: () => unknown };
   onClose: () => void;
 }) {
   const queryClient = useQueryClient();
@@ -282,6 +282,43 @@ function IngredientSheet({
       onOpenChange={(next) => (next ? undefined : onClose())}
       title={ingredient ? ingredient.name : c.ingredient.add}
     >
+      {/* The form waits for the units, so its unit choice is never empty. */}
+      {units.data ? (
+        <IngredientForm
+          ingredient={ingredient}
+          units={units.data}
+          action={action}
+          onSubmit={submit}
+          onStatus={setStatus}
+        />
+      ) : units.error ? (
+        <ErrorState
+          title={navigator.onLine ? c.unreachable : t.app.offlineAction}
+          onRetry={() => void units.refetch()}
+          retryLabel={t.app.retry}
+        />
+      ) : (
+        <LoadingList rows={3} label={c.loading} />
+      )}
+    </Sheet>
+  );
+}
+
+function IngredientForm({
+  ingredient,
+  units,
+  action,
+  onSubmit: submit,
+  onStatus: setStatus,
+}: {
+  ingredient: Ingredient | undefined;
+  units: Unit[];
+  action: ReturnType<typeof useAction>;
+  onSubmit: (event: FormEvent<HTMLFormElement>) => void;
+  onStatus: (status: 'active' | 'archived') => void;
+}) {
+  return (
+    <>
       <form onSubmit={submit} className="flex flex-col gap-4" noValidate>
         <TextField
           label={c.ingredient.name}
@@ -340,7 +377,7 @@ function IngredientSheet({
           </div>
         ) : null}
       </form>
-    </Sheet>
+    </>
   );
 }
 

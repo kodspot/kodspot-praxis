@@ -93,7 +93,7 @@ create policy tenant_isolation on work_records to praxis_app
 | `ingredients` | Ingredients. A name or alias is used once per college across both (checked under a per-college lock; J2.1). | `name`, `normalized_name` (lower case, single spaces) unique per college, `aliases text[]` (normalized the same way), `default_unit_id`, `category`, `status` |
 | `ingredient_requests` | A student's request for a missing ingredient | `requested_by`, `name`, `status`, `resolved_by`, `resolved_ingredient_id` |
 | `dishes` | Dishes with defaults | `name`, `code`, `base_pax`, `cooking_time_min`, `temperature_c`, `portion_size`, `portion_unit_id`, `status` |
-| `dish_ingredients` | A dish's default lines, replaced as a whole when the dish is edited. Records copy them when made, so editing a dish changes no record (J2.4). | `dish_id`, `ingredient_id`, `quantity`, `unit_id`, `mise_en_place`, `position` |
+| `dish_ingredients` | A dish's default lines, replaced as a whole when the dish is edited. Records copy them when made, so editing a dish changes no record (J2.4). Because the lines get new ids on every save, nothing points at a dish line: a record line keeps its own copy (decided 5 Dec 2026, Phase 2 review). | `dish_id`, `ingredient_id`, `quantity`, `unit_id`, `mise_en_place`, `position` |
 
 ### Sessions and records
 
@@ -102,7 +102,7 @@ create policy tenant_isolation on work_records to praxis_app
 | `activity_sessions` | One class activity for a batch. The one "session" concept. | `kind`, `batch_id`, `subject_id`, `term_id`, `scheduled_on`, `starts_at`, `upload_window_minutes`, `allow_alternate_dish`, `copied_from_session_id`, `status` |
 | `session_items` | The session's menu | `session_id`, `dish_id`, `position` |
 | `work_records` | One student's sheet for one dish. The one "record" concept. | `kind`, `session_id`, `student_id`, `dish_id`, `sheet_no`, `record_on`, `semester_no`, `pax`, `cooking_time_min`, `temperature_c`, `dish_name`, `method`, `notes`, `yield_portions`, `portion_size`, `portion_unit_id`, `status`, `submitted_at`, `signoff_name`, `is_late`, section version columns |
-| `record_ingredient_lines` | The student's own copy of the ingredient table | `record_id`, `ingredient_id`, `ingredient_name`, `quantity`, `unit_id`, `mise_en_place`, `position`, `source_dish_ingredient_id`, `is_manual`, `version`, `removed_at` |
+| `record_ingredient_lines` | The student's own copy of the ingredient table | `record_id`, `ingredient_id`, `ingredient_name`, `quantity`, `unit_id`, `mise_en_place`, `position`, `is_manual`, `version`, `removed_at` |
 | `record_revisions` | Older text kept after a conflict or a return | `record_id`, `section`, `content`, `reason` |
 | `sync_commands` | Ids of offline commands already applied, so retries do nothing | `id` (client UUIDv7), `user_id`, `type`, `result` |
 | `media` | Every upload and generated file. The one media table. | `kind`, `owner_user_id`, `entity_type`, `entity_id`, `object_key`, `content_type`, `byte_size`, `sha256`, `variants jsonb`, `credit_text`, `position`, `captured_at`, `status`, `delete_after` |

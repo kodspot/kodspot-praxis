@@ -1,8 +1,8 @@
 // The catalogue (J2): units, ingredients with aliases, dishes with their default lines. Everyone
 // reads it; the principal, or a professor with the grant, edits it (catalogue.edit). Nothing is
 // deleted: an item is archived (J2.5). Every change is audited (J2.7).
-import { writeAudit, type Db } from '@praxis/db';
-import { normalizeName } from '@praxis/shared';
+import { recordStatus, writeAudit, type Db } from '@praxis/db';
+import { ITEM_STATUS, normalizeName } from '@praxis/shared';
 import { z } from 'zod';
 import {
   createIngredient,
@@ -24,7 +24,7 @@ const ListQuery = z.object({
 });
 const Created = z.object({ id: z.string() });
 const Ok = z.object({ ok: z.literal(true) });
-const StatusBody = z.object({ status: z.enum(['active', 'archived']) });
+const StatusBody = z.object({ status: z.enum([ITEM_STATUS.active, ITEM_STATUS.archived]) });
 
 const UnitView = z.object({
   id: z.string(),
@@ -110,10 +110,10 @@ export function registerCatalogue(router: Router, db: Db): void {
           .innerJoin('dishes', 'dishes.id', 'dish_ingredients.dish_id')
           .select((e) => e.fn.count<string>('dishes.id').distinct().as('n'))
           .whereRef('dish_ingredients.ingredient_id', '=', 'ingredients.id')
-          .where('dishes.status', '=', 'active')
+          .where('dishes.status', '=', ITEM_STATUS.active)
           .as('used_by'),
       ]);
-      if (!query.archived) rows = rows.where('ingredients.status', '=', 'active');
+      if (!query.archived) rows = rows.where('ingredients.status', '=', ITEM_STATUS.active);
       // Finds an ingredient by its name or any alias: "jeera" finds cumin seeds.
       const needle = query.q ? normalizeName(query.q) : '';
       if (needle) {
@@ -229,7 +229,7 @@ export function registerCatalogue(router: Router, db: Db): void {
           .whereRef('dish_ingredients.dish_id', '=', 'dishes.id')
           .as('lines'),
       ]);
-      if (!query.archived) rows = rows.where('dishes.status', '=', 'active');
+      if (!query.archived) rows = rows.where('dishes.status', '=', ITEM_STATUS.active);
       if (query.q) {
         const pattern = like(query.q);
         rows = rows.where((eb) =>
@@ -301,25 +301,29 @@ export function registerCatalogue(router: Router, db: Db): void {
       response: Ok,
       handler: async ({ user, params, body, req }) => {
         await db.transaction().execute(async (trx) => {
-          const changed = await trx
+          const current = await trx
+            .selectFrom(kind)
+            .select('status')
+            .where('id', '=', params.id)
+            .forUpdate()
+            .executeTakeFirst();
+          if (!current) throw new HttpError(404, 'not_found', `There is no such ${entityType}.`);
+          if (current.status === body.status) return;
+          await trx
             .updateTable(kind)
             .set({ status: body.status })
             .where('id', '=', params.id)
-            .where('status', '!=', body.status)
-            .returning('id')
-            .executeTakeFirst();
-          if (!changed) {
-            const exists = await trx
-              .selectFrom(kind)
-              .select('id')
-              .where('id', '=', params.id)
-              .executeTakeFirst();
-            if (!exists) throw new HttpError(404, 'not_found', `There is no such ${entityType}.`);
-            return;
-          }
+            .execute();
+          await recordStatus(trx, {
+            entityType,
+            entityId: params.id,
+            from: current.status,
+            to: body.status,
+            actorId: user.id,
+          });
           await writeAudit(trx, {
             actorId: user.id,
-            action: `${entityType}.${body.status === 'archived' ? 'archived' : 'restored'}`,
+            action: `${entityType}.${body.status === ITEM_STATUS.archived ? 'archived' : 'restored'}`,
             entityType,
             entityId: params.id,
             requestId: req.id,

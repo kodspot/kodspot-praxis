@@ -1,11 +1,18 @@
 // Catalogue rules (J2), shared by the routes and the bulk import, so both apply the same checks
 // and write the same audit entries.
 import { sql, writeAudit, type AuditActor, type Db } from '@praxis/db';
-import { normalizeName } from '@praxis/shared';
+import { ITEM_STATUS, normalizeName } from '@praxis/shared';
 import { z } from 'zod';
 import { HttpError, uniqueOr409 } from './routes.ts';
 
-const Name = z.string().trim().min(1).max(120);
+// Normalising can lengthen a name (NFKC turns one character into several): the stored, compared
+// form must fit the column too.
+const Name = z
+  .string()
+  .trim()
+  .min(1)
+  .max(120)
+  .refine((name) => normalizeName(name).length <= 120, 'Too long');
 
 export const IngredientInput = z.object({
   name: Name,
@@ -17,7 +24,8 @@ export type IngredientInput = z.output<typeof IngredientInput>;
 
 const Line = z.object({
   ingredientId: z.uuid(),
-  quantity: z.number().positive().max(999_999),
+  // numeric(12,3): anything smaller would round to zero.
+  quantity: z.number().min(0.001).max(999_999),
   unitId: z.uuid(),
   miseEnPlace: z.string().trim().min(1).max(200).nullable().optional(),
 });
@@ -32,7 +40,8 @@ export const DishInput = z
     basePax: z.number().int().min(1).max(500),
     cookingTimeMin: z.number().int().min(0).max(1440).nullable().optional(),
     temperatureC: z.number().int().min(-40).max(400).nullable().optional(),
-    portionSize: z.number().positive().max(99_999).nullable().optional(),
+    // numeric(10,2): anything smaller would round to zero.
+    portionSize: z.number().min(0.01).max(99_999).nullable().optional(),
     portionUnitId: z.uuid().nullable().optional(),
     lines: z.array(Line).max(200),
   })
@@ -70,7 +79,7 @@ export function nameClash(db: Db, names: string[], exceptId?: string) {
 
 export function duplicate(existing: { name: string; status: string }): HttpError {
   const message =
-    existing.status === 'archived'
+    existing.status === ITEM_STATUS.archived
       ? `Already in the catalogue as “${existing.name}” (archived). Restore that one instead.`
       : `Already in the catalogue as “${existing.name}”.`;
   return new HttpError(409, 'duplicate', message, [{ path: 'name', message }]);
@@ -154,7 +163,7 @@ async function checkLines(trx: Db, input: DishInput, dishId?: string): Promise<v
     const found = status.get(line.ingredientId);
     if (!found)
       issues.push({ path: `lines.${i}.ingredientId`, message: 'There is no such ingredient.' });
-    else if (found !== 'active' && !already.has(line.ingredientId))
+    else if (found !== ITEM_STATUS.active && !already.has(line.ingredientId))
       issues.push({ path: `lines.${i}.ingredientId`, message: 'This ingredient is archived.' });
     if (!unitSet.has(line.unitId))
       issues.push({ path: `lines.${i}.unitId`, message: 'There is no such unit.' });
@@ -264,7 +273,7 @@ export async function dishView(db: Db, id: string) {
     lines: lines.map((l) => ({
       ingredientId: l.ingredient_id,
       ingredientName: l.name,
-      ingredientArchived: l.status !== 'active',
+      ingredientArchived: l.status !== ITEM_STATUS.active,
       quantity: Number(l.quantity),
       unitId: l.unit_id,
       unitCode: l.code,

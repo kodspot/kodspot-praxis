@@ -193,6 +193,68 @@ describe('J2.2 to J2.5: dishes', () => {
   });
 });
 
+describe('J2.5: archiving', () => {
+  it('records each archive and restore in the status history', async () => {
+    const { id } = await addIngredient(`Saffron ${tag()}`);
+    const set = (status: string) =>
+      call('POST', `/api/catalogue/ingredients/${id}/status`, boss, { status });
+    expect((await set('archived')).statusCode).toBe(200);
+    expect((await set('active')).statusCode).toBe(200);
+    expect((await set('active')).statusCode).toBe(200); // no change, no new entry
+    const events = await runWithTenant(a.id, () =>
+      db
+        .selectFrom('status_events')
+        .select(['entity_type', 'from_status', 'to_status', 'actor_id'])
+        .where('entity_id', '=', id)
+        .orderBy('at')
+        .execute(),
+    );
+    expect(events).toEqual([
+      {
+        entity_type: 'ingredient',
+        from_status: 'active',
+        to_status: 'archived',
+        actor_id: principal.id,
+      },
+      {
+        entity_type: 'ingredient',
+        from_status: 'archived',
+        to_status: 'active',
+        actor_id: principal.id,
+      },
+    ]);
+    expect(await auditActions(id)).toEqual([
+      'ingredient.created',
+      'ingredient.archived',
+      'ingredient.restored',
+    ]);
+  });
+});
+
+describe('values the columns cannot hold', () => {
+  it('refuses them with the field named, rather than failing', async () => {
+    // Ten characters typed, 180 once normalised.
+    const long = await addIngredient('ﷺ'.repeat(10));
+    expect(long.response.statusCode).toBe(400);
+    expect(long.response.json().issues[0].path).toBe('name');
+    const { id: salt } = await addIngredient(`Salt ${tag()}`);
+    const dish = (overrides: object) =>
+      call('POST', '/api/catalogue/dishes', boss, {
+        code: `L-${tag()}`,
+        name: 'Limits',
+        basePax: 2,
+        lines: [{ ingredientId: salt, quantity: 1, unitId: units.g }],
+        ...overrides,
+      });
+    const tiny = await dish({ lines: [{ ingredientId: salt, quantity: 0.0004, unitId: units.g }] });
+    expect(tiny.statusCode).toBe(400);
+    expect(tiny.json().issues[0].path).toBe('lines.0.quantity');
+    const portion = await dish({ portionSize: 0.004, portionUnitId: units.g });
+    expect(portion.statusCode).toBe(400);
+    expect(portion.json().issues[0].path).toBe('portionSize');
+  });
+});
+
 describe('J2.3: who may edit', () => {
   it('lets everyone read; only the principal, or a professor with the grant, edit', async () => {
     const student = await newPerson(a, 'student');
@@ -228,6 +290,9 @@ describe('J2.6: bulk import', () => {
       `ON-${t},Fried onion,4,10,PYAZ ${t},200,g,sliced`,
       `ON-${t},,,,Oil ${t},50,ml,`,
       `BAD-${t},Broken dish,2,,Unknown thing ${t},1,g,`,
+      // Not a number, and smaller than the column holds: reported, never dropped or a crash.
+      `TIME-${t},Timed dish,4,25 min,Oil ${t},10,ml,`,
+      `TINY-${t},Tiny dish,2,,Oil ${t},0.0004,ml,`,
     ].join('\n');
     const counts = () =>
       runWithTenant(a.id, async () => ({
@@ -249,6 +314,8 @@ describe('J2.6: bulk import', () => {
     expect(dry.problems).toEqual([
       { file: 'ingredients', line: 4, message: expect.stringContaining('Unknown unit') },
       { file: 'dishes', line: 4, message: expect.stringContaining('Unknown ingredient') },
+      { file: 'dishes', line: 5, message: expect.stringContaining('cookingTimeMin') },
+      { file: 'dishes', line: 6, message: expect.stringContaining('lines.0.quantity') },
     ]);
     expect(await counts()).toEqual({ ingredients: 0, dishes: 0 });
 
