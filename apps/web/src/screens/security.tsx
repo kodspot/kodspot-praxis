@@ -13,10 +13,10 @@ import {
 import { Fingerprint, ShieldCheck, Smartphone } from 'lucide-react';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { encode } from 'uqr';
-import { field, isStaff, type Me } from '../api.ts';
+import { apiJson, field, isStaff, type Me } from '../api.ts';
 import { AuthLayout } from '../brand.tsx';
 import { t } from '../messages.ts';
-import { useRefreshBootstrap } from './auth.tsx';
+import { codeError, useAuthAction, useRefreshBootstrap } from './auth.tsx';
 
 export function SecurityScreen({
   college,
@@ -32,44 +32,41 @@ export function SecurityScreen({
 }) {
   const refresh = useRefreshBootstrap();
   const [notice, setNotice] = useState<string>();
-  const [error, setError] = useState<string>();
   const [totp, setTotp] = useState<{ uri: string; codes: string[] }>();
   const [verified, setVerified] = useState(false);
-  const [busy, setBusy] = useState(false);
+  const { busy, error, run } = useAuthAction();
 
-  async function addPasskey() {
-    setError(undefined);
-    const result = await authClient.passkey.addPasskey();
-    if (result?.error) {
-      return setError(
-        'code' in result.error && result.error.code === 'STRONG_AUTH_REQUIRED'
+  const addPasskey = () =>
+    run(async () => {
+      const result = await authClient.passkey.addPasskey();
+      if (result?.error) {
+        return 'code' in result.error && result.error.code === 'STRONG_AUTH_REQUIRED'
           ? t.security.reauth
-          : t.security.passkeyFailed,
-      );
-    }
-    setNotice(t.security.passkeyAdded);
-    await refresh();
-  }
-
-  async function startApp(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    setBusy(true);
-    setError(undefined);
-    const { data, error: failure } = await authClient.twoFactor.enable({
-      password: field(new FormData(event.currentTarget), 'password'),
+          : t.security.passkeyFailed;
+      }
+      setNotice(t.security.passkeyAdded);
+      await refresh();
+      return undefined;
     });
-    setBusy(false);
-    if (failure || data?.method !== 'totp') return setError(t.password.failed);
-    setTotp({ uri: data.totpURI, codes: data.backupCodes });
+
+  function startApp(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const password = field(new FormData(event.currentTarget), 'password');
+    return run(async () => {
+      const { data, error: failure } = await authClient.twoFactor.enable({ password });
+      if (failure || data?.method !== 'totp') return t.password.failed;
+      setTotp({ uri: data.totpURI, codes: data.backupCodes });
+      return undefined;
+    });
   }
 
-  async function verify(code: string) {
-    setBusy(true);
-    const { error: failure } = await authClient.twoFactor.verifyTotp({ code });
-    setBusy(false);
-    if (failure) return setError(t.signIn.codeFailed);
-    setVerified(true);
-  }
+  const verify = (code: string) =>
+    run(async () => {
+      const { error: failure } = await authClient.twoFactor.verifyTotp({ code });
+      if (failure) return codeError(failure.code);
+      setVerified(true);
+      return undefined;
+    });
 
   const secret = totp ? (new URL(totp.uri).searchParams.get('secret') ?? '') : '';
   return (
@@ -128,7 +125,7 @@ export function SecurityScreen({
         </div>
       ) : (
         <div className="flex flex-col gap-3">
-          <Button size="lg" wide onClick={addPasskey}>
+          <Button size="lg" wide onClick={addPasskey} disabled={busy}>
             <Fingerprint aria-hidden className="size-5" />
             {t.security.addPasskey}
           </Button>
@@ -160,9 +157,9 @@ export function SecurityScreen({
 
 interface DeviceSession {
   id: string;
-  token: string;
-  userAgent?: string | null | undefined;
-  updatedAt: Date;
+  userAgent: string | null;
+  lastActiveAt: string;
+  current: boolean;
 }
 
 /** A plain name for a device from its browser's user agent. */
@@ -192,15 +189,19 @@ function deviceName(userAgent: string | null | undefined): string {
 /** Where the person is signed in, and a way to sign out everywhere else (SECURITY.md section 3). */
 function Sessions() {
   const [sessions, setSessions] = useState<DeviceSession[]>();
-  const [current, setCurrent] = useState<string>();
   const [failed, setFailed] = useState(false);
   const load = useCallback(async () => {
     setFailed(false);
-    const [list, mine] = await Promise.all([authClient.listSessions(), authClient.getSession()]);
-    if (list.error || !list.data) return setFailed(true);
-    setSessions(list.data);
-    setCurrent(mine.data?.session.token);
+    try {
+      setSessions(await apiJson<DeviceSession[]>('/api/me/sessions'));
+    } catch {
+      setFailed(true);
+    }
   }, []);
+  const signOutOthers = () =>
+    apiJson('/api/me/sessions/sign-out-others', 'POST')
+      .then(load)
+      .catch(() => setFailed(true));
   useEffect(() => {
     void load();
   }, [load]);
@@ -212,7 +213,7 @@ function Sessions() {
       </h3>
       {failed ? (
         <ErrorState
-          title={t.app.unreachable}
+          title={navigator.onLine ? t.app.unreachable : t.app.offlineAction}
           onRetry={() => void load()}
           retryLabel={t.app.retry}
         />
@@ -226,20 +227,15 @@ function Sessions() {
                 <span className="min-w-0 flex-1">
                   <span className="block font-semibold">{deviceName(s.userAgent)}</span>
                   <span className="block text-sm text-text-muted">
-                    {t.security.lastActive} {when.format(new Date(s.updatedAt))}
+                    {t.security.lastActive} {when.format(new Date(s.lastActiveAt))}
                   </span>
                 </span>
-                {s.token === current ? <Badge tone="success">{t.security.thisDevice}</Badge> : null}
+                {s.current ? <Badge tone="success">{t.security.thisDevice}</Badge> : null}
               </li>
             ))}
           </ul>
           {sessions.length > 1 ? (
-            <Button
-              variant="secondary"
-              wide
-              className="mt-3"
-              onClick={() => void authClient.revokeOtherSessions().then(load)}
-            >
+            <Button variant="secondary" wide className="mt-3" onClick={() => void signOutOthers()}>
               {t.security.signOutOthers}
             </Button>
           ) : null}

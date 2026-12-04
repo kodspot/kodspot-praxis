@@ -1,6 +1,6 @@
 // Setting up a college and giving people roles. Used by the super-admin CLI, the local seed and
 // the dev-only test API.
-import { sql, type Db } from '@praxis/db';
+import { sql, writeAudit, type Db } from '@praxis/db';
 import { DEFAULT_ROLES, type RoleKey } from '@praxis/shared';
 
 export interface NewCollege {
@@ -44,6 +44,14 @@ export function createCollege(platformDb: Db, college: NewCollege): Promise<stri
           .execute();
       }
     }
+    await writeAudit(trx, {
+      tenantId: id,
+      actorKind: 'platform',
+      action: 'college.created',
+      entityType: 'tenant',
+      entityId: id,
+      after: { slug: college.slug, hosts: college.hosts },
+    });
     return id;
   });
 }

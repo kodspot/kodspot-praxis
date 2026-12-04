@@ -85,7 +85,10 @@ CREATE TABLE public.audit_log (
     request_id text,
     prev_hash bytea,
     hash bytea DEFAULT '\x'::bytea NOT NULL,
-    CONSTRAINT audit_log_action_check CHECK ((action ~ '^[a-z][a-z_]*(\.[a-z][a-z_]*)+$'::text))
+    actor_kind text DEFAULT 'user'::text NOT NULL,
+    CONSTRAINT audit_log_action_check CHECK ((action ~ '^[a-z][a-z_]*(\.[a-z][a-z_]*)+$'::text)),
+    CONSTRAINT audit_log_actor CHECK (((actor_kind = 'user'::text) OR (actor_id IS NULL))),
+    CONSTRAINT audit_log_actor_kind_check CHECK ((actor_kind = ANY (ARRAY['user'::text, 'platform'::text, 'system'::text])))
 );
 
 ALTER TABLE ONLY public.audit_log FORCE ROW LEVEL SECURITY;
@@ -98,8 +101,9 @@ ALTER TABLE ONLY public.audit_log FORCE ROW LEVEL SECURITY;
 CREATE FUNCTION public.audit_row_text(r public.audit_log) RETURNS text
     LANGUAGE sql IMMUTABLE
     AS $$
-    select concat_ws('|', r.tenant_id, r.seq, (extract(epoch from r.at) * 1000000)::bigint,
-      r.actor_id, r.action, r.entity_type, r.entity_id, r.before::text, r.after::text, r.request_id)
+    select jsonb_build_array(r.tenant_id, r.seq, (extract(epoch from r.at) * 1000000)::bigint,
+      r.actor_kind, r.actor_id, r.action, r.entity_type, r.entity_id, r.before, r.after,
+      r.request_id)::text
   $$;
 
 
@@ -1592,4 +1596,5 @@ INSERT INTO public.schema_migrations (version) VALUES
     ('20261204100100'),
     ('20261204100200'),
     ('20261204100300'),
-    ('20261204100400');
+    ('20261204100400'),
+    ('20261204100500');

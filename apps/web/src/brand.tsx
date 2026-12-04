@@ -1,4 +1,6 @@
-import { cn } from '@praxis/ui';
+import { cn, OfflineBanner } from '@praxis/ui';
+import { t } from './messages.ts';
+import { useOnline } from './online.ts';
 
 /**
  * The college's mark. A monogram until the college's own logo is uploaded; the logo is tenant
@@ -26,8 +28,10 @@ export function CollegeMark({ name, className }: { name: string; className?: str
 
 /** The quiet page for sign-in and the forced first steps: the college leads, KodSpot in the footer. */
 export function AuthLayout({ college, children }: { college: string; children: React.ReactNode }) {
+  const online = useOnline();
   return (
     <div className="flex min-h-dvh flex-col bg-backdrop">
+      {online ? null : <OfflineBanner message={t.app.offlineAction} />}
       <main className="mx-auto flex w-full max-w-md flex-1 flex-col justify-center px-5 py-10">
         <div className="mb-8 flex items-center gap-3">
           <CollegeMark name={college} className="size-12 text-lg" />

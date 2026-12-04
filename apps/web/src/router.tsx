@@ -7,9 +7,10 @@ import {
   Outlet,
   useRouterState,
 } from '@tanstack/react-router';
-import { lazy, Suspense, useEffect, useState, type ReactNode } from 'react';
+import { lazy, Suspense, type ReactNode } from 'react';
 import { ApiError, bootstrapQuery, type Bootstrap, type Me } from './api.ts';
 import { t } from './messages.ts';
+import { useOnline } from './online.ts';
 import { ChangePasswordScreen, SignInScreen, StepUpScreen } from './screens/auth.tsx';
 import { HomeScreen } from './screens/home.tsx';
 
@@ -18,20 +19,6 @@ const DevUi = lazy(() => import('./dev-ui/dev-ui.tsx'));
 const SecurityScreen = lazy(() =>
   import('./screens/security.tsx').then((m) => ({ default: m.SecurityScreen })),
 );
-
-function useOnline(): boolean {
-  const [online, setOnline] = useState(() => navigator.onLine);
-  useEffect(() => {
-    const update = () => setOnline(navigator.onLine);
-    window.addEventListener('online', update);
-    window.addEventListener('offline', update);
-    return () => {
-      window.removeEventListener('online', update);
-      window.removeEventListener('offline', update);
-    };
-  }, []);
-  return online;
-}
 
 function FullPage({ children }: { children: ReactNode }) {
   return (

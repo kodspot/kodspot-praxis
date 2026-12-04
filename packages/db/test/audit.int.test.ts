@@ -42,17 +42,40 @@ describe('audit log', () => {
     expect(await brokenLinks(b)).toEqual([]);
   });
 
-  it('detects a changed row', async () => {
+  it('detects a changed row, also text moved from one field into the next', async () => {
     await write(a, 99);
     // Only the owner could do this, by disabling the trigger. Simulate it on the recomputation instead.
     const { rows } = await runWithTenant(a.id, () =>
-      sql<{ same: boolean }>`
-        select sha256(coalesce(prev_hash, ''::bytea) || convert_to(
-          audit_row_text(row(id, tenant_id, seq, at, actor_id, action, entity_type, entity_id,
-            before, '{"n": 100}'::jsonb, request_id, prev_hash, hash)::audit_log), 'UTF8')) = hash as same
+      sql<{ changed: boolean; moved: boolean }>`
+        select
+          sha256(coalesce(prev_hash, ''::bytea) || convert_to(
+            audit_row_text(row(id, tenant_id, seq, at, actor_id, action, entity_type, entity_id,
+              before, '{"n": 100}'::jsonb, request_id, prev_hash, hash, actor_kind)::audit_log),
+            'UTF8')) = hash as changed,
+          sha256(coalesce(prev_hash, ''::bytea) || convert_to(
+            audit_row_text(row(id, tenant_id, seq, at, actor_id, action, entity_type, entity_id,
+              before, null, after::text, prev_hash, hash, actor_kind)::audit_log),
+            'UTF8')) = hash as moved
         from audit_log order by seq desc limit 1`.execute(appDb),
     );
-    expect(rows[0]?.same).toBe(false);
+    expect(rows[0]).toEqual({ changed: false, moved: false });
+  });
+
+  it('names no person for entries made by the platform or a job', async () => {
+    // The check runs before the foreign key, so the made-up id never gets that far.
+    await expect(
+      runWithTenant(a.id, () =>
+        appDb
+          .insertInto('audit_log')
+          .values({
+            action: 'test.write',
+            entity_type: 'test',
+            actor_kind: 'system',
+            actor_id: '00000000-0000-7000-8000-000000000000',
+          })
+          .execute(),
+      ),
+    ).rejects.toThrow(/audit_log_actor/);
   });
 
   it('refuses updates and deletes, even for the platform role', async () => {

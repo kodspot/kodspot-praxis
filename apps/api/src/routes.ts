@@ -1,7 +1,7 @@
 // The route registry (ADR-0003). Every route goes through guarded() or open(). A route that
 // declares neither a permission nor public access is refused at start-up (see app.ts).
 import { runWithTenant } from '@praxis/db';
-import { can, type PermissionKey, type RequestUser } from '@praxis/shared';
+import { hasPermission, type PermissionKey, type RequestUser } from '@praxis/shared';
 import type { FastifyInstance, FastifyReply, FastifyRequest, HTTPMethods } from 'fastify';
 import type { z } from 'zod';
 import type { Tenant } from './tenants.ts';
@@ -9,6 +9,8 @@ import type { Tenant } from './tenants.ts';
 export type Access = { permission: PermissionKey } | { public: true };
 /** Screens a person may still reach while a forced step is pending. */
 export type Gate = 'password_change' | 'mfa';
+export type GateError =
+  'password_change_required' | 'mfa_enrolment_required' | 'mfa_step_up_required';
 
 declare module 'fastify' {
   interface FastifyRequest {
@@ -84,7 +86,7 @@ function parse<S extends z.ZodType | undefined>(schema: S | undefined, value: un
 export function gateFor(
   user: RequestUser,
   allowDuring: readonly Gate[] = [],
-): { error: string; message: string } | null {
+): { error: GateError; message: string } | null {
   if (user.mustChangePassword && !allowDuring.includes('password_change')) {
     return { error: 'password_change_required', message: 'Choose a new password first.' };
   }
@@ -149,7 +151,8 @@ export function createRouter(
           return input.reply.code(401).send({ error: 'signed_out', message: 'Please sign in.' });
         const gate = gateFor(user, def.allowDuring);
         if (gate) return input.reply.code(403).send(gate);
-        if (!can(user, def.permission)) {
+        // Record-level rules are the handler's own can(user, action, record) call.
+        if (!hasPermission(user, def.permission)) {
           input.req.log.warn(
             { userId: user.id, permission: def.permission, route: def.url },
             'access refused',

@@ -52,33 +52,84 @@ export function emailHash(email: string): Buffer {
 
 // The functions below run inside the request's tenant context.
 
-export function readAttempts(db: Db, email: string): Promise<Attempts | undefined> {
-  return db
-    .selectFrom('auth_sign_in_attempts')
-    .select(['window_started_at', 'window_failures', 'consecutive_failures', 'locked_until'])
-    .where('email_hash', '=', emailHash(email))
-    .executeTakeFirst();
-}
-
-export function recordFailure(db: Db, email: string, now: Date): Promise<void> {
+/**
+ * Counts a sign-in as failed before its password is checked; a success clears the count. Parallel
+ * guesses queue on the row lock, so each one sees the count the one before it left.
+ * Returns the count from before this attempt, and whether the account is paused.
+ */
+export function reserveAttempt(
+  db: Db,
+  email: string,
+  now: Date,
+): Promise<{ locked: boolean; previous: Attempts }> {
   const hash = emailHash(email);
   return db.transaction().execute(async (trx) => {
-    // Lock the row so two failures at the same moment are both counted.
+    // The row must exist to be locked; otherwise two first attempts would both find nothing.
+    await trx
+      .insertInto('auth_sign_in_attempts')
+      .values({
+        email_hash: hash,
+        window_started_at: now,
+        window_failures: 0,
+        consecutive_failures: 0,
+      })
+      .onConflict((oc) => oc.columns(['tenant_id', 'email_hash']).doNothing())
+      .execute();
     const previous = await trx
       .selectFrom('auth_sign_in_attempts')
       .select(['window_started_at', 'window_failures', 'consecutive_failures', 'locked_until'])
       .where('email_hash', '=', hash)
       .forUpdate()
-      .executeTakeFirst();
-    const next = afterFailure(previous, now);
+      .executeTakeFirstOrThrow();
+    if (isLocked(previous, now)) return { locked: true, previous };
     await trx
-      .insertInto('auth_sign_in_attempts')
-      .values({ email_hash: hash, ...next })
-      .onConflict((oc) => oc.columns(['tenant_id', 'email_hash']).doUpdateSet(next))
+      .updateTable('auth_sign_in_attempts')
+      .set(afterFailure(previous, now))
+      .where('email_hash', '=', hash)
       .execute();
+    return { locked: false, previous };
   });
 }
 
 export async function clearAttempts(db: Db, email: string): Promise<void> {
   await db.deleteFrom('auth_sign_in_attempts').where('email_hash', '=', emailHash(email)).execute();
+}
+
+const CODE_LIMIT = 5;
+const CODE_LOCK_MS = 15 * MINUTE;
+
+/**
+ * Authenticator codes typed inside a session (the library counts only those typed at sign-in).
+ * Counted before the check, like sign-ins; 5 wrong in a row lock the codes for 15 minutes.
+ * Returns false while locked.
+ */
+export function reserveCodeCheck(db: Db, userId: string, now: Date): Promise<boolean> {
+  return db.transaction().execute(async (trx) => {
+    const row = await trx
+      .selectFrom('auth_two_factors')
+      .select(['id', 'failed_verification_count', 'locked_until'])
+      .where('user_id', '=', userId)
+      .forUpdate()
+      .executeTakeFirst();
+    if (!row) return true; // no authenticator app: the library refuses any code
+    if (row.locked_until && row.locked_until > now) return false;
+    const failures = row.failed_verification_count + 1;
+    await trx
+      .updateTable('auth_two_factors')
+      .set({
+        failed_verification_count: failures,
+        locked_until: failures >= CODE_LIMIT ? new Date(now.getTime() + CODE_LOCK_MS) : null,
+      })
+      .where('id', '=', row.id)
+      .execute();
+    return true;
+  });
+}
+
+export async function clearCodeChecks(db: Db, userId: string): Promise<void> {
+  await db
+    .updateTable('auth_two_factors')
+    .set({ failed_verification_count: 0, locked_until: null })
+    .where('user_id', '=', userId)
+    .execute();
 }

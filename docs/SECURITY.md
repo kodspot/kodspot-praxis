@@ -31,13 +31,18 @@ This table maps at chapter level, with the chapter names of the official ASVS 5.
 - Accounts are created only by the principal or super-admin. There is no public sign-up route.
 - Email and password. Passwords are 12 to 128 characters with no composition rules. Hashing is Argon2id (19 MiB memory, 2 iterations, 1 lane).
 - New and changed passwords are checked against known breaches through the Have I Been Pwned range API. Only the first 5 characters of a hash leave the server.
-- First sign-in forces a new password.
+- First sign-in forces a new password, and it must differ from the one-time password.
 - MFA is mandatory for principal, professors and super-admin: TOTP with backup codes, or a passkey with fingerprint or face. Enrolment is forced before any other screen.
+- Every staff session must check its passkey or code before anything else, including one opened before the factor was set up and a "trusted device" one. Setting up an authenticator app, or passing its code at sign-in, ends the person's sessions that never checked one. (Review finding, 4 Dec 2026.)
+- While a forced step is pending (new password, MFA set-up, the check), the auth endpoints serve only what completes it, and sign-out.
+- Only the auth endpoints the app uses are served (sign-in, sign-out, password change, authenticator set-up and code, passkey set-up and sign-in). The library's others, such as update-user, list-sessions and account linking, answer 404, so nothing bypasses the route registry and the audit log.
 - A passkey is offered to every user. User verification is always required. Passkeys are bound to the exact host name.
 - Once an account has a second factor, adding, removing or changing a factor (passkey or authenticator app) needs a passkey or code check from the last 10 minutes. Only the first factor can be set up from a password-only session, and that first passkey registration counts as the check. Without this, a stolen password could add the attacker's own factor and walk past MFA. (Found and fixed 4 Dec 2026, proved by an integration test.)
 - Sensitive staff actions need a passkey re-check within the last 10 minutes: marks sign-off or change, permission changes, block or delete, bulk actions, data exports.
 - Turnstile runs on sign-in and password reset.
-- Sign-in failures get progressive delays, then a temporary lock. The response never says whether the account exists.
+- Sign-in failures get progressive delays, then a temporary lock. The response never says whether the account exists. Each attempt is counted before its password is checked, so parallel guesses cannot share one count.
+- Authenticator codes typed inside a session are counted the same way: 5 wrong in a row lock codes for 15 minutes. (The library counts only codes typed at sign-in.)
+- The library's own "fresh session" rule is off: it would stop students adding a passkey after the first day. The 10-minute check above guards factor changes instead.
 - Auth is Better Auth 1.7.28, pinned and wrapped (ADR-0005). Every rule in this section has its own test.
 
 ## 3. Sessions
@@ -50,10 +55,11 @@ Sessions are server-side rows. The cookie is `__Host-` prefixed, HttpOnly, Secur
 | Principal, professor | 12 hours | 7 days |
 | Super-admin | 30 minutes | 12 hours |
 
-- A person may be signed in on any number of devices at once; each is its own session, shown on the security screen with its device and last use. They can sign out of all other devices there at any time.
+- A person may be signed in on any number of devices at once; each is its own session, shown on the security screen with its device and last use. They can sign out of all other devices there at any time. The list comes from our own route and carries session ids only, never tokens or IP addresses.
 - Blocking an account ends every session at once.
 - A password change ends all other sessions.
 - Every request checks that the session's tenant equals the host's tenant.
+- A college answers only at its own host, spelled one way: lower case, and with no port behind the tunnel. Each other spelling would get its own auth instance.
 
 ## 4. Authorisation
 
@@ -116,6 +122,7 @@ A whole class shares the college's one public IP, so per-IP limits stay high and
 | What | Limit |
 |---|---|
 | Sign-in | Per email, whether or not the account exists: delays of 1, 2, 4 and 8 s from the 3rd failure; paused until the window ends after 5 failures in 15 minutes; 15-minute lock after 10 failures without a success. Per IP: 200 per 15 minutes. |
+| Password change | Per IP: 200 per 15 minutes (the library's default of 3 per 10 seconds would turn away a class making its first change together). A session and the current password are needed. |
 | Password reset | 3 per hour per account (Phase 1, with email); 60 per hour per IP |
 | Attendance scan | 10 per minute per student |
 | "Improve my method" | 5 per day per student, 30 per minute per tenant |
@@ -135,7 +142,8 @@ A whole class shares the college's one public IP, so per-IP limits stay high and
 - The deploy pipeline holds no long-lived cloud secret (GitHub OIDC).
 
 **Logging, audit, alerts**
-- Structured JSON logs carry request id, user id and tenant id. Never names, emails, URNs, tokens or text content.
+- Structured JSON logs carry request id, user id and tenant id. Never names, emails, URNs, tokens or text content. Logged URLs lose their query string, and a reset token in the path is masked.
+- The API's request limit is keyed by session only when the cookie's signature is ours; anything else counts against the IP.
 - The audit log is append-only and hash-chained. It covers admin, permission, catalogue, marks and attendance changes.
 - Alerts: error spikes, sign-in failure spikes, backup failure, disk above 80%, site down.
 
@@ -174,4 +182,4 @@ A whole class shares the college's one public IP, so per-IP limits stay high and
 - No email yet tells a person that a passkey was added or the password changed. It comes with email in Phase 1.
 - No automatic photo moderation at launch.
 - A live video relay of the attendance screen passes unless the location check is on (ADR-0008).
-- Branch protection on a private repo may need a paid GitHub plan. Until confirmed, a local hook and the Claude rules guard `main`.
+- Branch protection on a private repo may need a paid GitHub plan. Until confirmed, a local hook and the Claude rules guard `main`: changes reach it only through a pull request that Claude merges after CI is green and the reviewer passes (Kishan, 4 Dec 2026).

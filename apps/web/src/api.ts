@@ -29,8 +29,10 @@ export class ApiError extends Error {
   }
 }
 
-async function getJson<T>(path: string): Promise<T> {
+/** Calls our API. Throws ApiError with the server's error code, or the network's error offline. */
+export async function apiJson<T>(path: string, method: 'GET' | 'POST' = 'GET'): Promise<T> {
   const response = await fetch(path, {
+    method,
     headers: { accept: 'application/json' },
     credentials: 'same-origin',
   });
@@ -51,7 +53,7 @@ async function getJson<T>(path: string): Promise<T> {
 
 export const bootstrapQuery = queryOptions({
   queryKey: ['bootstrap'],
-  queryFn: () => getJson<Bootstrap>('/api/bootstrap'),
+  queryFn: () => apiJson<Bootstrap>('/api/bootstrap'),
   staleTime: 60_000,
   retry: (count, error) => !(error instanceof ApiError && error.status === 404) && count < 2,
 });

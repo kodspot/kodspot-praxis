@@ -1,5 +1,6 @@
 // Every rule in SECURITY.md sections 2 and 3 that the API can prove without a browser.
 import { createServer, type Server } from 'node:http';
+import { signedSessionToken } from '@praxis/auth';
 import { runWithTenant } from '@praxis/db';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import {
@@ -13,6 +14,7 @@ import {
   startApp,
   totp,
   type College,
+  type Person,
   type TestApp,
 } from './helpers.ts';
 
@@ -40,6 +42,48 @@ const me = (college: College, cookie: string) =>
   app.inject(college.host, { method: 'GET', url: '/api/me', cookie });
 const probe = (college: College, cookie: string) =>
   app.inject(college.host, { method: 'GET', url: '/api/test-probe', cookie });
+
+/**
+ * Codes are accepted one 30-second step either side, and each test uses up to three different
+ * steps (t0 - 30 s, t0, t0 + 30 s). Starts with at least 8 s left in the step, so none drifts out.
+ */
+async function freshStep(): Promise<number> {
+  const left = 30_000 - (Date.now() % 30_000);
+  if (left < 8_000) await new Promise((done) => setTimeout(done, left + 50));
+  return Date.now();
+}
+
+/** Sets up an authenticator app in college A from this session, with the code for now. Returns its secret. */
+async function enrolTotp(person: Person, cookie: string): Promise<string> {
+  const enabled = await app.inject(a.host, {
+    method: 'POST',
+    url: '/api/auth/two-factor/enable',
+    cookie,
+    payload: { password: person.password },
+  });
+  const secret = new URL(enabled.json<{ totpURI: string }>().totpURI).searchParams.get('secret');
+  const verified = await app.inject(a.host, {
+    method: 'POST',
+    url: '/api/auth/two-factor/verify-totp',
+    cookie,
+    payload: { code: totp(secret ?? '') },
+  });
+  if (verified.statusCode !== 200) throw new Error(`enrolment failed: ${verified.body}`);
+  return secret ?? '';
+}
+
+/** Password, then the code for the given moment. Returns the new session's cookie. */
+async function signInWithCode(person: Person, secret: string, at: number): Promise<string> {
+  const first = await signIn(app, a, person);
+  const second = await app.inject(a.host, {
+    method: 'POST',
+    url: '/api/auth/two-factor/verify-totp',
+    cookie: first.cookie,
+    payload: { code: totp(secret, at) },
+  });
+  if (second.statusCode !== 200) throw new Error(`code sign-in failed: ${second.body}`);
+  return cookieFrom(second);
+}
 
 describe('signing in', () => {
   it('signs in with the right password and knows who is asking', async () => {
@@ -146,6 +190,17 @@ describe('failed sign-ins', () => {
     expect((await signIn(app, a, student)).response.statusCode).toBe(429);
   });
 
+  it('counts parallel guesses one by one: a burst still gets only 5', async () => {
+    const student = await newPerson(a, 'student');
+    const burst = await Promise.all(
+      Array.from({ length: 8 }, () =>
+        signIn(app, a, { email: student.email, password: 'wrong-password-x' }),
+      ),
+    );
+    const codes = burst.map((r) => r.response.statusCode).toSorted((x, y) => x - y);
+    expect(codes).toEqual([401, 401, 401, 401, 401, 429, 429, 429]);
+  });
+
   it('forgets earlier failures after a successful sign-in', async () => {
     const student = await newPerson(a, 'student');
     await signIn(app, a, { email: student.email, password: 'wrong-password-x' });
@@ -189,6 +244,20 @@ describe('account state', () => {
     const cookie = cookieFrom(changed) || first.cookie;
     expect((await probe(a, cookie)).json()).toEqual({ ok: true });
     expect((await me(a, second.cookie)).statusCode).toBe(401);
+  });
+
+  it('refuses the same password as the forced new one', async () => {
+    const student = await newPerson(a, 'student', { mustChangePassword: true });
+    const { cookie } = await signIn(app, a, student);
+    const same = await app.inject(a.host, {
+      method: 'POST',
+      url: '/api/auth/change-password',
+      cookie,
+      payload: { currentPassword: student.password, newPassword: student.password },
+    });
+    expect(same.statusCode).toBe(400);
+    expect(same.json().code).toBe('PASSWORD_UNCHANGED');
+    expect((await me(a, cookie)).json().mustChangePassword).toBe(true);
   });
 
   it('refuses passwords shorter than 12 characters', async () => {
@@ -240,6 +309,7 @@ describe('session lifetimes', () => {
 
 describe('staff MFA', () => {
   it('makes a professor set up an authenticator before anything else, then asks for it at sign-in', async () => {
+    await freshStep();
     const professor = await newPerson(a, 'professor');
     let session = await signIn(app, a, professor);
     expect((await me(a, session.cookie)).json().mfaEnrolmentRequired).toBe(true);
@@ -273,18 +343,67 @@ describe('staff MFA', () => {
       method: 'POST',
       url: '/api/auth/two-factor/verify-totp',
       cookie: next.cookie,
-      payload: { code: totp(secret) },
+      // The next 30-second code: the first one was already used.
+      payload: { code: totp(secret, Date.now() + 30_000) },
     });
     expect(second.statusCode).toBe(200);
     const strong = cookieFrom(second);
     expect((await probe(a, strong)).json()).toEqual({ ok: true });
+    // That exact session is the one marked as checked.
+    const token = signedSessionToken(strong, app.secret) ?? 'none';
     const marked = await platformDb
       .selectFrom('auth_sessions')
       .select('last_strong_auth_at')
+      .where('token', '=', token)
+      .executeTakeFirstOrThrow();
+    expect(marked.last_strong_auth_at).not.toBeNull();
+  });
+
+  it('ends password-only sessions when an authenticator is set up, and gates any left unchecked', async () => {
+    const t0 = await freshStep();
+    const professor = await newPerson(a, 'professor');
+    const earlier = await signIn(app, a, professor); // say, an attacker's
+    const own = await signIn(app, a, professor);
+    const secret = await enrolTotp(professor, own.cookie);
+    expect((await me(a, earlier.cookie)).statusCode).toBe(401);
+
+    // A session that never checked the code (a "trusted device" one) waits for it.
+    const fresh = await signInWithCode(professor, secret, t0 + 30_000);
+    await platformDb
+      .updateTable('auth_sessions')
+      .set({ last_strong_auth_at: null })
       .where('user_id', '=', professor.id)
-      .where('last_strong_auth_at', 'is not', null)
       .execute();
-    expect(marked.length).toBeGreaterThan(0);
+    expect((await me(a, fresh)).json().mfaStepUpRequired).toBe(true);
+    expect((await probe(a, fresh)).json().error).toBe('mfa_step_up_required');
+    // The code, typed inside the session, clears it.
+    const checked = await app.inject(a.host, {
+      method: 'POST',
+      url: '/api/auth/two-factor/verify-totp',
+      cookie: fresh,
+      payload: { code: totp(secret, t0 - 30_000) },
+    });
+    expect(checked.statusCode).toBe(200);
+    expect((await probe(a, fresh)).json()).toEqual({ ok: true });
+  });
+
+  it('locks codes typed inside a session after 5 wrong ones, even the right one', async () => {
+    const t0 = await freshStep();
+    const professor = await newPerson(a, 'professor');
+    const { cookie } = await signIn(app, a, professor);
+    const secret = await enrolTotp(professor, cookie);
+    const session = await signInWithCode(professor, secret, t0 + 30_000);
+    const typed = (code: string) =>
+      app.inject(a.host, {
+        method: 'POST',
+        url: '/api/auth/two-factor/verify-totp',
+        cookie: session,
+        payload: { code },
+      });
+    for (let i = 0; i < 5; i++) expect((await typed('000000')).statusCode).toBe(401);
+    const locked = await typed(totp(secret, t0 - 30_000));
+    expect(locked.statusCode).toBe(429);
+    expect(locked.json().code).toBe('CODES_PAUSED');
   });
 
   it('does not ask students for MFA', async () => {
@@ -310,10 +429,92 @@ describe('staff MFA', () => {
 });
 
 describe('second factors', () => {
+  // Staff sessions are already stopped by the step-up gate (see "auth endpoints"); students have
+  // no gate, so this rule is what protects their factors.
   it('once an account has a passkey, a password-only session cannot add, remove or swap factors', async () => {
-    const professor = await newPerson(a, 'professor');
+    const student = await newPerson(a, 'student');
     // A passkey from an earlier enrolment. Its key is never used here.
     const { id: passkeyId } = await platformDb
+      .insertInto('auth_passkeys')
+      .values({
+        tenant_id: a.id,
+        user_id: student.id,
+        public_key: 'unused',
+        credential_id: `cred-${student.id}`,
+        counter: 0,
+        device_type: 'singleDevice',
+        backed_up: false,
+      })
+      .returning('id')
+      .executeTakeFirstOrThrow();
+    const { cookie } = await signIn(app, a, student);
+    const attempts = [
+      app.inject(a.host, {
+        method: 'GET',
+        url: '/api/auth/passkey/generate-register-options',
+        cookie,
+      }),
+      app.inject(a.host, {
+        method: 'POST',
+        url: '/api/auth/two-factor/enable',
+        cookie,
+        payload: { password: student.password },
+      }),
+    ];
+    for (const response of await Promise.all(attempts)) {
+      expect(response.statusCode).toBe(403);
+      expect(response.json().code).toBe('STRONG_AUTH_REQUIRED');
+    }
+    // Removing or renaming a passkey is not served at all yet.
+    const removal = await app.inject(a.host, {
+      method: 'POST',
+      url: '/api/auth/passkey/delete-passkey',
+      cookie,
+      payload: { id: passkeyId },
+    });
+    expect(removal.statusCode).toBe(404);
+    const left = await platformDb
+      .selectFrom('auth_passkeys')
+      .select('id')
+      .where('id', '=', passkeyId)
+      .execute();
+    expect(left).toHaveLength(1);
+  });
+});
+
+const call = (method: 'GET' | 'POST', path: string, cookie: string) =>
+  app.inject(a.host, {
+    method,
+    url: `/api/auth${path}`,
+    cookie,
+    ...(method === 'POST' ? { payload: {} } : {}),
+  });
+
+describe('auth endpoints', () => {
+  it('serves only the endpoints the app uses', async () => {
+    const student = await newPerson(a, 'student');
+    const { cookie } = await signIn(app, a, student);
+    for (const [method, path] of [
+      ['POST', '/update-user'],
+      ['GET', '/list-sessions'],
+      ['GET', '/get-session'],
+      ['POST', '/revoke-sessions'],
+      ['POST', '/sign-out/../update-user'],
+    ] as const) {
+      expect((await call(method, path, cookie)).statusCode, `${method} ${path}`).toBe(404);
+    }
+  });
+
+  it('allows only the step that is due while a forced step is pending', async () => {
+    const newcomer = await newPerson(a, 'student', { mustChangePassword: true });
+    const first = await signIn(app, a, newcomer);
+    const early = await call('GET', '/passkey/generate-register-options', first.cookie);
+    expect(early.statusCode).toBe(403);
+    expect(early.json().error).toBe('password_change_required');
+
+    // A staff session waiting for its passkey check cannot change the password or the factors.
+    const professor = await newPerson(a, 'professor');
+    await platformDb
       .insertInto('auth_passkeys')
       .values({
         tenant_id: a.id,
@@ -324,39 +525,79 @@ describe('second factors', () => {
         device_type: 'singleDevice',
         backed_up: false,
       })
-      .returning('id')
-      .executeTakeFirstOrThrow();
-    const { cookie } = await signIn(app, a, professor);
-    expect((await me(a, cookie)).json().mfaStepUpRequired).toBe(true);
-    const attempts = [
-      app.inject(a.host, {
-        method: 'GET',
-        url: '/api/auth/passkey/generate-register-options',
-        cookie,
-      }),
-      app.inject(a.host, {
-        method: 'POST',
-        url: '/api/auth/passkey/delete-passkey',
-        cookie,
-        payload: { id: passkeyId },
-      }),
-      app.inject(a.host, {
-        method: 'POST',
-        url: '/api/auth/two-factor/enable',
-        cookie,
-        payload: { password: professor.password },
-      }),
-    ];
-    for (const response of await Promise.all(attempts)) {
-      expect(response.statusCode).toBe(403);
-      expect(response.json().code).toBe('STRONG_AUTH_REQUIRED');
-    }
-    const left = await platformDb
-      .selectFrom('auth_passkeys')
-      .select('id')
-      .where('id', '=', passkeyId)
       .execute();
-    expect(left).toHaveLength(1);
+    const { cookie } = await signIn(app, a, professor);
+    const change = await app.inject(a.host, {
+      method: 'POST',
+      url: '/api/auth/change-password',
+      cookie,
+      payload: { currentPassword: professor.password, newPassword: 'taken-over-password-1' },
+    });
+    expect(change.statusCode).toBe(403);
+    expect(change.json().error).toBe('mfa_step_up_required');
+    expect((await call('GET', '/passkey/generate-authenticate-options', cookie)).statusCode).toBe(
+      200,
+    );
+  });
+});
+
+describe('sessions', () => {
+  it('lists and ends sessions without tokens, however old the session is', async () => {
+    const student = await newPerson(a, 'student');
+    const phone = await signIn(app, a, student);
+    const laptop = await signIn(app, a, student);
+    await age(student.id, 'created_at', 48); // past the library's 24-hour "fresh" age
+    const listed = await app.inject(a.host, {
+      method: 'GET',
+      url: '/api/me/sessions',
+      cookie: laptop.cookie,
+    });
+    expect(listed.statusCode).toBe(200);
+    const sessions = listed.json<{ id: string; current: boolean }[]>();
+    expect(sessions).toHaveLength(2);
+    expect(sessions.filter((s) => s.current)).toHaveLength(1);
+    expect(listed.body).not.toContain(signedSessionToken(phone.cookie, app.secret) ?? 'none');
+
+    const options = await app.inject(a.host, {
+      method: 'GET',
+      url: '/api/auth/passkey/generate-register-options',
+      cookie: laptop.cookie,
+    });
+    expect(options.statusCode).toBe(200);
+
+    const ended = await app.inject(a.host, {
+      method: 'POST',
+      url: '/api/me/sessions/sign-out-others',
+      cookie: laptop.cookie,
+    });
+    expect(ended.json()).toEqual({ ended: 1 });
+    expect((await me(a, phone.cookie)).statusCode).toBe(401);
+    expect((await me(a, laptop.cookie)).statusCode).toBe(200);
+  });
+
+  it('keys the rate limit only on a session cookie we signed', async () => {
+    const student = await newPerson(a, 'student');
+    const { cookie } = await signIn(app, a, student);
+    expect(signedSessionToken(cookie, app.secret)).toMatch(/^\w+$/);
+    expect(signedSessionToken(cookie, 'another-secret-another-secret-00')).toBeNull();
+    expect(signedSessionToken('praxis.session_token=made-up.c2lnbmF0dXJl', app.secret)).toBeNull();
+  });
+});
+
+describe('host spelling', () => {
+  it('knows a college only by its own lower-case host, and with no port behind the tunnel', async () => {
+    const upper = await app.inject(a.host.toUpperCase(), { method: 'GET', url: '/api/bootstrap' });
+    expect(upper.statusCode).toBe(404);
+    const dev = await startApp({ env: { APP_ENV: 'dev', TEST_API_SECRET: undefined } });
+    try {
+      const ported = await dev.inject(`${a.host}:8443`, { method: 'GET', url: '/api/bootstrap' });
+      expect(ported.statusCode).toBe(404);
+      expect((await dev.inject(a.host, { method: 'GET', url: '/api/bootstrap' })).statusCode).toBe(
+        200,
+      );
+    } finally {
+      await dev.close();
+    }
   });
 });
 

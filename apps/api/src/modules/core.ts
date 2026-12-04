@@ -19,6 +19,13 @@ export function meView(user: RequestUser): z.input<typeof MeView> {
   return { ...user, permissions: [...user.permissions].toSorted() };
 }
 
+const DeviceSession = z.object({
+  id: z.string(),
+  userAgent: z.string().nullable(),
+  lastActiveAt: z.string(),
+  current: z.boolean(),
+});
+
 const Bootstrap = z.object({
   tenant: z.object({
     name: z.string(),
@@ -79,5 +86,43 @@ export function registerCore(router: Router, db: Db, version: string, devTools: 
     allowDuring: ['password_change', 'mfa'],
     response: MeView,
     handler: async ({ user }) => meView(user),
+  });
+
+  // Where the person is signed in (SECURITY.md section 3). Ids only: never a token or an IP.
+  router.guarded({
+    method: 'GET',
+    url: '/api/me/sessions',
+    permission: 'profile.read',
+    response: z.array(DeviceSession),
+    handler: async ({ user }) => {
+      const rows = await db
+        .selectFrom('auth_sessions')
+        .select(['id', 'user_agent', 'last_seen_at'])
+        .where('user_id', '=', user.id)
+        .where('expires_at', '>', new Date())
+        .orderBy('last_seen_at', 'desc')
+        .execute();
+      return rows.map((r) => ({
+        id: r.id,
+        userAgent: r.user_agent,
+        lastActiveAt: r.last_seen_at.toISOString(),
+        current: r.id === user.sessionId,
+      }));
+    },
+  });
+
+  router.guarded({
+    method: 'POST',
+    url: '/api/me/sessions/sign-out-others',
+    permission: 'profile.read',
+    response: z.object({ ended: z.number() }),
+    handler: async ({ user }) => {
+      const result = await db
+        .deleteFrom('auth_sessions')
+        .where('user_id', '=', user.id)
+        .where('id', '!=', user.sessionId)
+        .executeTakeFirst();
+      return { ended: Number(result.numDeletedRows) };
+    },
   });
 }

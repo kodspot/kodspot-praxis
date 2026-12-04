@@ -1,5 +1,32 @@
 // Bridges the API server to the auth library without the server importing the library.
+import { createHmac, timingSafeEqual } from 'node:crypto';
 import type { Auth } from './auth.ts';
+
+const SESSION_COOKIE = /(?:^|;\s*)(?:__Host-)?praxis\.session_token=([^;]+)/;
+
+/**
+ * The session token in a Cookie header, only if the library signed it with our secret
+ * (`<token>.<base64 HMAC-SHA256>`, URL-encoded). No database lookup: for rate-limit keys.
+ */
+export function signedSessionToken(
+  cookieHeader: string | undefined,
+  secret: string,
+): string | null {
+  const raw = SESSION_COOKIE.exec(cookieHeader ?? '')?.[1];
+  if (!raw) return null;
+  let value: string;
+  try {
+    value = decodeURIComponent(raw);
+  } catch {
+    return null;
+  }
+  const dot = value.lastIndexOf('.');
+  if (dot < 1) return null;
+  const token = value.slice(0, dot);
+  const given = Buffer.from(value.slice(dot + 1), 'base64');
+  const expected = createHmac('sha256', secret).update(token).digest();
+  return given.length === expected.length && timingSafeEqual(given, expected) ? token : null;
+}
 
 export interface PlainRequest {
   method: string;

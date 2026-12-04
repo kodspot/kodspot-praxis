@@ -28,6 +28,7 @@ export type Timestamp = ColumnType<Date, Date | string, Date | string>;
 export interface AuditLog {
   action: string;
   actor_id: string | null;
+  actor_kind: Generated<string>;
   after: Json | null;
   at: Generated<Timestamp>;
   before: Json | null;

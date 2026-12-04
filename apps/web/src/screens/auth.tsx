@@ -13,48 +13,81 @@ export function useRefreshBootstrap() {
   return () => queryClient.invalidateQueries({ queryKey: ['bootstrap'] });
 }
 
+/**
+ * Runs an auth call and shows what went wrong. The auth client throws when the network is down,
+ * so without this a button would spin forever.
+ */
+export function useAuthAction() {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string>();
+  async function run(action: () => Promise<string | undefined | void>) {
+    setBusy(true);
+    setError(undefined);
+    try {
+      const failure = await action();
+      if (failure) setError(failure);
+    } catch {
+      setError(t.app.offlineAction);
+    } finally {
+      setBusy(false);
+    }
+  }
+  return { busy, error, setError, run };
+}
+
 function signInError(code: string | undefined): string {
   if (code === 'SIGN_IN_PAUSED') return t.signIn.paused;
   if (code === 'ACCOUNT_INACTIVE') return t.signIn.inactive;
   return t.signIn.failed;
 }
 
+export function codeError(code: string | undefined): string {
+  return code === 'CODES_PAUSED' ? t.signIn.codesPaused : t.signIn.codeFailed;
+}
+
+function ErrorText({ error }: { error: string | undefined }) {
+  return error ? (
+    <p role="alert" className="rounded-md bg-danger-soft px-4 py-3 text-sm font-medium text-danger">
+      {error}
+    </p>
+  ) : null;
+}
+
 export function SignInScreen({ college }: { college: string }) {
   const refresh = useRefreshBootstrap();
   const [step, setStep] = useState<'password' | 'code'>('password');
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string>();
+  const { busy, error, run } = useAuthAction();
 
-  async function onPassword(event: FormEvent<HTMLFormElement>) {
+  function onPassword(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
-    setBusy(true);
-    setError(undefined);
-    const { data, error: failure } = await authClient.signIn.email({
-      email: field(form, 'email'),
-      password: field(form, 'password'),
+    return run(async () => {
+      const { data, error: failure } = await authClient.signIn.email({
+        email: field(form, 'email'),
+        password: field(form, 'password'),
+      });
+      if (failure) return signInError(failure.code);
+      if (data && 'twoFactorRedirect' in data && data.twoFactorRedirect) return setStep('code');
+      await refresh();
+      return undefined;
     });
-    setBusy(false);
-    if (failure) return setError(signInError(failure.code));
-    if (data && 'twoFactorRedirect' in data && data.twoFactorRedirect) return setStep('code');
-    await refresh();
   }
 
-  async function onCode(code: string) {
-    setBusy(true);
-    setError(undefined);
-    const { error: failure } = await authClient.twoFactor.verifyTotp({ code });
-    setBusy(false);
-    if (failure) return setError(t.signIn.codeFailed);
-    await refresh();
-  }
+  const onCode = (code: string) =>
+    run(async () => {
+      const { error: failure } = await authClient.twoFactor.verifyTotp({ code });
+      if (failure) return codeError(failure.code);
+      await refresh();
+      return undefined;
+    });
 
-  async function onPasskey() {
-    setError(undefined);
-    const result = await authClient.signIn.passkey();
-    if (result?.error) return setError(t.signIn.passkeyFailed);
-    await refresh();
-  }
+  const onPasskey = () =>
+    run(async () => {
+      const result = await authClient.signIn.passkey();
+      if (result?.error) return t.signIn.passkeyFailed;
+      await refresh();
+      return undefined;
+    });
 
   if (step === 'code') {
     return (
@@ -84,14 +117,7 @@ export function SignInScreen({ college }: { college: string }) {
           autoComplete="current-password"
           required
         />
-        {error ? (
-          <p
-            role="alert"
-            className="rounded-md bg-danger-soft px-4 py-3 text-sm font-medium text-danger"
-          >
-            {error}
-          </p>
-        ) : null}
+        <ErrorText error={error} />
         <Button type="submit" size="lg" wide loading={busy}>
           {t.signIn.submit}
         </Button>
@@ -101,7 +127,7 @@ export function SignInScreen({ college }: { college: string }) {
         {t.signIn.or}
         <span className="h-px flex-1 bg-border" />
       </div>
-      <Button variant="secondary" size="lg" wide onClick={onPasskey}>
+      <Button variant="secondary" size="lg" wide onClick={onPasskey} disabled={busy}>
         <Fingerprint aria-hidden className="size-5" />
         {t.signIn.passkey}
       </Button>
@@ -109,30 +135,32 @@ export function SignInScreen({ college }: { college: string }) {
   );
 }
 
+function passwordError(code: string | undefined): string {
+  if (code === 'PASSWORD_COMPROMISED') return t.password.breached;
+  if (code === 'PASSWORD_UNCHANGED') return t.password.same;
+  return t.password.failed;
+}
+
 export function ChangePasswordScreen({ college }: { college: string }) {
   const refresh = useRefreshBootstrap();
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string>();
+  const { busy, error, setError, run } = useAuthAction();
 
-  async function onSubmit(event: FormEvent<HTMLFormElement>) {
+  function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
     const next = field(form, 'next');
     if (next.length < 12) return setError(t.password.tooShort);
     if (next !== field(form, 'repeat')) return setError(t.password.mismatch);
-    setBusy(true);
-    setError(undefined);
-    const { error: failure } = await authClient.changePassword({
-      currentPassword: field(form, 'current'),
-      newPassword: next,
-      revokeOtherSessions: true,
+    return run(async () => {
+      const { error: failure } = await authClient.changePassword({
+        currentPassword: field(form, 'current'),
+        newPassword: next,
+        revokeOtherSessions: true,
+      });
+      if (failure) return passwordError(failure.code);
+      await refresh();
+      return undefined;
     });
-    setBusy(false);
-    if (failure)
-      return setError(
-        failure.code === 'PASSWORD_COMPROMISED' ? t.password.breached : t.password.failed,
-      );
-    await refresh();
   }
 
   return (
@@ -166,14 +194,7 @@ export function ChangePasswordScreen({ college }: { college: string }) {
           autoComplete="new-password"
           required
         />
-        {error ? (
-          <p
-            role="alert"
-            className="rounded-md bg-danger-soft px-4 py-3 text-sm font-medium text-danger"
-          >
-            {error}
-          </p>
-        ) : null}
+        <ErrorText error={error} />
         <Button type="submit" size="lg" wide loading={busy}>
           {t.password.submit}
         </Button>
@@ -182,30 +203,36 @@ export function ChangePasswordScreen({ college }: { college: string }) {
   );
 }
 
+/** A staff session that has not checked its passkey or authenticator code yet. */
 export function StepUpScreen({ college }: { college: string }) {
   const refresh = useRefreshBootstrap();
-  const [error, setError] = useState<string>();
-  async function confirm() {
-    const result = await authClient.signIn.passkey();
-    if (result?.error) return setError(t.signIn.passkeyFailed);
-    await refresh();
-  }
+  const { busy, error, run } = useAuthAction();
+  const withPasskey = () =>
+    run(async () => {
+      const result = await authClient.signIn.passkey();
+      if (result?.error) return t.signIn.passkeyFailed;
+      await refresh();
+      return undefined;
+    });
+  const withCode = (code: string) =>
+    run(async () => {
+      const { error: failure } = await authClient.twoFactor.verifyTotp({ code });
+      if (failure) return codeError(failure.code);
+      await refresh();
+      return undefined;
+    });
   return (
     <AuthLayout college={college}>
       <Heading level={2}>{t.security.stepUpTitle}</Heading>
       <p className="mb-6 mt-2 text-text-muted">{t.security.stepUpLead}</p>
-      {error ? (
-        <p
-          role="alert"
-          className="mb-4 rounded-md bg-danger-soft px-4 py-3 text-sm font-medium text-danger"
-        >
-          {error}
-        </p>
-      ) : null}
-      <Button size="lg" wide onClick={confirm}>
-        <Fingerprint aria-hidden className="size-5" />
-        {t.security.stepUp}
-      </Button>
+      <div className="flex flex-col gap-5">
+        <ErrorText error={error} />
+        <Button size="lg" wide onClick={withPasskey} disabled={busy}>
+          <Fingerprint aria-hidden className="size-5" />
+          {t.security.stepUp}
+        </Button>
+        <OtpField label={t.security.stepUpCode} onComplete={withCode} disabled={busy} />
+      </div>
     </AuthLayout>
   );
 }

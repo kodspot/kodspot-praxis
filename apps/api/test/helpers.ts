@@ -23,9 +23,20 @@ export interface TestApp {
     options: InjectOptions & { cookie?: string },
   ) => Promise<LightMyRequestResponse>;
   router: Awaited<ReturnType<typeof buildApp>>['router'];
+  /** The Fastify instance itself, for tests that go around the router. */
+  server: Awaited<ReturnType<typeof buildApp>>['app'];
   close: () => Promise<void>;
   waits: number[];
   resetMails: { to: string; url: string }[];
+  /** The auth secret this app signs cookies with. */
+  secret: string;
+}
+
+let lastIp = 0;
+/** Each request from its own address, so the per-IP limits stay out of the way of the rules under test. */
+function nextIp(): string {
+  lastIp += 1;
+  return `10.${(lastIp >> 16) & 255}.${(lastIp >> 8) & 255}.${lastIp & 255}`;
 }
 
 export async function startApp(
@@ -33,15 +44,17 @@ export async function startApp(
 ): Promise<TestApp> {
   const waits: number[] = [];
   const resetMails: { to: string; url: string }[] = [];
+  const secret = randomBytes(32).toString('hex');
   const env = {
     APP_ENV: 'local' as const,
     LOG_LEVEL: 'warn' as const,
     TEST_API_SECRET,
+    AUTH_SECRET: secret,
     ...options.env,
   };
   const authFor = createAuthFactory({
     db,
-    secret: randomBytes(32).toString('hex'),
+    secret,
     breachCheck: false,
     clientIpHeader: 'x-praxis-client-ip',
     sendResetPassword: (mail) => void resetMails.push(mail),
@@ -58,12 +71,15 @@ export async function startApp(
   const scheme = env.APP_ENV === 'local' ? 'http' : 'https';
   return {
     router,
+    server: app,
     waits,
     resetMails,
+    secret,
     close: () => app.close(),
     inject: async (host, { cookie, headers, ...rest }) => {
       await app.ready();
       return app.inject({
+        remoteAddress: nextIp(),
         ...rest,
         headers: {
           host,
