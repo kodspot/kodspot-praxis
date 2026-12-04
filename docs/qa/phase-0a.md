@@ -11,7 +11,7 @@ The foundation runs end to end on the dev PC with no Docker and no cloud account
 | `pnpm test:all` green on the local stack | Done | Summary below |
 | Typst targets set from measurement, or ADR-0006 revisited | Done | ADR-0006 measurement section; CI job "Render and grammar measurements" |
 | Visual direction picked | **Needs Kishan** | Open `/dev/ui` on your phone and press "Use this look on this device" |
-| Reviewer PASS | See the reviewer section | |
+| Reviewer PASS | Done, at the fifth review | Review section below |
 | This file | Done | |
 
 ## Evidence
@@ -132,7 +132,7 @@ Found while fixing: Better Auth allows 3 password changes per 10 seconds per IP 
 | L2 | Turning on the authenticator app from an old unfinished staff session allowed unthrottled password guesses | The exception is gone: an old session is told to sign in again, and the forced screen has Sign out |
 | L3 | Nothing pinned the code lockout or the code-step messages | Integration test: 5 wrong codes at sign-in lock the account; unit test of the messages |
 
-**Fifth review:** see below.
+**Fifth review: PASS.** M1 and L1 to L3 confirmed fixed, and no new problem. The reviewer noted three follow-ups that are not problems: a test of the whole double-check flow after a forced new password, a direct test of the never-checked clause for passkey removal, and catching `testInfo.skip()` and `test.info().fixme()` in the healer guard. They land with Phase 1.
 
 ## Changes from the approved plan
 
