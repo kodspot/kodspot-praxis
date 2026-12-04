@@ -95,3 +95,21 @@ export function useAction(recheck?: { ask: (again: Retry) => void }) {
   }
   return { busy, error, issues, run, setError };
 }
+
+/** A success line above a form. */
+export function Notice({ children }: { children: string | undefined }) {
+  return children ? (
+    <p className="rounded-md bg-success-soft px-4 py-3 text-sm font-medium text-success">
+      {children}
+    </p>
+  ) : null;
+}
+
+/** What went wrong, read out by screen readers as it appears. */
+export function Problem({ children }: { children: string | undefined }) {
+  return children ? (
+    <p role="alert" className="rounded-md bg-danger-soft px-4 py-3 text-sm font-medium text-danger">
+      {children}
+    </p>
+  ) : null;
+}

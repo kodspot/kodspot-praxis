@@ -922,6 +922,57 @@ ALTER TABLE ONLY public.consent_entries FORCE ROW LEVEL SECURITY;
 
 
 --
+-- Name: dish_ingredients; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.dish_ingredients (
+    id uuid DEFAULT uuidv7() NOT NULL,
+    tenant_id uuid DEFAULT public.current_tenant_id() NOT NULL,
+    dish_id uuid NOT NULL,
+    ingredient_id uuid NOT NULL,
+    quantity numeric(12,3) NOT NULL,
+    unit_id uuid NOT NULL,
+    mise_en_place text,
+    "position" smallint NOT NULL,
+    CONSTRAINT dish_ingredients_mise_en_place_check CHECK (((length(mise_en_place) >= 1) AND (length(mise_en_place) <= 200))),
+    CONSTRAINT dish_ingredients_position_check CHECK ((("position" >= 0) AND ("position" <= 199))),
+    CONSTRAINT dish_ingredients_quantity_check CHECK ((quantity > (0)::numeric))
+);
+
+ALTER TABLE ONLY public.dish_ingredients FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: dishes; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.dishes (
+    id uuid DEFAULT uuidv7() NOT NULL,
+    tenant_id uuid DEFAULT public.current_tenant_id() NOT NULL,
+    code text NOT NULL,
+    name text NOT NULL,
+    base_pax smallint NOT NULL,
+    cooking_time_min smallint,
+    temperature_c smallint,
+    portion_size numeric(10,2),
+    portion_unit_id uuid,
+    status text DEFAULT 'active'::text NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT dishes_base_pax_check CHECK (((base_pax >= 1) AND (base_pax <= 500))),
+    CONSTRAINT dishes_check CHECK (((portion_size IS NULL) = (portion_unit_id IS NULL))),
+    CONSTRAINT dishes_code_check CHECK ((code ~ '^[A-Za-z0-9-]{1,20}$'::text)),
+    CONSTRAINT dishes_cooking_time_min_check CHECK (((cooking_time_min >= 0) AND (cooking_time_min <= 1440))),
+    CONSTRAINT dishes_name_check CHECK (((length(name) >= 1) AND (length(name) <= 120))),
+    CONSTRAINT dishes_portion_size_check CHECK ((portion_size > (0)::numeric)),
+    CONSTRAINT dishes_status_check CHECK ((status = ANY (ARRAY['active'::text, 'archived'::text]))),
+    CONSTRAINT dishes_temperature_c_check CHECK (((temperature_c >= '-40'::integer) AND (temperature_c <= 400)))
+);
+
+ALTER TABLE ONLY public.dishes FORCE ROW LEVEL SECURITY;
+
+
+--
 -- Name: email_messages; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -944,6 +995,53 @@ CREATE TABLE public.email_messages (
 );
 
 ALTER TABLE ONLY public.email_messages FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: import_runs; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.import_runs (
+    id uuid DEFAULT uuidv7() NOT NULL,
+    tenant_id uuid DEFAULT public.current_tenant_id() NOT NULL,
+    kind text NOT NULL,
+    file_sha256 bytea NOT NULL,
+    status text NOT NULL,
+    stats jsonb DEFAULT '{}'::jsonb NOT NULL,
+    errors jsonb DEFAULT '[]'::jsonb NOT NULL,
+    started_by uuid,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT import_runs_file_sha256_check CHECK ((length(file_sha256) = 32)),
+    CONSTRAINT import_runs_kind_check CHECK ((kind = 'catalogue'::text)),
+    CONSTRAINT import_runs_status_check CHECK ((status = ANY (ARRAY['dry_run'::text, 'done'::text, 'failed'::text])))
+);
+
+ALTER TABLE ONLY public.import_runs FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: ingredients; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.ingredients (
+    id uuid DEFAULT uuidv7() NOT NULL,
+    tenant_id uuid DEFAULT public.current_tenant_id() NOT NULL,
+    name text NOT NULL,
+    normalized_name text NOT NULL,
+    aliases text[] DEFAULT '{}'::text[] NOT NULL,
+    default_unit_id uuid NOT NULL,
+    category text,
+    status text DEFAULT 'active'::text NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT ingredients_aliases_check CHECK ((cardinality(aliases) <= 20)),
+    CONSTRAINT ingredients_category_check CHECK (((length(category) >= 1) AND (length(category) <= 60))),
+    CONSTRAINT ingredients_name_check CHECK (((length(name) >= 1) AND (length(name) <= 120))),
+    CONSTRAINT ingredients_normalized_name_check CHECK (((length(normalized_name) >= 1) AND (length(normalized_name) <= 120))),
+    CONSTRAINT ingredients_status_check CHECK ((status = ANY (ARRAY['active'::text, 'archived'::text])))
+);
+
+ALTER TABLE ONLY public.ingredients FORCE ROW LEVEL SECURITY;
 
 
 --
@@ -1209,6 +1307,27 @@ CREATE TABLE public.terms (
 );
 
 ALTER TABLE ONLY public.terms FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: units; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.units (
+    id uuid DEFAULT uuidv7() NOT NULL,
+    tenant_id uuid DEFAULT public.current_tenant_id() NOT NULL,
+    code text NOT NULL,
+    name text NOT NULL,
+    dimension text NOT NULL,
+    to_base_factor numeric(14,6) NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT units_code_check CHECK ((code ~ '^[a-z][a-z0-9_]{0,15}$'::text)),
+    CONSTRAINT units_dimension_check CHECK ((dimension = ANY (ARRAY['mass'::text, 'volume'::text, 'count'::text]))),
+    CONSTRAINT units_name_check CHECK (((length(name) >= 1) AND (length(name) <= 40))),
+    CONSTRAINT units_to_base_factor_check CHECK ((to_base_factor > (0)::numeric))
+);
+
+ALTER TABLE ONLY public.units FORCE ROW LEVEL SECURITY;
 
 
 --
@@ -1591,6 +1710,54 @@ ALTER TABLE ONLY public.consent_entries
 
 
 --
+-- Name: dish_ingredients dish_ingredients_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.dish_ingredients
+    ADD CONSTRAINT dish_ingredients_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: dish_ingredients dish_ingredients_tenant_id_dish_id_position_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.dish_ingredients
+    ADD CONSTRAINT dish_ingredients_tenant_id_dish_id_position_key UNIQUE (tenant_id, dish_id, "position");
+
+
+--
+-- Name: dish_ingredients dish_ingredients_tenant_id_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.dish_ingredients
+    ADD CONSTRAINT dish_ingredients_tenant_id_id_key UNIQUE (tenant_id, id);
+
+
+--
+-- Name: dishes dishes_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.dishes
+    ADD CONSTRAINT dishes_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: dishes dishes_tenant_id_code_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.dishes
+    ADD CONSTRAINT dishes_tenant_id_code_key UNIQUE (tenant_id, code);
+
+
+--
+-- Name: dishes dishes_tenant_id_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.dishes
+    ADD CONSTRAINT dishes_tenant_id_id_key UNIQUE (tenant_id, id);
+
+
+--
 -- Name: email_messages email_messages_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -1604,6 +1771,46 @@ ALTER TABLE ONLY public.email_messages
 
 ALTER TABLE ONLY public.email_messages
     ADD CONSTRAINT email_messages_tenant_id_id_key UNIQUE (tenant_id, id);
+
+
+--
+-- Name: import_runs import_runs_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.import_runs
+    ADD CONSTRAINT import_runs_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: import_runs import_runs_tenant_id_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.import_runs
+    ADD CONSTRAINT import_runs_tenant_id_id_key UNIQUE (tenant_id, id);
+
+
+--
+-- Name: ingredients ingredients_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ingredients
+    ADD CONSTRAINT ingredients_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: ingredients ingredients_tenant_id_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ingredients
+    ADD CONSTRAINT ingredients_tenant_id_id_key UNIQUE (tenant_id, id);
+
+
+--
+-- Name: ingredients ingredients_tenant_id_normalized_name_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ingredients
+    ADD CONSTRAINT ingredients_tenant_id_normalized_name_key UNIQUE (tenant_id, normalized_name);
 
 
 --
@@ -1844,6 +2051,30 @@ ALTER TABLE ONLY public.terms
 
 ALTER TABLE ONLY public.terms
     ADD CONSTRAINT terms_tenant_id_id_key UNIQUE (tenant_id, id);
+
+
+--
+-- Name: units units_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.units
+    ADD CONSTRAINT units_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: units units_tenant_id_code_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.units
+    ADD CONSTRAINT units_tenant_id_code_key UNIQUE (tenant_id, code);
+
+
+--
+-- Name: units units_tenant_id_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.units
+    ADD CONSTRAINT units_tenant_id_id_key UNIQUE (tenant_id, id);
 
 
 --
@@ -2120,10 +2351,24 @@ CREATE INDEX consent_entries_user ON public.consent_entries USING btree (tenant_
 
 
 --
+-- Name: dish_ingredients_ingredient; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX dish_ingredients_ingredient ON public.dish_ingredients USING btree (tenant_id, ingredient_id);
+
+
+--
 -- Name: email_messages_user; Type: INDEX; Schema: public; Owner: -
 --
 
 CREATE INDEX email_messages_user ON public.email_messages USING btree (tenant_id, user_id);
+
+
+--
+-- Name: ingredients_aliases; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ingredients_aliases ON public.ingredients USING gin (aliases);
 
 
 --
@@ -2232,10 +2477,24 @@ CREATE TRIGGER set_updated_at BEFORE UPDATE ON public.batches FOR EACH ROW EXECU
 
 
 --
+-- Name: dishes set_updated_at; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER set_updated_at BEFORE UPDATE ON public.dishes FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
+
+
+--
 -- Name: email_messages set_updated_at; Type: TRIGGER; Schema: public; Owner: -
 --
 
 CREATE TRIGGER set_updated_at BEFORE UPDATE ON public.email_messages FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
+
+
+--
+-- Name: ingredients set_updated_at; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER set_updated_at BEFORE UPDATE ON public.ingredients FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
 
 
 --
@@ -2511,6 +2770,54 @@ ALTER TABLE ONLY public.consent_entries
 
 
 --
+-- Name: dish_ingredients dish_ingredients_tenant_id_dish_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.dish_ingredients
+    ADD CONSTRAINT dish_ingredients_tenant_id_dish_id_fkey FOREIGN KEY (tenant_id, dish_id) REFERENCES public.dishes(tenant_id, id) ON DELETE CASCADE;
+
+
+--
+-- Name: dish_ingredients dish_ingredients_tenant_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.dish_ingredients
+    ADD CONSTRAINT dish_ingredients_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES public.tenants(id);
+
+
+--
+-- Name: dish_ingredients dish_ingredients_tenant_id_ingredient_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.dish_ingredients
+    ADD CONSTRAINT dish_ingredients_tenant_id_ingredient_id_fkey FOREIGN KEY (tenant_id, ingredient_id) REFERENCES public.ingredients(tenant_id, id);
+
+
+--
+-- Name: dish_ingredients dish_ingredients_tenant_id_unit_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.dish_ingredients
+    ADD CONSTRAINT dish_ingredients_tenant_id_unit_id_fkey FOREIGN KEY (tenant_id, unit_id) REFERENCES public.units(tenant_id, id);
+
+
+--
+-- Name: dishes dishes_tenant_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.dishes
+    ADD CONSTRAINT dishes_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES public.tenants(id);
+
+
+--
+-- Name: dishes dishes_tenant_id_portion_unit_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.dishes
+    ADD CONSTRAINT dishes_tenant_id_portion_unit_id_fkey FOREIGN KEY (tenant_id, portion_unit_id) REFERENCES public.units(tenant_id, id);
+
+
+--
 -- Name: email_messages email_messages_tenant_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -2532,6 +2839,38 @@ ALTER TABLE ONLY public.email_messages
 
 ALTER TABLE ONLY public.email_messages
     ADD CONSTRAINT email_messages_tenant_id_user_id_fkey FOREIGN KEY (tenant_id, user_id) REFERENCES public.users(tenant_id, id);
+
+
+--
+-- Name: import_runs import_runs_tenant_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.import_runs
+    ADD CONSTRAINT import_runs_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES public.tenants(id);
+
+
+--
+-- Name: import_runs import_runs_tenant_id_started_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.import_runs
+    ADD CONSTRAINT import_runs_tenant_id_started_by_fkey FOREIGN KEY (tenant_id, started_by) REFERENCES public.users(tenant_id, id);
+
+
+--
+-- Name: ingredients ingredients_tenant_id_default_unit_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ingredients
+    ADD CONSTRAINT ingredients_tenant_id_default_unit_id_fkey FOREIGN KEY (tenant_id, default_unit_id) REFERENCES public.units(tenant_id, id);
+
+
+--
+-- Name: ingredients ingredients_tenant_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ingredients
+    ADD CONSTRAINT ingredients_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES public.tenants(id);
 
 
 --
@@ -2711,6 +3050,14 @@ ALTER TABLE ONLY public.terms
 
 
 --
+-- Name: units units_tenant_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.units
+    ADD CONSTRAINT units_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES public.tenants(id);
+
+
+--
 -- Name: user_permission_grants user_permission_grants_permission_key_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -2835,10 +3182,34 @@ ALTER TABLE public.batches ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.consent_entries ENABLE ROW LEVEL SECURITY;
 
 --
+-- Name: dish_ingredients; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.dish_ingredients ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: dishes; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.dishes ENABLE ROW LEVEL SECURITY;
+
+--
 -- Name: email_messages; Type: ROW SECURITY; Schema: public; Owner: -
 --
 
 ALTER TABLE public.email_messages ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: import_runs; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.import_runs ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: ingredients; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.ingredients ENABLE ROW LEVEL SECURITY;
 
 --
 -- Name: invites; Type: ROW SECURITY; Schema: public; Owner: -
@@ -2965,10 +3336,38 @@ CREATE POLICY tenant_isolation ON public.consent_entries TO praxis_app USING ((t
 
 
 --
+-- Name: dish_ingredients tenant_isolation; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY tenant_isolation ON public.dish_ingredients TO praxis_app USING ((tenant_id = public.current_tenant_id())) WITH CHECK ((tenant_id = public.current_tenant_id()));
+
+
+--
+-- Name: dishes tenant_isolation; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY tenant_isolation ON public.dishes TO praxis_app USING ((tenant_id = public.current_tenant_id())) WITH CHECK ((tenant_id = public.current_tenant_id()));
+
+
+--
 -- Name: email_messages tenant_isolation; Type: POLICY; Schema: public; Owner: -
 --
 
 CREATE POLICY tenant_isolation ON public.email_messages TO praxis_app USING ((tenant_id = public.current_tenant_id())) WITH CHECK ((tenant_id = public.current_tenant_id()));
+
+
+--
+-- Name: import_runs tenant_isolation; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY tenant_isolation ON public.import_runs TO praxis_app USING ((tenant_id = public.current_tenant_id())) WITH CHECK ((tenant_id = public.current_tenant_id()));
+
+
+--
+-- Name: ingredients tenant_isolation; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY tenant_isolation ON public.ingredients TO praxis_app USING ((tenant_id = public.current_tenant_id())) WITH CHECK ((tenant_id = public.current_tenant_id()));
 
 
 --
@@ -3056,6 +3455,13 @@ CREATE POLICY tenant_isolation ON public.terms TO praxis_app USING ((tenant_id =
 
 
 --
+-- Name: units tenant_isolation; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY tenant_isolation ON public.units TO praxis_app USING ((tenant_id = public.current_tenant_id())) WITH CHECK ((tenant_id = public.current_tenant_id()));
+
+
+--
 -- Name: user_permission_grants tenant_isolation; Type: POLICY; Schema: public; Owner: -
 --
 
@@ -3093,6 +3499,12 @@ ALTER TABLE public.tenants ENABLE ROW LEVEL SECURITY;
 --
 
 ALTER TABLE public.terms ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: units; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.units ENABLE ROW LEVEL SECURITY;
 
 --
 -- Name: user_permission_grants; Type: ROW SECURITY; Schema: public; Owner: -
@@ -3133,4 +3545,5 @@ INSERT INTO public.schema_migrations (version) VALUES
     ('20261204120000'),
     ('20261204120100'),
     ('20261204120200'),
-    ('20261204120300');
+    ('20261204120300'),
+    ('20261205090000');

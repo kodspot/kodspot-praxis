@@ -23,6 +23,8 @@ export type JsonPrimitive = boolean | number | string | null;
 
 export type JsonValue = JsonArray | JsonObject | JsonPrimitive;
 
+export type Numeric = ColumnType<string, number | string, number | string>;
+
 export type Timestamp = ColumnType<Date, Date | string, Date | string>;
 
 export interface AuditLog {
@@ -158,6 +160,32 @@ export interface ConsentEntries {
   user_id: string;
 }
 
+export interface Dishes {
+  base_pax: number;
+  code: string;
+  cooking_time_min: number | null;
+  created_at: Generated<Timestamp>;
+  id: Generated<string>;
+  name: string;
+  portion_size: Numeric | null;
+  portion_unit_id: string | null;
+  status: Generated<string>;
+  temperature_c: number | null;
+  tenant_id: Generated<string>;
+  updated_at: Generated<Timestamp>;
+}
+
+export interface DishIngredients {
+  dish_id: string;
+  id: Generated<string>;
+  ingredient_id: string;
+  mise_en_place: string | null;
+  position: number;
+  quantity: Numeric;
+  tenant_id: Generated<string>;
+  unit_id: string;
+}
+
 export interface EmailMessages {
   bounced_at: Timestamp | null;
   created_at: Generated<Timestamp>;
@@ -171,6 +199,31 @@ export interface EmailMessages {
   tenant_id: Generated<string>;
   updated_at: Generated<Timestamp>;
   user_id: string | null;
+}
+
+export interface ImportRuns {
+  created_at: Generated<Timestamp>;
+  errors: Generated<Json>;
+  file_sha256: Buffer;
+  id: Generated<string>;
+  kind: string;
+  started_by: string | null;
+  stats: Generated<Json>;
+  status: string;
+  tenant_id: Generated<string>;
+}
+
+export interface Ingredients {
+  aliases: Generated<string[]>;
+  category: string | null;
+  created_at: Generated<Timestamp>;
+  default_unit_id: string;
+  id: Generated<string>;
+  name: string;
+  normalized_name: string;
+  status: Generated<string>;
+  tenant_id: Generated<string>;
+  updated_at: Generated<Timestamp>;
 }
 
 export interface Invites {
@@ -309,6 +362,16 @@ export interface Terms {
   tenant_id: Generated<string>;
 }
 
+export interface Units {
+  code: string;
+  created_at: Generated<Timestamp>;
+  dimension: string;
+  id: Generated<string>;
+  name: string;
+  tenant_id: Generated<string>;
+  to_base_factor: Numeric;
+}
+
 export interface UserPermissionGrants {
   created_at: Generated<Timestamp>;
   effect: string;
@@ -362,7 +425,11 @@ export interface DB {
   batch_members: BatchMembers;
   batches: Batches;
   consent_entries: ConsentEntries;
+  dish_ingredients: DishIngredients;
+  dishes: Dishes;
   email_messages: EmailMessages;
+  import_runs: ImportRuns;
+  ingredients: Ingredients;
   invites: Invites;
   media: Media;
   permissions: Permissions;
@@ -376,6 +443,7 @@ export interface DB {
   tenant_settings: TenantSettings;
   tenants: Tenants;
   terms: Terms;
+  units: Units;
   user_permission_grants: UserPermissionGrants;
   user_roles: UserRoles;
   users: Users;

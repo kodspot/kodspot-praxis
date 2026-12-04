@@ -19,7 +19,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
 import { Copy, FileUp, UserPlus } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
-import { useAction, useRecheck } from '../action.tsx';
+import { Notice, Problem, useAction, useRecheck } from '../action.tsx';
 import { ApiError, apiJson, can, field, type Bootstrap, type Me } from '../api.ts';
 import { p } from '../messages-people.ts';
 import { t } from '../messages.ts';
@@ -84,22 +84,6 @@ const toneOf = (status: string) =>
       : status === 'blocked'
         ? 'danger'
         : 'neutral';
-
-function Notice({ children }: { children: string | undefined }) {
-  return children ? (
-    <p className="rounded-md bg-success-soft px-4 py-3 text-sm font-medium text-success">
-      {children}
-    </p>
-  ) : null;
-}
-
-function Problem({ children }: { children: string | undefined }) {
-  return children ? (
-    <p role="alert" className="rounded-md bg-danger-soft px-4 py-3 text-sm font-medium text-danger">
-      {children}
-    </p>
-  ) : null;
-}
 
 function OneTimePassword({ value, onDone }: { value: string; onDone: () => void }) {
   return (

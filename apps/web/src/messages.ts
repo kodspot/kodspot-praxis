@@ -90,6 +90,7 @@ export const t = {
     today: 'Today',
     people: 'People',
     academic: 'Academic',
+    catalogue: 'Catalogue',
     privacy: 'Privacy',
     security: 'Security',
     design: 'Design',

@@ -40,16 +40,16 @@ export function requireRecentCheck(user: RequestUser): void {
  * A unique-constraint race (two adds at once) becomes a 409 the form can show. The database's own
  * message is dropped: it quotes the duplicate value, such as an email.
  */
-export async function uniqueOr409<T>(work: Promise<T>): Promise<T> {
+export async function uniqueOr409<T>(
+  work: Promise<T>,
+  message = 'Someone in this college already has this email or URN.',
+  path?: string,
+): Promise<T> {
   try {
     return await work;
   } catch (error) {
     if (Reflect.get(Object(error), 'code') === '23505') {
-      throw new HttpError(
-        409,
-        'conflict',
-        'Someone in this college already has this email or URN.',
-      );
+      throw new HttpError(409, 'conflict', message, path ? [{ path, message }] : []);
     }
     throw error;
   }

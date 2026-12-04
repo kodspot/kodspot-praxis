@@ -117,7 +117,7 @@ Never restore prod data into dev. Dev holds synthetic data only.
 | Task | Command (super-admin CLI, run on the VM through SSM) |
 |---|---|
 | Create a college | `pnpm admin tenant:create --name ... --host ...` |
-| Import the catalogue | `pnpm admin import:catalogue <file> --dry-run`, then without `--dry-run` |
+| Import the catalogue | `pnpm admin catalogue:import --host <college host> --ingredients ingredients.csv --dishes dishes.csv --dry-run`, then without `--dry-run`. Columns are listed at the top of `apps/api/src/catalogue-import.ts`. |
 | Import people | `pnpm admin import:users <file> --dry-run`, then without |
 
 Imports validate every row, report errors without changing anything, and are safe to run twice.

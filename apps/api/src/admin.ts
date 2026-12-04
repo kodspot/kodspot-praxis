@@ -1,24 +1,70 @@
-// The super-admin CLI (RUNBOOK section 9). Runs with the platform role, never in request code.
+// The super-admin CLI (RUNBOOK section 9). Never in request code.
 //   pnpm admin tenant:create --name "…" --short-name "…" --slug kle --host praxis.kodspot.online
 //                            [--app-name "…"] [--principal-email principal@college.edu --principal-name "…"]
+//   pnpm admin catalogue:import --host praxis.kodspot.online [--ingredients ingredients.csv]
+//                               [--dishes dishes.csv] [--dry-run]
 import { randomBytes } from 'node:crypto';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { createPerson } from '@praxis/auth';
-import { createDb, runWithTenant, writeAudit } from '@praxis/db';
+import { createDb, runWithTenant, sql, writeAudit } from '@praxis/db';
+import { importCatalogue } from './catalogue-import.ts';
 import { assignRole, createCollege } from './colleges.ts';
 
 const local = join(import.meta.dirname, '..', '..', '..', '.env.local');
 if (!process.env.APP_ENV && existsSync(local)) process.loadEnvFile(local);
 
+const [command, ...rest] = process.argv.slice(2);
+
+if (command === 'catalogue:import') {
+  // A college's own data: the app role under row-level security, in that college's context.
+  const appUrl = process.env.DATABASE_URL_APP;
+  if (!appUrl) throw new Error('DATABASE_URL_APP is not set');
+  const { values } = parseArgs({
+    args: rest,
+    options: {
+      host: { type: 'string' },
+      ingredients: { type: 'string' },
+      dishes: { type: 'string' },
+      'dry-run': { type: 'boolean', default: false },
+    },
+  });
+  if (!values.host || (!values.ingredients && !values.dishes))
+    throw new Error('--host and at least one of --ingredients or --dishes are required');
+  const appDb = createDb(appUrl, { max: 2 });
+  try {
+    const { rows } = await sql<{
+      id: string | null;
+    }>`select resolve_tenant(${values.host.toLowerCase()}) as id`.execute(appDb);
+    const tenantId = rows[0]?.id;
+    if (!tenantId) throw new Error(`There is no college at ${values.host}.`);
+    const files = {
+      ...(values.ingredients ? { ingredients: readFileSync(values.ingredients, 'utf8') } : {}),
+      ...(values.dishes ? { dishes: readFileSync(values.dishes, 'utf8') } : {}),
+    };
+    const report = await runWithTenant(tenantId, () =>
+      importCatalogue(appDb, files, values['dry-run']),
+    );
+    console.log(`${report.dryRun ? 'Dry run, nothing kept' : 'Imported'}:`);
+    console.log(
+      `  ingredients: ${report.ingredients.created} new, ${report.ingredients.existing} already there`,
+    );
+    console.log(`  dishes: ${report.dishes.created} new, ${report.dishes.existing} already there`);
+    for (const p of report.problems) console.log(`  ${p.file} row ${p.line}: ${p.message}`);
+    process.exitCode = report.problems.length > 0 ? 1 : 0;
+  } finally {
+    await appDb.destroy();
+  }
+  process.exit();
+}
+
 const url = process.env.DATABASE_URL_PLATFORM;
 if (!url) throw new Error('DATABASE_URL_PLATFORM is not set');
 
-const [command, ...rest] = process.argv.slice(2);
 if (command !== 'tenant:create') {
   console.error(
-    'Usage: pnpm admin tenant:create --name … --short-name … --slug … --host … [--principal-email …]',
+    'Usage: pnpm admin tenant:create … | pnpm admin catalogue:import --host … [--ingredients …] [--dishes …] [--dry-run]',
   );
   process.exit(1);
 }

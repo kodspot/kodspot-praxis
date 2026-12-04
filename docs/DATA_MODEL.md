@@ -89,11 +89,11 @@ create policy tenant_isolation on work_records to praxis_app
 
 | Table | Holds | Key columns |
 |---|---|---|
-| `units` | Units with conversions | `code`, `name`, `dimension`, `to_base_factor`, `base_unit_code` |
-| `ingredients` | Ingredients | `name`, `normalized_name` unique, `aliases text[]`, `default_unit_id`, `category`, `status` |
+| `units` | Units with conversions. Each college has its own; the defaults (g, kg, ml, l, tsp, tbsp, cup, pc, dozen, bunch, sprig, pinch) are added when a college is made and after each migration. | `code` unique per college, `name`, `dimension` (mass, volume, count), `to_base_factor` (to g, ml or piece) |
+| `ingredients` | Ingredients. A name or alias is used once per college across both (checked under a per-college lock; J2.1). | `name`, `normalized_name` (lower case, single spaces) unique per college, `aliases text[]` (normalized the same way), `default_unit_id`, `category`, `status` |
 | `ingredient_requests` | A student's request for a missing ingredient | `requested_by`, `name`, `status`, `resolved_by`, `resolved_ingredient_id` |
 | `dishes` | Dishes with defaults | `name`, `code`, `base_pax`, `cooking_time_min`, `temperature_c`, `portion_size`, `portion_unit_id`, `status` |
-| `dish_ingredients` | A dish's default lines | `dish_id`, `ingredient_id`, `quantity`, `unit_id`, `mise_en_place`, `position` |
+| `dish_ingredients` | A dish's default lines, replaced as a whole when the dish is edited. Records copy them when made, so editing a dish changes no record (J2.4). | `dish_id`, `ingredient_id`, `quantity`, `unit_id`, `mise_en_place`, `position` |
 
 ### Sessions and records
 
@@ -153,7 +153,7 @@ create policy tenant_isolation on work_records to praxis_app
 | `status_events` | Every status change of any entity. The one status history. | `entity_type`, `entity_id`, `from_status`, `to_status`, `actor_id`, `reason`, `at` |
 | `ai_usage` | AI budget ledger. No text is stored. | `user_id`, `feature`, `model`, `input_tokens`, `output_tokens`, `cost_paise`, `is_cache_hit`, `input_hash` |
 | `ai_cache` | Recent AI results by input hash | `input_hash`, `output`, `expires_at` |
-| `import_runs` | Bookkeeping for bulk imports | `kind`, `file_sha256`, `status`, `stats jsonb`, `errors jsonb`, `started_by` |
+| `import_runs` | Bookkeeping for bulk imports, kept even for a dry run | `kind`, `file_sha256`, `status` (dry_run, done, failed), `stats jsonb`, `errors jsonb` (row numbers and messages), `started_by` (null from the super-admin tools) |
 
 `audit_log` has no update or delete grant, and a trigger refuses both. The job queue (pg-boss) keeps its own `pgboss` schema, installed by a migration so the app role needs no schema rights; pg-boss reaches it through the tenant-aware pool. Its tables are global, not tenant tables, so the catalog test does not cover them. Job payloads carry ids only, with the tenant id, and the worker runs each job inside `runWithTenant()`.
 
@@ -273,6 +273,7 @@ Legal basis codes, all for the lawyer to confirm:
 | `rights_requests.details` | Legal, may hold personal details | Resolution + 1 year | LEGAL |
 | `audit_log` actor, entity ids, old and new values | Academic and usage | At least 1 year. On erasure the ids point at an empty tombstone. | SEC, LEGAL |
 | `status_events.actor_id`, `reason` (free text, may name a person) | Usage | With the entity, at least 1 year | SEC, LEGAL |
+| `import_runs.started_by` | Identity (a staff member's id) | With the run: 1 year | EMP |
 | `tenant_settings.updated_by` | Identity (a staff member's id) | With the setting | EMP |
 | `users.image` | Image | Never stored: the auth library's update-user endpoint, which would set it, is not served | none |
 | `notifications` | Usage | 1 year | EDU |

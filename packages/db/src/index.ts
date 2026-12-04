@@ -158,6 +158,21 @@ export {
   type TenantJob,
 } from './queue.ts';
 
+/** Adds any default unit a college is missing (by code), in every college. Never removes one. */
+export async function syncDefaultUnits(
+  db: Db,
+  units: readonly { code: string; name: string; dimension: string; toBase: number }[],
+): Promise<void> {
+  await sql`
+    insert into units (tenant_id, code, name, dimension, to_base_factor)
+    select t.id, u.code, u.name, u.dimension, u.factor
+    from tenants t cross join unnest(
+      ${units.map((u) => u.code)}::text[], ${units.map((u) => u.name)}::text[],
+      ${units.map((u) => u.dimension)}::text[], ${units.map((u) => u.toBase)}::numeric[]
+    ) as u(code, name, dimension, factor)
+    on conflict (tenant_id, code) do nothing`.execute(db);
+}
+
 /**
  * Adds any default permission a built-in role is missing, in every college. Never removes one, so a
  * principal's own changes stay. Runs as the owner after migrations, with syncPermissions().

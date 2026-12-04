@@ -1,0 +1,63 @@
+// Strings of the catalogue screen. Loaded with that screen, not in the first download.
+export const c = {
+  title: 'Catalogue',
+  lead: 'The ingredients and dishes your college cooks. Lab records start from these.',
+  dishes: 'Dishes',
+  ingredients: 'Ingredients',
+  search: 'Search',
+  searchIngredients: 'Search by name or any other name, such as jeera',
+  showArchived: 'Show archived',
+  archived: 'Archived',
+  loading: 'Loading the catalogue',
+  unreachable: 'The catalogue could not be loaded.',
+  noPermission: 'You cannot see the catalogue.',
+  noMatch: 'Nothing matches that search.',
+  save: 'Save',
+  saved: 'Saved.',
+  archive: 'Archive',
+  restore: 'Restore',
+  readOnly:
+    'Only the principal, or a professor the principal has allowed, can change the catalogue.',
+  ingredient: {
+    add: 'Add an ingredient',
+    emptyTitle: 'No ingredients yet',
+    empty: 'Add the ingredients your kitchen uses. Give each its other names so everyone finds it.',
+    name: 'Name',
+    aliases: 'Other names',
+    aliasesHint: 'Separate with commas, for example: jeera, zeera.',
+    unit: 'Usual unit',
+    category: 'Category',
+    categoryHint: 'Optional, for example spice or dairy.',
+    usedBy: (n: number) => (n === 1 ? 'Used by 1 dish' : `Used by ${n} dishes`),
+    archiveNote: (n: number) =>
+      n > 0
+        ? `${n === 1 ? '1 dish uses' : `${n} dishes use`} this. They keep it; it is only no longer offered for new dishes.`
+        : 'It will no longer be offered for new dishes.',
+  },
+  dish: {
+    add: 'Add a dish',
+    emptyTitle: 'No dishes yet',
+    empty:
+      'Add a dish with its ingredients for a base number of people. Students scale it in their records.',
+    code: 'Code',
+    codeHint: 'Short and unique, for example JR-01.',
+    name: 'Name',
+    basePax: 'Base pax',
+    time: 'Cooking time (minutes)',
+    temperature: 'Temperature (°C)',
+    portion: 'Portion size',
+    portionUnit: 'Portion unit',
+    none: 'None',
+    lines: 'Ingredients',
+    noLines: 'No ingredients yet.',
+    addLine: 'Add an ingredient line',
+    ingredient: 'Ingredient',
+    quantity: 'Quantity',
+    unit: 'Unit',
+    mise: 'Mise en place',
+    removeLine: 'Remove',
+    summary: (pax: number, lines: number) =>
+      `${pax} pax · ${lines === 1 ? '1 ingredient' : `${lines} ingredients`}`,
+    archiveNote: 'It will no longer be offered for new labs. Existing records keep it.',
+  },
+};
