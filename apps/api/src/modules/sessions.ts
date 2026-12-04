@@ -91,6 +91,22 @@ const Summary = z.object({
   canManage: z.boolean(),
 });
 const IdParams = z.object({ id: z.uuid() });
+/** "<start instant>_<id>" of the last row of the page before. Both halves checked here. */
+const Cursor = z
+  .string()
+  .max(80)
+  .transform((text, ctx) => {
+    const [at = '', id = ''] = text.split('_');
+    if (
+      !z.iso.datetime().safeParse(at).success ||
+      Number.isNaN(Date.parse(at)) ||
+      !z.uuid().safeParse(id).success
+    ) {
+      ctx.addIssue({ code: 'custom', message: 'Not a position in this list' });
+      return z.NEVER;
+    }
+    return { at: new Date(at), id };
+  });
 const Ok = z.object({ ok: z.literal(true) });
 
 /** The college's time zone: "today" and start times are the college's, by the server's clock. */
@@ -296,10 +312,7 @@ export function registerSessions(router: Router, db: Db): void {
     query: z.object({
       range: z.enum(['today', 'upcoming', 'past']).default('today'),
       /** From the last page's nextCursor. */
-      cursor: z
-        .string()
-        .regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z_[0-9a-f-]{36}$/)
-        .optional(),
+      cursor: Cursor.optional(),
     }),
     response: z.object({
       today: z.string(),
@@ -316,7 +329,6 @@ export function registerSessions(router: Router, db: Db): void {
             ? [today, addDays(today, 60)]
             : [addDays(today, -PAST_DAYS), addDays(today, -1)];
       const past = query.range === 'past';
-      const [afterAt, afterId] = query.cursor?.split('_') ?? [];
       const rows = await sessionsQuery(db, zone)
         .where('s.status', '!=', SESSION_STATUS.archived)
         .where('s.scheduled_on', '>=', from)
@@ -331,12 +343,12 @@ export function registerSessions(router: Router, db: Db): void {
               .where('left_on', 'is', null),
           ),
         )
-        .$if(afterAt !== undefined && afterId !== undefined, (q) =>
+        .$if(query.cursor !== undefined, (q) =>
           q.where((eb) =>
             eb(
               eb.refTuple('s.starts_at', 's.id'),
               past ? '<' : '>',
-              eb.tuple(new Date(afterAt ?? ''), afterId ?? ''),
+              eb.tuple(query.cursor?.at ?? new Date(0), query.cursor?.id ?? ''),
             ),
           ),
         )

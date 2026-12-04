@@ -421,6 +421,20 @@ describe('review fixes', () => {
         .execute(),
     );
     expect(seen.length).toBeGreaterThan(100);
+    // A cursor of the right shape but impossible values is refused, not passed to the database.
+    for (const bad of [
+      `2026-13-99T99:99:99.999Z_${template}`,
+      `2026-01-01T00:00:00.000Z_${'-'.repeat(36)}`,
+      'nonsense',
+    ]) {
+      const refused = await call(
+        'GET',
+        `/api/sessions?range=past&cursor=${encodeURIComponent(bad)}`,
+        boss,
+      );
+      expect(refused.statusCode).toBe(400);
+      expect(refused.json<{ issues: { path: string }[] }>().issues[0]?.path).toBe('cursor');
+    }
     expect(new Set(seen).size).toBe(seen.length);
     expect(seen.toSorted()).toEqual(expected.map((r) => r.id).toSorted());
   });
