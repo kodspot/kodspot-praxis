@@ -132,15 +132,59 @@ test('a student fills a sheet from the catalogue, rescales it and requests an in
   await pupil.getByRole('button', { name: 'Add an ingredient' }).click();
   await pupil.getByLabel('Ingredient 4', { exact: true }).fill(missing);
   await pupil.getByLabel('Quantity').nth(3).fill('2');
+  // A quantity needs its unit before the table saves.
+  await expect(pupil.getByText('Choose the unit for this quantity.')).toBeVisible();
+  await pupil.getByLabel('Unit').nth(3).selectOption({ label: 'g' });
   await expect(pupil.getByText('Requested: waiting for the catalogue')).toBeVisible();
   await expect(pupil.getByRole('status').filter({ hasText: 'Saved' })).toBeVisible();
   await expectAccessible(pupil);
 
-  // Saved on the server: a fresh load shows the same sheet.
+  // A value the server would refuse is held back and named; everything else still saves.
+  await pupil.getByLabel('Temperature (°C)').fill('450');
+  await expect(pupil.getByText('A whole number from -40 to 400.')).toBeVisible();
+  await pupil.getByLabel('Method').fill('Rinse the rice twice.');
+  await expect(
+    pupil.getByRole('status').filter({ hasText: 'Fix the highlighted field' }),
+  ).toBeVisible();
+  await pupil.getByLabel('Temperature (°C)').fill('180');
+  await expect(pupil.getByRole('status').filter({ hasText: 'Saved' })).toBeVisible();
+
+  // Typing without a pause still saves within two seconds of the first change (J4.8).
+  const recordId = pupil.url().split('/').at(-1) ?? '';
+  const typing = pupil.getByLabel('Additional note').pressSequentially('x'.repeat(40), {
+    delay: 100,
+  });
+  await pupil.waitForTimeout(2500);
+  const notesSoFar = await pupil.evaluate(async (id) => {
+    const response = await fetch(`/api/records/${id}`);
+    const body: unknown = await response.json();
+    return String(Reflect.get(Object(body), 'notes') ?? '');
+  }, recordId);
+  expect(notesSoFar.length).toBeGreaterThan(0);
+  await typing;
+
+  // Clearing a name to retype it keeps what is typed, even after a pause.
+  const name1 = pupil.getByLabel('Ingredient 1', { exact: true });
+  await name1.fill('');
+  await pupil.waitForTimeout(1800);
+  await name1.pressSequentially(`Rice ${t}`);
+  await expect(name1).toHaveValue(`Rice ${t}`);
+
+  // Leaving inside the app straight after a change saves it first, and opening the record
+  // again shows the saved sheet, not the one first loaded.
   const url = pupil.url();
+  await pupil.getByLabel('Quantity').nth(2).fill('9');
+  await pupil.getByRole('link', { name: 'Today' }).first().click();
+  await pupil.getByRole('button', { name: `Continue ${dishName}` }).click();
+  await expect(pupil.getByLabel('Quantity').nth(2)).toHaveValue('9');
+  await expect(pupil.getByLabel('Method')).toHaveValue('Rinse the rice twice.');
+  await expect(pupil.getByLabel('Ingredient 4', { exact: true })).toHaveValue(missing);
+
+  // Saved on the server: a fresh load shows the same sheet.
   await pupil.reload();
   await expect(pupil.getByLabel('Pax')).toHaveValue('8');
   await expect(pupil.getByLabel('Quantity').nth(1)).toHaveValue('45');
+  await expect(pupil.getByLabel('Temperature (°C)')).toHaveValue('180');
   await expect(pupil.getByLabel('Ingredient 4', { exact: true })).toHaveValue(missing);
 
   // The principal adds it to the catalogue from the queue; the line links to it.

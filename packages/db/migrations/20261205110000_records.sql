@@ -78,7 +78,7 @@ create table record_ingredient_lines (
   id uuid primary key default uuidv7(),
   tenant_id uuid not null default current_tenant_id() references tenants (id),
   record_id uuid not null,
-  -- Empty while the ingredient is free text waiting on a request.
+  -- Empty while the ingredient is free text: typed, or waiting on a request.
   ingredient_id uuid,
   ingredient_name text not null check (length(ingredient_name) between 1 and 120),
   request_id uuid,
@@ -95,9 +95,12 @@ create table record_ingredient_lines (
   unique (tenant_id, id),
   foreign key (tenant_id, record_id) references work_records (tenant_id, id) on delete cascade,
   foreign key (tenant_id, ingredient_id) references ingredients (tenant_id, id),
-  foreign key (tenant_id, request_id) references ingredient_requests (tenant_id, id),
+  -- Retention may delete a decided request; the line keeps its text.
+  foreign key (tenant_id, request_id) references ingredient_requests (tenant_id, id)
+    on delete set null (request_id),
   foreign key (tenant_id, unit_id) references units (tenant_id, id),
-  check (ingredient_id is not null or request_id is not null)
+  -- Quantities are a number and a unit (DATA_MODEL.md section 1).
+  check (quantity is null or unit_id is not null)
 );
 create index record_lines_record on record_ingredient_lines (tenant_id, record_id, position);
 create index record_lines_request on record_ingredient_lines (tenant_id, request_id)

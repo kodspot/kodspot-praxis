@@ -10,12 +10,12 @@ A student opens a dish from today's session on the home screen and gets a filled
 |---|---|
 | J4.1 Opening a dish makes a record with the header filled and the lines copied | API: header (pax, cooking time, date, semester from the term), lines in order, sheet number 1; opening again finds the same record, and two opens at once still make one. Browser: the student opens the dish from the home screen and sees the sheet filled |
 | J4.2 Changing pax rescales; a line edited by hand keeps its value and is marked | API: after a hand edit, pax 10, 3, 7 leaves the edited line alone and scales the others from the dish's quantities (no drift). Unit tests for scaling and rounding. Browser: pax four times after a hand edit |
-| J4.3 Change, swap, add, remove, reorder; the catalogue is unchanged | API: all in one save; a line naming a catalogue item takes the item's own name; the dish in the catalogue is the same afterwards. An archived or another college's ingredient is refused; a submitted record is refused (409) |
-| J4.4 A missing ingredient is requested, kept as free text, and linked once approved | API: a typed name becomes one request even when two students type it in different case; a name that is an item's other name links straight away; a professor without the grant is refused the queue; approving links both students' lines; a second decision is refused; the status history has the change. Browser: the student types a new ingredient and sees it requested; the principal adds it from the Requests tab; the line then shows the catalogue name |
-| J4.5 Another dish only when the session allows it, and only from the syllabus | API: refused on a session that does not allow it; allowed from the syllabus; refused from outside it |
+| J4.3 Change, swap, add, remove, reorder; the catalogue is unchanged | API: all in one save; a line naming a catalogue item takes the item's own name; the dish in the catalogue is the same afterwards. An archived or another college's ingredient, a quantity without a unit and an empty change are refused; a submitted record is refused (409). A line counts as changed by hand only when the student typed its quantity |
+| J4.4 A missing ingredient is requested, kept as free text, and linked once approved | API: a name becomes a request only when the student leaves the field, never while typing, at most 20 waiting per student; a typed name becomes one request even when two students type it in different case; the queue hides requests no record uses; a name that is an item's other name links straight away; a professor without the grant is refused the queue; approving links both students' lines; merging links them and adds the student's word as another name, and a screen opened before the merge cannot undo it; a second decision is refused; the status history and the audit (status before and after) have the change. Browser: the student types a new ingredient and sees it requested; the principal adds it from the Requests tab; the line then shows the catalogue name |
+| J4.5 Another dish only when the session allows it, and only from the syllabus | API: refused on a session that does not allow it; allowed from the syllabus; refused from outside it and for an archived syllabus dish |
 | J4.6 No one else opens or changes a student's record | API: another student (same or other batch) and a professor who does not teach the batch get 404; the teaching professor and the principal read it but cannot change it (403). Browser: another student of the same batch opening the address sees "no such record" |
 | J4.7 Any number of lines | API: a 60-line record saves and reads back |
-| J4.8 Saves within 2 seconds and says whether it reached the server | The editor saves 0.8 s after the last change and shows Saved, Saving, Not saved yet, or Not saved with the reason and a retry; offline it says so and saves when back online. Browser: "Saved" appears and a reload shows the same sheet |
+| J4.8 Saves within 2 seconds and says whether it reached the server | The editor saves 0.8 s after the last change and never more than 1.5 s after the first, so steady typing saves too. It shows Saved, Saving, Not saved yet, or Not saved with the reason and a retry; offline it says so and saves when back online. A value the server would refuse is held back with its limit shown, and everything else still saves. Leaving the editor inside the app saves first, or asks. Browser: steady typing reaches the server within 2.5 s; a temperature of 450 is held back while the method saves; leaving straight after a change and opening the record again shows the change; a reload shows the same sheet |
 
 ## Evidence
 
@@ -26,7 +26,7 @@ PASS  Type-check
 PASS  Lint
 PASS  Format
 PASS  Unit            36 tests
-PASS  Integration    122 tests
+PASS  Integration    128 tests
 PASS  Browser         47 tests (phone, laptop, offline)
 ```
 
@@ -76,4 +76,10 @@ First-load JavaScript: 165.7 KB compressed (budget 170 KB). The editor is its ow
 
 ## Review
 
-Pending.
+Reviewer agent.
+
+| Round | Verdict | Findings |
+|---|---|---|
+| 1 | FAIL | 16. Editor: reopening a record showed the first-loaded sheet and the next save wrote it back; leaving inside the app dropped unsaved changes; lines were marked as changed by hand when the server guessed wrong; a cleared name was refilled while retyping; one invalid header value blocked every save without saying which; steady typing never saved. Requests: half-typed names opened requests, without a cap; a merge could be undone by a screen opened earlier; races between linking and deciding (a 500, a line stuck as requested, a deadlock); the merge choice preselected an item. Schema: requests could not be deleted by retention; a quantity could have no unit. API: an empty change gave a 500; an archived syllabus dish was accepted; the decision audit lacked the statuses; one claimed check had no test |
+
+All 16 fixed. Each API fix has a test that fails without it (six new tests); the editor fixes are covered by new browser steps.

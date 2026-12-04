@@ -15,7 +15,7 @@ import {
   type RequestUser,
 } from '@praxis/shared';
 import { z } from 'zod';
-import { createIngredient, IngredientInput } from '../catalogue.ts';
+import { createIngredient, IngredientInput, lockNames, nameClash } from '../catalogue.ts';
 import { HttpError, type Router } from '../routes.ts';
 import { LabDay } from './sessions.ts';
 
@@ -29,6 +29,7 @@ setResourceRule(
 setResourceRule('records.write', (user, record) => record.studentId === user.id);
 
 const MAX_LINES = 200;
+const MAX_OPEN_REQUESTS = 20;
 const QUEUE = 200;
 const IdParams = z.object({ id: z.uuid() });
 const Name = z
@@ -123,6 +124,8 @@ async function linesOf(db: Db, recordId: string) {
       'l.ingredient_name',
       'l.request_id',
       'q.status as request_status',
+      'q.normalized_name as request_name',
+      'q.resolved_ingredient_id as request_resolved_to',
       'l.quantity',
       'l.base_quantity',
       'l.unit_id',
@@ -173,10 +176,8 @@ async function view(db: Db, user: RequestUser, id: string): Promise<z.input<type
   };
 }
 
-/** The catalogue item a typed name stands for, by name or any alias; else the open request. */
-async function resolveName(trx: Db, user: RequestUser, name: string) {
-  const normalized = normalizeName(name);
-  const found = await trx
+function catalogueMatch(trx: Db, normalized: string) {
+  return trx
     .selectFrom('ingredients')
     .select(['id', 'name'])
     .where('status', '=', ITEM_STATUS.active)
@@ -187,22 +188,49 @@ async function resolveName(trx: Db, user: RequestUser, name: string) {
       ]),
     )
     .executeTakeFirst();
-  if (found) return { ingredientId: found.id, ingredientName: found.name, requestId: null };
-  // One open request per name: a second student's line joins the first request.
-  await trx
-    .insertInto('ingredient_requests')
-    .values({ requested_by: user.id, name, normalized_name: normalized })
-    .onConflict((oc) =>
-      oc.columns(['tenant_id', 'normalized_name']).where('status', '=', 'open').doNothing(),
-    )
-    .execute();
-  const request = await trx
-    .selectFrom('ingredient_requests')
-    .select('id')
-    .where('normalized_name', '=', normalized)
-    .where('status', '=', REQUEST_STATUS.open)
-    .executeTakeFirstOrThrow();
-  return { ingredientId: null, ingredientName: name, requestId: request.id };
+}
+
+/**
+ * The catalogue item a typed name stands for, by name or any other name. Otherwise free text and,
+ * once the student asks for it (on leaving the field, not while typing), the open request for the
+ * name: one per name in a college, so a second student's line joins the first.
+ */
+async function resolveName(trx: Db, user: RequestUser, name: string, requestIt: boolean) {
+  const normalized = normalizeName(name);
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const found = await catalogueMatch(trx, normalized);
+    if (found) return { ingredientId: found.id, ingredientName: found.name, requestId: null };
+    if (!requestIt) return { ingredientId: null, ingredientName: name, requestId: null };
+    // Held until this save ends, so a decision cannot slip in between linking and saving.
+    const open = await trx
+      .selectFrom('ingredient_requests')
+      .select('id')
+      .where('normalized_name', '=', normalized)
+      .where('status', '=', REQUEST_STATUS.open)
+      .forShare()
+      .executeTakeFirst();
+    if (open) return { ingredientId: null, ingredientName: name, requestId: open.id };
+    const { waiting } = await trx
+      .selectFrom('ingredient_requests')
+      .select((eb) => eb.fn.countAll<string>().as('waiting'))
+      .where('requested_by', '=', user.id)
+      .where('status', '=', REQUEST_STATUS.open)
+      .executeTakeFirstOrThrow();
+    if (Number(waiting) >= MAX_OPEN_REQUESTS)
+      throw invalid(
+        'lines',
+        `You have ${MAX_OPEN_REQUESTS} ingredient requests waiting. Use a catalogue item for now.`,
+      );
+    await trx
+      .insertInto('ingredient_requests')
+      .values({ requested_by: user.id, name, normalized_name: normalized })
+      .onConflict((oc) =>
+        oc.columns(['tenant_id', 'normalized_name']).where('status', '=', 'open').doNothing(),
+      )
+      .execute();
+    // Decided between the two statements: look again, it may be in the catalogue now.
+  }
+  throw new HttpError(409, 'busy', 'The catalogue changed while saving. Saving again will work.');
 }
 
 const Header = z
@@ -217,17 +245,69 @@ const Header = z
     method: z.string().max(20_000),
     notes: z.string().max(4000),
   })
-  .partial();
+  .partial()
+  .refine((patch) => Object.keys(patch).length > 0, 'Nothing to change');
 
-const Line = z.object({
-  /** An existing line; a new line has none. */
-  id: z.uuid().optional(),
-  ingredientId: z.uuid().nullable(),
-  ingredientName: Name,
-  quantity: Quantity.nullable(),
-  unitId: z.uuid().nullable(),
-  miseEnPlace: z.string().trim().max(200).nullable(),
-});
+const Line = z
+  .object({
+    /** An existing line; a new line has none. */
+    id: z.uuid().optional(),
+    ingredientId: z.uuid().nullable(),
+    ingredientName: Name,
+    quantity: Quantity.nullable(),
+    unitId: z.uuid().nullable(),
+    miseEnPlace: z.string().trim().max(200).nullable(),
+    /** The student typed this quantity: pax changes leave it alone. The client knows; the server
+     * cannot tell a typed value from one scaled on the screen. */
+    isManual: z.boolean().default(false),
+    /** Ask the catalogue for this free-text name (sent when the student leaves the field). */
+    requestIt: z.boolean().default(false),
+  })
+  .refine((l) => l.quantity === null || l.unitId !== null, {
+    path: ['unitId'],
+    message: 'Choose the unit for this quantity.',
+  });
+
+type StoredLine = Awaited<ReturnType<typeof linesOf>>[number];
+
+/**
+ * The student sent the word this line already stands for: the name it has, or the name its request
+ * was made under. A screen opened before a request was decided still sends the old word.
+ */
+function sameWord(old: StoredLine, sent: string): boolean {
+  const word = normalizeName(sent);
+  return normalizeName(old.ingredient_name) === word || old.request_name === word;
+}
+
+/**
+ * Keeps what the server knows about a line whose word did not change: its catalogue item, or its
+ * request, following a request decided meanwhile to the item it was decided for.
+ */
+async function keptLink(
+  trx: Db,
+  user: RequestUser,
+  old: StoredLine,
+  sent: string,
+  requestIt: boolean,
+) {
+  if (old.ingredient_id)
+    return {
+      ingredientId: old.ingredient_id,
+      ingredientName: old.ingredient_name,
+      requestId: null,
+    };
+  if (old.request_resolved_to) {
+    const item = await trx
+      .selectFrom('ingredients')
+      .select(['id', 'name'])
+      .where('id', '=', old.request_resolved_to)
+      .executeTakeFirstOrThrow();
+    return { ingredientId: item.id, ingredientName: item.name, requestId: null };
+  }
+  if (old.request_id)
+    return { ingredientId: null, ingredientName: old.ingredient_name, requestId: old.request_id };
+  return resolveName(trx, user, sent, requestIt);
+}
 
 /** Locks the record for the change. Only a draft changes; submitting (Phase 5) locks it. */
 async function lockDraft(trx: Db, id: string) {
@@ -307,7 +387,8 @@ export function registerRecords(router: Router, db: Db): void {
         .where('s.id', '=', body.sessionId)
         .where('s.status', '!=', SESSION_STATUS.archived)
         .executeTakeFirst();
-      // Only a student of the session's batch, today or after, makes records for it.
+      // Only a student currently in the session's batch makes records for it, on any day of a
+      // session that is not cancelled: catching up on a missed lab, or preparing the next.
       const inBatch =
         session &&
         (await db
@@ -330,10 +411,13 @@ export function registerRecords(router: Router, db: Db): void {
       const inSyllabus =
         !onMenu && session.allow_alternate_dish && session.subject_id
           ? await db
-              .selectFrom('syllabus_items')
-              .select('id')
-              .where('subject_id', '=', session.subject_id)
-              .where('dish_id', '=', body.dishId)
+              .selectFrom('syllabus_items as i')
+              .innerJoin('dishes as d', 'd.id', 'i.dish_id')
+              .select('i.id')
+              .where('i.subject_id', '=', session.subject_id)
+              .where('i.dish_id', '=', body.dishId)
+              // A new record is new use: an archived dish is not offered from the syllabus.
+              .where('d.status', '=', ITEM_STATUS.active)
               .executeTakeFirst()
           : undefined;
       if (!onMenu && !inSyllabus)
@@ -564,15 +648,9 @@ export function registerRecords(router: Router, db: Db): void {
                 ingredientName: names.get(l.ingredientId) ?? l.ingredientName,
                 requestId: null,
               }
-            : old &&
-                !old.ingredient_id &&
-                normalizeName(old.ingredient_name) === normalizeName(l.ingredientName)
-              ? {
-                  ingredientId: null,
-                  ingredientName: old.ingredient_name,
-                  requestId: old.request_id,
-                }
-              : await resolveName(trx, user, l.ingredientName);
+            : old && sameWord(old, l.ingredientName)
+              ? await keptLink(trx, user, old, l.ingredientName, l.requestIt)
+              : await resolveName(trx, user, l.ingredientName, l.requestIt);
           const row = {
             ingredient_id: named.ingredientId,
             ingredient_name: named.ingredientName,
@@ -604,7 +682,7 @@ export function registerRecords(router: Router, db: Db): void {
             .updateTable('record_ingredient_lines')
             .set((eb) => ({
               ...row,
-              is_manual: old.is_manual || oldQuantity !== row.quantity,
+              is_manual: old.is_manual || l.isManual,
               version: eb('version', '+', 1),
             }))
             .where('id', '=', old.id)
@@ -660,6 +738,16 @@ export function registerRecords(router: Router, db: Db): void {
               .as('lines'),
         ])
         .where('q.status', '=', REQUEST_STATUS.open)
+        // Only names some record still uses: a request left behind by retyping waits for nobody.
+        .where((eb) =>
+          eb.exists(
+            eb
+              .selectFrom('record_ingredient_lines as l')
+              .select('l.id')
+              .whereRef('l.request_id', '=', 'q.id')
+              .where('l.removed_at', 'is', null),
+          ),
+        )
         .orderBy('q.created_at')
         .limit(QUEUE + 1)
         .execute();
@@ -690,9 +778,17 @@ export function registerRecords(router: Router, db: Db): void {
     response: z.object({ ingredientId: z.string().nullable() }),
     handler: async ({ user, params, body, req }) =>
       db.transaction().execute(async (trx) => {
+        // The records first, then the request: the order a record save takes them in, so the
+        // two never wait on each other in a circle.
+        await sql`
+          select r.id from work_records r
+          where r.id in (select l.record_id from record_ingredient_lines l
+                         where l.request_id = ${params.id})
+          order by r.id
+          for update`.execute(trx);
         const request = await trx
           .selectFrom('ingredient_requests')
-          .select(['id', 'status'])
+          .select(['id', 'status', 'normalized_name'])
           .where('id', '=', params.id)
           .forUpdate()
           .executeTakeFirst();
@@ -716,6 +812,15 @@ export function registerRecords(router: Router, db: Db): void {
             .executeTakeFirst();
           if (!found) throw invalid('ingredientId', 'There is no such ingredient.');
           ingredient = found;
+          // The student's word becomes another name for the item, so typing it again finds it.
+          await lockNames(trx);
+          if (!(await nameClash(trx, [request.normalized_name])))
+            await trx
+              .updateTable('ingredients')
+              .set({ aliases: sql<string[]>`array_append(aliases, ${request.normalized_name})` })
+              .where('id', '=', found.id)
+              .where(sql<boolean>`cardinality(aliases) < 20`)
+              .execute();
         }
         const to =
           body.action === 'add'
@@ -760,7 +865,13 @@ export function registerRecords(router: Router, db: Db): void {
           action: `ingredient_request.${to}`,
           entityType: 'ingredient_request',
           entityId: request.id,
-          after: { ingredientId: ingredient?.id ?? null },
+          before: { status: REQUEST_STATUS.open },
+          // The note is free text and may name someone: the audit says only that there is one.
+          after: {
+            status: to,
+            ingredientId: ingredient?.id ?? null,
+            hasNote: body.action === 'reject' && !!body.note,
+          },
           requestId: req.id,
         });
         return { ingredientId: ingredient?.id ?? null };

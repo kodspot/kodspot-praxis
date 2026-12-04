@@ -16,6 +16,7 @@ import {
   TextField,
 } from '@praxis/ui';
 import { useQuery } from '@tanstack/react-query';
+import { useBlocker } from '@tanstack/react-router';
 import { ArrowDown, ArrowUp, Minus, PencilLine, Plus, Trash2 } from 'lucide-react';
 import { memo, startTransition, useEffect, useMemo, useRef, useState } from 'react';
 import { ApiError, apiJson, type Bootstrap, type Me } from '../api.ts';
@@ -37,8 +38,11 @@ interface ServerLine {
 interface Line extends Omit<ServerLine, 'id'> {
   key: number;
   id?: string;
-  /** The name as last saved: sent while the field is being retyped. */
+  /** The name and item as last saved: sent while the field is being retyped. */
   savedName?: string;
+  savedIngredientId?: string | null;
+  /** Ask the catalogue for this free-text name: set when the student leaves the field. */
+  requestIt?: boolean;
 }
 export interface RecordData {
   id: string;
@@ -85,16 +89,72 @@ type Header = Pick<
   | 'notes'
 >;
 type SaveState = 'saved' | 'waiting' | 'saving' | 'offline' | 'failed';
+type FieldErrors = Partial<Record<keyof Header, string>>;
 
 const SAVE_AFTER_MS = 800;
+const SAVE_WITHIN_MS = 1500;
+const MAX_LINES = 200;
+const HEADER_KEYS = new Set<string>([
+  'recordOn',
+  'pax',
+  'cookingTimeMin',
+  'temperatureC',
+  'yieldPortions',
+  'portionSize',
+  'portionUnitId',
+  'method',
+  'notes',
+]);
+const isHeaderKey = (key: string): key is keyof Header => HEADER_KEYS.has(key);
+function withoutKeys<T extends object>(value: T, keys: readonly string[]): T {
+  const copy = { ...value };
+  for (const key of keys) Reflect.deleteProperty(copy, key);
+  return copy;
+}
+const wholeIn = (value: number | null, min: number, max: number) =>
+  value === null || (Number.isInteger(value) && value >= min && value <= max);
+
+/** The API's limits, checked here so one bad value never holds back the rest. */
+function headerProblem(key: keyof Header, value: Header[keyof Header]): string | undefined {
+  const n = typeof value === 'number' || value === null ? value : null;
+  switch (key) {
+    case 'cookingTimeMin':
+      return wholeIn(n, 0, 1440) ? undefined : r.limits.time;
+    case 'temperatureC':
+      return wholeIn(n, -40, 400) ? undefined : r.limits.temperature;
+    case 'yieldPortions':
+      return wholeIn(n, 0, 5000) ? undefined : r.limits.yield;
+    case 'portionSize':
+      return n === null || (n >= 0.01 && n <= 99_999) ? undefined : r.limits.portion;
+    case 'recordOn':
+      return typeof value === 'string' && value >= '2000-01-01' && value <= '2100-12-31'
+        ? undefined
+        : r.limits.date;
+    default:
+      return undefined;
+  }
+}
+
+/** Lines the API would refuse, by key: a quantity out of range or without its unit. */
+function checkLines(lines: Line[]): Record<number, Record<string, string>> {
+  const problems: Record<number, Record<string, string>> = {};
+  for (const l of lines) {
+    if (l.quantity !== null && !(l.quantity >= 0.001 && l.quantity <= 999_999))
+      problems[l.key] = { quantity: r.limits.quantity };
+    else if (l.quantity !== null && !l.unitId) problems[l.key] = { unitId: r.limits.unit };
+  }
+  return problems;
+}
 const numberOrNull = (text: string) => (text.trim() === '' ? null : Number(text));
 
 export default function RecordScreen({ data, me, id }: { data: Bootstrap; me: Me; id: string }) {
   const record = useQuery({
     queryKey: ['record', id],
     queryFn: () => apiJson<RecordData>(`/api/records/${id}`),
-    // The editor owns the record once open: a background refetch would overwrite typing.
+    // The editor owns the record while it is open: a background refetch would overwrite typing.
+    // Dropped when it closes, so opening it again loads what was saved.
     staleTime: Infinity,
+    gcTime: 0,
     refetchOnWindowFocus: false,
   });
   const units = useQuery({
@@ -187,13 +247,26 @@ function Editor({
   );
   const [state, setState] = useState<SaveState>('saved');
   const [problem, setProblem] = useState<string>();
+  // What cannot be saved yet, against its field: the header's by name, each line's by its key.
+  const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
+  const [lineErrors, setLineErrors] = useState<Record<number, Record<string, string>>>({});
   const nextKey = useRef(record.lines.length);
   const latest = useRef(lines);
   latest.current = lines;
   const dirtyHeader = useRef<Partial<Header>>({});
   const dirtyLines = useRef(false);
-  const saving = useRef(false);
+  const running = useRef<Promise<boolean> | null>(null);
+  const firstChange = useRef<number | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  // A value held back because it cannot be saved is unsaved too.
+  const heldBack = Object.keys(fieldErrors).length > 0 || Object.keys(lineErrors).length > 0;
+  const heldBackNow = useRef(heldBack);
+  heldBackNow.current = heldBack;
+  const unsaved = () =>
+    Object.keys(dirtyHeader.current).length > 0 ||
+    dirtyLines.current ||
+    running.current !== null ||
+    heldBackNow.current;
 
   // Built once: a college can have thousands of ingredients, and typing must stay instant.
   const byName = useMemo(() => {
@@ -219,93 +292,189 @@ function Editor({
     [ingredients],
   );
 
-  async function flush(): Promise<void> {
-    if (saving.current) return; // the save under way runs flush again when it ends
+  /** One save: the header patch and the ingredient table, each on its own, as they are now. */
+  async function saveOnce(): Promise<boolean> {
     const patch = dirtyHeader.current;
     const sendLines = dirtyLines.current;
-    if (Object.keys(patch).length === 0 && !sendLines) return setState('saved');
-    if (!navigator.onLine) return setState('offline');
-    saving.current = true;
+    // Taken together, so the lines sent belong to the pax sent.
+    const snapshot = latest.current;
     dirtyHeader.current = {};
     dirtyLines.current = false;
+    firstChange.current = null;
     setState('saving');
     setProblem(undefined);
-    try {
-      if (Object.keys(patch).length > 0) await apiJson(`/api/records/${record.id}`, 'PATCH', patch);
-      if (sendLines) {
-        const sent = latest.current.filter((l) => l.ingredientName.trim() || l.savedName);
-        const saved = await apiJson<RecordData>(`/api/records/${record.id}/lines`, 'PUT', {
-          lines: sent.map((l) => ({
-            ...(l.id ? { id: l.id } : {}),
-            ingredientId: l.ingredientId,
-            ingredientName: l.ingredientName.trim() || l.savedName,
-            quantity: l.quantity,
-            unitId: l.unitId,
-            miseEnPlace: l.miseEnPlace?.trim() ? l.miseEnPlace.trim() : null,
-          })),
-        });
-        // New lines learn their ids; a typed name learns whether it matched the catalogue.
-        setLines((all) =>
-          all.map((l) => {
-            const i = sent.findIndex((x) => x.key === l.key);
-            const server = saved.lines[i];
-            if (i < 0 || !server) return l;
-            const untouched = l.ingredientName === sent[i]?.ingredientName;
-            return {
-              ...l,
-              id: server.id,
-              savedName: server.ingredientName,
-              baseQuantity: server.baseQuantity,
-              ...(untouched
-                ? {
-                    ingredientId: server.ingredientId,
-                    ingredientName: server.ingredientName,
-                    request: server.request,
-                  }
-                : {}),
-            };
-          }),
-        );
+    let ok = true;
+    if (Object.keys(patch).length > 0) {
+      try {
+        await apiJson(`/api/records/${record.id}`, 'PATCH', patch);
+        setFieldErrors((errors) => withoutKeys(errors, Object.keys(patch)));
+      } catch (error) {
+        ok = false;
+        dirtyHeader.current = { ...patch, ...dirtyHeader.current };
+        refused(error, []);
       }
-      saving.current = false;
-      if (Object.keys(dirtyHeader.current).length > 0 || dirtyLines.current) await flush();
-      else setState('saved');
-    } catch (error) {
-      saving.current = false;
-      // The changes not saved go back, under anything typed since.
-      dirtyHeader.current = { ...patch, ...dirtyHeader.current };
-      dirtyLines.current ||= sendLines;
-      setProblem(error instanceof ApiError && error.status < 500 ? error.message : undefined);
-      setState(navigator.onLine ? 'failed' : 'offline');
     }
+    if (sendLines) {
+      const checked = checkLines(snapshot);
+      if (Object.keys(checked).length > 0) {
+        // A line that cannot be saved holds the table back, and says why; the rest still saves.
+        ok = false;
+        dirtyLines.current = true;
+        setLineErrors(checked);
+        setProblem(r.save.check);
+      } else {
+        const sent = snapshot.filter((l) => l.ingredientName.trim() || l.savedName);
+        try {
+          const saved = await apiJson<RecordData>(`/api/records/${record.id}/lines`, 'PUT', {
+            lines: sent.map((l) => {
+              const named = l.ingredientName.trim() !== '';
+              return {
+                ...(l.id ? { id: l.id } : {}),
+                // A name being retyped is sent as last saved, with the item it had.
+                ingredientId: named ? l.ingredientId : (l.savedIngredientId ?? null),
+                ingredientName: named ? l.ingredientName : l.savedName,
+                quantity: l.quantity,
+                unitId: l.unitId,
+                miseEnPlace: l.miseEnPlace?.trim() ? l.miseEnPlace.trim() : null,
+                isManual: l.isManual,
+                requestIt: l.requestIt === true,
+              };
+            }),
+          });
+          setLineErrors({});
+          // New lines learn their ids; a name left alone learns whether it matched the catalogue.
+          setLines((all) =>
+            all.map((l) => {
+              const i = sent.findIndex((x) => x.key === l.key);
+              const server = saved.lines[i];
+              const sentName = sent[i]?.ingredientName ?? '';
+              if (i < 0 || !server) return l;
+              const untouched = sentName.trim() !== '' && l.ingredientName === sentName;
+              return {
+                ...l,
+                id: server.id,
+                savedName: server.ingredientName,
+                savedIngredientId: server.ingredientId,
+                baseQuantity: server.baseQuantity,
+                isManual: l.isManual || server.isManual,
+                ...(untouched
+                  ? {
+                      ingredientId: server.ingredientId,
+                      ingredientName: server.ingredientName,
+                      request: server.request,
+                      requestIt: false,
+                    }
+                  : {}),
+              };
+            }),
+          );
+        } catch (error) {
+          ok = false;
+          dirtyLines.current = true;
+          refused(error, sent);
+        }
+      }
+    }
+    const waiting = Object.keys(dirtyHeader.current).length > 0 || dirtyLines.current;
+    setState(ok ? (waiting ? 'waiting' : 'saved') : navigator.onLine ? 'failed' : 'offline');
+    return ok;
   }
 
+  /** What the server refused, against the field it names. */
+  function refused(error: unknown, sent: Line[]) {
+    if (!(error instanceof ApiError)) return;
+    if (error.status < 500) setProblem(error.message);
+    const forHeader: FieldErrors = {};
+    const byLine: Record<number, Record<string, string>> = {};
+    for (const [path, message] of Object.entries(error.issues)) {
+      const [first, index, field] = path.split('.');
+      const line = first === 'lines' && index !== undefined ? sent[Number(index)] : undefined;
+      if (line && field) byLine[line.key] = { ...byLine[line.key], [field]: message };
+      else if (first && isHeaderKey(first)) forHeader[first] = message;
+    }
+    setFieldErrors((errors) => ({ ...errors, ...forHeader }));
+    if (Object.keys(byLine).length > 0) setLineErrors(byLine);
+  }
+
+  /** Saves what waits; a second call during a save runs once that one ends. */
+  function flush(): Promise<boolean> {
+    clearTimeout(timer.current);
+    if (running.current) return running.current.then(() => flush());
+    const waiting =
+      Object.keys(dirtyHeader.current).length > 0 || dirtyLines.current || running.current !== null;
+    if (!waiting) {
+      setState('saved');
+      return Promise.resolve(true);
+    }
+    if (!navigator.onLine) {
+      setState('offline');
+      return Promise.resolve(false);
+    }
+    const work = saveOnce().finally(() => {
+      running.current = null;
+    });
+    running.current = work;
+    // Changes made during the save go next; after a failure, wait for the next change or retry.
+    return work.then((ok) =>
+      ok && (Object.keys(dirtyHeader.current).length > 0 || dirtyLines.current) ? flush() : ok,
+    );
+  }
+
+  /** At most 0.8 s after the last change, and never more than 1.5 s after the first (J4.8). */
   const schedule = () => {
     setState('waiting');
+    const now = Date.now();
+    firstChange.current ??= now;
+    const wait = Math.max(0, Math.min(SAVE_AFTER_MS, SAVE_WITHIN_MS - (now - firstChange.current)));
     clearTimeout(timer.current);
-    timer.current = setTimeout(() => void flush(), SAVE_AFTER_MS);
+    timer.current = setTimeout(() => void flush(), wait);
   };
-  // Back online: save what waited. Leaving with changes not saved: the browser asks first.
+  // Back online: save what waited.
   useEffect(() => {
     const online = () => void flush();
-    const leaving = (event: BeforeUnloadEvent) => {
-      if (Object.keys(dirtyHeader.current).length > 0 || dirtyLines.current || saving.current)
-        event.preventDefault();
-    };
     window.addEventListener('online', online);
-    window.addEventListener('beforeunload', leaving);
     return () => {
       window.removeEventListener('online', online);
-      window.removeEventListener('beforeunload', leaving);
       clearTimeout(timer.current);
     };
     // flush reads refs only, so the first one is as good as any.
     // oxlint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+  // Leaving the editor inside the app saves first; if it cannot (no network, a refused value),
+  // the student is asked. Closing the tab with changes waiting asks too.
+  useBlocker({
+    shouldBlockFn: async () => {
+      if (!unsaved()) return false;
+      await flush();
+      return unsaved() && !window.confirm(r.save.leave);
+    },
+    enableBeforeUnload: unsaved,
+  });
 
   const setField = <K extends keyof Header>(key: K, value: Header[K]) => {
-    setHeader((h) => ({ ...h, [key]: value }));
-    dirtyHeader.current = { ...dirtyHeader.current, [key]: value };
+    const next = { ...header, [key]: value };
+    setHeader(next);
+    // The portion size and its unit go together, or not at all.
+    const keys: (keyof Header)[] =
+      key === 'portionSize' || key === 'portionUnitId' ? ['portionSize', 'portionUnitId'] : [key];
+    const problems: FieldErrors = {};
+    for (const k of keys) {
+      const message = headerProblem(k, next[k]);
+      if (message) problems[k] = message;
+    }
+    if (
+      keys.length === 2 &&
+      !problems.portionSize &&
+      (next.portionSize === null) !== (next.portionUnitId === null)
+    )
+      problems.portionUnitId = r.limits.portionPair;
+    setFieldErrors((errors) => ({ ...withoutKeys(errors, keys), ...problems }));
+    if (Object.keys(problems).length > 0) {
+      // Not sent until it can be saved; whatever else waits still goes.
+      dirtyHeader.current = withoutKeys(dirtyHeader.current, keys);
+      return;
+    }
+    for (const k of keys) dirtyHeader.current = { ...dirtyHeader.current, [k]: next[k] };
     schedule();
   };
   const setPax = (pax: number) => {
@@ -364,6 +533,14 @@ function Editor({
           return next;
         }),
       remove: (key) => changeAll((all) => all.filter((x) => x.key !== key)),
+      ask: (key) =>
+        changeAll((all) =>
+          all.map((l) =>
+            l.key === key && !l.ingredientId && !l.request && l.ingredientName.trim()
+              ? { ...l, requestIt: true }
+              : l,
+          ),
+        ),
     };
   }, [byName]);
   const addLine = () => {
@@ -386,7 +563,11 @@ function Editor({
 
   return (
     <div className="flex flex-col gap-5">
-      <SaveStatus state={state} problem={problem} onRetry={() => void flush()} />
+      <SaveStatus
+        state={heldBack && state === 'saved' ? 'failed' : state}
+        problem={heldBack && state === 'saved' ? r.save.held : problem}
+        onRetry={() => void flush()}
+      />
       <Card className="flex flex-col gap-4 p-5">
         <h2 className="font-display text-lg font-semibold">{r.header}</h2>
         <div className="grid grid-cols-2 gap-3">
@@ -395,6 +576,7 @@ function Editor({
             type="date"
             value={header.recordOn}
             onChange={(e) => e.target.value && setField('recordOn', e.target.value)}
+            error={fieldErrors.recordOn}
           />
           <div className="flex flex-col gap-1.5">
             <div className="flex items-end gap-1">
@@ -431,15 +613,22 @@ function Editor({
             type="number"
             inputMode="numeric"
             min={0}
+            max={1440}
+            step={1}
             value={header.cookingTimeMin ?? ''}
             onChange={(e) => setField('cookingTimeMin', numberOrNull(e.target.value))}
+            error={fieldErrors.cookingTimeMin}
           />
           <TextField
             label={r.temperature}
             type="number"
             inputMode="numeric"
+            min={-40}
+            max={400}
+            step={1}
             value={header.temperatureC ?? ''}
             onChange={(e) => setField('temperatureC', numberOrNull(e.target.value))}
+            error={fieldErrors.temperatureC}
           />
         </div>
         <p className="text-sm text-text-muted">{r.paxHint(record.basePax)}</p>
@@ -458,13 +647,15 @@ function Editor({
               last={i === lines.length - 1}
               unitOptions={unitOptions}
               actions={actions}
+              errors={lineErrors[l.key]}
             />
           ))}
         </ol>
-        <Button variant="secondary" onClick={addLine}>
+        <Button variant="secondary" onClick={addLine} disabled={lines.length >= MAX_LINES}>
           <Plus aria-hidden className="size-4" />
           {r.add}
         </Button>
+        {lines.length >= MAX_LINES ? <p className="text-sm text-text-muted">{r.full}</p> : null}
       </Card>
 
       <Card className="flex flex-col gap-4 p-5">
@@ -481,8 +672,11 @@ function Editor({
             type="number"
             inputMode="numeric"
             min={0}
+            max={5000}
+            step={1}
             value={header.yieldPortions ?? ''}
             onChange={(e) => setField('yieldPortions', numberOrNull(e.target.value))}
+            error={fieldErrors.yieldPortions}
           />
           <TextField
             label={r.portion}
@@ -492,11 +686,13 @@ function Editor({
             step="any"
             value={header.portionSize ?? ''}
             onChange={(e) => setField('portionSize', numberOrNull(e.target.value))}
+            error={fieldErrors.portionSize}
           />
           <SelectField
             label={r.portionUnit}
             value={header.portionUnitId ?? ''}
             onChange={(e) => setField('portionUnitId', e.target.value || null)}
+            error={fieldErrors.portionUnitId}
             options={[
               { value: '', label: r.none },
               ...units.map((u) => ({ value: u.id, label: u.code })),
@@ -519,6 +715,8 @@ interface LineActions {
   rename: (key: number, name: string) => void;
   move: (index: number, by: -1 | 1) => void;
   remove: (key: number) => void;
+  /** The student left a name that is not in the catalogue: ask for it. */
+  ask: (key: number) => void;
 }
 
 const LineRow = memo(function LineRow({
@@ -527,12 +725,14 @@ const LineRow = memo(function LineRow({
   last,
   unitOptions,
   actions,
+  errors,
 }: {
   line: Line;
   index: number;
   last: boolean;
   unitOptions: { value: string; label: string }[];
   actions: LineActions;
+  errors: Record<string, string> | undefined;
 }) {
   return (
     // Rows off screen skip layout and paint: sixty of them on a slow phone.
@@ -543,7 +743,11 @@ const LineRow = memo(function LineRow({
         autoComplete="off"
         value={l.ingredientName}
         onChange={(e) => actions.rename(l.key, e.target.value)}
+        onBlur={() => {
+          if (!l.ingredientId && !l.request && l.ingredientName.trim()) actions.ask(l.key);
+        }}
         description={l.ingredientId ? undefined : r.ingredientHint}
+        error={errors?.ingredientName}
       />
       {l.request && !l.ingredientId ? (
         <Badge tone={l.request.status === 'rejected' ? 'danger' : 'warning'}>
@@ -561,12 +765,14 @@ const LineRow = memo(function LineRow({
           onChange={(e) =>
             actions.change(l.key, { quantity: numberOrNull(e.target.value), isManual: true })
           }
+          error={errors?.quantity}
         />
         <SelectField
           label={r.unit}
           value={l.unitId ?? ''}
           onChange={(e) => actions.change(l.key, { unitId: e.target.value || null })}
           options={unitOptions}
+          error={errors?.unitId}
         />
       </div>
       <TextField

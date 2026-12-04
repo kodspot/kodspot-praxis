@@ -1206,7 +1206,7 @@ CREATE TABLE public.record_ingredient_lines (
     version integer DEFAULT 1 NOT NULL,
     removed_at timestamp with time zone,
     CONSTRAINT record_ingredient_lines_base_quantity_check CHECK ((base_quantity > (0)::numeric)),
-    CONSTRAINT record_ingredient_lines_check CHECK (((ingredient_id IS NOT NULL) OR (request_id IS NOT NULL))),
+    CONSTRAINT record_ingredient_lines_check CHECK (((quantity IS NULL) OR (unit_id IS NOT NULL))),
     CONSTRAINT record_ingredient_lines_ingredient_name_check CHECK (((length(ingredient_name) >= 1) AND (length(ingredient_name) <= 120))),
     CONSTRAINT record_ingredient_lines_mise_en_place_check CHECK ((length(mise_en_place) <= 200)),
     CONSTRAINT record_ingredient_lines_position_check CHECK (("position" >= 0)),
@@ -3393,7 +3393,7 @@ ALTER TABLE ONLY public.record_ingredient_lines
 --
 
 ALTER TABLE ONLY public.record_ingredient_lines
-    ADD CONSTRAINT record_ingredient_lines_tenant_id_request_id_fkey FOREIGN KEY (tenant_id, request_id) REFERENCES public.ingredient_requests(tenant_id, id);
+    ADD CONSTRAINT record_ingredient_lines_tenant_id_request_id_fkey FOREIGN KEY (tenant_id, request_id) REFERENCES public.ingredient_requests(tenant_id, id) ON DELETE SET NULL (request_id);
 
 
 --

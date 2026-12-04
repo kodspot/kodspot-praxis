@@ -169,7 +169,12 @@ function Resolve({ request, onClose }: { request: Request; onClose: () => void }
             <SelectField
               label={r.requests.mergeWith}
               name="ingredient"
-              options={ingredients.data.map((i) => ({ value: i.id, label: i.name }))}
+              defaultValue=""
+              required
+              options={[
+                { value: '', label: r.requests.pick },
+                ...ingredients.data.map((i) => ({ value: i.id, label: i.name })),
+              ]}
               error={issues.ingredientId}
             />
           ) : (

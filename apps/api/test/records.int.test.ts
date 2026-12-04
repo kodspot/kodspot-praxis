@@ -34,6 +34,7 @@ let syllabusDish = '';
 let session = '';
 let openSession = '';
 let outside = '';
+let taughtBatch = '';
 
 type Method = 'GET' | 'POST' | 'PATCH' | 'PUT';
 const call = (method: Method, url: string, cookie: string, payload?: object) =>
@@ -79,6 +80,7 @@ const payload = (lines: Line[]) =>
     quantity: l.quantity,
     unitId: l.unitId,
     miseEnPlace: l.miseEnPlace,
+    isManual: l.isManual,
   }));
 
 beforeAll(async () => {
@@ -153,6 +155,7 @@ beforeAll(async () => {
       })
     ).json<{ id: string }>().id;
   const [taught, other] = await Promise.all([batch('A'), batch('B')]);
+  taughtBatch = taught;
   const subjectId = (
     await call('POST', '/api/academic/subjects', boss, {
       programmeId,
@@ -263,7 +266,7 @@ describe('J4.2 and J4.3: scaling and editing', () => {
     if (!riceLine || !gheeLine || !saltLine) throw new Error('lines missing');
     // Change ghee by hand.
     const edited = await call('PUT', `/api/records/${id}/lines`, pupil, {
-      lines: payload([riceLine, { ...gheeLine, quantity: 45 }, saltLine]),
+      lines: payload([riceLine, { ...gheeLine, quantity: 45, isManual: true }, saltLine]),
     });
     expect(edited.statusCode).toBe(200);
     for (const pax of [10, 3, 7]) {
@@ -358,6 +361,7 @@ describe('J4.4: missing ingredients', () => {
             quantity: 2,
             unitId: units.g,
             miseEnPlace: null,
+            requestIt: true,
           },
         ],
       });
@@ -445,5 +449,147 @@ describe('J4.7: any number of lines', () => {
     const record = await read(pupil, id);
     expect(record.lines).toHaveLength(60);
     expect(record.lines.at(-1)?.miseEnPlace).toBe('step 60');
+  });
+});
+
+const put = (cookie: string, id: string, lines: object[]) =>
+  call('PUT', `/api/records/${id}/lines`, cookie, { lines });
+const freeText = (name: string, more: object = {}) => ({
+  ingredientId: null,
+  ingredientName: name,
+  quantity: 1,
+  unitId: units.g,
+  miseEnPlace: null,
+  ...more,
+});
+const queueNames = async () =>
+  (await call('GET', '/api/ingredient-requests', boss))
+    .json<{ requests: { name: string }[] }>()
+    .requests.map((q) => q.name);
+
+describe('review fixes', () => {
+  it('makes a request only when asked, and lists only requests a record still uses', async () => {
+    const { id } = await created(pupil, { sessionId: session, dishId: dish });
+    const half = `Bas ${tag()}`;
+    expect((await put(pupil, id, [freeText(half)])).statusCode).toBe(200);
+    expect(await queueNames()).not.toContain(half);
+    const asked = `Black salt ${tag()}`;
+    expect((await put(pupil, id, [freeText(asked, { requestIt: true })])).statusCode).toBe(200);
+    expect(await queueNames()).toContain(asked);
+    // Retyped to a catalogue item: the request no longer waits for anyone.
+    expect((await put(pupil, id, [freeText('x', { ingredientId: rice })])).statusCode).toBe(200);
+    expect(await queueNames()).not.toContain(asked);
+  });
+
+  it('caps the requests one student has waiting', async () => {
+    const { id } = await created(classmate, { sessionId: openSession, dishId: syllabusDish });
+    const many = Array.from({ length: 21 }, (_, i) =>
+      freeText(`Rare ${tag()} ${i}`, { requestIt: true }),
+    );
+    const refused = await put(classmate, id, many);
+    expect(refused.statusCode).toBe(400);
+    expect(refused.json<{ issues: { path: string }[] }>().issues[0]?.path).toBe('lines');
+  });
+
+  it('keeps a merged link when a screen opened earlier sends the old word, and learns the word', async () => {
+    const { id } = await created(pupil, { sessionId: session, dishId: dish });
+    const word = `Jeera powder ${tag()}`;
+    await put(pupil, id, [freeText(word, { requestIt: true })]);
+    const request = (await call('GET', '/api/ingredient-requests', boss))
+      .json<{ requests: { id: string; name: string }[] }>()
+      .requests.find((q) => q.name === word);
+    const merged = await call('POST', `/api/ingredient-requests/${request?.id}/resolve`, boss, {
+      action: 'merge',
+      ingredientId: salt,
+    });
+    expect(merged.statusCode).toBe(200);
+    const line = (await read(pupil, id)).lines[0];
+    // The screen still holds the old word and no item.
+    expect((await put(pupil, id, [freeText(word, { id: line?.id })])).statusCode).toBe(200);
+    expect((await read(pupil, id)).lines[0]).toMatchObject({ ingredientId: salt, request: null });
+    const aliases = (await call('GET', '/api/catalogue/ingredients', boss))
+      .json<{ id: string; aliases: string[] }[]>()
+      .find((i) => i.id === salt)?.aliases;
+    expect(aliases).toContain(word.toLowerCase());
+    const entry = await runWithTenant(a.id, () =>
+      db
+        .selectFrom('audit_log')
+        .select(['before', 'after'])
+        .where('entity_id', '=', request?.id ?? '')
+        .executeTakeFirstOrThrow(),
+    );
+    expect(entry.before).toEqual({ status: 'open' });
+    expect(entry.after).toEqual({ status: 'merged', ingredientId: salt, hasNote: false });
+  });
+
+  it('marks a line as changed by hand only when the student says so', async () => {
+    // A fresh session, so the record is a new draft with the dish's lines.
+    const fresh = (
+      await call('POST', '/api/sessions', boss, {
+        kind: 'kitchen_lab',
+        batchId: taughtBatch,
+        scheduledOn: today(),
+        startTime: '14:00',
+        dishIds: [dish],
+      })
+    ).json<{ id: string }>().id;
+    const { id } = await created(classmate, { sessionId: fresh, dishId: dish });
+    const record = await read(classmate, id);
+    // Quantities scaled on the screen, not typed: not marked.
+    const scaled = record.lines.map((l) => ({ ...l, quantity: (l.quantity ?? 1) * 2 }));
+    expect((await put(classmate, id, payload(scaled))).statusCode).toBe(200);
+    expect((await read(classmate, id)).lines.every((l) => !l.isManual)).toBe(true);
+  });
+
+  it('refuses an empty header change, a quantity with no unit, another college’s ingredient', async () => {
+    const { id } = await created(pupil, { sessionId: session, dishId: dish });
+    expect((await call('PATCH', `/api/records/${id}`, pupil, {})).statusCode).toBe(400);
+    const noUnit = await put(pupil, id, [freeText('x', { ingredientId: rice, unitId: null })]);
+    expect(noUnit.statusCode).toBe(400);
+    expect(noUnit.json<{ issues: { path: string }[] }>().issues[0]?.path).toBe('lines.0.unitId');
+    const other = await newCollege();
+    const foreign = await runWithTenant(other.id, async () => {
+      const unit = await db
+        .selectFrom('units')
+        .select('id')
+        .where('code', '=', 'g')
+        .executeTakeFirstOrThrow();
+      return (
+        await db
+          .insertInto('ingredients')
+          .values({ name: 'Theirs', normalized_name: `theirs ${tag()}`, default_unit_id: unit.id })
+          .returning('id')
+          .executeTakeFirstOrThrow()
+      ).id;
+    });
+    expect((await put(pupil, id, [freeText('x', { ingredientId: foreign })])).statusCode).toBe(400);
+  });
+
+  it('does not offer an archived dish from the syllabus for a new record', async () => {
+    const fresh = await (async () =>
+      (
+        await call('POST', '/api/catalogue/dishes', boss, {
+          code: `AR-${tag()}`,
+          name: `Archived ${tag()}`,
+          basePax: 2,
+          lines: [],
+        })
+      ).json<{ id: string }>().id)();
+    const subjectId = (await call('GET', `/api/sessions/${openSession}`, boss)).json<{
+      subjectId: string;
+    }>().subjectId;
+    const current = (await call('GET', `/api/academic/subjects/${subjectId}/syllabus`, boss)).json<{
+      dishes: { id: string }[];
+    }>();
+    await call('PUT', `/api/academic/subjects/${subjectId}/syllabus`, boss, {
+      dishIds: [...current.dishes.map((d) => d.id), fresh],
+    });
+    await call('POST', `/api/catalogue/dishes/${fresh}/status`, boss, { status: 'archived' });
+    expect(
+      (await created(stranger, { sessionId: openSession, dishId: fresh })).response.statusCode,
+    ).toBe(404);
+    expect(
+      (await created(pupil, { sessionId: openSession, dishId: fresh })).response.statusCode,
+    ).toBe(400);
   });
 });
