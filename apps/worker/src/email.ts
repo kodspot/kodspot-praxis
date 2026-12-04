@@ -20,6 +20,8 @@ interface Composed {
   text: string;
   /** The invite this email carries, if any. */
   inviteId?: string;
+  /** The address read together with the invite, when there is one. */
+  to?: string;
 }
 
 interface Row {
@@ -49,16 +51,19 @@ async function newInvite(db: Db, row: Row): Promise<{ token: string; inviteId: s
   return { token, inviteId: invite.id };
 }
 
-/** Only the newest delivered link works: the person's other unused links end. */
+/**
+ * Only the newest delivered link works: the person's older unused links end (expiring at their
+ * creation time, like endInvites in the API). Older only, by id (UUIDv7 ids follow time), so two
+ * sends at once never end each other's link.
+ */
 async function endOtherInvites(db: Db, userId: string, keepId: string): Promise<void> {
-  const now = new Date();
   await db
     .updateTable('invites')
-    .set({ expires_at: now })
+    .set((eb) => ({ expires_at: eb.ref('created_at') }))
     .where('user_id', '=', userId)
-    .where('id', '!=', keepId)
+    .where('id', '<', keepId)
     .where('used_at', 'is', null)
-    .where('expires_at', '>', now)
+    .where('expires_at', '>', new Date())
     .execute();
 }
 
@@ -73,11 +78,22 @@ async function compose(mailer: Mailer, row: Row): Promise<Composed> {
   const app = college.app_name ?? college.name;
   const greeting = row.name ? `Hello ${row.name.split(' ')[0] ?? row.name},` : 'Hello,';
   if (row.template === 'invite') {
-    const { token, inviteId } = await newInvite(mailer.db, row);
+    // The address is read with the link made, holding the person's row: an email fix either
+    // waits and then ends this link, or lands first and this mail goes to the new address.
+    const { token, inviteId, to } = await mailer.db.transaction().execute(async (trx) => {
+      const person = await trx
+        .selectFrom('users')
+        .select('email')
+        .where('id', '=', row.userId ?? '')
+        .forShare()
+        .executeTakeFirstOrThrow();
+      return { ...(await newInvite(trx, row)), to: person.email };
+    });
     // The token travels in the fragment: browsers never send it to a server or in a Referer.
     const link = `${mailer.origin(college.host)}/welcome#${token}`;
     return {
       inviteId,
+      to,
       subject: `Your ${app} account`,
       text: [
         greeting,
@@ -130,7 +146,7 @@ export async function sendEmail(mailer: Mailer, emailId: string): Promise<void> 
     message = await compose(mailer, row);
     const info = await mailer.transport.sendMail({
       from: mailer.from,
-      to: row.to,
+      to: message.to ?? row.to,
       subject: message.subject,
       text: message.text,
     });

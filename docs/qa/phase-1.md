@@ -27,7 +27,7 @@ PASS  Type-check
 PASS  Lint
 PASS  Format
 PASS  Unit            30 tests
-PASS  Integration     81 tests
+PASS  Integration     89 tests
 PASS  Browser         37 tests (phone, laptop, offline)
 ```
 
@@ -98,4 +98,19 @@ First-load JavaScript: 164.3 KB compressed (budget 170 KB). The new screens load
 | L | Row numbers drifted after blank or multi-line rows; no row cap; a failed send killed the working link; job payloads unchecked; database errors could log emails; the audit entry held whether someone was a minor; status changes unrecorded; no way to take a teacher off a batch; no per-role authorisation matrix; invite claim did not re-check expiry; breach check had no timeout; invites missing from the PII inventory; handlers did not call can() | All fixed, with tests (87 integration tests, including a matrix that tries every guarded route as each role without its permission) |
 | L | Role defaults re-synced after edits | Latent until roles can be edited: recorded above |
 
-**Second review:** see below.
+**Second review: no high or medium problem; eight lows, all fixed:**
+
+| # | Finding | Fix |
+|---|---|---|
+| N1 | An accept already under way could still use a link ended during it | Ended links expire at their creation time; test |
+| N2 | The worker read the address before making the link, so an email fix in between could mail a working link to the old address | The address is read under a lock in the same transaction that makes the link; a send ends only older links, never a newer one |
+| N3 | A parent letter that repeated an earlier one left no record | Every letter records every purpose it names, and its audit entry |
+| N4 | PRIVACY.md and DATA_MODEL.md still said the newest entry decides | Both describe the rule as built, and the 18th-birthday effect is added to the lawyer's question 4 |
+| N5 | The one-teacher-per-batch rule was not recorded | DATA_MODEL: faculty membership is per batch, with an optional main subject |
+| N6 | A failed teacher removal showed nothing | The error is shown |
+| N7 | Tests did not prove the earlier link survives a failed send, the status history, or a one-time password ending a link | Tests added |
+| N8 | The moved email features were not in PLAN.md | Added to Phase 13; the server comment follows |
+
+Two points the reviewer raised for Kishan, decided here as stricter defaults: assigning a teacher to a batch (which opens its students' records) and changing a date of birth (which decides the minor lock) now need the 10-minute check, like grants.
+
+**Third review:** see below.

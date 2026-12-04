@@ -306,7 +306,7 @@ The college logo is tenant data. A placeholder is used until the real file arriv
 
 **Goal.** Every promise in the security, privacy and test documents is true and proved.
 
-**Deliverables.** Rights requests: raise, track, export bundle, resolve. The full retention engine with its warnings. Audit view for the principal and the nightly chain check. ZAP, Semgrep, gitleaks and Trivy clean. The ASVS Level 2 checklist completed. Full-class load test. Accessibility pass on every screen and state. Performance budget met. Alerts complete and tested by causing each one. Legal drafts through lawyer review and published in the app. One incident walk-through.
+**Deliverables.** Password reset by email, and emails telling a person that a passkey was added or their password changed (moved from Phase 1). Rights requests: raise, track, export bundle, resolve. The full retention engine with its warnings. Audit view for the principal and the nightly chain check. ZAP, Semgrep, gitleaks and Trivy clean. The ASVS Level 2 checklist completed. Full-class load test. Accessibility pass on every screen and state. Performance budget met. Alerts complete and tested by causing each one. Legal drafts through lawyer review and published in the app. One incident walk-through.
 
 **Areas touched.** Everything, lightly.
 

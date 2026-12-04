@@ -13,8 +13,8 @@ const authFor = createAuthFactory({
   // Off on the PC: Cloudflare's test keys still call Cloudflare on every sign-in. On in dev and prod.
   turnstile: env.APP_ENV === 'local' ? undefined : { secretKey: env.TURNSTILE_SECRET_KEY },
   clientIpHeader: 'x-praxis-client-ip',
-  // shortcut: mail is not wired yet (Phase 1 adds the email job), and the reset endpoints are not
-  // in the auth allow-list (modules/auth.ts) until then.
+  // shortcut: password reset by email comes in Phase 13 (PLAN.md); until then the reset endpoints
+  // are not in the auth allow-list (modules/auth.ts) and the principal gives one-time passwords.
   sendResetPassword: () => undefined,
 });
 const queue = createQueue(db, 'sender');

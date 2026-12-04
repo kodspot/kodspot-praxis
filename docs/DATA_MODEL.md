@@ -83,7 +83,7 @@ create policy tenant_isolation on work_records to praxis_app
 | `terms` | One semester of one batch | `batch_id`, `semester_no`, `starts_on`, `ends_on` |
 | `subjects` | A syllabus subject | `programme_id`, `semester_no`, `code`, `name` |
 | `syllabus_items` | The dishes a subject covers | `subject_id`, `dish_id`, `position` |
-| `batch_members` | Who belongs to a batch, students and faculty alike. A change of batch closes the old row and opens a new one, so the history stays. A student has at most one open row. | `batch_id`, `user_id`, `member_kind`, `subject_id`, `joined_on`, `left_on` |
+| `batch_members` | Who belongs to a batch, students and faculty alike. A change of batch closes the old row and opens a new one, so the history stays. A student has at most one open row. Faculty membership is per batch: a teacher has at most one open row per batch, and `subject_id` names their main subject there (optional). | `batch_id`, `user_id`, `member_kind`, `subject_id`, `joined_on`, `left_on` |
 
 ### Catalogue
 
@@ -147,7 +147,7 @@ create policy tenant_isolation on work_records to praxis_app
 
 | Table | Holds | Key columns |
 |---|---|---|
-| `consent_entries` | Append-only consent ledger. Current state is the newest entry per person and purpose. | `user_id`, `purpose_key`, `action`, `given_by`, `method`, `notice_version`, `recorded_by`, `letter_on`, `is_letter_verified`, `scan_media_id` |
+| `consent_entries` | Append-only consent ledger. For an adult, their own newest entry per purpose decides; for a minor, the newest parent entry must give consent and the student must not have switched it off (PRIVACY.md section 4). | `user_id`, `purpose_key`, `action`, `given_by`, `method`, `notice_version`, `recorded_by`, `letter_on`, `is_letter_verified`, `scan_media_id` |
 | `rights_requests` | Access, correction, erasure and grievance requests | `user_id`, `type`, `details`, `status`, `due_at`, `resolved_at`, `handled_by` |
 | `audit_log` | Append-only, hash-chained record of admin, permission, catalogue, marks and attendance changes. A trigger sets `seq`, `at`, `prev_hash` and `hash`; one writer per tenant at a time, so the chain never forks. | `seq`, `at`, `actor_kind` (`user`, `platform` for the super-admin tools, `system` for jobs; `user` entries always carry an `actor_id` and the others never do), `actor_id`, `action`, `entity_type`, `entity_id`, `before jsonb`, `after jsonb`, `request_id`, `prev_hash`, `hash` (SHA-256 over the previous hash and the row as one JSON array) |
 | `status_events` | Every status change of any entity. The one status history. | `entity_type`, `entity_id`, `from_status`, `to_status`, `actor_id`, `reason`, `at` |

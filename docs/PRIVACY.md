@@ -50,7 +50,7 @@ The field-by-field inventory with class, retention and basis is in `docs/DATA_MO
 
 ## 4. Consent ledger
 
-- `consent_entries` is append-only. The current state for a person and purpose is the newest entry.
+- `consent_entries` is append-only. For an adult, a purpose is on when their own newest entry gives consent. For a minor, it is on only when the newest parent entry gives consent and the student has not switched it off themselves: a later parent letter never overrides the student's own choice to say no.
 - Purpose keys: `privacy_notice` (acknowledged), `social_sharing`, `showcase_name`, `selfie_attendance`, `location_check`, and `core_use_minor` (used only if the tenant requires a parent letter for core use).
 - Each entry records who gave it (self or parent), how (in app or paper letter), which notice version was shown, and who recorded it.
 - Every gated feature asks one function, `hasConsent(user, purpose)`. That function is called from `can()`.
@@ -62,7 +62,7 @@ The field-by-field inventory with class, retention and basis is in `docs/DATA_MO
 3. Optional purposes are locked for a minor. The screen explains why.
 4. The college collects a signed parent letter on paper (`docs/legal/parental-consent-letter.md`). The principal records it: date on the letter, a tick that it was matched to the admission record, the purposes ticked, and an optional scan stored in S3 Mumbai.
 5. The matching features unlock at once. The parent can withdraw through the college; the principal records the withdrawal.
-6. On the 18th birthday a nightly job clears the date of birth and asks the student to confirm each optional purpose personally. Proposed rule: a purpose not confirmed within 30 days counts as withdrawn.
+6. On the 18th birthday a nightly job clears the date of birth and asks the student to confirm each optional purpose personally. Built so far: parent consent stops counting at once on the 18th birthday, so each optional purpose is off until the student switches it on. The proposed 30-day grace (keep the parent's consent until the student confirms) waits for the lawyer's answer to question 4.
 
 No face matching is done anywhere. Selfies are looked at by the professor only and deleted after 7 days.
 
@@ -139,7 +139,7 @@ The value is not decided. Both are tested. Retention at course end + 1 year sati
 1. Does the educational-institution exemption cover all core use for minors, or is the parent letter needed for core use too?
 2. Rule 8(3): does the one-year minimum apply here, and so which value should `erasure_statutory_hold_days` take?
 3. Is a signed paper letter, matched by the college to its admission record, "verifiable consent" under Rule 10?
-4. When a minor with parental consent turns 18, must they consent again personally? Is the 30-day rule acceptable?
+4. When a minor with parental consent turns 18, must they consent again personally? Today the parent's consent stops counting on the birthday itself, so optional features switch off until the student consents. Is that right, or is a 30-day grace acceptable?
 5. For adult students, is the basis consent taken at admission or voluntary provision for a specified purpose?
 6. How long may consent proof and audit entries be kept after erasure?
 7. Who reports to the Board and to CERT-In: the college, KodSpot, or both?

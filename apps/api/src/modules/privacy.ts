@@ -161,17 +161,14 @@ export function registerPrivacy(router: Router, db: Db): void {
         throw new HttpError(400, 'not_a_minor', 'Parent letters are only for students under 18.');
       if (body.letterOn > today())
         throw new HttpError(400, 'future_letter', 'The letter date cannot be in the future.');
-      // Only what this letter changes is recorded: a purpose it repeats keeps the earlier entry.
-      const before = await privacyState(db, params.id);
-      const parentAllows = (key: string) =>
-        before.purposes.find((x) => x.key === key)?.locked === false;
-      const changed = body.purposes.filter((p) => p.given !== parentAllows(p.purpose));
-      if (changed.length === 0) return before;
+      // Every purpose the letter names is recorded, with its date and the principal's check: the
+      // letter is a fact even where it repeats an earlier one. A student's own switch-off still
+      // stands (privacyState).
       await db.transaction().execute(async (trx) => {
         await trx
           .insertInto('consent_entries')
           .values(
-            changed.map((p) => ({
+            body.purposes.map((p) => ({
               user_id: params.id,
               purpose_key: p.purpose,
               action: p.given ? ('given' as const) : ('withdrawn' as const),
@@ -189,7 +186,7 @@ export function registerPrivacy(router: Router, db: Db): void {
           action: 'consent.letter_recorded',
           entityType: 'user',
           entityId: params.id,
-          after: Object.fromEntries(changed.map((p) => [p.purpose, p.given])),
+          after: Object.fromEntries(body.purposes.map((p) => [p.purpose, p.given])),
           requestId: req.id,
         });
       });

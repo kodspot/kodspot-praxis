@@ -461,6 +461,15 @@ describe('review fixes', () => {
       email: `fixed-${randomBytes(4).toString('hex')}@example.com`,
     });
     expect(fixed.statusCode).toBe(200);
+    // Ended at its creation time, so even an accept already under way finds it expired.
+    const ended = await runWithTenant(a.id, () =>
+      db
+        .selectFrom('invites')
+        .select(['created_at', 'expires_at'])
+        .where('token_hash', '=', hashToken(token))
+        .executeTakeFirstOrThrow(),
+    );
+    expect(ended.expires_at.getTime()).toBe(ended.created_at.getTime());
     const old = await call('POST', '/api/invites/accept', '', {
       token,
       password: 'a-chosen-password-2026',
@@ -490,6 +499,67 @@ describe('review fixes', () => {
         .where('user_id', '=', principal.id)
         .execute();
     }
+  });
+
+  it('ends a working link with a one-time password, and records each change to active', async () => {
+    const statusEvents = (userId: string) =>
+      runWithTenant(a.id, () =>
+        db
+          .selectFrom('status_events')
+          .select(['from_status', 'to_status'])
+          .where('entity_id', '=', userId)
+          .execute(),
+      );
+    // A one-time password ends the person's unused link.
+    const details = student();
+    const { id } = (await call('POST', '/api/people', boss, details)).json<{ id: string }>();
+    const token = randomBytes(32).toString('base64url');
+    await runWithTenant(a.id, () =>
+      db
+        .insertInto('invites')
+        .values({
+          user_id: id,
+          token_hash: hashToken(token),
+          expires_at: new Date(Date.now() + 86_400_000),
+          created_by: principal.id,
+        })
+        .execute(),
+    );
+    const made = await call('POST', `/api/people/${id}/one-time-password`, boss);
+    const { oneTimePassword } = made.json<{ oneTimePassword: string }>();
+    const stale = await call('POST', '/api/invites/accept', '', {
+      token,
+      password: 'a-chosen-password-2026',
+    });
+    expect(stale.json().error).toBe('invite_invalid');
+    // Setting their own password makes them active, recorded in the status history.
+    const { cookie } = await signIn(app, a, { email: details.email, password: oneTimePassword });
+    await call('POST', '/api/auth/change-password', cookie, {
+      currentPassword: oneTimePassword,
+      newPassword: 'the-persons-own-password',
+    });
+    expect(await statusEvents(id)).toEqual([{ from_status: 'invited', to_status: 'active' }]);
+
+    // Accepting an invite does the same.
+    const invited = student();
+    const other = (await call('POST', '/api/people', boss, invited)).json<{ id: string }>();
+    const link = randomBytes(32).toString('base64url');
+    await runWithTenant(a.id, () =>
+      db
+        .insertInto('invites')
+        .values({
+          user_id: other.id,
+          token_hash: hashToken(link),
+          expires_at: new Date(Date.now() + 86_400_000),
+          created_by: principal.id,
+        })
+        .execute(),
+    );
+    await call('POST', '/api/invites/accept', '', {
+      token: link,
+      password: 'a-chosen-password-2026',
+    });
+    expect(await statusEvents(other.id)).toEqual([{ from_status: 'invited', to_status: 'active' }]);
   });
 
   it("keeps a student's own switch-off when a later parent letter comes in", async () => {

@@ -1,6 +1,6 @@
 // The college's academic structure (J1): programmes, batches, terms, subjects, and who teaches
 // which batch. Everyone with academic.read sees it; academic.manage changes it.
-import { writeAudit, type Db } from '@praxis/db';
+import { sql, writeAudit, type Db } from '@praxis/db';
 import { can, setResourceRule, type RequestUser } from '@praxis/shared';
 import { z } from 'zod';
 import { HttpError, type Router } from '../routes.ts';
@@ -288,6 +288,8 @@ export function registerAcademic(router: Router, db: Db): void {
     method: 'POST',
     url: '/api/academic/batches/:id/faculty',
     permission: 'academic.manage',
+    // Teaching a batch opens its students' records to the teacher: a permission change.
+    recentCheck: true,
     params: z.object({ id: z.uuid() }),
     body: z.object({ userId: z.uuid(), subjectId: z.uuid().optional() }),
     response: z.object({ ok: z.literal(true) }),
@@ -342,7 +344,7 @@ export function registerAcademic(router: Router, db: Db): void {
       await db.transaction().execute(async (trx) => {
         const closed = await trx
           .updateTable('batch_members')
-          .set({ left_on: new Date().toISOString().slice(0, 10) })
+          .set({ left_on: sql<string>`current_date` })
           .where('batch_id', '=', params.id)
           .where('user_id', '=', params.userId)
           .where('member_kind', '=', 'faculty')

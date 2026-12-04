@@ -173,15 +173,18 @@ setResourceRule(
     (Array.isArray(person.teacherIds) && person.teacherIds.includes(user.id)),
 );
 
-/** Ends a person's unused invite links: after an email fix, a one-time password, or a new link. */
+/**
+ * Ends a person's unused invite links: after an email fix or a one-time password. An ended link
+ * expires at its creation time, so even an accept already under way (whose clock started before
+ * this) finds it expired when it claims it.
+ */
 export async function endInvites(trx: Db, userId: string): Promise<void> {
-  const now = new Date();
   await trx
     .updateTable('invites')
-    .set({ expires_at: now })
+    .set((eb) => ({ expires_at: eb.ref('created_at') }))
     .where('user_id', '=', userId)
     .where('used_at', 'is', null)
-    .where('expires_at', '>', now)
+    .where('expires_at', '>', new Date())
     .execute();
 }
 

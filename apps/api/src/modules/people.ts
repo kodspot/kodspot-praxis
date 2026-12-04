@@ -155,8 +155,9 @@ export function registerPeople(router: Router, db: Db, queue: Queue): void {
     handler: async ({ user, params, body, req }) => {
       const person = await findPerson(db, user, params.id);
       const emailChanges = body.email !== undefined && body.email !== person.email;
-      // A new email decides where sign-in links go: a sensitive change.
-      if (emailChanges) requireRecentCheck(user);
+      // A new email decides where sign-in links go, and a date of birth decides the minor lock:
+      // both are sensitive changes.
+      if (emailChanges || body.dateOfBirth !== undefined) requireRecentCheck(user);
       const issues = await conflicts(db, {
         email: body.email !== person.email ? body.email : undefined,
         urn: body.urn && body.urn !== person.urn ? body.urn : undefined,
@@ -231,7 +232,7 @@ export function registerPeople(router: Router, db: Db, queue: Queue): void {
         if (current) {
           await trx
             .updateTable('batch_members')
-            .set({ left_on: today() })
+            .set({ left_on: sql<string>`current_date` })
             .where('id', '=', current.id)
             .execute();
         }

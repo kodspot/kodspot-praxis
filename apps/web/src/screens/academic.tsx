@@ -169,6 +169,14 @@ export default function AcademicScreen({ data, me }: { data: Bootstrap; me: Me }
       >
         {p.academic.lead}
       </PageHeader>
+      {removal.error ? (
+        <p
+          role="alert"
+          className="mb-4 rounded-md bg-danger-soft px-4 py-3 text-sm font-medium text-danger"
+        >
+          {removal.error}
+        </p>
+      ) : null}
       {body}
       {form ? <FormSheet form={form} onClose={() => setForm(undefined)} /> : null}
     </Shell>

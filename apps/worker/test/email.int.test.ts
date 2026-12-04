@@ -176,11 +176,17 @@ describe('invite email', () => {
     );
     expect(row.status).toBe('queued');
     expect(row.error).toBe('Error: 550');
-    // The undelivered link is gone, so earlier links still work.
+    // The undelivered link is gone, and the newest earlier link still works.
     const invitesAfter = await runWithTenant(a.id, () =>
-      db.selectFrom('invites').select('id').where('user_id', '=', a.studentId).execute(),
+      db
+        .selectFrom('invites')
+        .select(['id', 'expires_at'])
+        .where('user_id', '=', a.studentId)
+        .orderBy('id', 'desc')
+        .execute(),
     );
     expect(invitesAfter).toHaveLength(invitesBefore.length);
+    expect(invitesAfter[0]?.expires_at.getTime()).toBeGreaterThan(Date.now());
   });
 
   it("never sends another college's email", async () => {
