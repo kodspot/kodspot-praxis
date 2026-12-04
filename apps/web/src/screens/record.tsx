@@ -384,7 +384,8 @@ function Editor({
                       ingredientId: server.ingredientId,
                       ingredientName: server.ingredientName,
                       request: server.request,
-                      requestIt: false,
+                      // Answered only if this save asked; one asked for meanwhile still goes.
+                      requestIt: sent[i]?.requestIt ? false : l.requestIt,
                     }
                   : {}),
               };
