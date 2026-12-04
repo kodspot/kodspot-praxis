@@ -67,10 +67,11 @@ export const STRONG_AUTH_WINDOW_MS = 10 * 60_000;
 /**
  * Whether this session may change the person's factors at this path:
  * - after a passkey or code check in the last 10 minutes, always;
- * - with no factor yet, turning on the authenticator app (that endpoint asks for the password);
- * - with no factor yet, or no authenticator app when removing a passkey, after a password sign-in
- *   in the last 10 minutes. So an old session, say one left open on a lab computer, can never add
- *   a passkey that would sign its holder in, and a student can remove a passkey someone else added.
+ * - with no factor yet, after a password sign-in in the last 10 minutes. So an old session, say
+ *   one left open on a lab computer, can never add a factor that would sign its holder in;
+ * - removing a passkey from an account without the authenticator app, after a password sign-in in
+ *   the last 10 minutes by a session that never passed a check: a student can remove a passkey
+ *   someone else added. Staff never get there without passing the check (the API's gates).
  */
 async function mayManageFactors(
   db: Db,
@@ -96,25 +97,9 @@ async function mayManageFactors(
   const recent = (at: Date | null | undefined) =>
     !!at && now.getTime() - at.getTime() < STRONG_AUTH_WINDOW_MS;
   if (recent(session?.last_strong_auth_at)) return true;
-  const noFactor = !user?.two_factor_enabled && !ownPasskey;
-  if (noFactor && path === '/two-factor/enable') return true;
-  if (path === '/passkey/delete-passkey' && !user?.two_factor_enabled)
-    return recent(session?.created_at);
-  return noFactor && recent(session?.created_at);
-}
-
-/** Whether the person has a passkey or the authenticator app. */
-async function hasFactor(db: Db, userId: string): Promise<boolean> {
-  const [user, ownPasskey] = await Promise.all([
-    db.selectFrom('users').select('two_factor_enabled').where('id', '=', userId).executeTakeFirst(),
-    db
-      .selectFrom('auth_passkeys')
-      .select('id')
-      .where('user_id', '=', userId)
-      .limit(1)
-      .executeTakeFirst(),
-  ]);
-  return !!user?.two_factor_enabled || !!ownPasskey;
+  const passwordOnly = !session?.last_strong_auth_at && recent(session?.created_at);
+  if (path === '/passkey/delete-passkey' && !user?.two_factor_enabled) return passwordOnly;
+  return !user?.two_factor_enabled && !ownPasskey && recent(session?.created_at);
 }
 
 /** Returns the auth instance for an origin such as https://praxis.kodspot.online. */
@@ -363,20 +348,7 @@ function buildAuth(o: AuthOptions, origin: string, appName: string) {
           return;
         }
         // Every attempt was counted as failed beforehand; a success clears the count.
-        // A password change replaces the session. For a person with a factor, the old session had
-        // passed the check (the gates put it first), so the new one has too, though not recently:
-        // no second check right after, and no extra rights.
-        if (ctx.path === '/change-password' && !isAPIError(returned)) {
-          const fresh = ctx.context.newSession?.session;
-          if (fresh && (await hasFactor(o.db, fresh.userId))) {
-            await o.db
-              .updateTable('auth_sessions')
-              .set({ last_strong_auth_at: new Date(Date.now() - STRONG_AUTH_WINDOW_MS) })
-              .where('token', '=', fresh.token)
-              .execute();
-          }
-          return;
-        }
+        // A password change starts a new session that has passed no check: staff pass it again.
         if (ctx.path === '/sign-in/email' && !isAPIError(returned))
           await clearAttempts(o.db, emailOf(ctx.body));
       }),

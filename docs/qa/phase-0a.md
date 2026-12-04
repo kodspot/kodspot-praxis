@@ -22,8 +22,8 @@ The foundation runs end to end on the dev PC with no Docker and no cloud account
 PASS  Type-check
 PASS  Lint
 PASS  Format
-PASS  Unit            26 tests
-PASS  Integration     62 tests
+PASS  Unit            27 tests
+PASS  Integration     63 tests
 PASS  Browser         31 tests (phone, laptop, offline)
 ```
 
@@ -123,7 +123,16 @@ Found while fixing: Better Auth allows 3 password changes per 10 seconds per IP 
 | N6 | The healer guard could be fooled by locator words inside strings, and missed an added early return | Strings are removed before the test; locator words count only as calls; added returns are flagged; tests |
 | N7 | Missing tests: backup code at the check, passkey list and removal | Integration tests for both, and a browser test of the passkey list and Remove |
 
-**Fourth review:** see below.
+**Fourth review: FAIL.** N1, N2, N3, N4, N5 and N7 confirmed fixed, N6 half. The N2 fix itself opened a medium problem, fixed with three lows:
+
+| # | Finding | Fix |
+|---|---|---|
+| M1 | After a password change the new session counted as checked, so with the password and an old open staff session, someone could remove a passkey-only account's only factor and enrol their own | Reverted: a password change starts a session that has passed no check, so staff pass it again (N2 accepted as a rare second check). Removing a passkey on a password sign-in now also needs a session that never passed a check; test of the whole attack |
+| L1 | The healer guard missed an added return behind an if | Any added return outside a string is flagged; test |
+| L2 | Turning on the authenticator app from an old unfinished staff session allowed unthrottled password guesses | The exception is gone: an old session is told to sign in again, and the forced screen has Sign out |
+| L3 | Nothing pinned the code lockout or the code-step messages | Integration test: 5 wrong codes at sign-in lock the account; unit test of the messages |
+
+**Fifth review:** see below.
 
 ## Changes from the approved plan
 
