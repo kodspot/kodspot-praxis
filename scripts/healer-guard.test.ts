@@ -66,10 +66,13 @@ it('is not fooled by locator words inside strings, and finds an added early retu
     "-      message: 'Confirm with your passkey or authenticator code first.',",
     "-  await page.getByRole('button', { name: 'Check the rows' }).click();",
     '+  return;',
+    "+  if (browserName === 'webkit') return;",
+    "+  await page.getByText('return policy').click();",
   ].join('\n');
   expect(weakenings(diff)).toEqual([
     "removed, not a locator or wait: message: 'Confirm with your passkey or authenticator code first.',",
     'added: return;',
+    "added: if (browserName === 'webkit') return;",
   ]);
 });
 

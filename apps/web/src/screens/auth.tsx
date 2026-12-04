@@ -5,6 +5,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { Fingerprint, KeyRound } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import { field } from '../api.ts';
+import { codeError, RESTART } from '../auth-errors.ts';
 import { AuthLayout } from '../brand.tsx';
 import { t } from '../messages.ts';
 
@@ -41,19 +42,7 @@ function signInError(code: string | undefined): string {
   return t.signIn.failed;
 }
 
-/** What to say when a code or backup code is refused. */
-export function codeError(failure: { code?: string | undefined; status?: number }): string {
-  if (failure.code === 'CODES_PAUSED' || failure.code === 'ACCOUNT_TEMPORARILY_LOCKED')
-    return t.signIn.codesPaused;
-  if (failure.code && RESTART.has(failure.code)) return t.signIn.again;
-  if (failure.code === 'INVALID_BACKUP_CODE') return t.signIn.backupFailed;
-  // A 429 with no code of ours: the network as a whole sent too many requests.
-  if (failure.status === 429) return t.signIn.busy;
-  return t.signIn.codeFailed;
-}
-
-// The sign-in attempt behind the code step has ended: too many wrong codes, or 10 minutes passed.
-const RESTART = new Set(['TOO_MANY_ATTEMPTS_REQUEST_NEW_CODE', 'INVALID_TWO_FACTOR_COOKIE']);
+export { codeError } from '../auth-errors.ts';
 
 /** A way out of a forced step: sign out, and the sign-in page comes back. */
 export function SignOutButton() {

@@ -16,8 +16,8 @@ const LOCATOR_OR_WAIT =
   /(?:\.|\b)(?:getBy\w+|locator|frameLocator|waitFor\w*|goto|click|dblclick|fill|press|pressSequentially|check|uncheck|selectOption|hover|focus|setInputFiles|dragTo|filter|nth|first|last)\(|\btimeout\s*:/;
 const STRING = /(["'`])(?:\\.|(?!\1).)*\1/g;
 const NEUTRAL = /^(?:$|\/\/|\/\*|\*|[)\]};,\s]+$)/;
-// An added early return skips the rest of a test as surely as test.skip does.
-const EARLY_RETURN = /^return\b/;
+// An added return, even behind an if, skips the rest of a test as surely as test.skip does.
+const EARLY_RETURN = /\breturn\b/;
 
 /**
  * What a unified diff did to the tests that a healer may not do: an assertion line removed or
@@ -34,7 +34,10 @@ export function weakenings(diff: string): string[] {
       else if (!NEUTRAL.test(text) && !LOCATOR_OR_WAIT.test(text.replaceAll(STRING, '""')))
         found.push(`removed, not a locator or wait: ${text}`);
     }
-    if (line.startsWith('+') && (PARKED.test(text) || EARLY_RETURN.test(text)))
+    if (
+      line.startsWith('+') &&
+      (PARKED.test(text) || EARLY_RETURN.test(text.replaceAll(STRING, '""')))
+    )
       found.push(`added: ${text}`);
   }
   return found;
