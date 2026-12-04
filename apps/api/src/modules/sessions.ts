@@ -84,6 +84,8 @@ const Summary = z.object({
   startTime: z.string(),
   startsAt: z.string(),
   uploadWindowMinutes: z.number(),
+  /** When photos stop being accepted: the window after the start, or later if extended. */
+  uploadClosesAt: z.string(),
   allowAlternateDish: z.boolean(),
   copiedFromSessionId: z.string().nullable(),
   status: z.string(),
@@ -151,6 +153,9 @@ async function batchMembers(db: Db, batchId: string): Promise<Members> {
   return (await membersOf(db, [batchId])).get(batchId) ?? { facultyIds: [], studentIds: [] };
 }
 
+/** The end of a session's photo upload window (J5.4), as SQL over activity_sessions as "s". */
+export const uploadClosesAt = sql<Date>`greatest(s.starts_at + make_interval(mins => s.upload_window_minutes::int), coalesce(s.upload_extended_until, '-infinity'::timestamptz))`;
+
 function sessionsQuery(db: Db, zone: string) {
   return db
     .selectFrom('activity_sessions as s')
@@ -167,6 +172,7 @@ function sessionsQuery(db: Db, zone: string) {
       's.starts_at',
       sql<string>`to_char(s.starts_at at time zone ${zone}, 'HH24:MI')`.as('start_time'),
       's.upload_window_minutes',
+      uploadClosesAt.as('upload_closes_at'),
       's.allow_alternate_dish',
       's.copied_from_session_id',
       's.status',
@@ -211,6 +217,7 @@ async function present(
         startTime: r.start_time,
         startsAt: r.starts_at.toISOString(),
         uploadWindowMinutes: r.upload_window_minutes,
+        uploadClosesAt: r.upload_closes_at.toISOString(),
         allowAlternateDish: r.allow_alternate_dish,
         copiedFromSessionId: r.copied_from_session_id,
         status: r.status,
@@ -511,6 +518,42 @@ export function registerSessions(router: Router, db: Db): void {
         });
       });
       return { ok: true as const };
+    },
+  });
+
+  // Extends or reopens the photo upload window (J5.4): open for this many minutes from now.
+  router.guarded({
+    method: 'POST',
+    url: '/api/sessions/:id/upload-window',
+    permission: 'sessions.manage',
+    params: IdParams,
+    body: z.object({ minutes: z.number().int().min(15).max(1440) }),
+    response: z.object({ uploadClosesAt: z.string() }),
+    handler: async ({ user, params, body, req }) => {
+      const session = await visibleSession(db, user, zoneOf(req), params.id);
+      if (!session.canManage) throw notFound();
+      return db.transaction().execute(async (trx) => {
+        const changed = await trx
+          .updateTable('activity_sessions as s')
+          .set({
+            upload_extended_until: sql<Date>`now() + make_interval(mins => ${body.minutes}::int)`,
+          })
+          .where('s.id', '=', session.id)
+          .where('s.status', '!=', SESSION_STATUS.archived)
+          .returning(uploadClosesAt.as('closes'))
+          .executeTakeFirst();
+        if (!changed) throw notFound();
+        await writeAudit(trx, {
+          actorId: user.id,
+          action: 'session.upload_window_extended',
+          entityType: 'activity_session',
+          entityId: session.id,
+          before: { uploadClosesAt: session.uploadClosesAt },
+          after: { uploadClosesAt: changed.closes.toISOString(), minutes: body.minutes },
+          requestId: req.id,
+        });
+        return { uploadClosesAt: changed.closes.toISOString() };
+      });
     },
   });
 

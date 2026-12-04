@@ -16,11 +16,11 @@ import {
   TextAreaField,
   TextField,
 } from '@praxis/ui';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useBlocker } from '@tanstack/react-router';
-import { ArrowDown, ArrowUp, Minus, PencilLine, Plus, Trash2 } from 'lucide-react';
+import { ArrowDown, ArrowUp, Minus, PencilLine, Plus, Send, Trash2 } from 'lucide-react';
 import { memo, startTransition, useEffect, useMemo, useRef, useState } from 'react';
-import { Notice } from '../action.tsx';
+import { Notice, Problem, useAction } from '../action.tsx';
 import { ApiError, apiJson, type Bootstrap, type Me } from '../api.ts';
 import { r } from '../messages-records.ts';
 import { t } from '../messages.ts';
@@ -67,6 +67,9 @@ export interface RecordData {
   canEdit: boolean;
   lines: ServerLine[];
   notice?: string | null;
+  submittedAt: string | null;
+  signoffName: string | null;
+  isLate: boolean;
 }
 interface Unit {
   id: string;
@@ -166,6 +169,10 @@ function checkLines(lines: Line[]): Record<number, Record<string, string>> {
   return problems;
 }
 const numberOrNull = (text: string) => (text.trim() === '' ? null : Number(text));
+const dateTime = (iso: string) =>
+  new Intl.DateTimeFormat('en-IN', { dateStyle: 'medium', timeStyle: 'short' }).format(
+    new Date(iso),
+  );
 
 export default function RecordScreen({ data, me, id }: { data: Bootstrap; me: Me; id: string }) {
   const record = useQuery({
@@ -201,7 +208,14 @@ export default function RecordScreen({ data, me, id }: { data: Bootstrap; me: Me
   } else if (!record.data || !units.data || !ingredients.data) {
     body = <LoadingList rows={5} label={r.loading} />;
   } else if (record.data.canEdit) {
-    body = <Editor record={record.data} units={units.data} ingredients={ingredients.data} />;
+    body = (
+      <Editor
+        record={record.data}
+        units={units.data}
+        ingredients={ingredients.data}
+        studentName={me.name}
+      />
+    );
   } else {
     body = <ReadOnly record={record.data} units={units.data} />;
   }
@@ -245,12 +259,17 @@ function Editor({
   record,
   units,
   ingredients,
+  studentName,
 }: {
   record: RecordData;
   units: Unit[];
   ingredients: Ingredient[];
+  studentName: string;
 }) {
   useWakeLock();
+  const queryClient = useQueryClient();
+  const submitting = useAction();
+  const [confirming, setConfirming] = useState(false);
   const [header, setHeader] = useState<Header>(() => ({
     recordOn: record.recordOn,
     pax: record.pax,
@@ -675,6 +694,47 @@ function Editor({
         units={units}
         actions={fieldActions}
       />
+      <Button size="lg" wide onClick={() => setConfirming(true)}>
+        <Send aria-hidden className="size-4" />
+        {r.submit.action}
+      </Button>
+      <Sheet
+        open={confirming}
+        onOpenChange={setConfirming}
+        title={r.submit.title}
+        description={r.submit.lead(studentName)}
+      >
+        <div className="flex flex-col gap-3">
+          {Object.entries(submitting.issues).length > 0 ? (
+            <ul className="list-disc pl-5 text-sm text-danger">
+              {Object.entries(submitting.issues).map(([path, message]) => (
+                <li key={path}>{message}</li>
+              ))}
+            </ul>
+          ) : null}
+          <Problem>{submitting.error}</Problem>
+          <Button
+            size="lg"
+            wide
+            loading={submitting.busy}
+            onClick={() =>
+              void submitting.run(async () => {
+                // Everything typed reaches the server before the sheet is signed off.
+                await flush();
+                if (unsaved()) {
+                  submitting.setError(r.submit.notSaved);
+                  return;
+                }
+                const done = await apiJson<RecordData>(`/api/records/${record.id}/submit`, 'POST');
+                // The screen shows the signed-off record from here on.
+                queryClient.setQueryData(['record', record.id], done);
+              })
+            }
+          >
+            {r.submit.confirm}
+          </Button>
+        </div>
+      </Sheet>
     </div>
   );
 }
@@ -1130,6 +1190,14 @@ function ReadOnly({ record, units }: { record: RecordData; units: Unit[] }) {
   return (
     <div className="flex flex-col gap-5">
       <p className="text-text-muted">{record.status === 'draft' ? r.readOnly : r.submitted}</p>
+      {record.submittedAt && record.signoffName ? (
+        <Card className="flex flex-wrap items-center gap-3 p-5">
+          <span className="font-semibold">
+            {r.submit.done(record.signoffName, dateTime(record.submittedAt))}
+          </span>
+          {record.isLate ? <Badge tone="warning">{r.submit.late}</Badge> : null}
+        </Card>
+      ) : null}
       <Card className="grid grid-cols-2 gap-3 p-5 text-sm">
         <span>
           {r.date}: {record.recordOn}

@@ -12,6 +12,8 @@ export interface Session {
   startTime: string;
   startsAt: string;
   uploadWindowMinutes: number;
+  /** When photos stop being accepted: after the window, or later if a professor extended it. */
+  uploadClosesAt: string;
   allowAlternateDish: boolean;
   copiedFromSessionId: string | null;
   status: string;

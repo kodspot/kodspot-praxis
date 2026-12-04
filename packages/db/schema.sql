@@ -752,6 +752,7 @@ CREATE TABLE public.activity_sessions (
     created_by uuid NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    upload_extended_until timestamp with time zone,
     CONSTRAINT activity_sessions_check CHECK (((NOT allow_alternate_dish) OR (subject_id IS NOT NULL))),
     CONSTRAINT activity_sessions_kind_check CHECK ((kind = ANY (ARRAY['kitchen_lab'::text, 'outside_activity'::text]))),
     CONSTRAINT activity_sessions_status_check CHECK ((status = ANY (ARRAY['draft'::text, 'open'::text, 'closed'::text, 'archived'::text]))),
@@ -4197,4 +4198,5 @@ INSERT INTO public.schema_migrations (version) VALUES
     ('20261204120300'),
     ('20261205090000'),
     ('20261205100000'),
-    ('20261205110000');
+    ('20261205110000'),
+    ('20261205120000');

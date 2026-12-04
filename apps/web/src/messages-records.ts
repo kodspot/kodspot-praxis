@@ -63,6 +63,16 @@ export const r = {
     unit: 'Choose the unit for this quantity.',
   },
   full: 'A record holds up to 200 ingredients.',
+  submit: {
+    action: 'Submit',
+    title: 'Submit this record?',
+    lead: (name: string) =>
+      `It is signed off as ${name}, with the date and time now. After that you cannot change it.`,
+    confirm: 'Submit and sign off',
+    notSaved: 'Some changes are not saved yet. Wait until the page says Saved, then submit.',
+    done: (name: string, when: string) => `Signed off by ${name} on ${when}.`,
+    late: 'Submitted after the photo window closed: your professor decides',
+  },
   start: (dish: string) => `Open ${dish}`,
   continue: (dish: string) => `Continue ${dish}`,
   another: 'Pick another dish',

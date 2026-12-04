@@ -42,6 +42,7 @@ export interface ActivitySessions {
   tenant_id: Generated<string>;
   term_id: string | null;
   updated_at: Generated<Timestamp>;
+  upload_extended_until: Timestamp | null;
   upload_window_minutes: Generated<number>;
 }
 

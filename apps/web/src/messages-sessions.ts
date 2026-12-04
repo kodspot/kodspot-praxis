@@ -49,6 +49,12 @@ export const s = {
     cancel: 'Cancel this session',
     cancelNote: 'Students stop seeing it. A cancelled session cannot be brought back.',
   },
+  window: {
+    openUntil: (when: string) => `Photos are accepted until ${when}.`,
+    closedAt: (when: string) => `Photos stopped being accepted at ${when}.`,
+    forHowLong: 'Open photo uploads for',
+    open: 'Open uploads',
+  },
   syllabus: {
     open: 'Syllabus dishes',
     title: (subject: string) => `${subject}: syllabus dishes`,

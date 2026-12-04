@@ -17,7 +17,7 @@ import {
 import { z } from 'zod';
 import { createIngredient, IngredientInput, lockNames, nameClash } from '../catalogue.ts';
 import { HttpError, type Router } from '../routes.ts';
-import { LabDay } from './sessions.ts';
+import { LabDay, uploadClosesAt } from './sessions.ts';
 
 setResourceRule(
   'records.read',
@@ -72,6 +72,11 @@ const RecordView = z.object({
   portionSize: z.number().nullable(),
   portionUnitId: z.string().nullable(),
   status: z.string(),
+  /** The student's sign-off (J5.5): set on submitting. */
+  submittedAt: z.string().nullable(),
+  signoffName: z.string().nullable(),
+  /** Submitted after the session's upload window closed: the professor decides (ADR-0004). */
+  isLate: z.boolean(),
   canEdit: z.boolean(),
   lines: z.array(LineView),
 });
@@ -163,6 +168,9 @@ async function view(db: Db, user: RequestUser, id: string): Promise<z.input<type
     portionSize: r.portion_size === null ? null : Number(r.portion_size),
     portionUnitId: r.portion_unit_id,
     status: r.status,
+    submittedAt: r.submitted_at?.toISOString() ?? null,
+    signoffName: r.signoff_name,
+    isLate: r.is_late,
     canEdit: canEdit && r.status === RECORD_STATUS.draft,
     lines: lines.map((l) => ({
       id: l.id,
@@ -323,7 +331,15 @@ async function keptLink(
 async function lockDraft(trx: Db, id: string) {
   const row = await trx
     .selectFrom('work_records')
-    .select(['status', 'pax', 'base_pax', 'portion_size', 'portion_unit_id'])
+    .select([
+      'status',
+      'pax',
+      'base_pax',
+      'portion_size',
+      'portion_unit_id',
+      'method',
+      'session_id',
+    ])
     .where('id', '=', id)
     .forUpdate()
     .executeTakeFirstOrThrow();
@@ -631,6 +647,65 @@ export function registerRecords(router: Router, db: Db): void {
 
   // The ingredient table as a whole, in order (J4.3). Lines keep their ids; a line left out is
   // removed (kept as a tombstone for the sync rules); a quantity changed by hand is marked.
+  // Submit (J5.5): the required parts are checked, the student's sign-off (name and time) is
+  // recorded, and the record is locked for them. Late work is accepted and flagged.
+  router.guarded({
+    method: 'POST',
+    url: '/api/records/:id/submit',
+    permission: 'records.write',
+    params: IdParams,
+    response: RecordView,
+    handler: async ({ user, params, req }) => {
+      const { record } = await findRecord(db, user, params.id, 'records.write');
+      await db.transaction().execute(async (trx) => {
+        const current = await lockDraft(trx, record.id);
+        const lines = await linesOf(trx, record.id);
+        const issues: { path: string; message: string }[] = [];
+        if (current.method.trim() === '')
+          issues.push({ path: 'method', message: 'Write the method before submitting.' });
+        if (lines.length === 0)
+          issues.push({ path: 'lines', message: 'Add at least one ingredient.' });
+        for (const [i, l] of lines.entries())
+          if (l.quantity === null)
+            issues.push({ path: `lines.${i}.quantity`, message: 'Give a quantity.' });
+        if (issues.length > 0)
+          throw new HttpError(400, 'incomplete', 'Some parts are missing.', issues);
+        const { late } = await trx
+          .selectFrom('activity_sessions as s')
+          .select(sql<boolean>`now() > ${uploadClosesAt}`.as('late'))
+          .where('s.id', '=', current.session_id)
+          .executeTakeFirstOrThrow();
+        await trx
+          .updateTable('work_records')
+          .set({
+            status: RECORD_STATUS.submitted,
+            submitted_at: new Date(),
+            signoff_name: user.name,
+            is_late: late,
+          })
+          .where('id', '=', record.id)
+          .execute();
+        await recordStatus(trx, {
+          entityType: 'work_record',
+          entityId: record.id,
+          from: RECORD_STATUS.draft,
+          to: RECORD_STATUS.submitted,
+          actorId: user.id,
+        });
+        await writeAudit(trx, {
+          actorId: user.id,
+          action: 'record.submitted',
+          entityType: 'work_record',
+          entityId: record.id,
+          before: { status: RECORD_STATUS.draft },
+          after: { status: RECORD_STATUS.submitted, isLate: late },
+          requestId: req.id,
+        });
+      });
+      return view(db, user, record.id);
+    },
+  });
+
   router.guarded({
     method: 'PUT',
     url: '/api/records/:id/lines',

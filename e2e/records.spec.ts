@@ -200,4 +200,13 @@ test('a student fills a sheet from the catalogue, rescales it and requests an in
   await expect(peer.getByRole('heading', { name: /Good to see you/ })).toBeVisible();
   await peer.goto(url);
   await expect(peer.getByText('There is no such record, or it is not yours to see.')).toBeVisible();
+
+  // Submitting signs the record off and locks it (J5.5).
+  await pupil.getByRole('button', { name: 'Submit', exact: true }).click();
+  const confirm = pupil.getByRole('dialog');
+  await expect(confirm.getByText(/signed off as Synthetic Tester/)).toBeVisible();
+  await confirm.getByRole('button', { name: 'Submit and sign off' }).click();
+  await expect(pupil.getByText(/Signed off by Synthetic Tester on/)).toBeVisible();
+  await expect(pupil.getByRole('button', { name: 'Add an ingredient' })).toHaveCount(0);
+  await expectAccessible(pupil);
 });
