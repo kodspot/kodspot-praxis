@@ -259,7 +259,7 @@
     },
     "V6.5.1": {
       "status": "Partial",
-      "note": "Backup codes work once, at sign-in and at the staff check (test: signs in with a backup code once). TOTP reuse inside its 30-second window to be checked in Phase 13."
+      "note": "Backup codes work once, at sign-in and at the staff check (tests: signs in with a backup code once; a backup code passes the check inside a session). TOTP reuse inside its 30-second window to be checked in Phase 13."
     },
     "V6.5.2": {
       "status": "Partial",

@@ -141,3 +141,23 @@ for (const [direction, mode] of ['Mise', 'Pass', 'Glasshouse'].flatMap(
     }
   });
 }
+
+test('a student adds a passkey, sees it listed, and removes it', async ({
+  page,
+  request,
+  baseURL,
+  browserName,
+}) => {
+  test.skip(browserName !== 'chromium', 'The virtual authenticator is a Chromium DevTools feature');
+  await addVirtualAuthenticator(page);
+  const student = await makePerson(request, String(baseURL), 'student');
+  await signIn(page, student);
+  await expect(page.getByRole('heading', { name: /Good to see you/ })).toBeVisible();
+  await page.goto('/security');
+  const passkeys = page.getByRole('region', { name: 'Your passkeys' });
+  await expect(passkeys.getByText('No passkey yet.')).toBeVisible();
+  await page.getByRole('button', { name: 'Add a passkey' }).click();
+  await expect(passkeys.getByRole('button', { name: 'Remove' })).toHaveCount(1);
+  await passkeys.getByRole('button', { name: 'Remove' }).click();
+  await expect(passkeys.getByText('No passkey yet.')).toBeVisible();
+});

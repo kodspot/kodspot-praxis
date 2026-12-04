@@ -16,7 +16,7 @@ import { encode } from 'uqr';
 import { apiJson, field, isStaff, type Me } from '../api.ts';
 import { AuthLayout } from '../brand.tsx';
 import { t } from '../messages.ts';
-import { codeError, useAuthAction, useRefreshBootstrap } from './auth.tsx';
+import { codeError, SignOutButton, useAuthAction, useRefreshBootstrap } from './auth.tsx';
 
 export function SecurityScreen({
   college,
@@ -56,6 +56,8 @@ export function SecurityScreen({
     const password = field(new FormData(event.currentTarget), 'password');
     return run(async () => {
       const { data, error: failure } = await authClient.twoFactor.enable({ password });
+      if (failure && 'code' in failure && failure.code === 'STRONG_AUTH_REQUIRED')
+        return t.security.reauth;
       if (failure || data?.method !== 'totp') return t.password.failed;
       setTotp({ uri: data.totpURI, codes: data.backupCodes });
       return undefined;
@@ -152,7 +154,7 @@ export function SecurityScreen({
           ) : null}
         </div>
       )}
-      {forced ? null : <Passkeys added={added} />}
+      {forced ? <SignOutButton /> : <Passkeys added={added} />}
       {forced ? null : <Sessions />}
     </AuthLayout>
   );
