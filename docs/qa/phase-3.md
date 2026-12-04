@@ -67,7 +67,17 @@ First-load JavaScript: 165.4 KB compressed (budget 170 KB). The sessions screen 
 
 - WebKit (iPhone) and real phones: Phase 0B.
 - Two sessions for one batch on one day are allowed and both show; not tested with a real timetable.
+- The deploy workflow (Phase 0B) must run the permission and role sync after migrating; noted in the RUNBOOK.
 
 ## Review
 
-Pending.
+Reviewer agent, four rounds.
+
+| Round | Verdict | Findings |
+|---|---|---|
+| 1 | FAIL | 4: lists stopped at 300 sessions without saying so (so last year's session could not be found); year 0 reached the database (500); the change audit left out the subject, term, window and another-dish choice; editing a session dropped a subject archived since |
+| 2 | FAIL | 1: the new list cursor was checked for shape only, so an impossible date or id reached the database (500) |
+| 3 | FAIL | 1: a cursor dated before 1942 passed; India's offset then had seconds, which the database driver writes in a form Postgres refuses |
+| 4 | PASS | All fixed, each with a test that fails without it. Tenant isolation, batch scoping, races, menu rules and time-zone handling were sound from round 1 |
+
+One full run in between had two browser failures that were not real: the API source was edited while the browser tests ran, so the dev server restarted under them (a 502 and an unanswered password change). The browser layer was run again on the final commit.
