@@ -189,6 +189,38 @@ describe('invite email', () => {
     expect(invitesAfter[0]?.expires_at.getTime()).toBeGreaterThan(Date.now());
   });
 
+  it('sends nothing, and makes no link, for an email called off while the job waited', async () => {
+    const { mailer, sent } = capture();
+    const { id } = await queueInvite(a);
+    const links = () =>
+      runWithTenant(a.id, () =>
+        db.selectFrom('invites').select('id').where('user_id', '=', a.studentId).execute(),
+      );
+    const before = await links();
+    let job: Promise<void> = Promise.resolve();
+    // As the one-time password does: hold the person's row, call the email off, then commit
+    // while the job, already started, waits for that row.
+    await runWithTenant(a.id, () =>
+      db.transaction().execute(async (trx) => {
+        await trx
+          .updateTable('users')
+          .set({ must_change_password: true })
+          .where('id', '=', a.studentId)
+          .execute();
+        job = runWithTenant(a.id, () => sendEmail(mailer, id));
+        await new Promise((done) => setTimeout(done, 300));
+        await trx
+          .updateTable('email_messages')
+          .set({ status: 'failed' })
+          .where('id', '=', id)
+          .execute();
+      }),
+    );
+    await job;
+    expect(sent).toEqual([]);
+    expect(await links()).toHaveLength(before.length);
+  });
+
   it("never sends another college's email", async () => {
     const { mailer, sent } = capture();
     const { id } = await queueInvite(b);

@@ -27,7 +27,7 @@ PASS  Type-check
 PASS  Lint
 PASS  Format
 PASS  Unit            30 tests
-PASS  Integration     89 tests
+PASS  Integration     90 tests
 PASS  Browser         37 tests (phone, laptop, offline)
 ```
 
@@ -129,4 +129,6 @@ Known and left: a link being accepted at the same instant as an email fix can ma
 
 Not covered by a browser test: the re-check sheet opening from the teacher form (the server rule is tested; the sheet is the one the people screen uses).
 
-**Fourth review:** see below.
+**Fourth review:** P1 to P4 confirmed fixed. One low left from P5: an email job that started while a one-time password was being issued could still mail a working link. The worker now re-reads the email's state once it holds the person's row and sends nothing if it was called off; test. The same harmless database abort noted above can also happen between an accept and a one-time password.
+
+**Fifth review:** see below.

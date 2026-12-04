@@ -67,7 +67,8 @@ async function endOtherInvites(db: Db, userId: string, keepId: string): Promise<
     .execute();
 }
 
-async function compose(mailer: Mailer, row: Row): Promise<Composed> {
+/** The email to send, or null if it was called off while this job waited. */
+async function compose(mailer: Mailer, row: Row): Promise<Composed | null> {
   const college = await mailer.db
     .selectFrom('tenants')
     .innerJoin('tenant_domains', 'tenant_domains.tenant_id', 'tenants.id')
@@ -80,15 +81,25 @@ async function compose(mailer: Mailer, row: Row): Promise<Composed> {
   if (row.template === 'invite') {
     // The address is read with the link made, holding the person's row: an email fix either
     // waits and then ends this link, or lands first and this mail goes to the new address.
-    const { token, inviteId, to } = await mailer.db.transaction().execute(async (trx) => {
+    const made = await mailer.db.transaction().execute(async (trx) => {
       const person = await trx
         .selectFrom('users')
         .select('email')
         .where('id', '=', row.userId ?? '')
         .forShare()
         .executeTakeFirstOrThrow();
+      // Read again now that the person's row is held: a one-time password issued while this job
+      // waited has called the email off, and no link must be made.
+      const still = await trx
+        .selectFrom('email_messages')
+        .select('status')
+        .where('id', '=', row.id)
+        .executeTakeFirst();
+      if (still?.status !== 'queued') return null;
       return { ...(await newInvite(trx, row)), to: person.email };
     });
+    if (!made) return null;
+    const { token, inviteId, to } = made;
     // The token travels in the fragment: browsers never send it to a server or in a Referer.
     const link = `${mailer.origin(college.host)}/welcome#${token}`;
     return {
@@ -139,11 +150,12 @@ export async function sendEmail(mailer: Mailer, emailId: string): Promise<void> 
     .where('email_messages.id', '=', emailId)
     .executeTakeFirst();
   if (!row || row.status !== 'queued') return;
-  let message: Composed | undefined;
+  let message: Composed | null | undefined;
   let messageId: unknown;
   try {
     if (!row.to) throw new Error('the email has no recipient');
     message = await compose(mailer, row);
+    if (!message) return;
     const info = await mailer.transport.sendMail({
       from: mailer.from,
       to: message.to ?? row.to,
@@ -177,6 +189,8 @@ export async function sendEmail(mailer: Mailer, emailId: string): Promise<void> 
       error: null,
     })
     .where('id', '=', row.id)
+    // A call-off that landed during the send stays visible.
+    .where('status', '=', 'queued')
     .execute();
 }
 
