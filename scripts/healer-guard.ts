@@ -8,7 +8,10 @@ const HEALER = /^test\(heal\):/;
 // expect(…), expect.poll(…), expect.soft(…), and a matcher Prettier moved to its own line:
 // ").toBe(401);", "})).toBeVisible()", ".not.toBeVisible()", ".resolves.toEqual(…)".
 const ASSERTION = /\bexpect\b|^\s*[)\]}]*\s*\.(?:not\.|resolves\.|rejects\.)*(?:to[A-Z]\w*|poll)\(/;
-const PARKED = /\b(?:test|it|describe)(?:\.describe)?\.(?:skip|fixme|fail|only)\b/;
+// Skip, fixme, fail and only, as modifiers of a test or describe block, or called at run time on
+// testInfo or on the result of test.info.
+const PARKED =
+  /\b(?:test|it|describe)(?:\.describe)?\.(?:skip|fixme|fail|only)\b|\.(?:skip|fixme|fail)\(/;
 // What a healer may change: locator, action and wait calls (".getByRole(", ".click(",
 // "waitFor…(", "timeout:"), tested with the contents of strings removed, so a changed message
 // such as "… first." never passes as a call. Also blank lines, comments and closing brackets.

@@ -1,62 +1,64 @@
 import { authClient } from '@praxis/auth/client';
-import { AppShell, Button, Card, EmptyState, PageHeader } from '@praxis/ui';
+import { Button, Card, EmptyState, PageHeader } from '@praxis/ui';
 import { useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
-import { BookOpenText, Home, Palette, ShieldCheck } from 'lucide-react';
-import type { Bootstrap, Me } from '../api.ts';
-import { CollegeMark } from '../brand.tsx';
+import { FileUp, GraduationCap, ShieldCheck, UserPlus } from 'lucide-react';
+import { can, type Bootstrap, type Me } from '../api.ts';
 import { t } from '../messages.ts';
+import { Shell } from '../shell.tsx';
 
-const ROLE_NAMES: Record<string, string> = {
-  principal: 'Principal',
-  professor: 'Professor',
-  student: 'Student',
-  super_admin: 'Super-admin',
-};
-
-export function HomeScreen({
-  tenant,
-  me,
-  offline,
-}: {
-  tenant: Bootstrap['tenant'];
-  me: Me;
-  offline?: React.ReactNode;
-}) {
+/** The first screen: the principal's dashboard, or the student's day. */
+export function HomeScreen({ data, me }: { data: Bootstrap; me: Me }) {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   async function signOut() {
     await authClient.signOut();
     await queryClient.invalidateQueries({ queryKey: ['bootstrap'] });
   }
+  const go = (to: string) => () => void navigate({ to });
   return (
-    <AppShell
-      brand={{ name: tenant.appName, mark: <CollegeMark name={tenant.name} /> }}
-      nav={[
-        { key: 'home', label: 'Today', icon: <Home />, href: '/' },
-        { key: 'journal', label: 'Journal', icon: <BookOpenText />, href: '/' },
-        { key: 'security', label: 'Security', icon: <ShieldCheck />, href: '/security' },
-        { key: 'design', label: 'Design', icon: <Palette />, href: '/dev/ui' },
-      ]}
-      active="home"
-      user={{ name: me.name, role: me.roles.map((r) => ROLE_NAMES[r] ?? r).join(', ') }}
-      banner={offline}
-      onNavigate={(href) => void navigate({ to: href })}
-    >
-      <PageHeader eyebrow={tenant.shortName} title={t.home.greeting(me.name)}>
-        {t.home.lead}
+    <Shell data={data} me={me} active="home">
+      <PageHeader eyebrow={data.tenant.shortName} title={t.home.greeting(me.name)}>
+        {can(me, 'people.manage') ? t.home.principalLead : t.home.lead}
       </PageHeader>
       <div className="grid gap-4 md:grid-cols-2">
-        <Card className="p-2">
-          <EmptyState title="No lab today">
-            Your professor plans labs here. When one is set for your batch, it appears on this page.
-          </EmptyState>
-        </Card>
+        {can(me, 'people.manage') ? (
+          <Card className="flex flex-col gap-3 p-6">
+            <h2 className="font-display text-xl font-semibold">{t.home.peopleTitle}</h2>
+            <p className="text-text-muted">{t.home.peopleLead}</p>
+            <div className="mt-auto flex flex-wrap gap-2 pt-2">
+              <Button onClick={go('/people')}>
+                <UserPlus aria-hidden className="size-4" />
+                {t.home.addPeople}
+              </Button>
+              <Button variant="secondary" onClick={go('/people/import')}>
+                <FileUp aria-hidden className="size-4" />
+                {t.home.importList}
+              </Button>
+            </div>
+          </Card>
+        ) : (
+          <Card className="p-2">
+            <EmptyState title={t.home.noLabTitle}>{t.home.noLab}</EmptyState>
+          </Card>
+        )}
+        {can(me, 'academic.manage') ? (
+          <Card className="flex flex-col gap-3 p-6">
+            <h2 className="font-display text-xl font-semibold">{t.home.academicTitle}</h2>
+            <p className="text-text-muted">{t.home.academicLead}</p>
+            <div className="mt-auto pt-2">
+              <Button variant="secondary" onClick={go('/academic')}>
+                <GraduationCap aria-hidden className="size-4" />
+                {t.home.openAcademic}
+              </Button>
+            </div>
+          </Card>
+        ) : null}
         <Card className="flex flex-col gap-3 p-6">
           <h2 className="font-display text-xl font-semibold">{me.name}</h2>
           <p className="text-text-muted">{me.email}</p>
           <div className="mt-auto flex flex-wrap gap-2 pt-4">
-            <Button variant="secondary" onClick={() => void navigate({ to: '/security' })}>
+            <Button variant="secondary" onClick={go('/security')}>
               <ShieldCheck aria-hidden className="size-4" />
               {t.home.security}
             </Button>
@@ -66,6 +68,6 @@ export function HomeScreen({
           </div>
         </Card>
       </div>
-    </AppShell>
+    </Shell>
   );
 }

@@ -1,0 +1,205 @@
+// Sends one queued email_messages row (DATA_MODEL.md section 4). Runs inside runWithTenant() for
+// the row's college. The body is built here and never stored; only the delivery state is.
+import { randomBytes } from 'node:crypto';
+import { hashToken, type Db } from '@praxis/db';
+import type { Transporter } from 'nodemailer';
+
+/** An invite link works once, for this long. */
+export const INVITE_DAYS = 7;
+
+export interface Mailer {
+  db: Db;
+  transport: Pick<Transporter, 'sendMail'>;
+  from: string;
+  /** The web app's address for a college host, such as https://praxis.kodspot.online. */
+  origin: (host: string) => string;
+}
+
+interface Composed {
+  subject: string;
+  text: string;
+  /** The invite this email carries, if any. */
+  inviteId?: string;
+  /** The address read together with the invite, when there is one. */
+  to?: string;
+}
+
+interface Row {
+  id: string;
+  template: string;
+  status: string;
+  userId: string | null;
+  requestedBy: string | null;
+  to: string | null;
+  name: string | null;
+}
+
+/** A new single-use invite. Only its hash is stored. Earlier links end once this one is sent. */
+async function newInvite(db: Db, row: Row): Promise<{ token: string; inviteId: string }> {
+  if (!row.userId || !row.requestedBy) throw new Error('an invite needs a person and an inviter');
+  const token = randomBytes(32).toString('base64url');
+  const invite = await db
+    .insertInto('invites')
+    .values({
+      user_id: row.userId,
+      token_hash: hashToken(token),
+      expires_at: new Date(Date.now() + INVITE_DAYS * 24 * 3_600_000),
+      created_by: row.requestedBy,
+    })
+    .returning('id')
+    .executeTakeFirstOrThrow();
+  return { token, inviteId: invite.id };
+}
+
+/**
+ * Only the newest delivered link works: the person's older unused links end (expiring at their
+ * creation time, like endInvites in the API). Older only, by id (UUIDv7 ids follow time), so two
+ * sends at once never end each other's link.
+ */
+async function endOtherInvites(db: Db, userId: string, keepId: string): Promise<void> {
+  await db
+    .updateTable('invites')
+    .set((eb) => ({ expires_at: eb.ref('created_at') }))
+    .where('user_id', '=', userId)
+    .where('id', '<', keepId)
+    .where('used_at', 'is', null)
+    .where('expires_at', '>', new Date())
+    .execute();
+}
+
+/** The email to send, or null if it was called off while this job waited. */
+async function compose(mailer: Mailer, row: Row): Promise<Composed | null> {
+  const college = await mailer.db
+    .selectFrom('tenants')
+    .innerJoin('tenant_domains', 'tenant_domains.tenant_id', 'tenants.id')
+    .leftJoin('tenant_branding', 'tenant_branding.tenant_id', 'tenants.id')
+    .select(['tenants.name', 'tenant_domains.host', 'tenant_branding.app_name'])
+    .where('tenant_domains.is_primary', '=', true)
+    .executeTakeFirstOrThrow();
+  const app = college.app_name ?? college.name;
+  const greeting = row.name ? `Hello ${row.name.split(' ')[0] ?? row.name},` : 'Hello,';
+  if (row.template === 'invite') {
+    // The address is read with the link made, holding the person's row: an email fix either
+    // waits and then ends this link, or lands first and this mail goes to the new address.
+    const made = await mailer.db.transaction().execute(async (trx) => {
+      const person = await trx
+        .selectFrom('users')
+        .select('email')
+        .where('id', '=', row.userId ?? '')
+        .forShare()
+        .executeTakeFirstOrThrow();
+      // Read again now that the person's row is held: a one-time password issued while this job
+      // waited has called the email off, and no link must be made.
+      const still = await trx
+        .selectFrom('email_messages')
+        .select('status')
+        .where('id', '=', row.id)
+        .executeTakeFirst();
+      if (still?.status !== 'queued') return null;
+      return { ...(await newInvite(trx, row)), to: person.email };
+    });
+    if (!made) return null;
+    const { token, inviteId, to } = made;
+    // The token travels in the fragment: browsers never send it to a server or in a Referer.
+    const link = `${mailer.origin(college.host)}/welcome#${token}`;
+    return {
+      inviteId,
+      to,
+      subject: `Your ${app} account`,
+      text: [
+        greeting,
+        '',
+        `${college.name} has made you an account on ${app}, the lab journal for food production.`,
+        '',
+        `Choose your password here. The link works once, for ${INVITE_DAYS} days:`,
+        link,
+        '',
+        'If you did not expect this email, you can ignore it.',
+        '',
+        'Powered by KodSpot',
+      ].join('\n'),
+    };
+  }
+  throw new Error(`unknown email template ${row.template}`);
+}
+
+function errorCode(error: Error): string {
+  const code = Reflect.get(error, 'responseCode') ?? Reflect.get(error, 'code');
+  return code === undefined ? 'no code' : String(code);
+}
+
+/**
+ * Sends the email if it is still queued, so a retried job never sends a sent email twice.
+ * A failure is recorded on the row and thrown, so the queue retries it. What is thrown carries
+ * the error's class and code only: the queue keeps it, and the provider's own message can quote
+ * the address.
+ */
+export async function sendEmail(mailer: Mailer, emailId: string): Promise<void> {
+  const row = await mailer.db
+    .selectFrom('email_messages')
+    .leftJoin('users', 'users.id', 'email_messages.user_id')
+    .select([
+      'email_messages.id',
+      'email_messages.template',
+      'email_messages.status',
+      'email_messages.user_id as userId',
+      'email_messages.requested_by as requestedBy',
+      'users.email as to',
+      'users.name',
+    ])
+    .where('email_messages.id', '=', emailId)
+    .executeTakeFirst();
+  if (!row || row.status !== 'queued') return;
+  let message: Composed | null | undefined;
+  let messageId: unknown;
+  try {
+    if (!row.to) throw new Error('the email has no recipient');
+    message = await compose(mailer, row);
+    if (!message) return;
+    const info = await mailer.transport.sendMail({
+      from: mailer.from,
+      to: message.to ?? row.to,
+      subject: message.subject,
+      text: message.text,
+    });
+    messageId = info.messageId;
+  } catch (error) {
+    // Its token never reached anyone: the link goes, and any earlier link keeps working.
+    if (message?.inviteId) {
+      await mailer.db.deleteFrom('invites').where('id', '=', message.inviteId).execute();
+    }
+    const reason = error instanceof Error ? `${error.name}: ${errorCode(error)}` : 'unknown error';
+    await mailer.db
+      .updateTable('email_messages')
+      .set({ error: reason.slice(0, 500) })
+      .where('id', '=', row.id)
+      .execute();
+    // oxlint-disable-next-line eslint/preserve-caught-error -- the cause quotes the address, and the queue stores what is thrown
+    throw new Error(`Email not sent (${reason})`);
+  }
+  if (message.inviteId && row.userId) {
+    await endOtherInvites(mailer.db, row.userId, message.inviteId);
+  }
+  await mailer.db
+    .updateTable('email_messages')
+    .set({
+      status: 'sent',
+      provider_message_id: typeof messageId === 'string' ? messageId : null,
+      sent_at: new Date(),
+      error: null,
+    })
+    .where('id', '=', row.id)
+    // A call-off that landed during the send stays visible.
+    .where('status', '=', 'queued')
+    .execute();
+}
+
+/** After the last retry: the person's list shows the email as not delivered. */
+export async function markFailed(db: Db, emailId: string): Promise<void> {
+  await db
+    .updateTable('email_messages')
+    .set({ status: 'failed' })
+    .where('id', '=', emailId)
+    .where('status', '=', 'queued')
+    .execute();
+}

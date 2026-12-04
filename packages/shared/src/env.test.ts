@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseEnv } from './env.ts';
+import { parseEnv, parseWorkerEnv } from './env.ts';
 
 const local = {
   APP_ENV: 'local',
@@ -54,5 +54,32 @@ describe('parseEnv', () => {
     };
     expect(parseEnv(prod).APP_ENV).toBe('prod');
     expect(() => parseEnv({ ...prod, TEST_API_SECRET: 't'.repeat(32) })).toThrow(/TEST_API_SECRET/);
+  });
+});
+
+describe('parseWorkerEnv', () => {
+  it('sends to Mailpit on the PC without any mail settings', () => {
+    expect(parseWorkerEnv(local).mail).toEqual({
+      host: '127.0.0.1',
+      port: 11_025,
+      auth: undefined,
+      from: 'Praxis <praxis@mail.localhost>',
+    });
+  });
+
+  it('needs the SMTP settings outside local, and never the local port', () => {
+    const dev = { ...local, APP_ENV: 'dev', APP_PUBLIC_PORT: '5173' };
+    expect(() => parseWorkerEnv(dev)).toThrow(
+      /SMTP_HOST[\s\S]*SMTP_USER[\s\S]*SMTP_PASSWORD[\s\S]*MAIL_FROM[\s\S]*APP_PUBLIC_PORT/,
+    );
+    const { APP_PUBLIC_PORT: _port, ...rest } = dev;
+    const mail = parseWorkerEnv({
+      ...rest,
+      SMTP_HOST: 'email-smtp.ap-south-1.amazonaws.com',
+      SMTP_USER: 'synthetic-user',
+      SMTP_PASSWORD: 'synthetic-password',
+      MAIL_FROM: 'Praxis <praxis@mail.example.com>',
+    }).mail;
+    expect(mail).toMatchObject({ port: 587, auth: { user: 'synthetic-user' } });
   });
 });

@@ -1,0 +1,211 @@
+// Adding people (J1.1 to J1.3): shared by the single add and the CSV import, so both apply the same
+// rules, audit and onboarding.
+import { randomBytes } from 'node:crypto';
+import { createPerson } from '@praxis/auth';
+import { inTransaction, QUEUES, writeAudit, type Db, type Queue } from '@praxis/db';
+import { setResourceRule, type RequestUser } from '@praxis/shared';
+import { z } from 'zod';
+import { assignRole } from './colleges.ts';
+import { HttpError, uniqueOr409 } from './routes.ts';
+
+export const NewPersonInput = z
+  .object({
+    name: z.string().trim().min(1).max(200),
+    email: z
+      .email()
+      .max(254)
+      .transform((e) => e.toLowerCase()),
+    role: z.enum(['student', 'professor']),
+    urn: z.string().trim().min(1).max(40).optional(),
+    dateOfBirth: z.iso.date().optional(),
+    batchId: z.uuid().optional(),
+    /** An emailed single-use link, or a one-time password shown once to the principal. */
+    onboarding: z.enum(['invite', 'password']).default('invite'),
+  })
+  .superRefine((p, ctx) => {
+    if (p.role !== 'student') return;
+    if (!p.urn) ctx.addIssue({ code: 'custom', path: ['urn'], message: 'Students need a URN.' });
+    if (!p.dateOfBirth) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['dateOfBirth'],
+        message: 'Students need a date of birth.',
+      });
+    }
+  });
+export type NewPersonInput = z.output<typeof NewPersonInput>;
+
+/** Under 18 on the given day ('YYYY-MM-DD' strings compare in date order). */
+export function isMinor(dateOfBirth: string, today: string): boolean {
+  const [y, m, d] = dateOfBirth.split('-').map(Number);
+  const adult = `${String((y ?? 0) + 18).padStart(4, '0')}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+  return adult > today;
+}
+
+export const today = (): string => new Date().toISOString().slice(0, 10);
+
+/** Problems with a new person that only the database can tell: duplicates, unknown batch. */
+export async function conflicts(
+  db: Db,
+  p: { email?: string | undefined; urn?: string | undefined; batchId?: string | undefined },
+): Promise<{ path: string; message: string }[]> {
+  const [byEmail, byUrn, batch] = await Promise.all([
+    p.email
+      ? db.selectFrom('users').select('id').where('email', '=', p.email).executeTakeFirst()
+      : undefined,
+    p.urn
+      ? db.selectFrom('users').select('id').where('urn', '=', p.urn).executeTakeFirst()
+      : undefined,
+    p.batchId
+      ? db
+          .selectFrom('batches')
+          .select('id')
+          .where('id', '=', p.batchId)
+          .where('status', '=', 'active')
+          .executeTakeFirst()
+      : undefined,
+  ]);
+  const issues: { path: string; message: string }[] = [];
+  if (byEmail)
+    issues.push({ path: 'email', message: 'Someone in this college already has this email.' });
+  if (byUrn) issues.push({ path: 'urn', message: 'Someone in this college already has this URN.' });
+  if (p.batchId && !batch) issues.push({ path: 'batchId', message: 'There is no such batch.' });
+  return issues;
+}
+
+export interface Onboarded {
+  id: string;
+  /** Only for onboarding 'password': shown once, never stored in clear. */
+  oneTimePassword?: string;
+}
+
+/** A one-time password: 20 characters, about 120 bits, easy to read out. */
+export const oneTimePassword = (): string => randomBytes(15).toString('base64url');
+
+/**
+ * Adds a person in the tenant in context, inside the caller's transaction: the user, role, batch,
+ * audit entries and, for an invite, the email row and its job, all kept or none.
+ */
+export async function onboard(
+  trx: Db,
+  queue: Queue,
+  actor: RequestUser,
+  p: NewPersonInput,
+  requestId: string,
+): Promise<Onboarded> {
+  const issues = await conflicts(trx, p);
+  if (issues.length > 0)
+    throw new HttpError(409, 'conflict', 'Check the highlighted fields.', issues);
+  const minor = p.dateOfBirth !== undefined && isMinor(p.dateOfBirth, today());
+  const password = p.onboarding === 'password' ? oneTimePassword() : undefined;
+  const { id } = await uniqueOr409(
+    createPerson(trx, {
+      email: p.email,
+      name: p.name,
+      urn: p.urn,
+      // Kept only while the person is under 18 (DATA_MODEL section 8).
+      dateOfBirth: minor ? p.dateOfBirth : undefined,
+      password,
+      mustChangePassword: true,
+      status: 'invited',
+    }),
+  );
+  await assignRole(trx, id, p.role);
+  const audit = { actorId: actor.id, entityType: 'user', entityId: id, requestId };
+  // The role only: whether someone is a minor is not kept in the append-only log.
+  await writeAudit(trx, { ...audit, action: 'person.created', after: { role: p.role } });
+  if (p.batchId) {
+    await trx
+      .insertInto('batch_members')
+      .values({
+        batch_id: p.batchId,
+        user_id: id,
+        member_kind: p.role === 'student' ? 'student' : 'faculty',
+      })
+      .execute();
+    await writeAudit(trx, { ...audit, action: 'batch.joined', after: { batchId: p.batchId } });
+  }
+  if (password) {
+    await writeAudit(trx, { ...audit, action: 'password.one_time_set' });
+    return { id, oneTimePassword: password };
+  }
+  await queueInvite(trx, queue, actor, id, requestId);
+  return { id };
+}
+
+/** Queues an invite email in the caller's transaction: the job exists only if it commits. */
+export async function queueInvite(
+  trx: Db,
+  queue: Queue,
+  actor: RequestUser,
+  userId: string,
+  requestId: string,
+): Promise<void> {
+  const email = await trx
+    .insertInto('email_messages')
+    .values({ user_id: userId, requested_by: actor.id, template: 'invite' })
+    .returning('id')
+    .executeTakeFirstOrThrow();
+  await queue.send(
+    QUEUES.email,
+    { tenantId: actor.tenantId, emailId: email.id },
+    { db: inTransaction(trx) },
+  );
+  await writeAudit(trx, {
+    actorId: actor.id,
+    action: 'invite.queued',
+    entityType: 'user',
+    entityId: userId,
+    requestId,
+  });
+}
+
+/**
+ * Whom a person may see: everyone with people.manage (the principal); otherwise themselves and the
+ * students of the batches they currently teach (SECURITY.md section 4).
+ */
+// The record-level rule behind visibleTo(), checked with can() on each person a list returns.
+setResourceRule(
+  'people.read',
+  (user, person) =>
+    user.permissions.has('people.manage') ||
+    person.id === user.id ||
+    (Array.isArray(person.teacherIds) && person.teacherIds.includes(user.id)),
+);
+
+/**
+ * Ends a person's unused invite links: after an email fix or a one-time password. An ended link
+ * expires at its creation time, so even an accept already under way (whose clock started before
+ * this) finds it expired when it claims it.
+ */
+export async function endInvites(trx: Db, userId: string): Promise<void> {
+  await trx
+    .updateTable('invites')
+    .set((eb) => ({ expires_at: eb.ref('created_at') }))
+    .where('user_id', '=', userId)
+    .where('used_at', 'is', null)
+    .where('expires_at', '>', new Date())
+    .execute();
+}
+
+export function visibleTo(db: Db, user: RequestUser) {
+  const base = db.selectFrom('users');
+  if (user.permissions.has('people.manage')) return base;
+  return base.where((eb) =>
+    eb.or([
+      eb('users.id', '=', user.id),
+      eb.exists(
+        eb
+          .selectFrom('batch_members as s')
+          .innerJoin('batch_members as f', 'f.batch_id', 's.batch_id')
+          .select('s.id')
+          .whereRef('s.user_id', '=', 'users.id')
+          .where('s.member_kind', '=', 'student')
+          .where('s.left_on', 'is', null)
+          .where('f.member_kind', '=', 'faculty')
+          .where('f.left_on', 'is', null)
+          .where('f.user_id', '=', user.id),
+      ),
+    ]),
+  );
+}

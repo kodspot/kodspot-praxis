@@ -16,6 +16,8 @@ export {
   PasswordField,
   PaxScaler,
   QuantityField,
+  SelectField,
+  TextAreaField,
   TextField,
 } from './components/fields.tsx';
 export { Sheet, Switch, Tabs } from './components/controls.tsx';

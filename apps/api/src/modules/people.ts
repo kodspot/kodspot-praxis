@@ -1,0 +1,591 @@
+// People and permissions (J1): list, add, edit, batch changes, invites, grants and CSV import.
+import { setPassword } from '@praxis/auth';
+import { sql, writeAudit, type Db, type Queue } from '@praxis/db';
+import { can, GRANTABLE, type RequestUser } from '@praxis/shared';
+import { z } from 'zod';
+import { parseCsv } from '../csv.ts';
+import {
+  conflicts,
+  endInvites,
+  isMinor,
+  NewPersonInput,
+  onboard,
+  oneTimePassword,
+  queueInvite,
+  today,
+  visibleTo,
+} from '../people.ts';
+import { HttpError, requireRecentCheck, uniqueOr409, type Router } from '../routes.ts';
+
+const PersonView = z.object({
+  id: z.string(),
+  name: z.string(),
+  email: z.string(),
+  urn: z.string().nullable(),
+  roles: z.array(z.string()),
+  status: z.string(),
+  minor: z.boolean(),
+  batch: z.object({ id: z.string(), name: z.string() }).nullable(),
+  /** The newest invite email's delivery state, if one was sent. */
+  invite: z.string().nullable(),
+});
+
+const IdParams = z.object({ id: z.uuid() });
+const ImportBody = z.object({ csv: z.string().min(1).max(900_000) });
+
+const notFound = () => new HttpError(404, 'not_found', 'There is no such person.');
+
+async function findPerson(db: Db, user: RequestUser, id: string) {
+  const person = await visibleTo(db, user)
+    .select(['users.id', 'users.status', 'users.email', 'users.urn'])
+    .where('users.id', '=', id)
+    .executeTakeFirst();
+  if (!person) throw notFound();
+  return person;
+}
+
+async function rolesOf(db: Db, userId: string): Promise<string[]> {
+  const rows = await db
+    .selectFrom('user_roles')
+    .innerJoin('roles', (j) =>
+      j
+        .onRef('roles.id', '=', 'user_roles.role_id')
+        .onRef('roles.tenant_id', '=', 'user_roles.tenant_id'),
+    )
+    .select('roles.key')
+    .where('user_roles.user_id', '=', userId)
+    .execute();
+  return rows.map((r) => r.key);
+}
+
+export function registerPeople(router: Router, db: Db, queue: Queue): void {
+  router.guarded({
+    method: 'GET',
+    url: '/api/people',
+    permission: 'people.read',
+    query: z.object({ q: z.string().trim().max(100).optional(), role: z.string().optional() }),
+    response: z.array(PersonView),
+    handler: async ({ user, query }) => {
+      let rows = visibleTo(db, user).select((eb) => [
+        'users.id',
+        'users.name',
+        'users.email',
+        'users.urn',
+        'users.status',
+        'users.minor_until',
+        sql<string[]>`coalesce((select array_agg(r.key order by r.key) from user_roles ur
+          join roles r on r.id = ur.role_id and r.tenant_id = ur.tenant_id
+          where ur.user_id = users.id), '{}')`.as('roles'),
+        sql<{
+          id: string;
+          name: string;
+        } | null>`(select json_build_object('id', b.id, 'name', b.name)
+          from batch_members bm join batches b on b.id = bm.batch_id and b.tenant_id = bm.tenant_id
+          where bm.user_id = users.id and bm.member_kind = 'student' and bm.left_on is null)`.as(
+          'batch',
+        ),
+        eb
+          .selectFrom('email_messages')
+          .select('email_messages.status')
+          .whereRef('email_messages.user_id', '=', 'users.id')
+          .where('email_messages.template', '=', 'invite')
+          .orderBy('email_messages.created_at', 'desc')
+          .limit(1)
+          .as('invite'),
+        // Who teaches the person's current batch: the people.read rule checks it.
+        sql<string[]>`coalesce((select array_agg(f.user_id) from batch_members s
+          join batch_members f on f.batch_id = s.batch_id and f.tenant_id = s.tenant_id
+          where s.user_id = users.id and s.member_kind = 'student' and s.left_on is null
+            and f.member_kind = 'faculty' and f.left_on is null), '{}')`.as('teacher_ids'),
+      ]);
+      if (query.q) {
+        const like = `%${query.q.replaceAll(/[\\%_]/g, (c) => `\\${c}`)}%`;
+        rows = rows.where((eb) =>
+          eb.or([
+            eb('users.name', 'ilike', like),
+            eb('users.email', 'ilike', like),
+            eb('users.urn', 'ilike', like),
+          ]),
+        );
+      }
+      const found = await rows
+        .where('users.status', '!=', 'erased')
+        .orderBy('users.name')
+        .limit(2000)
+        .execute();
+      const day = today();
+      return found
+        .filter((r) => can(user, 'people.read', { id: r.id, teacherIds: r.teacher_ids }))
+        .filter((r) => !query.role || r.roles.includes(query.role))
+        .map(({ teacher_ids: _teachers, ...r }) => ({
+          ...r,
+          minor: r.minor_until !== null && r.minor_until > day,
+          invite: r.invite ?? null,
+        }));
+    },
+  });
+
+  router.guarded({
+    method: 'POST',
+    url: '/api/people',
+    permission: 'people.manage',
+    body: NewPersonInput,
+    response: z.object({ id: z.string(), oneTimePassword: z.string().optional() }),
+    handler: async ({ user, body, req }) => {
+      // Putting a professor on a batch opens its students' records to them, as the faculty
+      // route does: the same fresh check.
+      if (body.role === 'professor' && body.batchId) requireRecentCheck(user);
+      return db.transaction().execute((trx) => onboard(trx, queue, user, body, req.id));
+    },
+  });
+
+  router.guarded({
+    method: 'PATCH',
+    url: '/api/people/:id',
+    permission: 'people.manage',
+    params: IdParams,
+    body: z
+      .object({
+        name: z.string().trim().min(1).max(200),
+        email: z
+          .email()
+          .max(254)
+          .transform((e) => e.toLowerCase()),
+        urn: z.string().trim().min(1).max(40).nullable(),
+        dateOfBirth: z.iso.date().nullable(),
+      })
+      .partial(),
+    response: z.object({ ok: z.literal(true) }),
+    handler: async ({ user, params, body, req }) => {
+      const person = await findPerson(db, user, params.id);
+      const emailChanges = body.email !== undefined && body.email !== person.email;
+      // A new email decides where sign-in links go, and a date of birth decides the minor lock:
+      // both are sensitive changes.
+      if (emailChanges || body.dateOfBirth !== undefined) requireRecentCheck(user);
+      const issues = await conflicts(db, {
+        email: body.email !== person.email ? body.email : undefined,
+        urn: body.urn && body.urn !== person.urn ? body.urn : undefined,
+      });
+      if (issues.length > 0)
+        throw new HttpError(409, 'conflict', 'Check the highlighted fields.', issues);
+      const changes = {
+        ...(body.name === undefined ? {} : { name: body.name }),
+        ...(body.email === undefined ? {} : { email: body.email }),
+        ...(body.urn === undefined ? {} : { urn: body.urn }),
+        // Kept only while the person is under 18.
+        ...(body.dateOfBirth === undefined
+          ? {}
+          : {
+              date_of_birth:
+                body.dateOfBirth && isMinor(body.dateOfBirth, today()) ? body.dateOfBirth : null,
+            }),
+      };
+      if (Object.keys(changes).length === 0) return { ok: true as const };
+      await db.transaction().execute(async (trx) => {
+        await uniqueOr409(
+          trx.updateTable('users').set(changes).where('id', '=', params.id).execute(),
+        );
+        // Links mailed to the old address stop working.
+        if (emailChanges) await endInvites(trx, params.id);
+        // Field names only: the audit log holds no personal data.
+        await writeAudit(trx, {
+          actorId: user.id,
+          action: 'person.updated',
+          entityType: 'user',
+          entityId: params.id,
+          after: { fields: Object.keys(body) },
+          requestId: req.id,
+        });
+      });
+      return { ok: true as const };
+    },
+  });
+
+  router.guarded({
+    method: 'POST',
+    url: '/api/people/:id/batch',
+    permission: 'people.manage',
+    params: IdParams,
+    body: z.object({ batchId: z.uuid() }),
+    response: z.object({ ok: z.literal(true) }),
+    handler: async ({ user, params, body, req }) => {
+      await findPerson(db, user, params.id);
+      if (!(await rolesOf(db, params.id)).includes('student'))
+        throw new HttpError(400, 'not_a_student', 'Only students change batch here.');
+      const batch = await db
+        .selectFrom('batches')
+        .select('id')
+        .where('id', '=', body.batchId)
+        .where('status', '=', 'active')
+        .executeTakeFirst();
+      if (!batch)
+        throw new HttpError(409, 'conflict', 'There is no such batch.', [
+          { path: 'batchId', message: 'There is no such batch.' },
+        ]);
+      await db.transaction().execute(async (trx) => {
+        const current = await trx
+          .selectFrom('batch_members')
+          .select(['id', 'batch_id'])
+          .where('user_id', '=', params.id)
+          .where('member_kind', '=', 'student')
+          .where('left_on', 'is', null)
+          .forUpdate()
+          .executeTakeFirst();
+        if (current?.batch_id === body.batchId) return;
+        // History is kept: the old membership is closed, not changed (J1.4).
+        if (current) {
+          await trx
+            .updateTable('batch_members')
+            .set({ left_on: sql<string>`current_date` })
+            .where('id', '=', current.id)
+            .execute();
+        }
+        await trx
+          .insertInto('batch_members')
+          .values({ batch_id: body.batchId, user_id: params.id, member_kind: 'student' })
+          .execute();
+        await writeAudit(trx, {
+          actorId: user.id,
+          action: 'batch.changed',
+          entityType: 'user',
+          entityId: params.id,
+          before: { batchId: current?.batch_id ?? null },
+          after: { batchId: body.batchId },
+          requestId: req.id,
+        });
+      });
+      return { ok: true as const };
+    },
+  });
+
+  router.guarded({
+    method: 'POST',
+    url: '/api/people/:id/invite',
+    permission: 'people.manage',
+    params: IdParams,
+    response: z.object({ ok: z.literal(true) }),
+    handler: async ({ user, params, req }) => {
+      const person = await findPerson(db, user, params.id);
+      // An active person has their own password: a new one goes through the one-time password,
+      // which needs the fresh check, never through a link to a possibly changed address.
+      if (person.status !== 'invited')
+        throw new HttpError(
+          409,
+          'already_active',
+          'This person has already set their password. Make a one-time password instead.',
+        );
+      await db.transaction().execute((trx) => queueInvite(trx, queue, user, params.id, req.id));
+      return { ok: true as const };
+    },
+  });
+
+  router.guarded({
+    method: 'POST',
+    url: '/api/people/:id/one-time-password',
+    permission: 'people.manage',
+    recentCheck: true,
+    params: IdParams,
+    response: z.object({ oneTimePassword: z.string() }),
+    handler: async ({ user, params, req }) => {
+      const person = await findPerson(db, user, params.id);
+      if (person.status !== 'invited' && person.status !== 'active')
+        throw new HttpError(409, 'inactive', 'This account is blocked or being deleted.');
+      const password = oneTimePassword();
+      await db.transaction().execute(async (trx) => {
+        // The person's row first: an invite email being sent right now holds it, so this waits
+        // and then ends that link too. Invite emails still queued are called off.
+        await trx
+          .updateTable('users')
+          .set({ must_change_password: true })
+          .where('id', '=', params.id)
+          .execute();
+        await trx
+          .updateTable('email_messages')
+          .set({ status: 'failed', error: 'replaced by a one-time password' })
+          .where('user_id', '=', params.id)
+          .where('template', '=', 'invite')
+          .where('status', '=', 'queued')
+          .execute();
+        await endInvites(trx, params.id);
+        await setPassword(trx, params.id, password);
+        await trx.deleteFrom('auth_sessions').where('user_id', '=', params.id).execute();
+        await writeAudit(trx, {
+          actorId: user.id,
+          action: 'password.one_time_set',
+          entityType: 'user',
+          entityId: params.id,
+          requestId: req.id,
+        });
+      });
+      return { oneTimePassword: password };
+    },
+  });
+
+  registerGrants(router, db);
+  registerImport(router, db, queue);
+}
+
+const GrantView = z.object({
+  id: z.string(),
+  permission: z.string(),
+  validUntil: z.string().nullable(),
+  revokedAt: z.string().nullable(),
+  createdAt: z.string(),
+});
+
+function registerGrants(router: Router, db: Db): void {
+  router.guarded({
+    method: 'GET',
+    url: '/api/people/:id/grants',
+    permission: 'permissions.manage',
+    params: IdParams,
+    response: z.array(GrantView),
+    handler: async ({ user, params }) => {
+      await findPerson(db, user, params.id);
+      const rows = await db
+        .selectFrom('user_permission_grants')
+        .select(['id', 'permission_key', 'valid_until', 'revoked_at', 'created_at'])
+        .where('user_id', '=', params.id)
+        .orderBy('created_at', 'desc')
+        .execute();
+      return rows.map((r) => ({
+        id: r.id,
+        permission: r.permission_key,
+        validUntil: r.valid_until?.toISOString() ?? null,
+        revokedAt: r.revoked_at?.toISOString() ?? null,
+        createdAt: r.created_at.toISOString(),
+      }));
+    },
+  });
+
+  router.guarded({
+    method: 'POST',
+    url: '/api/people/:id/grants',
+    permission: 'permissions.manage',
+    recentCheck: true,
+    params: IdParams,
+    body: z.object({
+      permission: z.string().refine((p) => GRANTABLE.some((g) => g === p), 'Not grantable'),
+      validUntil: z.iso.datetime().optional(),
+    }),
+    response: z.object({ id: z.string() }),
+    handler: async ({ user, params, body, req }) => {
+      await findPerson(db, user, params.id);
+      if (!(await rolesOf(db, params.id)).includes('professor'))
+        throw new HttpError(400, 'not_staff', 'Only professors can be given this.');
+      return db.transaction().execute(async (trx) => {
+        const active = await trx
+          .selectFrom('user_permission_grants')
+          .select('id')
+          .where('user_id', '=', params.id)
+          .where('permission_key', '=', body.permission)
+          .where('revoked_at', 'is', null)
+          .where((eb) => eb.or([eb('valid_until', 'is', null), eb('valid_until', '>', new Date())]))
+          .executeTakeFirst();
+        if (active) throw new HttpError(409, 'already_granted', 'This person already has it.');
+        const grant = await trx
+          .insertInto('user_permission_grants')
+          .values({
+            user_id: params.id,
+            permission_key: body.permission,
+            effect: 'allow',
+            granted_by: user.id,
+            valid_until: body.validUntil ? new Date(body.validUntil) : null,
+          })
+          .returning('id')
+          .executeTakeFirstOrThrow();
+        await writeAudit(trx, {
+          actorId: user.id,
+          action: 'grant.added',
+          entityType: 'user',
+          entityId: params.id,
+          after: { permission: body.permission, validUntil: body.validUntil ?? null },
+          requestId: req.id,
+        });
+        return { id: grant.id };
+      });
+    },
+  });
+
+  router.guarded({
+    method: 'POST',
+    url: '/api/people/:id/grants/:grantId/revoke',
+    permission: 'permissions.manage',
+    recentCheck: true,
+    params: z.object({ id: z.uuid(), grantId: z.uuid() }),
+    response: z.object({ ok: z.literal(true) }),
+    handler: async ({ user, params, req }) => {
+      await db.transaction().execute(async (trx) => {
+        const revoked = await trx
+          .updateTable('user_permission_grants')
+          .set({ revoked_at: new Date() })
+          .where('id', '=', params.grantId)
+          .where('user_id', '=', params.id)
+          .where('revoked_at', 'is', null)
+          .returning('permission_key')
+          .executeTakeFirst();
+        if (!revoked) throw new HttpError(404, 'not_found', 'There is no such grant.');
+        await writeAudit(trx, {
+          actorId: user.id,
+          action: 'grant.revoked',
+          entityType: 'user',
+          entityId: params.id,
+          before: { permission: revoked.permission_key },
+          requestId: req.id,
+        });
+      });
+      return { ok: true as const };
+    },
+  });
+}
+
+const ImportRow = z.object({
+  line: z.number(),
+  status: z.enum(['new', 'exists', 'error']),
+  name: z.string(),
+  problems: z.array(z.string()),
+});
+const ImportReport = z.object({
+  rows: z.array(ImportRow),
+  created: z.number(),
+  existing: z.number(),
+  errors: z.number(),
+});
+type ImportRow = z.output<typeof ImportRow>;
+
+const COLUMNS = ['name', 'email', 'urn', 'date_of_birth', 'programme', 'batch', 'role'] as const;
+// One import runs in one transaction that holds the college's audit lock: kept to a class list.
+const MAX_ROWS = 1000;
+
+/** Reads and checks every row. Nothing is written. */
+async function checkImport(db: Db, csv: string) {
+  const [first, ...records] = parseCsv(csv);
+  const header = first?.cells ?? [];
+  if (records.length > MAX_ROWS)
+    throw new HttpError(400, 'too_many_rows', `Import at most ${MAX_ROWS} rows at a time.`);
+  const index = new Map(header.map((h, i) => [h.trim().toLowerCase().replaceAll(' ', '_'), i]));
+  const missing = ['name', 'email'].filter((c) => !index.has(c));
+  if (missing.length > 0)
+    throw new HttpError(
+      400,
+      'bad_header',
+      `The first row must name the columns: ${COLUMNS.join(', ')}.`,
+    );
+  const cell = (line: string[], column: (typeof COLUMNS)[number]) => {
+    const i = index.get(column);
+    return i === undefined ? '' : (line[i] ?? '').trim();
+  };
+  const batches = await db
+    .selectFrom('batches')
+    .innerJoin('programmes', 'programmes.id', 'batches.programme_id')
+    .select(['batches.id', 'batches.name', 'programmes.code'])
+    .where('batches.status', '=', 'active')
+    .execute();
+  const seen = new Set<string>();
+  const rows: (ImportRow & { input?: NewPersonInput })[] = [];
+  for (const [n, record] of records.entries()) {
+    const line = record.cells;
+    const problems: string[] = [];
+    const batchName = cell(line, 'batch').toLowerCase();
+    const programme = cell(line, 'programme').toLowerCase();
+    const matching = batchName
+      ? batches.filter(
+          (b) =>
+            b.name.toLowerCase() === batchName &&
+            (!programme || b.code.toLowerCase() === programme),
+        )
+      : [];
+    if (batchName && matching.length === 0) problems.push('Unknown batch.');
+    if (matching.length > 1)
+      problems.push('Batch name used by more than one programme: add the programme code.');
+    const parsed = NewPersonInput.safeParse({
+      name: cell(line, 'name'),
+      email: cell(line, 'email'),
+      role: cell(line, 'role').toLowerCase() || 'student',
+      urn: cell(line, 'urn') || undefined,
+      dateOfBirth: cell(line, 'date_of_birth') || undefined,
+      batchId: matching.length === 1 ? matching[0]?.id : undefined,
+      onboarding: 'invite',
+    });
+    if (!parsed.success) {
+      for (const issue of parsed.error.issues) {
+        const field = String(issue.path[0] ?? '');
+        problems.push(
+          field === 'email'
+            ? 'Bad email.'
+            : field === 'dateOfBirth'
+              ? issue.code === 'custom'
+                ? 'Missing date of birth.'
+                : 'Date of birth must be YYYY-MM-DD.'
+              : issue.message,
+        );
+      }
+    }
+    const key = (parsed.success ? parsed.data.email : cell(line, 'email').toLowerCase()) || `#${n}`;
+    const urn = cell(line, 'urn');
+    if (seen.has(key) || (urn && seen.has(`urn:${urn}`))) problems.push('Repeated in this file.');
+    seen.add(key);
+    if (urn) seen.add(`urn:${urn}`);
+    const row = { line: record.line, name: cell(line, 'name'), problems };
+    if (problems.length > 0 || !parsed.success) {
+      rows.push({ ...row, status: 'error' });
+      continue;
+    }
+    const clashes = await conflicts(db, { email: parsed.data.email, urn: parsed.data.urn });
+    const sameEmail = clashes.some((c) => c.path === 'email');
+    if (sameEmail) rows.push({ ...row, status: 'exists' });
+    else if (clashes.length > 0)
+      rows.push({ ...row, status: 'error', problems: ['Duplicate URN: someone else has it.'] });
+    else rows.push({ ...row, status: 'new', input: parsed.data });
+  }
+  return rows;
+}
+
+const summary = (rows: ImportRow[], created: number) => ({
+  rows: rows.map(({ line, status, name, problems }) => ({ line, status, name, problems })),
+  created,
+  existing: rows.filter((r) => r.status === 'exists').length,
+  errors: rows.filter((r) => r.status === 'error').length,
+});
+
+function registerImport(router: Router, db: Db, queue: Queue): void {
+  // The check writes nothing, so it needs no re-check; the import itself is a bulk action.
+  router.guarded({
+    method: 'POST',
+    url: '/api/people/import/check',
+    permission: 'people.manage',
+    body: ImportBody,
+    response: ImportReport,
+    handler: async ({ body }) => summary(await checkImport(db, body.csv), 0),
+  });
+
+  router.guarded({
+    method: 'POST',
+    url: '/api/people/import',
+    permission: 'people.manage',
+    recentCheck: true,
+    body: ImportBody,
+    response: ImportReport,
+    handler: async ({ user, body, req }) =>
+      db.transaction().execute(async (trx) => {
+        // Checked again inside the transaction: a second run of the same file finds everyone.
+        const rows = await checkImport(trx, body.csv);
+        let created = 0;
+        for (const row of rows) {
+          if (!row.input) continue;
+          await onboard(trx, queue, user, row.input, req.id);
+          created++;
+        }
+        const report = summary(rows, created);
+        await writeAudit(trx, {
+          actorId: user.id,
+          action: 'people.imported',
+          entityType: 'tenant',
+          entityId: user.tenantId,
+          after: { created, existing: report.existing, errors: report.errors },
+          requestId: req.id,
+        });
+        return report;
+      }),
+  });
+}

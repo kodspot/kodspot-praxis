@@ -118,6 +118,30 @@ export interface AuthVerifications {
   value: string;
 }
 
+export interface Batches {
+  course_ends_on: string;
+  created_at: Generated<Timestamp>;
+  id: Generated<string>;
+  name: string;
+  programme_id: string;
+  start_year: number;
+  status: Generated<string>;
+  tenant_id: Generated<string>;
+  updated_at: Generated<Timestamp>;
+}
+
+export interface BatchMembers {
+  batch_id: string;
+  created_at: Generated<Timestamp>;
+  id: Generated<string>;
+  joined_on: Generated<string>;
+  left_on: string | null;
+  member_kind: string;
+  subject_id: string | null;
+  tenant_id: Generated<string>;
+  user_id: string;
+}
+
 export interface ConsentEntries {
   action: string;
   created_at: Generated<Timestamp>;
@@ -131,6 +155,32 @@ export interface ConsentEntries {
   recorded_by: string | null;
   scan_media_id: string | null;
   tenant_id: Generated<string>;
+  user_id: string;
+}
+
+export interface EmailMessages {
+  bounced_at: Timestamp | null;
+  created_at: Generated<Timestamp>;
+  error: string | null;
+  id: Generated<string>;
+  provider_message_id: string | null;
+  requested_by: string | null;
+  sent_at: Timestamp | null;
+  status: Generated<string>;
+  template: string;
+  tenant_id: Generated<string>;
+  updated_at: Generated<Timestamp>;
+  user_id: string | null;
+}
+
+export interface Invites {
+  created_at: Generated<Timestamp>;
+  created_by: string;
+  expires_at: Timestamp;
+  id: Generated<string>;
+  tenant_id: Generated<string>;
+  token_hash: Buffer;
+  used_at: Timestamp | null;
   user_id: string;
 }
 
@@ -161,6 +211,17 @@ export interface Permissions {
   module: string;
 }
 
+export interface Programmes {
+  code: string;
+  created_at: Generated<Timestamp>;
+  duration_semesters: number;
+  id: Generated<string>;
+  name: string;
+  status: Generated<string>;
+  tenant_id: Generated<string>;
+  updated_at: Generated<Timestamp>;
+}
+
 export interface RolePermissions {
   permission_key: string;
   role_id: string;
@@ -187,6 +248,18 @@ export interface StatusEvents {
   reason: string | null;
   tenant_id: Generated<string>;
   to_status: string;
+}
+
+export interface Subjects {
+  code: string;
+  created_at: Generated<Timestamp>;
+  id: Generated<string>;
+  name: string;
+  programme_id: string;
+  semester_no: number;
+  status: Generated<string>;
+  tenant_id: Generated<string>;
+  updated_at: Generated<Timestamp>;
 }
 
 export interface TenantBranding {
@@ -225,6 +298,15 @@ export interface TenantSettings {
   updated_at: Generated<Timestamp>;
   updated_by: string | null;
   value: Json;
+}
+
+export interface Terms {
+  batch_id: string;
+  ends_on: string;
+  id: Generated<string>;
+  semester_no: number;
+  starts_on: string;
+  tenant_id: Generated<string>;
 }
 
 export interface UserPermissionGrants {
@@ -277,16 +359,23 @@ export interface DB {
   auth_sign_in_attempts: AuthSignInAttempts;
   auth_two_factors: AuthTwoFactors;
   auth_verifications: AuthVerifications;
+  batch_members: BatchMembers;
+  batches: Batches;
   consent_entries: ConsentEntries;
+  email_messages: EmailMessages;
+  invites: Invites;
   media: Media;
   permissions: Permissions;
+  programmes: Programmes;
   role_permissions: RolePermissions;
   roles: Roles;
   status_events: StatusEvents;
+  subjects: Subjects;
   tenant_branding: TenantBranding;
   tenant_domains: TenantDomains;
   tenant_settings: TenantSettings;
   tenants: Tenants;
+  terms: Terms;
   user_permission_grants: UserPermissionGrants;
   user_roles: UserRoles;
   users: Users;

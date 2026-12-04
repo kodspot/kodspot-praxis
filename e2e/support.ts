@@ -20,7 +20,7 @@ export async function makePerson(
   request: APIRequestContext,
   baseURL: string,
   role: 'principal' | 'professor' | 'student',
-  options: { mustChangePassword?: boolean } = {},
+  options: { mustChangePassword?: boolean; noticeAccepted?: boolean } = {},
 ): Promise<TestPerson> {
   const secret = process.env.TEST_API_SECRET;
   if (!secret) throw new Error('TEST_API_SECRET is not set');

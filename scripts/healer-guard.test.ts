@@ -42,8 +42,10 @@ it('finds tests that were skipped, parked, marked to fail or focused', () => {
     "+test.describe.only('sign-in', () => {",
     "+it.fail('counts', () => {});",
     '+  test.slow();',
+    "+  testInfo.skip(browserName === 'webkit');",
+    '+  test.info().fixme();',
   ].join('\n');
-  expect(weakenings(diff)).toHaveLength(4);
+  expect(weakenings(diff)).toHaveLength(6);
 });
 
 it('finds a changed expected value inside a multi-line matcher, and a matcher after brackets', () => {

@@ -1,0 +1,25 @@
+{
+  "name": "@praxis/worker",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./email": "./src/email.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "start": "node src/main.ts"
+  },
+  "dependencies": {
+    "@praxis/db": "workspace:*",
+    "@praxis/shared": "workspace:*",
+    "nodemailer": "10.6.1",
+    "zod": "catalog:"
+  },
+  "devDependencies": {
+    "@praxis/api": "workspace:*",
+    "@praxis/auth": "workspace:*",
+    "@types/node": "catalog:",
+    "@types/nodemailer": "8.0.2",
+    "typescript": "catalog:"
+  }
+}

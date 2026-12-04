@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import helmet from '@fastify/helmet';
 import rateLimit from '@fastify/rate-limit';
 import { signedSessionToken, toHeaders, type Auth } from '@praxis/auth';
-import type { Db } from '@praxis/db';
+import type { Db, Queue } from '@praxis/db';
 import type { Env, RequestUser } from '@praxis/shared';
 import Fastify, {
   type FastifyReply,
@@ -10,19 +10,27 @@ import Fastify, {
   type FastifyServerOptions,
 } from 'fastify';
 import { ZodError } from 'zod';
+import { registerAcademic } from './modules/academic.ts';
 import { registerAuth } from './modules/auth.ts';
 import { registerBranding } from './modules/branding.ts';
 import { registerCore } from './modules/core.ts';
+import { registerInvites } from './modules/invites.ts';
+import { registerPeople } from './modules/people.ts';
+import { registerPrivacy } from './modules/privacy.ts';
 import { registerTestApi } from './modules/test-api.ts';
 import { registerWeb } from './modules/web.ts';
 import { loadRequestUser } from './request-user.ts';
-import { createRouter, type Router } from './routes.ts';
+import { createRouter, HttpError, type Router } from './routes.ts';
 import { createTenantResolver } from './tenants.ts';
 
 export interface AppOptions {
   env: Pick<Env, 'APP_ENV' | 'LOG_LEVEL' | 'TEST_API_SECRET' | 'AUTH_SECRET'>;
   db: Db;
   authFor: (origin: string, appName: string) => Auth;
+  /** Sends background jobs (email); the worker runs them. */
+  queue: Queue;
+  /** Check passwords set through our own routes against known breaches. Off only in offline tests. */
+  breachCheck: boolean;
   version?: string;
   logger?: FastifyServerOptions['logger'];
   /** The built web app to serve. Locally the Vite dev server serves it instead. */
@@ -172,11 +180,22 @@ export async function buildApp(
   registerCore(router, o.db, o.version ?? 'local', o.env.APP_ENV !== 'prod');
   registerAuth(router, { authFor, originOf, clientIp });
   registerBranding(router);
+  registerPeople(router, o.db, o.queue);
+  registerAcademic(router, o.db);
+  registerInvites(router, o.db, o.breachCheck);
+  registerPrivacy(router, o.db);
   if (o.env.TEST_API_SECRET && o.env.APP_ENV !== 'prod')
     registerTestApi(router, o.db, o.env.TEST_API_SECRET);
   if (o.webDist) await registerWeb(app, router, o.webDist);
 
   app.setErrorHandler((error, req, reply) => {
+    if (error instanceof HttpError) {
+      return reply.code(error.status).send({
+        error: error.code,
+        message: error.message,
+        ...(error.issues.length > 0 ? { issues: error.issues } : {}),
+      });
+    }
     if (error instanceof ZodError) {
       return reply.code(400).send({
         error: 'invalid_request',
@@ -193,7 +212,21 @@ export async function buildApp(
         message: error instanceof Error ? error.message : 'Bad request',
       });
     }
-    req.log.error({ err: error }, 'request failed');
+    // A database error's message and detail can quote values (the email in a duplicate key):
+    // for those, only the code, constraint and table are logged.
+    const fromDatabase = typeof error === 'object' && error !== null && 'severity' in error;
+    req.log.error(
+      fromDatabase
+        ? {
+            db: {
+              code: Reflect.get(error, 'code'),
+              constraint: Reflect.get(error, 'constraint'),
+              table: Reflect.get(error, 'table'),
+            },
+          }
+        : { err: error },
+      'request failed',
+    );
     return reply.code(500).send({ error: 'server_error', requestId: req.id });
   });
   app.setNotFoundHandler((_req, reply) => reply.code(404).send({ error: 'not_found' }));

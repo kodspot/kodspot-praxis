@@ -1,0 +1,230 @@
+// The email job: sends a queued row once, stores only the invite token's hash, keeps the newest
+// invite link only, records failures without the address, and never crosses colleges.
+import { randomUUID } from 'node:crypto';
+import { createDb, hashToken, runWithTenant, type Db } from '@praxis/db';
+import { createTransport, type SentMessageInfo } from 'nodemailer';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { INVITE_DAYS, sendEmail, type Mailer } from '../src/email.ts';
+
+function testUrl(name: string): string {
+  const value = process.env[name];
+  if (!value) throw new Error(`${name} is not set. Run the tests through \`pnpm test:int\`.`);
+  return value;
+}
+
+const db: Db = createDb(testUrl('TEST_DATABASE_URL_APP'), { max: 2 });
+const platform: Db = createDb(testUrl('TEST_DATABASE_URL_PLATFORM'), { max: 1 });
+afterAll(() => Promise.all([db.destroy(), platform.destroy()]));
+
+interface College {
+  id: string;
+  host: string;
+  principalId: string;
+  studentId: string;
+}
+
+async function college(): Promise<College> {
+  const slug = `w-${randomUUID().slice(0, 8)}`;
+  const host = `${slug}.test.localhost`;
+  const { id } = await platform
+    .insertInto('tenants')
+    .values({ name: `Synthetic College ${slug}`, short_name: slug, slug })
+    .returning('id')
+    .executeTakeFirstOrThrow();
+  await platform
+    .insertInto('tenant_domains')
+    .values({ tenant_id: id, host, is_primary: true })
+    .execute();
+  const person = (name: string) =>
+    runWithTenant(id, () =>
+      db
+        .insertInto('users')
+        .values({ email: `${randomUUID()}@example.com`, name })
+        .returning('id')
+        .executeTakeFirstOrThrow(),
+    );
+  const [principal, student] = await Promise.all([
+    person('Synthetic Principal'),
+    person('Asha Synthetic'),
+  ]);
+  return { id, host, principalId: principal.id, studentId: student.id };
+}
+
+const queueInvite = (c: College) =>
+  runWithTenant(c.id, () =>
+    db
+      .insertInto('email_messages')
+      .values({ user_id: c.studentId, requested_by: c.principalId, template: 'invite' })
+      .returning('id')
+      .executeTakeFirstOrThrow(),
+  );
+
+/** A mailer whose transport writes JSON instead of sending, and remembers every message. */
+function capture(): { mailer: Mailer; sent: { to: string; subject: string; text: string }[] } {
+  const json = createTransport({ jsonTransport: true });
+  const sent: { to: string; subject: string; text: string }[] = [];
+  const mailer: Mailer = {
+    db,
+    from: 'Praxis <praxis@mail.localhost>',
+    origin: (host) => `https://${host}`,
+    transport: {
+      sendMail: async (message) => {
+        const info: SentMessageInfo = await json.sendMail(message);
+        const parsed: unknown = JSON.parse(String(info.message));
+        if (typeof parsed === 'object' && parsed !== null) {
+          sent.push({
+            to: typeof message.to === 'string' ? message.to : JSON.stringify(message.to),
+            subject: String(Reflect.get(parsed, 'subject')),
+            text: String(Reflect.get(parsed, 'text')),
+          });
+        }
+        return info;
+      },
+    },
+  };
+  return { mailer, sent };
+}
+
+const tokenIn = (text: string) => /\/welcome#([\w-]{43})\b/.exec(text)?.[1] ?? '';
+
+let a: College;
+let b: College;
+beforeAll(async () => {
+  [a, b] = await Promise.all([college(), college()]);
+});
+
+describe('invite email', () => {
+  it('sends the link once and keeps only the hash of its token', async () => {
+    const { mailer, sent } = capture();
+    const { id } = await queueInvite(a);
+    await runWithTenant(a.id, () => sendEmail(mailer, id));
+    await runWithTenant(a.id, () => sendEmail(mailer, id)); // a retried job
+    expect(sent).toHaveLength(1);
+    expect(sent[0]?.subject).toContain('account');
+    expect(sent[0]?.text).toContain('Hello Asha,');
+    expect(sent[0]?.text).toContain(`https://${a.host}/welcome#`);
+    const token = tokenIn(sent[0]?.text ?? '');
+    expect(token).not.toBe('');
+
+    const [invite, row] = await runWithTenant(a.id, () =>
+      Promise.all([
+        db
+          .selectFrom('invites')
+          .selectAll()
+          .where('token_hash', '=', hashToken(token))
+          .executeTakeFirstOrThrow(),
+        db.selectFrom('email_messages').selectAll().where('id', '=', id).executeTakeFirstOrThrow(),
+      ]),
+    );
+    expect(invite).toMatchObject({
+      user_id: a.studentId,
+      created_by: a.principalId,
+      used_at: null,
+    });
+    const days = (invite.expires_at.getTime() - Date.now()) / 86_400_000;
+    expect(days).toBeGreaterThan(INVITE_DAYS - 0.01);
+    expect(row).toMatchObject({ status: 'sent', error: null });
+    expect(row.provider_message_id).not.toBe('');
+    expect(row.sent_at).not.toBeNull();
+  });
+
+  it('keeps only the newest link working when a person is invited again', async () => {
+    const { mailer, sent } = capture();
+    for (let i = 0; i < 2; i++) {
+      const { id } = await queueInvite(a);
+      await runWithTenant(a.id, () => sendEmail(mailer, id));
+    }
+    const [first, second] = sent.map((m) => hashToken(tokenIn(m.text)));
+    const live = await runWithTenant(a.id, () =>
+      db
+        .selectFrom('invites')
+        .select('token_hash')
+        .where('user_id', '=', a.studentId)
+        .where('expires_at', '>', new Date())
+        .execute(),
+    );
+    expect(live.map((r) => Buffer.from(r.token_hash).toString('hex'))).toEqual([
+      second?.toString('hex'),
+    ]);
+    expect(first?.equals(second ?? Buffer.alloc(0))).toBe(false);
+  });
+
+  it('records a failure without the address and leaves the email queued for a retry', async () => {
+    const { id } = await queueInvite(a);
+    const refusing: Mailer = {
+      ...capture().mailer,
+      transport: {
+        sendMail: async () => {
+          throw Object.assign(new Error('Mailbox someone@example.com unavailable'), {
+            responseCode: 550,
+          });
+        },
+      },
+    };
+    const invitesBefore = await runWithTenant(a.id, () =>
+      db.selectFrom('invites').select('id').where('user_id', '=', a.studentId).execute(),
+    );
+    // What is thrown is what the queue stores: the class and code, never the address.
+    let thrown = '';
+    await runWithTenant(a.id, () => sendEmail(refusing, id)).catch((error: unknown) => {
+      thrown = String(error);
+    });
+    expect(thrown).toContain('550');
+    expect(thrown).not.toContain('@');
+    const row = await runWithTenant(a.id, () =>
+      db.selectFrom('email_messages').selectAll().where('id', '=', id).executeTakeFirstOrThrow(),
+    );
+    expect(row.status).toBe('queued');
+    expect(row.error).toBe('Error: 550');
+    // The undelivered link is gone, and the newest earlier link still works.
+    const invitesAfter = await runWithTenant(a.id, () =>
+      db
+        .selectFrom('invites')
+        .select(['id', 'expires_at'])
+        .where('user_id', '=', a.studentId)
+        .orderBy('id', 'desc')
+        .execute(),
+    );
+    expect(invitesAfter).toHaveLength(invitesBefore.length);
+    expect(invitesAfter[0]?.expires_at.getTime()).toBeGreaterThan(Date.now());
+  });
+
+  it('sends nothing, and makes no link, for an email called off while the job waited', async () => {
+    const { mailer, sent } = capture();
+    const { id } = await queueInvite(a);
+    const links = () =>
+      runWithTenant(a.id, () =>
+        db.selectFrom('invites').select('id').where('user_id', '=', a.studentId).execute(),
+      );
+    const before = await links();
+    let job: Promise<void> = Promise.resolve();
+    // As the one-time password does: hold the person's row, call the email off, then commit
+    // while the job, already started, waits for that row.
+    await runWithTenant(a.id, () =>
+      db.transaction().execute(async (trx) => {
+        await trx
+          .updateTable('users')
+          .set({ must_change_password: true })
+          .where('id', '=', a.studentId)
+          .execute();
+        job = runWithTenant(a.id, () => sendEmail(mailer, id));
+        await new Promise((done) => setTimeout(done, 300));
+        await trx
+          .updateTable('email_messages')
+          .set({ status: 'failed' })
+          .where('id', '=', id)
+          .execute();
+      }),
+    );
+    await job;
+    expect(sent).toEqual([]);
+    expect(await links()).toHaveLength(before.length);
+  });
+
+  it("never sends another college's email", async () => {
+    const { mailer, sent } = capture();
+    const { id } = await queueInvite(b);
+    await runWithTenant(a.id, () => sendEmail(mailer, id));
+    expect(sent).toEqual([]);
+  });
+});

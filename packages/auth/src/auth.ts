@@ -4,7 +4,8 @@
 // passkey relying-party id and the cookies all come from that exact host (SECURITY.md 2 and 3).
 // All instances share the tenant-aware database, so every auth query is row-level secured.
 import { passkey } from '@better-auth/passkey';
-import type { Db } from '@praxis/db';
+import { recordStatus, type Db } from '@praxis/db';
+import { USER_STATUS } from '@praxis/shared';
 import { betterAuth } from 'better-auth';
 import { APIError, createAuthMiddleware, getSessionFromCtx, isAPIError } from 'better-auth/api';
 import { captcha, haveIBeenPwned, twoFactor } from 'better-auth/plugins';
@@ -374,9 +375,27 @@ function buildAuth(o: AuthOptions, origin: string, appName: string) {
       },
       account: {
         update: {
-          // A password the person chose (change or reset) ends the forced first change.
+          // A password the person chose (change or reset) ends the forced first change, and an
+          // invited account becomes active.
           after: async (account) => {
             if (!('password' in account) || !account.password) return;
+            const activated = await o.db
+              .updateTable('users')
+              .set({ status: USER_STATUS.active })
+              .where('id', '=', account.userId)
+              .where('status', '=', USER_STATUS.invited)
+              .returning('id')
+              .executeTakeFirst();
+            if (activated) {
+              await recordStatus(o.db, {
+                entityType: 'user',
+                entityId: account.userId,
+                from: USER_STATUS.invited,
+                to: USER_STATUS.active,
+                actorId: account.userId,
+                reason: 'password set',
+              });
+            }
             await o.db
               .updateTable('users')
               .set({ must_change_password: false })

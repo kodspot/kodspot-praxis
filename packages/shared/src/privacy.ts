@@ -1,0 +1,16 @@
+// Consent purposes and the privacy notice (PRIVACY.md section 4, DATA_MODEL consent_entries).
+
+/** The notice everyone accepts at first sign-in. A new version asks everyone again. */
+export const NOTICE_VERSION = '2026-12-04';
+
+/**
+ * Optional purposes, each with its own consent. For a student under 18 each stays locked until
+ * the principal records a parent letter that covers it (J1.8).
+ */
+export const OPTIONAL_PURPOSES = [
+  'social_sharing',
+  'showcase_name',
+  'selfie_attendance',
+  'location_check',
+] as const;
+export type OptionalPurpose = (typeof OPTIONAL_PURPOSES)[number];

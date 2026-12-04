@@ -1,6 +1,6 @@
 // Starts the API. Configuration comes only from the environment and is validated first.
 import { createAuthFactory } from '@praxis/auth';
-import { createDb } from '@praxis/db';
+import { createDb, createQueue, ensureQueues } from '@praxis/db';
 import { parseEnv } from '@praxis/shared';
 import { buildApp } from './app.ts';
 
@@ -13,14 +13,35 @@ const authFor = createAuthFactory({
   // Off on the PC: Cloudflare's test keys still call Cloudflare on every sign-in. On in dev and prod.
   turnstile: env.APP_ENV === 'local' ? undefined : { secretKey: env.TURNSTILE_SECRET_KEY },
   clientIpHeader: 'x-praxis-client-ip',
-  // shortcut: mail is not wired yet (Phase 1 adds the email job), and the reset endpoints are not
-  // in the auth allow-list (modules/auth.ts) until then.
+  // shortcut: password reset by email comes in Phase 13 (PLAN.md); until then the reset endpoints
+  // are not in the auth allow-list (modules/auth.ts) and the principal gives one-time passwords.
   sendResetPassword: () => undefined,
 });
+const queue = createQueue(db, 'sender');
+queue.on('error', (error) => console.error(`Queue error: ${error.message}`));
+// Started in the background, retrying: if the database is down when the API starts, the API still
+// answers health checks (and /readyz says the database is down) instead of crashing in a loop.
+// Until it is up, a request that queues an email fails, as any database write would.
+void (async () => {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      await queue.start();
+      await ensureQueues(queue);
+      return;
+    } catch (error) {
+      console.error(
+        `Job queue not started (try ${attempt}): ${error instanceof Error ? error.message : 'error'}`,
+      );
+      await new Promise((done) => setTimeout(done, Math.min(30_000, attempt * 2_000)));
+    }
+  }
+})();
 const { app } = await buildApp({
   env,
   db,
   authFor,
+  queue,
+  breachCheck: true,
   version: process.env.APP_VERSION ?? 'local',
   ...(process.env.WEB_DIST ? { webDist: process.env.WEB_DIST } : {}),
 });
@@ -30,6 +51,9 @@ await app.listen({ host: env.APP_ENV === 'local' ? '127.0.0.1' : '0.0.0.0', port
 
 for (const signal of ['SIGINT', 'SIGTERM'] as const) {
   process.once(signal, () => {
-    void app.close().then(() => db.destroy());
+    void app
+      .close()
+      .then(() => queue.stop({ graceful: true }))
+      .then(() => db.destroy());
   });
 }

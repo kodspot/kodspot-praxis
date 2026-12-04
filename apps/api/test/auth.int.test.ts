@@ -609,6 +609,15 @@ describe('staff set-up and the check', () => {
       .where('user_id', '=', professor.id)
       .execute();
     expect((await probe(a, cookie)).json()).toEqual({ ok: true });
+    // The open session itself cannot remove the passkey: its check is not recent, and it is not
+    // a fresh password sign-in that never passed one.
+    const fromOld = await app.inject(a.host, {
+      method: 'POST',
+      url: '/api/auth/passkey/delete-passkey',
+      cookie,
+      payload: { id: passkeyId },
+    });
+    expect(fromOld.json().code).toBe('STRONG_AUTH_REQUIRED');
     const changed = await app.inject(a.host, {
       method: 'POST',
       url: '/api/auth/change-password',
@@ -631,6 +640,37 @@ describe('staff set-up and the check', () => {
       .where('id', '=', passkeyId)
       .execute();
     expect(left).toHaveLength(1);
+  });
+
+  it('a forced new password for staff: new password, then the check again, then in', async () => {
+    const t0 = await freshStep();
+    const professor = await newPerson(a, 'professor');
+    const { cookie } = await signIn(app, a, professor);
+    const secret = await enrolTotp(professor, cookie);
+    const session = await signInWithCode(professor, secret, t0 + 30_000);
+    // As after a one-time password from the principal.
+    await platformDb
+      .updateTable('users')
+      .set({ must_change_password: true })
+      .where('id', '=', professor.id)
+      .execute();
+    expect((await probe(a, session)).json().error).toBe('password_change_required');
+    const changed = await app.inject(a.host, {
+      method: 'POST',
+      url: '/api/auth/change-password',
+      cookie: session,
+      payload: { currentPassword: professor.password, newPassword: 'a-new-staff-password-1' },
+    });
+    const next = cookieFrom(changed);
+    expect((await probe(a, next)).json().error).toBe('mfa_step_up_required');
+    const checked = await app.inject(a.host, {
+      method: 'POST',
+      url: '/api/auth/two-factor/verify-totp',
+      cookie: next,
+      payload: { code: totp(secret, t0 - 30_000) },
+    });
+    expect(checked.statusCode).toBe(200);
+    expect((await probe(a, next)).json()).toEqual({ ok: true });
   });
 
   it('locks codes at sign-in after 5 wrong ones in a row', async () => {

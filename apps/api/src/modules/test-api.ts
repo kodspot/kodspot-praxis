@@ -4,7 +4,7 @@
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { createPerson } from '@praxis/auth';
 import type { Db } from '@praxis/db';
-import { ROLE_KEYS } from '@praxis/shared';
+import { NOTICE_VERSION, ROLE_KEYS } from '@praxis/shared';
 import { z } from 'zod';
 import { assignRole } from '../colleges.ts';
 import type { Router } from '../routes.ts';
@@ -18,6 +18,8 @@ export function registerTestApi(router: Router, db: Db, secret: string): void {
     body: z.object({
       role: z.enum(ROLE_KEYS).exclude(['super_admin']),
       mustChangePassword: z.boolean().default(false),
+      /** Most flows test something else; the notice itself is tested on its own. */
+      noticeAccepted: z.boolean().default(true),
     }),
     handler: async ({ req, reply, body }) => {
       const given = req.headers['x-test-api-secret'];
@@ -34,6 +36,19 @@ export function registerTestApi(router: Router, db: Db, secret: string): void {
         mustChangePassword: body.mustChangePassword,
       });
       await assignRole(db, person.id, body.role);
+      if (body.noticeAccepted) {
+        await db
+          .insertInto('consent_entries')
+          .values({
+            user_id: person.id,
+            purpose_key: 'privacy_notice',
+            action: 'given',
+            given_by: 'self',
+            method: 'in_app',
+            notice_version: NOTICE_VERSION,
+          })
+          .execute();
+      }
       return { id: person.id, email, password };
     },
   });

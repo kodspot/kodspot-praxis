@@ -83,7 +83,7 @@ create policy tenant_isolation on work_records to praxis_app
 | `terms` | One semester of one batch | `batch_id`, `semester_no`, `starts_on`, `ends_on` |
 | `subjects` | A syllabus subject | `programme_id`, `semester_no`, `code`, `name` |
 | `syllabus_items` | The dishes a subject covers | `subject_id`, `dish_id`, `position` |
-| `batch_members` | Who belongs to a batch, students and faculty alike | `batch_id`, `user_id`, `member_kind`, `subject_id`, `joined_on`, `left_on` |
+| `batch_members` | Who belongs to a batch, students and faculty alike. A change of batch closes the old row and opens a new one, so the history stays. A student has at most one open row. Faculty membership is per batch: a teacher has at most one open row per batch, and `subject_id` names their main subject there (optional). | `batch_id`, `user_id`, `member_kind`, `subject_id`, `joined_on`, `left_on` |
 
 ### Catalogue
 
@@ -131,7 +131,8 @@ create policy tenant_isolation on work_records to praxis_app
 |---|---|---|
 | `announcements` | What the principal publishes | `author_id`, `title`, `body`, `audience_type`, `audience_id`, `published_at` |
 | `notifications` | Each person's inbox. A read receipt is `read_at` on the row. | `user_id`, `type`, `title`, `body`, `link`, `source_announcement_id`, `pushed_at`, `read_at` |
-| `email_messages` | Delivery state of sent mail. No body is stored. | `user_id`, `template`, `status`, `provider_message_id`, `bounced_at` |
+| `email_messages` | Delivery state of sent mail. No body is stored. | `user_id`, `requested_by`, `template`, `status`, `provider_message_id`, `error`, `sent_at`, `bounced_at` |
+| `invites` | A single-use invite link for a new person (J1.2). Only a SHA-256 hash of the token is stored; the link lives 7 days. | `user_id`, `token_hash`, `expires_at`, `used_at`, `created_by` |
 
 ### Showcase, exports, sharing
 
@@ -146,15 +147,15 @@ create policy tenant_isolation on work_records to praxis_app
 
 | Table | Holds | Key columns |
 |---|---|---|
-| `consent_entries` | Append-only consent ledger. Current state is the newest entry per person and purpose. | `user_id`, `purpose_key`, `action`, `given_by`, `method`, `notice_version`, `recorded_by`, `letter_on`, `is_letter_verified`, `scan_media_id` |
+| `consent_entries` | Append-only consent ledger. For an adult, their own newest entry per purpose decides; for a minor, the newest parent entry must give consent and the student must not have switched it off (PRIVACY.md section 4). | `user_id`, `purpose_key`, `action`, `given_by`, `method`, `notice_version`, `recorded_by`, `letter_on`, `is_letter_verified`, `scan_media_id` |
 | `rights_requests` | Access, correction, erasure and grievance requests | `user_id`, `type`, `details`, `status`, `due_at`, `resolved_at`, `handled_by` |
-| `audit_log` | Append-only, hash-chained record of admin, permission, catalogue, marks and attendance changes. A trigger sets `seq`, `at`, `prev_hash` and `hash`; one writer per tenant at a time, so the chain never forks. | `seq`, `at`, `actor_kind` (`user`, `platform` for the super-admin tools, `system` for jobs; only `user` entries carry an `actor_id`), `actor_id`, `action`, `entity_type`, `entity_id`, `before jsonb`, `after jsonb`, `request_id`, `prev_hash`, `hash` (SHA-256 over the previous hash and the row as one JSON array) |
+| `audit_log` | Append-only, hash-chained record of admin, permission, catalogue, marks and attendance changes. A trigger sets `seq`, `at`, `prev_hash` and `hash`; one writer per tenant at a time, so the chain never forks. | `seq`, `at`, `actor_kind` (`user`, `platform` for the super-admin tools, `system` for jobs; `user` entries always carry an `actor_id` and the others never do), `actor_id`, `action`, `entity_type`, `entity_id`, `before jsonb`, `after jsonb`, `request_id`, `prev_hash`, `hash` (SHA-256 over the previous hash and the row as one JSON array) |
 | `status_events` | Every status change of any entity. The one status history. | `entity_type`, `entity_id`, `from_status`, `to_status`, `actor_id`, `reason`, `at` |
 | `ai_usage` | AI budget ledger. No text is stored. | `user_id`, `feature`, `model`, `input_tokens`, `output_tokens`, `cost_paise`, `is_cache_hit`, `input_hash` |
 | `ai_cache` | Recent AI results by input hash | `input_hash`, `output`, `expires_at` |
 | `import_runs` | Bookkeeping for bulk imports | `kind`, `file_sha256`, `status`, `stats jsonb`, `errors jsonb`, `started_by` |
 
-`audit_log` has no update or delete grant, and a trigger refuses both. The job queue (pg-boss) keeps its own `pgboss` schema. Job payloads carry ids only.
+`audit_log` has no update or delete grant, and a trigger refuses both. The job queue (pg-boss) keeps its own `pgboss` schema, installed by a migration so the app role needs no schema rights; pg-boss reaches it through the tenant-aware pool. Its tables are global, not tenant tables, so the catalog test does not cover them. Job payloads carry ids only, with the tenant id, and the worker runs each job inside `runWithTenant()`.
 
 ## 5. Main relationships
 
@@ -275,7 +276,9 @@ Legal basis codes, all for the lawyer to confirm:
 | `tenant_settings.updated_by` | Identity (a staff member's id) | With the setting | EMP |
 | `users.image` | Image | Never stored: the auth library's update-user endpoint, which would set it, is not served | none |
 | `notifications` | Usage | 1 year | EDU |
-| `email_messages` | Contact-related | 90 days | SEC |
+| `email_messages` (`error` may quote an address) | Contact-related | 90 days | SEC |
+| `invites.token_hash` | Secret, hashed | Until used, or 7 days | EDU |
+| `invites.user_id`, `created_by`, `used_at`, `expires_at` | Usage: who invited whom, and when the link was used | 30 days after use or expiry, then deleted by the retention job | SEC |
 | `share_events` | Usage | 1 year | CONSENT |
 | `pdf_exports` file | Academic document | 30 days, then regenerated on request | EDU |
 | `ai_usage` | Usage | 13 months | EDU |

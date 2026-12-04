@@ -1,0 +1,661 @@
+// Journey J1, people and permissions (SPEC.md section 5), through the API.
+import { randomBytes } from 'node:crypto';
+import { hashToken, QUEUES, runWithTenant, type EmailJob } from '@praxis/db';
+import { DEFAULT_ROLES } from '@praxis/shared';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import {
+  closeDbs,
+  db,
+  newCollege,
+  newPerson,
+  platformDb,
+  signIn,
+  startApp,
+  strongSession,
+  type College,
+  type Person,
+  type TestApp,
+} from './helpers.ts';
+
+let app: TestApp;
+let a: College;
+let principal: Person;
+let boss: string; // the principal's session, past MFA
+let batchId: string;
+let otherBatchId: string;
+
+const call = (method: 'GET' | 'POST' | 'PATCH', url: string, cookie: string, payload?: object) =>
+  app.inject(a.host, { method, url, cookie, ...(payload ? { payload } : {}) });
+
+const yearsAgo = (years: number, days = 0) => {
+  const d = new Date();
+  d.setUTCFullYear(d.getUTCFullYear() - years);
+  d.setUTCDate(d.getUTCDate() + days);
+  return d.toISOString().slice(0, 10);
+};
+
+const auditActions = (entityId: string) =>
+  runWithTenant(a.id, () =>
+    db
+      .selectFrom('audit_log')
+      .select('action')
+      .where('entity_id', '=', entityId)
+      .orderBy('seq')
+      .execute()
+      .then((rows) => rows.map((r) => r.action)),
+  );
+
+beforeAll(async () => {
+  app = await startApp();
+  a = await newCollege();
+  principal = await newPerson(a, 'principal');
+  boss = await strongSession(app, a, principal);
+  const programme = await call('POST', '/api/academic/programmes', boss, {
+    name: 'Bachelor of Hotel Management',
+    code: 'BHM',
+    durationSemesters: 8,
+  });
+  const programmeId = programme.json<{ id: string }>().id;
+  const made = await Promise.all(
+    ['2026 A', '2026 B'].map((name) =>
+      call('POST', '/api/academic/batches', boss, {
+        programmeId,
+        name,
+        startYear: 2026,
+        courseEndsOn: '2030-05-31',
+      }),
+    ),
+  );
+  [batchId = '', otherBatchId = ''] = made.map((r) => r.json<{ id: string }>().id);
+});
+afterAll(async () => {
+  await app.close();
+  await closeDbs();
+});
+
+const student = (overrides: object = {}) => ({
+  name: 'Asha Synthetic',
+  email: `${randomBytes(6).toString('hex')}@example.com`,
+  role: 'student',
+  urn: `URN-${randomBytes(4).toString('hex')}`,
+  dateOfBirth: yearsAgo(19),
+  batchId,
+  ...overrides,
+});
+
+describe('J1.1 and J1.2: adding people', () => {
+  it('adds a student with an emailed invite, audited, the job queued with the email row', async () => {
+    const added = await call('POST', '/api/people', boss, student());
+    expect(added.statusCode).toBe(200);
+    const { id } = added.json<{ id: string; oneTimePassword?: string }>();
+    expect(added.json().oneTimePassword).toBeUndefined();
+
+    const people = (await call('GET', '/api/people', boss)).json<
+      {
+        id: string;
+        roles: string[];
+        status: string;
+        batch: { id: string } | null;
+        invite: string;
+      }[]
+    >();
+    expect(people.find((p) => p.id === id)).toMatchObject({
+      roles: ['student'],
+      status: 'invited',
+      batch: { id: batchId },
+      invite: 'queued',
+    });
+    const email = await runWithTenant(a.id, () =>
+      db
+        .selectFrom('email_messages')
+        .select(['id', 'requested_by', 'template'])
+        .where('user_id', '=', id)
+        .executeTakeFirstOrThrow(),
+    );
+    expect(email).toMatchObject({ requested_by: principal.id, template: 'invite' });
+    const jobs = await app.queue.findJobs<EmailJob>(QUEUES.email, { data: { emailId: email.id } });
+    expect(jobs.map((j) => j.data)).toEqual([{ tenantId: a.id, emailId: email.id }]);
+    expect(await auditActions(id)).toEqual(['person.created', 'batch.joined', 'invite.queued']);
+  });
+
+  it('adds a professor with a one-time password shown once; the first sign-in forces a new one', async () => {
+    const email = `${randomBytes(6).toString('hex')}@example.com`;
+    const added = await call('POST', '/api/people', boss, {
+      name: 'Ravi Synthetic',
+      email,
+      role: 'professor',
+      onboarding: 'password',
+    });
+    const { oneTimePassword } = added.json<{ oneTimePassword: string }>();
+    expect(oneTimePassword).toHaveLength(20);
+    const first = await signIn(app, a, { email, password: oneTimePassword });
+    expect(first.response.statusCode).toBe(200);
+    const me = await call('GET', '/api/me', first.cookie);
+    expect(me.json()).toMatchObject({ mustChangePassword: true, roles: ['professor'] });
+  });
+
+  it('refuses a duplicate email or URN, a student without a date of birth, and an unknown batch', async () => {
+    const first = student();
+    await call('POST', '/api/people', boss, first);
+    const again = await call(
+      'POST',
+      '/api/people',
+      boss,
+      student({ email: first.email, urn: first.urn }),
+    );
+    expect(again.statusCode).toBe(409);
+    expect(
+      again
+        .json()
+        .issues.map((i: { path: string }) => i.path)
+        .toSorted(),
+    ).toEqual(['email', 'urn']);
+    const noBirth = await call('POST', '/api/people', boss, student({ dateOfBirth: undefined }));
+    expect(noBirth.statusCode).toBe(400);
+    const noBatch = await call(
+      'POST',
+      '/api/people',
+      boss,
+      student({ batchId: '00000000-0000-7000-8000-000000000000' }),
+    );
+    expect(noBatch.json().issues).toEqual([
+      { path: 'batchId', message: 'There is no such batch.' },
+    ]);
+  });
+
+  it('lets an invite link set the first password once; no forced change afterwards', async () => {
+    const details = student();
+    const { id } = (await call('POST', '/api/people', boss, details)).json<{ id: string }>();
+    // Stands in for the worker, which makes the token and emails it (tested in apps/worker).
+    const token = randomBytes(32).toString('base64url');
+    await runWithTenant(a.id, () =>
+      db
+        .insertInto('invites')
+        .values({
+          user_id: id,
+          token_hash: hashToken(token),
+          expires_at: new Date(Date.now() + 86_400_000),
+          created_by: principal.id,
+        })
+        .execute(),
+    );
+    const password = 'a-chosen-password-2026';
+    const accepted = await call('POST', '/api/invites/accept', '', { token, password });
+    expect(accepted.json()).toEqual({ email: details.email });
+    const again = await call('POST', '/api/invites/accept', '', {
+      token,
+      password: 'another-password-1',
+    });
+    expect(again.json().error).toBe('invite_invalid');
+    const session = await signIn(app, a, { email: details.email, password });
+    expect((await call('GET', '/api/me', session.cookie)).json().mustChangePassword).toBe(false);
+    expect(await auditActions(id)).toContain('invite.accepted');
+  });
+
+  it('refuses an expired invite link', async () => {
+    const { id } = (await call('POST', '/api/people', boss, student())).json<{ id: string }>();
+    const token = randomBytes(32).toString('base64url');
+    await runWithTenant(a.id, () =>
+      db
+        .insertInto('invites')
+        .values({
+          user_id: id,
+          token_hash: hashToken(token),
+          expires_at: new Date(Date.now() - 1000),
+          created_by: principal.id,
+        })
+        .execute(),
+    );
+    const late = await call('POST', '/api/invites/accept', '', {
+      token,
+      password: 'a-chosen-password-2026',
+    });
+    expect(late.statusCode).toBe(400);
+    expect(late.json().error).toBe('invite_invalid');
+  });
+});
+
+describe('J1.3: CSV import', () => {
+  it('reports every problem per row, and a second run of the same file creates no one', async () => {
+    const taken = student();
+    await call('POST', '/api/people', boss, taken);
+    const fresh = student();
+    const csv = [
+      'Name,Email,URN,Date of birth,Programme,Batch',
+      `${fresh.name},${fresh.email},${fresh.urn},${fresh.dateOfBirth},BHM,2026 A`,
+      `Bad Email,not-an-email,URN-x1,${yearsAgo(19)},BHM,2026 A`,
+      `Dup Urn,dup-${fresh.email},${taken.urn},${yearsAgo(19)},BHM,2026 A`,
+      `No Batch,nb-${fresh.email},URN-x2,${yearsAgo(19)},BHM,2031 Z`,
+      `No Birth,nd-${fresh.email},URN-x3,,BHM,2026 A`,
+    ].join('\n');
+    const check = await call('POST', '/api/people/import/check', boss, { csv });
+    const report = check.json<{ rows: { line: number; status: string; problems: string[] }[] }>();
+    expect(report.rows.map((r) => [r.line, r.status, r.problems])).toEqual([
+      [2, 'new', []],
+      [3, 'error', ['Bad email.']],
+      [4, 'error', ['Duplicate URN: someone else has it.']],
+      [5, 'error', ['Unknown batch.']],
+      [6, 'error', ['Missing date of birth.']],
+    ]);
+    const first = await call('POST', '/api/people/import', boss, { csv });
+    expect(first.json()).toMatchObject({ created: 1, existing: 0, errors: 4 });
+    const second = await call('POST', '/api/people/import', boss, { csv });
+    expect(second.json()).toMatchObject({ created: 0, existing: 1, errors: 4 });
+  });
+
+  it('needs a passkey or code check from the last 10 minutes to import', async () => {
+    await platformDb
+      .updateTable('auth_sessions')
+      .set({ last_strong_auth_at: new Date(Date.now() - 11 * 60_000) })
+      .where('user_id', '=', principal.id)
+      .execute();
+    try {
+      const stale = await call('POST', '/api/people/import', boss, {
+        csv: 'name,email\nX,x@example.com',
+      });
+      expect(stale.statusCode).toBe(403);
+      expect(stale.json().error).toBe('recent_check_required');
+    } finally {
+      await platformDb
+        .updateTable('auth_sessions')
+        .set({ last_strong_auth_at: new Date() })
+        .where('user_id', '=', principal.id)
+        .execute();
+    }
+  });
+});
+
+describe('J1.4: batch changes', () => {
+  it('moves a student to another batch and keeps the history', async () => {
+    const { id } = (await call('POST', '/api/people', boss, student())).json<{ id: string }>();
+    const moved = await call('POST', `/api/people/${id}/batch`, boss, { batchId: otherBatchId });
+    expect(moved.statusCode).toBe(200);
+    const history = await runWithTenant(a.id, () =>
+      db
+        .selectFrom('batch_members')
+        .select(['batch_id', 'left_on'])
+        .where('user_id', '=', id)
+        .orderBy('created_at')
+        .execute(),
+    );
+    expect(history.map((h) => [h.batch_id, h.left_on !== null])).toEqual([
+      [batchId, true],
+      [otherBatchId, false],
+    ]);
+    expect(await auditActions(id)).toContain('batch.changed');
+  });
+});
+
+describe('J1.5 and J1.6: professors', () => {
+  it('a grant takes effect on the next request and its revocation too', async () => {
+    const professor = await newPerson(a, 'professor');
+    const session = await strongSession(app, a, professor);
+    const permissions = async () =>
+      (await call('GET', '/api/me', session)).json<{ permissions: string[] }>().permissions;
+    expect(await permissions()).not.toContain('catalogue.edit');
+    const granted = await call('POST', `/api/people/${professor.id}/grants`, boss, {
+      permission: 'catalogue.edit',
+    });
+    expect(granted.statusCode).toBe(200);
+    expect(await permissions()).toContain('catalogue.edit');
+    const { id: grantId } = granted.json<{ id: string }>();
+    await call('POST', `/api/people/${professor.id}/grants/${grantId}/revoke`, boss);
+    expect(await permissions()).not.toContain('catalogue.edit');
+    expect(await auditActions(professor.id)).toEqual(['grant.added', 'grant.revoked']);
+  });
+
+  it('a professor cannot add people, and sees only the students of their own batches', async () => {
+    const professor = await newPerson(a, 'professor');
+    const session = await strongSession(app, a, professor);
+    const refused = await call('POST', '/api/people', session, student());
+    expect(refused.statusCode).toBe(403);
+
+    const mine = (await call('POST', '/api/people', boss, student())).json<{ id: string }>();
+    const notMine = (
+      await call('POST', '/api/people', boss, student({ batchId: otherBatchId }))
+    ).json<{
+      id: string;
+    }>();
+    await call('POST', `/api/academic/batches/${batchId}/faculty`, boss, { userId: professor.id });
+    const seen = (await call('GET', '/api/people', session))
+      .json<{ id: string }[]>()
+      .map((p) => p.id);
+    expect(seen).toContain(mine.id);
+    expect(seen).toContain(professor.id);
+    expect(seen).not.toContain(notMine.id);
+    expect(seen).not.toContain(principal.id);
+  });
+});
+
+describe('J1.8: students under 18', () => {
+  it('marks a minor, keeps the date of birth only for minors, and locks optional consent until a parent letter', async () => {
+    const minor = student({ dateOfBirth: yearsAgo(17), onboarding: 'password' });
+    const adult = student({ dateOfBirth: yearsAgo(18, -1) });
+    const { id, oneTimePassword } = (await call('POST', '/api/people', boss, minor)).json<{
+      id: string;
+      oneTimePassword: string;
+    }>();
+    const grown = (await call('POST', '/api/people', boss, adult)).json<{ id: string }>();
+    const stored = await runWithTenant(a.id, () =>
+      db
+        .selectFrom('users')
+        .select(['id', 'date_of_birth'])
+        .where('id', 'in', [id, grown.id])
+        .execute(),
+    );
+    expect(stored.find((s) => s.id === id)?.date_of_birth).toBe(minor.dateOfBirth);
+    expect(stored.find((s) => s.id === grown.id)?.date_of_birth).toBeNull();
+    const people = (await call('GET', '/api/people', boss)).json<
+      { id: string; minor: boolean }[]
+    >();
+    expect(people.find((p) => p.id === id)?.minor).toBe(true);
+    expect(people.find((p) => p.id === grown.id)?.minor).toBe(false);
+
+    // The student, signed in, cannot switch on sharing.
+    const { cookie } = await signIn(app, a, { email: minor.email, password: oneTimePassword });
+    await call('POST', '/api/auth/change-password', cookie, {
+      currentPassword: oneTimePassword,
+      newPassword: 'the-students-own-password',
+    });
+    const own = await signIn(app, a, { email: minor.email, password: 'the-students-own-password' });
+    const locked = await call('POST', '/api/me/privacy/consents', own.cookie, {
+      purpose: 'social_sharing',
+      on: true,
+    });
+    expect(locked.statusCode).toBe(403);
+    expect(locked.json().error).toBe('consent_locked');
+
+    const letter = await call('POST', `/api/people/${id}/parent-letter`, boss, {
+      letterOn: yearsAgo(0),
+      verified: true,
+      purposes: [{ purpose: 'social_sharing', given: true }],
+    });
+    expect(letter.json().purposes).toContainEqual({
+      key: 'social_sharing',
+      on: true,
+      locked: false,
+    });
+    const privacy = (await call('GET', '/api/me/privacy', own.cookie)).json<{
+      minor: boolean;
+      purposes: { key: string; locked: boolean }[];
+    }>();
+    expect(privacy.minor).toBe(true);
+    expect(privacy.purposes.find((p) => p.key === 'showcase_name')?.locked).toBe(true);
+    // Withdrawing always works.
+    const off = await call('POST', '/api/me/privacy/consents', own.cookie, {
+      purpose: 'social_sharing',
+      on: false,
+    });
+    expect(off.json().purposes).toContainEqual({ key: 'social_sharing', on: false, locked: false });
+    expect(await auditActions(id)).toContain('consent.letter_recorded');
+  });
+});
+
+describe('privacy notice', () => {
+  it('is asked for once per notice version', async () => {
+    const someone = await newPerson(a, 'student');
+    const { cookie } = await signIn(app, a, someone);
+    expect((await call('GET', '/api/me', cookie)).json().noticeRequired).toBe(true);
+    await call('POST', '/api/me/privacy/notice', cookie);
+    expect((await call('GET', '/api/me', cookie)).json().noticeRequired).toBe(false);
+  });
+});
+
+describe('review fixes', () => {
+  it('shows a professor only the batches they teach', async () => {
+    const professor = await newPerson(a, 'professor');
+    const session = await strongSession(app, a, professor);
+    const seen = async () =>
+      (await call('GET', '/api/academic', session))
+        .json<{ programmes: { batches: { id: string }[] }[] }>()
+        .programmes.flatMap((pr) => pr.batches.map((b) => b.id));
+    expect(await seen()).toEqual([]);
+    await call('POST', `/api/academic/batches/${batchId}/faculty`, boss, { userId: professor.id });
+    expect(await seen()).toEqual([batchId]);
+    const again = await call('POST', `/api/academic/batches/${batchId}/faculty`, boss, {
+      userId: professor.id,
+    });
+    expect(again.statusCode).toBe(409);
+    await call('POST', `/api/academic/batches/${batchId}/faculty/${professor.id}/remove`, boss);
+    expect(await seen()).toEqual([]);
+  });
+
+  it('sends invite links only to people who have not set a password, and ends old links when the email changes', async () => {
+    // Someone who set their own password cannot be sent a link.
+    const active = await newPerson(a, 'student');
+    const resend = await call('POST', `/api/people/${active.id}/invite`, boss);
+    expect(resend.json().error).toBe('already_active');
+    const sneaky = randomBytes(32).toString('base64url');
+    await runWithTenant(a.id, () =>
+      db
+        .insertInto('invites')
+        .values({
+          user_id: active.id,
+          token_hash: hashToken(sneaky),
+          expires_at: new Date(Date.now() + 86_400_000),
+          created_by: principal.id,
+        })
+        .execute(),
+    );
+    const takeover = await call('POST', '/api/invites/accept', '', {
+      token: sneaky,
+      password: 'a-taken-over-password',
+    });
+    expect(takeover.json().error).toBe('invite_invalid');
+
+    // An invited person's link stops working once their email is corrected.
+    const { id } = (await call('POST', '/api/people', boss, student())).json<{ id: string }>();
+    const token = randomBytes(32).toString('base64url');
+    await runWithTenant(a.id, () =>
+      db
+        .insertInto('invites')
+        .values({
+          user_id: id,
+          token_hash: hashToken(token),
+          expires_at: new Date(Date.now() + 86_400_000),
+          created_by: principal.id,
+        })
+        .execute(),
+    );
+    const fixed = await call('PATCH', `/api/people/${id}`, boss, {
+      email: `fixed-${randomBytes(4).toString('hex')}@example.com`,
+    });
+    expect(fixed.statusCode).toBe(200);
+    // Ended at its creation time, so even an accept already under way finds it expired.
+    const ended = await runWithTenant(a.id, () =>
+      db
+        .selectFrom('invites')
+        .select(['created_at', 'expires_at'])
+        .where('token_hash', '=', hashToken(token))
+        .executeTakeFirstOrThrow(),
+    );
+    expect(ended.expires_at.getTime()).toBe(ended.created_at.getTime());
+    const old = await call('POST', '/api/invites/accept', '', {
+      token,
+      password: 'a-chosen-password-2026',
+    });
+    expect(old.json().error).toBe('invite_invalid');
+  });
+
+  it('needs a fresh check to change an email or date of birth, or to put a teacher on a batch, but not for a name', async () => {
+    const { id } = (await call('POST', '/api/people', boss, student())).json<{ id: string }>();
+    const teacher = await newPerson(a, 'professor');
+    await platformDb
+      .updateTable('auth_sessions')
+      .set({ last_strong_auth_at: new Date(Date.now() - 11 * 60_000) })
+      .where('user_id', '=', principal.id)
+      .execute();
+    try {
+      const email = await call('PATCH', `/api/people/${id}`, boss, {
+        email: `late-${randomBytes(4).toString('hex')}@example.com`,
+      });
+      expect(email.json().error).toBe('recent_check_required');
+      const birth = await call('PATCH', `/api/people/${id}`, boss, { dateOfBirth: yearsAgo(19) });
+      expect(birth.json().error).toBe('recent_check_required');
+      const assign = await call('POST', `/api/academic/batches/${batchId}/faculty`, boss, {
+        userId: teacher.id,
+      });
+      expect(assign.json().error).toBe('recent_check_required');
+      const withBatch = await call('POST', '/api/people', boss, {
+        name: 'Ravi Synthetic',
+        email: `${randomBytes(6).toString('hex')}@example.com`,
+        role: 'professor',
+        batchId,
+      });
+      expect(withBatch.json().error).toBe('recent_check_required');
+      expect(
+        (await call('PATCH', `/api/people/${id}`, boss, { name: 'Renamed Synthetic' })).statusCode,
+      ).toBe(200);
+    } finally {
+      await platformDb
+        .updateTable('auth_sessions')
+        .set({ last_strong_auth_at: new Date() })
+        .where('user_id', '=', principal.id)
+        .execute();
+    }
+  });
+
+  it('ends a working link with a one-time password, and records each change to active', async () => {
+    const statusEvents = (userId: string) =>
+      runWithTenant(a.id, () =>
+        db
+          .selectFrom('status_events')
+          .select(['from_status', 'to_status'])
+          .where('entity_id', '=', userId)
+          .execute(),
+      );
+    // A one-time password ends the person's unused link.
+    const details = student();
+    const { id } = (await call('POST', '/api/people', boss, details)).json<{ id: string }>();
+    const token = randomBytes(32).toString('base64url');
+    await runWithTenant(a.id, () =>
+      db
+        .insertInto('invites')
+        .values({
+          user_id: id,
+          token_hash: hashToken(token),
+          expires_at: new Date(Date.now() + 86_400_000),
+          created_by: principal.id,
+        })
+        .execute(),
+    );
+    const made = await call('POST', `/api/people/${id}/one-time-password`, boss);
+    // The invite email still waiting to be sent is called off: it would have made a new link.
+    const queued = await runWithTenant(a.id, () =>
+      db.selectFrom('email_messages').select('status').where('user_id', '=', id).execute(),
+    );
+    expect(queued.map((q) => q.status)).toEqual(['failed']);
+    const { oneTimePassword } = made.json<{ oneTimePassword: string }>();
+    const stale = await call('POST', '/api/invites/accept', '', {
+      token,
+      password: 'a-chosen-password-2026',
+    });
+    expect(stale.json().error).toBe('invite_invalid');
+    // Setting their own password makes them active, recorded in the status history.
+    const { cookie } = await signIn(app, a, { email: details.email, password: oneTimePassword });
+    await call('POST', '/api/auth/change-password', cookie, {
+      currentPassword: oneTimePassword,
+      newPassword: 'the-persons-own-password',
+    });
+    expect(await statusEvents(id)).toEqual([{ from_status: 'invited', to_status: 'active' }]);
+
+    // Accepting an invite does the same.
+    const invited = student();
+    const other = (await call('POST', '/api/people', boss, invited)).json<{ id: string }>();
+    const link = randomBytes(32).toString('base64url');
+    await runWithTenant(a.id, () =>
+      db
+        .insertInto('invites')
+        .values({
+          user_id: other.id,
+          token_hash: hashToken(link),
+          expires_at: new Date(Date.now() + 86_400_000),
+          created_by: principal.id,
+        })
+        .execute(),
+    );
+    await call('POST', '/api/invites/accept', '', {
+      token: link,
+      password: 'a-chosen-password-2026',
+    });
+    expect(await statusEvents(other.id)).toEqual([{ from_status: 'invited', to_status: 'active' }]);
+  });
+
+  it("keeps a student's own switch-off when a later parent letter comes in", async () => {
+    const minor = student({ dateOfBirth: yearsAgo(16), onboarding: 'password' });
+    const { id, oneTimePassword } = (await call('POST', '/api/people', boss, minor)).json<{
+      id: string;
+      oneTimePassword: string;
+    }>();
+    const letter = (purposes: { purpose: string; given: boolean }[]) =>
+      call('POST', `/api/people/${id}/parent-letter`, boss, {
+        letterOn: yearsAgo(0),
+        verified: true,
+        purposes,
+      });
+    await letter([{ purpose: 'social_sharing', given: true }]);
+    const { cookie } = await signIn(app, a, { email: minor.email, password: oneTimePassword });
+    await call('POST', '/api/auth/change-password', cookie, {
+      currentPassword: oneTimePassword,
+      newPassword: 'the-students-own-password',
+    });
+    const own = await signIn(app, a, { email: minor.email, password: 'the-students-own-password' });
+    await call('POST', '/api/me/privacy/consents', own.cookie, {
+      purpose: 'social_sharing',
+      on: false,
+    });
+    const second = await letter([
+      { purpose: 'social_sharing', given: true },
+      { purpose: 'location_check', given: true },
+    ]);
+    const purposes = second.json<{ purposes: { key: string; on: boolean; locked: boolean }[] }>()
+      .purposes;
+    expect(purposes).toContainEqual({ key: 'social_sharing', on: false, locked: false });
+    expect(purposes).toContainEqual({ key: 'location_check', on: true, locked: false });
+    // Each letter is recorded in full, also where it repeats the one before, and audited.
+    const entries = await runWithTenant(a.id, () =>
+      db
+        .selectFrom('consent_entries')
+        .select('purpose_key')
+        .where('user_id', '=', id)
+        .where('given_by', '=', 'parent')
+        .execute(),
+    );
+    expect(entries.map((e) => e.purpose_key).toSorted()).toEqual([
+      'location_check',
+      'social_sharing',
+      'social_sharing',
+    ]);
+    const letters = (await auditActions(id)).filter((x) => x === 'consent.letter_recorded');
+    expect(letters).toHaveLength(2);
+  });
+
+  it('refuses every guarded route to a role that lacks its permission', async () => {
+    const pupil = await newPerson(a, 'student');
+    const professor = await newPerson(a, 'professor');
+    const sessions = {
+      student: (await signIn(app, a, pupil)).cookie,
+      professor: await strongSession(app, a, professor),
+    } as const;
+    const guarded = app.router.registered.flatMap((r) =>
+      'permission' in r.access ? [{ ...r, permission: r.access.permission }] : [],
+    );
+    expect(guarded.length).toBeGreaterThan(10);
+    for (const role of ['student', 'professor'] as const) {
+      const held = new Set<string>(DEFAULT_ROLES[role].permissions);
+      for (const route of guarded) {
+        if (held.has(route.permission)) continue;
+        const url = route.url.replaceAll(/:\w+/g, '00000000-0000-7000-8000-000000000000');
+        for (const method of [route.method].flat()) {
+          const response = await app.inject(a.host, {
+            method,
+            url,
+            cookie: sessions[role],
+            ...(method === 'GET' ? {} : { payload: {} }),
+          });
+          expect(response.json().error, `${role} ${method} ${route.url}`).toBe('forbidden');
+        }
+      }
+    }
+  });
+});

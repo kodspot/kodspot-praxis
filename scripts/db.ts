@@ -4,8 +4,8 @@
 //   rollback    undo the last migration, then dump and regenerate
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
-import { createDb, syncPermissions } from '@praxis/db';
-import { PERMISSIONS } from '@praxis/shared';
+import { createDb, syncPermissions, syncSystemRoles } from '@praxis/db';
+import { DEFAULT_ROLES, PERMISSIONS } from '@praxis/shared';
 import { resolveBinary } from 'dbmate';
 import { addPgToPath, loadLocalEnv, need, repo, run } from './local.ts';
 
@@ -38,6 +38,9 @@ function generateTypes(url: string): void {
     typesFile,
     '--date-parser',
     'string',
+    // Our tables only: not dbmate's bookkeeping, not pg-boss's own schema.
+    '--include-pattern',
+    'public.*',
     '--exclude-pattern',
     'public.schema_migrations',
   ]);
@@ -54,7 +57,9 @@ if (import.meta.main) {
   else if (command === 'migrate') {
     dbmate(url, 'up');
     const ownerDb = createDb(url, { max: 1 });
-    await syncPermissions(ownerDb, PERMISSIONS).finally(() => ownerDb.destroy());
+    await syncPermissions(ownerDb, PERMISSIONS)
+      .then(() => syncSystemRoles(ownerDb, DEFAULT_ROLES))
+      .finally(() => ownerDb.destroy());
     generateTypes(url);
   } else if (command === 'rollback') {
     dbmate(url, 'rollback');
