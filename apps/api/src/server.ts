@@ -1,6 +1,6 @@
 // Starts the API. Configuration comes only from the environment and is validated first.
 import { createAuthFactory } from '@praxis/auth';
-import { createDb } from '@praxis/db';
+import { createDb, createQueue, ensureQueues } from '@praxis/db';
 import { parseEnv } from '@praxis/shared';
 import { buildApp } from './app.ts';
 
@@ -17,10 +17,16 @@ const authFor = createAuthFactory({
   // in the auth allow-list (modules/auth.ts) until then.
   sendResetPassword: () => undefined,
 });
+const queue = createQueue(db, 'sender');
+queue.on('error', (error) => console.error(`Queue error: ${error.message}`));
+await queue.start();
+await ensureQueues(queue);
 const { app } = await buildApp({
   env,
   db,
   authFor,
+  queue,
+  breachCheck: true,
   version: process.env.APP_VERSION ?? 'local',
   ...(process.env.WEB_DIST ? { webDist: process.env.WEB_DIST } : {}),
 });
@@ -30,6 +36,9 @@ await app.listen({ host: env.APP_ENV === 'local' ? '127.0.0.1' : '0.0.0.0', port
 
 for (const signal of ['SIGINT', 'SIGTERM'] as const) {
   process.once(signal, () => {
-    void app.close().then(() => db.destroy());
+    void app
+      .close()
+      .then(() => queue.stop({ graceful: true }))
+      .then(() => db.destroy());
   });
 }

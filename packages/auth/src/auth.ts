@@ -351,12 +351,21 @@ function buildAuth(o: AuthOptions, origin: string, appName: string) {
       },
       account: {
         update: {
-          // A password the person chose (change or reset) ends the forced first change.
+          // A password the person chose (change or reset) ends the forced first change, and an
+          // invited account becomes active.
           after: async (account) => {
             if (!('password' in account) || !account.password) return;
             await o.db
               .updateTable('users')
-              .set({ must_change_password: false })
+              .set((eb) => ({
+                must_change_password: false,
+                status: eb
+                  .case()
+                  .when('status', '=', 'invited')
+                  .then('active')
+                  .else(eb.ref('status'))
+                  .end(),
+              }))
               .where('id', '=', account.userId)
               .execute();
           },

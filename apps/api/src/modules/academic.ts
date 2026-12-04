@@ -1,0 +1,309 @@
+// The college's academic structure (J1): programmes, batches, terms, subjects, and who teaches
+// which batch. Everyone with academic.read sees it; academic.manage changes it.
+import { writeAudit, type Db } from '@praxis/db';
+import type { RequestUser } from '@praxis/shared';
+import { z } from 'zod';
+import { HttpError, type Router } from '../routes.ts';
+
+const Code = z
+  .string()
+  .trim()
+  .regex(/^[A-Za-z0-9-]{1,20}$/, 'Letters, digits and dashes, up to 20');
+const Semester = z.number().int().min(1).max(12);
+
+const Structure = z.object({
+  programmes: z.array(
+    z.object({
+      id: z.string(),
+      name: z.string(),
+      code: z.string(),
+      durationSemesters: z.number(),
+      batches: z.array(
+        z.object({
+          id: z.string(),
+          name: z.string(),
+          startYear: z.number(),
+          courseEndsOn: z.string(),
+          students: z.number(),
+          faculty: z.array(z.object({ userId: z.string(), name: z.string() })),
+          terms: z.array(
+            z.object({
+              id: z.string(),
+              semesterNo: z.number(),
+              startsOn: z.string(),
+              endsOn: z.string(),
+            }),
+          ),
+        }),
+      ),
+      subjects: z.array(
+        z.object({ id: z.string(), code: z.string(), name: z.string(), semesterNo: z.number() }),
+      ),
+    }),
+  ),
+});
+
+/** A unique-constraint violation becomes a 409 the form can show; anything else is rethrown. */
+async function unique<T>(work: Promise<T>, message: string, path: string): Promise<T> {
+  try {
+    return await work;
+  } catch (error) {
+    if (Reflect.get(Object(error), 'code') === '23505')
+      throw new HttpError(409, 'conflict', message, [{ path, message }]);
+    throw error;
+  }
+}
+
+async function created(
+  db: Db,
+  user: RequestUser,
+  action: string,
+  entityType: string,
+  id: string,
+  requestId: string,
+) {
+  await writeAudit(db, { actorId: user.id, action, entityType, entityId: id, requestId });
+}
+
+export function registerAcademic(router: Router, db: Db): void {
+  router.guarded({
+    method: 'GET',
+    url: '/api/academic',
+    permission: 'academic.read',
+    response: Structure,
+    handler: async () => {
+      const [programmes, batches, terms, subjects, members] = await Promise.all([
+        db
+          .selectFrom('programmes')
+          .selectAll()
+          .where('status', '=', 'active')
+          .orderBy('name')
+          .execute(),
+        db
+          .selectFrom('batches')
+          .selectAll()
+          .where('status', '=', 'active')
+          .orderBy('start_year', 'desc')
+          .execute(),
+        db.selectFrom('terms').selectAll().orderBy('semester_no').execute(),
+        db
+          .selectFrom('subjects')
+          .selectAll()
+          .where('status', '=', 'active')
+          .orderBy('semester_no')
+          .execute(),
+        db
+          .selectFrom('batch_members')
+          .innerJoin('users', 'users.id', 'batch_members.user_id')
+          .select(['batch_members.batch_id', 'batch_members.member_kind', 'users.id', 'users.name'])
+          .where('batch_members.left_on', 'is', null)
+          .execute(),
+      ]);
+      return {
+        programmes: programmes.map((p) => ({
+          id: p.id,
+          name: p.name,
+          code: p.code,
+          durationSemesters: p.duration_semesters,
+          batches: batches
+            .filter((b) => b.programme_id === p.id)
+            .map((b) => ({
+              id: b.id,
+              name: b.name,
+              startYear: b.start_year,
+              courseEndsOn: b.course_ends_on,
+              students: members.filter((m) => m.batch_id === b.id && m.member_kind === 'student')
+                .length,
+              faculty: members
+                .filter((m) => m.batch_id === b.id && m.member_kind === 'faculty')
+                .map((m) => ({ userId: m.id, name: m.name })),
+              terms: terms
+                .filter((t) => t.batch_id === b.id)
+                .map((t) => ({
+                  id: t.id,
+                  semesterNo: t.semester_no,
+                  startsOn: t.starts_on,
+                  endsOn: t.ends_on,
+                })),
+            })),
+          subjects: subjects
+            .filter((s) => s.programme_id === p.id)
+            .map((s) => ({ id: s.id, code: s.code, name: s.name, semesterNo: s.semester_no })),
+        })),
+      };
+    },
+  });
+
+  const Created = z.object({ id: z.string() });
+
+  router.guarded({
+    method: 'POST',
+    url: '/api/academic/programmes',
+    permission: 'academic.manage',
+    body: z.object({
+      name: z.string().trim().min(1).max(120),
+      code: Code,
+      durationSemesters: Semester,
+    }),
+    response: Created,
+    handler: async ({ user, body, req }) =>
+      db.transaction().execute(async (trx) => {
+        const row = await unique(
+          trx
+            .insertInto('programmes')
+            .values({
+              name: body.name,
+              code: body.code,
+              duration_semesters: body.durationSemesters,
+            })
+            .returning('id')
+            .executeTakeFirstOrThrow(),
+          'A programme already has this code.',
+          'code',
+        );
+        await created(trx, user, 'programme.created', 'programme', row.id, req.id);
+        return row;
+      }),
+  });
+
+  router.guarded({
+    method: 'POST',
+    url: '/api/academic/batches',
+    permission: 'academic.manage',
+    body: z.object({
+      programmeId: z.uuid(),
+      name: z.string().trim().min(1).max(80),
+      startYear: z.number().int().min(2000).max(2100),
+      courseEndsOn: z.iso.date(),
+    }),
+    response: Created,
+    handler: async ({ user, body, req }) =>
+      db.transaction().execute(async (trx) => {
+        const row = await unique(
+          trx
+            .insertInto('batches')
+            .values({
+              programme_id: body.programmeId,
+              name: body.name,
+              start_year: body.startYear,
+              course_ends_on: body.courseEndsOn,
+            })
+            .returning('id')
+            .executeTakeFirstOrThrow(),
+          'This programme already has a batch with this name.',
+          'name',
+        );
+        await created(trx, user, 'batch.created', 'batch', row.id, req.id);
+        return row;
+      }),
+  });
+
+  router.guarded({
+    method: 'POST',
+    url: '/api/academic/terms',
+    permission: 'academic.manage',
+    body: z
+      .object({
+        batchId: z.uuid(),
+        semesterNo: Semester,
+        startsOn: z.iso.date(),
+        endsOn: z.iso.date(),
+      })
+      .refine((t) => t.endsOn > t.startsOn, { path: ['endsOn'], message: 'Ends after it starts' }),
+    response: Created,
+    handler: async ({ user, body, req }) =>
+      db.transaction().execute(async (trx) => {
+        const row = await unique(
+          trx
+            .insertInto('terms')
+            .values({
+              batch_id: body.batchId,
+              semester_no: body.semesterNo,
+              starts_on: body.startsOn,
+              ends_on: body.endsOn,
+            })
+            .returning('id')
+            .executeTakeFirstOrThrow(),
+          'This batch already has this semester.',
+          'semesterNo',
+        );
+        await created(trx, user, 'term.created', 'term', row.id, req.id);
+        return row;
+      }),
+  });
+
+  router.guarded({
+    method: 'POST',
+    url: '/api/academic/subjects',
+    permission: 'academic.manage',
+    body: z.object({
+      programmeId: z.uuid(),
+      semesterNo: Semester,
+      code: Code,
+      name: z.string().trim().min(1).max(120),
+    }),
+    response: Created,
+    handler: async ({ user, body, req }) =>
+      db.transaction().execute(async (trx) => {
+        const row = await unique(
+          trx
+            .insertInto('subjects')
+            .values({
+              programme_id: body.programmeId,
+              semester_no: body.semesterNo,
+              code: body.code,
+              name: body.name,
+            })
+            .returning('id')
+            .executeTakeFirstOrThrow(),
+          'This programme already has a subject with this code.',
+          'code',
+        );
+        await created(trx, user, 'subject.created', 'subject', row.id, req.id);
+        return row;
+      }),
+  });
+
+  router.guarded({
+    method: 'POST',
+    url: '/api/academic/batches/:id/faculty',
+    permission: 'academic.manage',
+    params: z.object({ id: z.uuid() }),
+    body: z.object({ userId: z.uuid(), subjectId: z.uuid().optional() }),
+    response: z.object({ ok: z.literal(true) }),
+    handler: async ({ user, params, body, req }) => {
+      const teaches = await db
+        .selectFrom('user_roles')
+        .innerJoin('roles', (j) =>
+          j
+            .onRef('roles.id', '=', 'user_roles.role_id')
+            .onRef('roles.tenant_id', '=', 'user_roles.tenant_id'),
+        )
+        .select('user_roles.id')
+        .where('user_roles.user_id', '=', body.userId)
+        .where('roles.key', 'in', ['professor', 'principal'])
+        .executeTakeFirst();
+      if (!teaches) throw new HttpError(400, 'not_staff', 'Only staff can teach a batch.');
+      await db.transaction().execute(async (trx) => {
+        await trx
+          .insertInto('batch_members')
+          .values({
+            batch_id: params.id,
+            user_id: body.userId,
+            member_kind: 'faculty',
+            subject_id: body.subjectId ?? null,
+          })
+          .execute();
+        await writeAudit(trx, {
+          actorId: user.id,
+          action: 'faculty.assigned',
+          entityType: 'batch',
+          entityId: params.id,
+          after: { userId: body.userId, subjectId: body.subjectId ?? null },
+          requestId: req.id,
+        });
+      });
+      return { ok: true as const };
+    },
+  });
+}

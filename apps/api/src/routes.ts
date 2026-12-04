@@ -1,5 +1,6 @@
 // The route registry (ADR-0003). Every route goes through guarded() or open(). A route that
 // declares neither a permission nor public access is refused at start-up (see app.ts).
+import { STRONG_AUTH_WINDOW_MS } from '@praxis/auth';
 import { runWithTenant } from '@praxis/db';
 import { hasPermission, type PermissionKey, type RequestUser } from '@praxis/shared';
 import type { FastifyInstance, FastifyReply, FastifyRequest, HTTPMethods } from 'fastify';
@@ -23,6 +24,24 @@ declare module 'fastify' {
 }
 
 type Out<S> = S extends z.ZodType ? z.output<S> : undefined;
+
+/** A refusal a handler throws: the status, a stable code for the client, and field problems. */
+export class HttpError extends Error {
+  readonly status: number;
+  readonly code: string;
+  readonly issues: { path: string; message: string }[];
+  constructor(
+    status: number,
+    code: string,
+    message: string,
+    issues: { path: string; message: string }[] = [],
+  ) {
+    super(message);
+    this.status = status;
+    this.code = code;
+    this.issues = issues;
+  }
+}
 
 interface RouteBase<P, Q, B, R> {
   method: HTTPMethods | HTTPMethods[];
@@ -54,6 +73,8 @@ export interface Router {
     def: RouteBase<P, Q, B, R> & {
       permission: PermissionKey;
       allowDuring?: Gate[];
+      /** Sensitive actions: a passkey or code check in the last 10 minutes (SECURITY.md section 2). */
+      recentCheck?: true;
       handler: (input: Input<P, Q, B> & { user: RequestUser }) => Result<R>;
     },
   ) => void;
@@ -113,10 +134,13 @@ export function createRouter(
     Q extends z.ZodType | undefined,
     B extends z.ZodType | undefined,
     R extends z.ZodType | undefined,
+    U,
   >(
     def: RouteBase<P, Q, B, R> & { noTenant?: boolean },
     access: Access,
-    run: (input: Input<P, Q, B>) => Promise<unknown>,
+    /** Runs before any input is read: a refusal never depends on the request's contents. */
+    admit: (req: FastifyRequest, reply: FastifyReply) => Promise<U | undefined>,
+    run: (input: Input<P, Q, B>, admitted: U) => Promise<unknown>,
   ): void {
     registered.push({ method: def.method, url: def.url, access });
     app.route({
@@ -125,13 +149,18 @@ export function createRouter(
       config: { access, noTenant: def.noTenant ?? false },
       handler: async (req, reply) => {
         const work = async (): Promise<unknown> => {
-          const result = await run({
-            req,
-            reply,
-            params: parse<P>(def.params, req.params),
-            query: parse<Q>(def.query, req.query),
-            body: parse<B>(def.body, req.body),
-          });
+          const admitted = await admit(req, reply);
+          if (admitted === undefined || reply.sent) return reply;
+          const result = await run(
+            {
+              req,
+              reply,
+              params: parse<P>(def.params, req.params),
+              query: parse<Q>(def.query, req.query),
+              body: parse<B>(def.body, req.body),
+            },
+            admitted,
+          );
           if (reply.sent) return reply;
           return def.response ? def.response.parse(result) : result;
         };
@@ -145,28 +174,51 @@ export function createRouter(
     guarded: (def) => {
       if (def.permission === undefined)
         throw new Error(`${def.url}: guarded routes need a permission`);
-      register(def, { permission: def.permission }, async (input) => {
-        const user = await getUser(input.req, input.reply);
-        if (!user)
-          return input.reply.code(401).send({ error: 'signed_out', message: 'Please sign in.' });
+      const admit = async (
+        req: FastifyRequest,
+        reply: FastifyReply,
+      ): Promise<RequestUser | undefined> => {
+        const user = await getUser(req, reply);
+        if (!user) {
+          void reply.code(401).send({ error: 'signed_out', message: 'Please sign in.' });
+          return undefined;
+        }
         const gate = gateFor(user, def.allowDuring);
-        if (gate) return input.reply.code(403).send(gate);
+        if (gate) {
+          void reply.code(403).send(gate);
+          return undefined;
+        }
         // Record-level rules are the handler's own can(user, action, record) call.
         if (!hasPermission(user, def.permission)) {
-          input.req.log.warn(
+          req.log.warn(
             { userId: user.id, permission: def.permission, route: def.url },
             'access refused',
           );
-          return input.reply
+          void reply
             .code(403)
             .send({ error: 'forbidden', message: 'You do not have permission to do this.' });
+          return undefined;
         }
-        return def.handler({ ...input, user });
-      });
+        const checkedAt = user.strongAuthAt?.getTime() ?? 0;
+        if (def.recentCheck && Date.now() - checkedAt >= STRONG_AUTH_WINDOW_MS) {
+          void reply.code(403).send({
+            error: 'recent_check_required',
+            message: 'Confirm with your passkey or authenticator code first.',
+          });
+          return undefined;
+        }
+        return user;
+      };
+      register(def, { permission: def.permission }, admit, (input, user) =>
+        def.handler({ ...input, user }),
+      );
     },
     open: (def) => {
-      register(def, { public: true }, (input) =>
-        def.handler({ ...input, getUser: () => getUser(input.req, input.reply) }),
+      register(
+        def,
+        { public: true },
+        async () => null,
+        (input) => def.handler({ ...input, getUser: () => getUser(input.req, input.reply) }),
       );
     },
   };

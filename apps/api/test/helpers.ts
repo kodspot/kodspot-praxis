@@ -1,7 +1,14 @@
 // Builds the real app on the test database and talks to it through Fastify's inject (no network).
 import { createHmac, randomBytes, randomUUID } from 'node:crypto';
 import { createAuthFactory, createPerson, type AuthOptions } from '@praxis/auth';
-import { createDb, runWithTenant, type Db } from '@praxis/db';
+import {
+  createDb,
+  createQueue,
+  ensureQueues,
+  runWithTenant,
+  type Db,
+  type Queue,
+} from '@praxis/db';
 import type { RoleKey } from '@praxis/shared';
 import type { InjectOptions, LightMyRequestResponse } from 'fastify';
 import { buildApp, type AppOptions } from '../src/app.ts';
@@ -30,6 +37,8 @@ export interface TestApp {
   resetMails: { to: string; url: string }[];
   /** The auth secret this app signs cookies with. */
   secret: string;
+  /** The job sender: tests find the jobs a request queued. */
+  queue: Queue;
 }
 
 let lastIp = 0;
@@ -61,10 +70,15 @@ export async function startApp(
     sleep: async (ms) => void waits.push(ms),
     ...options.auth,
   });
+  const queue = createQueue(db, 'sender');
+  await queue.start();
+  await ensureQueues(queue);
   const { app, router } = await buildApp({
     env,
     db,
     authFor,
+    queue,
+    breachCheck: false,
     logger: false,
     ...(options.webDist ? { webDist: options.webDist } : {}),
   });
@@ -75,7 +89,11 @@ export async function startApp(
     waits,
     resetMails,
     secret,
-    close: () => app.close(),
+    queue,
+    close: async () => {
+      await app.close();
+      await queue.stop({ graceful: false });
+    },
     inject: async (host, { cookie, headers, ...rest }) => {
       await app.ready();
       return app.inject({
@@ -154,6 +172,33 @@ export async function signIn(
     payload: { email: person.email, password: person.password },
   });
   return { response, cookie: cookieFrom(response) };
+}
+
+/**
+ * A staff member's session that has passed MFA: signs in, sets up an authenticator app and
+ * types its code. Good for 10 minutes of sensitive actions.
+ */
+export async function strongSession(
+  app: TestApp,
+  college: College,
+  person: Person,
+): Promise<string> {
+  const first = await signIn(app, college, person);
+  const enabled = await app.inject(college.host, {
+    method: 'POST',
+    url: '/api/auth/two-factor/enable',
+    cookie: first.cookie,
+    payload: { password: person.password },
+  });
+  const secret = new URL(enabled.json<{ totpURI: string }>().totpURI).searchParams.get('secret');
+  const verified = await app.inject(college.host, {
+    method: 'POST',
+    url: '/api/auth/two-factor/verify-totp',
+    cookie: first.cookie,
+    payload: { code: totp(secret ?? '') },
+  });
+  if (verified.statusCode !== 200) throw new Error(`MFA set-up failed: ${verified.body}`);
+  return cookieFrom(verified);
 }
 
 /** RFC 6238 TOTP, as an authenticator app computes it. */

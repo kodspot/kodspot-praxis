@@ -3,6 +3,7 @@ import { sql, type Db } from '@praxis/db';
 import type { RequestUser } from '@praxis/shared';
 import { z } from 'zod';
 import type { Router } from '../routes.ts';
+import { noticeAccepted } from './privacy.ts';
 
 export const MeView = z.object({
   id: z.string(),
@@ -13,10 +14,16 @@ export const MeView = z.object({
   mustChangePassword: z.boolean(),
   mfaEnrolmentRequired: z.boolean(),
   mfaStepUpRequired: z.boolean(),
+  /** The privacy notice is not accepted yet: shown before anything else after sign-in. */
+  noticeRequired: z.boolean(),
 });
 
-export function meView(user: RequestUser): z.input<typeof MeView> {
-  return { ...user, permissions: [...user.permissions].toSorted() };
+export async function meView(db: Db, user: RequestUser): Promise<z.input<typeof MeView>> {
+  return {
+    ...user,
+    permissions: [...user.permissions].toSorted(),
+    noticeRequired: !(await noticeAccepted(db, user.id)),
+  };
 }
 
 const DeviceSession = z.object({
@@ -75,7 +82,7 @@ export function registerCore(router: Router, db: Db, version: string, devTools: 
       const user = await getUser();
       const tenant = req.tenant;
       if (!tenant) throw new Error('bootstrap without a tenant');
-      return { tenant, user: user ? meView(user) : null, devTools };
+      return { tenant, user: user ? await meView(db, user) : null, devTools };
     },
   });
 
@@ -85,7 +92,7 @@ export function registerCore(router: Router, db: Db, version: string, devTools: 
     permission: 'profile.read',
     allowDuring: ['password_change', 'mfa'],
     response: MeView,
-    handler: async ({ user }) => meView(user),
+    handler: async ({ user }) => meView(db, user),
   });
 
   // Where the person is signed in (SECURITY.md section 3). Ids only: never a token or an IP.
