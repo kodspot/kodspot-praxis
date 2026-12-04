@@ -61,7 +61,7 @@ Each acceptance criterion in `docs/SPEC.md` has at least one test that names it.
 | Journey | Spec file | Also covered by |
 |---|---|---|
 | J1 People and permissions | `e2e/people.spec.ts` (invite email through Mailpit, import, professor refused) | `apps/api/test/people.int.test.ts` (J1.1 to J1.9), `apps/worker/test/email.int.test.ts`, auth suite, authorisation matrix |
-| J2 Catalogue | `j02-catalogue.spec.ts` | Import integration tests |
+| J2 Catalogue | `e2e/catalogue.spec.ts` (add, find by alias, duplicate refused, dish with a line; professor without the grant) | `apps/api/test/catalogue.int.test.ts` (J2.1 to J2.7, import dry run and second run) |
 | J3 Sessions | `j03-sessions.spec.ts` | |
 | J4 Record auto-fill and editing | `j04-record.spec.ts` | Pax-scaling unit tests |
 | J5 Writing, photos, submit, offline | `j05-submit.spec.ts`, `offline/*.spec.ts` | Sync-rule unit tests, upload integration tests |

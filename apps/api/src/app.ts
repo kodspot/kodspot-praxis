@@ -11,6 +11,7 @@ import Fastify, {
 } from 'fastify';
 import { ZodError } from 'zod';
 import { registerAcademic } from './modules/academic.ts';
+import { registerCatalogue } from './modules/catalogue.ts';
 import { registerAuth } from './modules/auth.ts';
 import { registerBranding } from './modules/branding.ts';
 import { registerCore } from './modules/core.ts';
@@ -182,6 +183,7 @@ export async function buildApp(
   registerBranding(router);
   registerPeople(router, o.db, o.queue);
   registerAcademic(router, o.db);
+  registerCatalogue(router, o.db);
   registerInvites(router, o.db, o.breachCheck);
   registerPrivacy(router, o.db);
   if (o.env.TEST_API_SECRET && o.env.APP_ENV !== 'prod')

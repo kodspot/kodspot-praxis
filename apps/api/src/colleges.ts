@@ -1,7 +1,7 @@
 // Setting up a college and giving people roles. Used by the super-admin CLI, the local seed and
 // the dev-only test API.
 import { sql, writeAudit, type Db } from '@praxis/db';
-import { DEFAULT_ROLES, type RoleKey } from '@praxis/shared';
+import { DEFAULT_ROLES, DEFAULT_UNITS, type RoleKey } from '@praxis/shared';
 
 export interface NewCollege {
   name: string;
@@ -44,6 +44,18 @@ export function createCollege(platformDb: Db, college: NewCollege): Promise<stri
           .execute();
       }
     }
+    await trx
+      .insertInto('units')
+      .values(
+        DEFAULT_UNITS.map((u) => ({
+          tenant_id: id,
+          code: u.code,
+          name: u.name,
+          dimension: u.dimension,
+          to_base_factor: u.toBase,
+        })),
+      )
+      .execute();
     await writeAudit(trx, {
       tenantId: id,
       actorKind: 'platform',

@@ -24,6 +24,7 @@ export const PERMISSIONS = {
     module: 'people',
     description: 'Record parent letters for students under 18',
   },
+  'catalogue.read': { module: 'catalogue', description: 'See ingredients and dishes' },
   'catalogue.edit': { module: 'catalogue', description: 'Edit ingredients and dishes' },
 } as const satisfies Record<string, { module: string; description: string }>;
 
@@ -44,11 +45,15 @@ export const DEFAULT_ROLES: Record<RoleKey, { name: string; permissions: Permiss
       'academic.read',
       'academic.manage',
       'consent.record',
+      'catalogue.read',
       'catalogue.edit',
     ],
   },
-  professor: { name: 'Professor', permissions: ['profile.read', 'people.read', 'academic.read'] },
-  student: { name: 'Student', permissions: ['profile.read'] },
+  professor: {
+    name: 'Professor',
+    permissions: ['profile.read', 'people.read', 'academic.read', 'catalogue.read'],
+  },
+  student: { name: 'Student', permissions: ['profile.read', 'catalogue.read'] },
   super_admin: { name: 'Super-admin', permissions: ['profile.read'] },
 };
 

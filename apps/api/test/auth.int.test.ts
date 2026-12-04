@@ -94,7 +94,7 @@ describe('signing in', () => {
     expect(body).toMatchObject({
       email: student.email,
       roles: ['student'],
-      permissions: ['profile.read'],
+      permissions: ['catalogue.read', 'profile.read'],
     });
   });
 
