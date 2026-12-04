@@ -86,6 +86,26 @@ test('a professor plans and copies a lab; only that batch sees it today', async 
   await post(boss, `/api/people/${mine.id}/batch`, { batchId: taught });
   await post(boss, `/api/people/${theirs.id}/batch`, { batchId: other });
 
+  // The principal lists a subject's syllabus dishes on the academic screen.
+  await post(boss, '/api/academic/subjects', {
+    programmeId,
+    semesterNo: 1,
+    code: `S-${t}`,
+    name: `Food production ${t}`,
+  });
+  await boss.goto('/academic');
+  await boss
+    .getByRole('listitem')
+    .filter({ hasText: `S-${t} ` })
+    .getByRole('button', { name: 'Syllabus dishes' })
+    .click();
+  const syllabus = boss.getByRole('dialog');
+  await syllabus.getByRole('button', { name: 'Add a dish' }).click();
+  await syllabus.getByLabel('Dish 1').selectOption({ label: `${dishNames[0]} · D0-${t}` });
+  await syllabus.getByRole('button', { name: 'Save' }).click();
+  await expect(syllabus.getByText('Saved.')).toBeVisible();
+  await expectAccessible(boss);
+
   // The professor has nothing today and plans a lab.
   const teacher = await newPage();
   await staff(teacher, professor);

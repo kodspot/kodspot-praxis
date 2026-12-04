@@ -48,6 +48,14 @@ export const s = {
     cancel: 'Cancel this session',
     cancelNote: 'Students stop seeing it. A cancelled session cannot be brought back.',
   },
+  syllabus: {
+    open: 'Syllabus dishes',
+    title: (subject: string) => `${subject}: syllabus dishes`,
+    lead: 'Students pick from these when a session lets them choose another dish.',
+    empty: 'No dishes yet.',
+    loading: 'Loading the syllabus',
+    unreachable: 'The syllabus could not be loaded.',
+  },
   home: {
     title: 'Today',
     staffEmptyTitle: 'No session today',
