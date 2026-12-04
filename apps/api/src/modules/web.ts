@@ -1,0 +1,58 @@
+// Serves the built web app from the same origin as the API (ADR-0001), with the college's name
+// and colour in the page head. Files are sent by @fastify/static, which keeps every path inside
+// the build folder; its own routes are off, so this module's one route declares its access.
+import { existsSync, readFileSync, statSync } from 'node:fs';
+import { join, normalize, relative, resolve, sep } from 'node:path';
+import fastifyStatic from '@fastify/static';
+import type { FastifyInstance } from 'fastify';
+import type { Router } from '../routes.ts';
+import type { Tenant } from '../tenants.ts';
+
+const escapeHtml = (text: string) =>
+  text.replace(
+    /[&<>"']/g,
+    (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c] ?? c,
+  );
+
+export async function registerWeb(
+  app: FastifyInstance,
+  router: Router,
+  distPath: string,
+): Promise<void> {
+  // Absolute, as the static plugin requires; WEB_DIST may be given relative to the working folder.
+  const dist = resolve(distPath);
+  if (!existsSync(join(dist, 'index.html'))) return;
+  const template = readFileSync(join(dist, 'index.html'), 'utf8');
+  const pageFor = (tenant: Tenant) =>
+    template
+      .replace('<title>Praxis</title>', `<title>${escapeHtml(tenant.appName)}</title>`)
+      .replace('content="#f6f1e7"', `content="${escapeHtml(tenant.accentColor ?? '#f6f1e7')}"`);
+
+  // Its own cache header is off: the route below decides it per file.
+  await app.register(fastifyStatic, { root: dist, serve: false, cacheControl: false });
+
+  router.open({
+    method: 'GET',
+    url: '/*',
+    handler: async ({ req, reply }) => {
+      const path = decodeURIComponent(req.url.split('?')[0] ?? '/');
+      if (path.startsWith('/api/')) return reply.code(404).send({ error: 'not_found' });
+      const file = normalize(join(dist, path));
+      const isFile = file.startsWith(dist + sep) && existsSync(file) && statSync(file).isFile();
+      if (isFile && path !== '/index.html') {
+        // Hashed build files never change; everything else is checked on every visit.
+        const immutable = path.startsWith('/assets/');
+        reply.header(
+          'cache-control',
+          immutable ? 'public, max-age=31536000, immutable' : 'no-cache',
+        );
+        // The path is checked above to stay inside the build folder, and the plugin confines it again.
+        // Forward slashes: on Windows relative() gives backslashes, which the plugin refuses.
+        // nosemgrep: javascript.express.security.audit.express-res-sendfile.express-res-sendfile
+        return reply.sendFile(relative(dist, file).split(sep).join('/'));
+      }
+      if (!req.tenant) throw new Error('page without a college');
+      return reply.type('text/html').header('cache-control', 'no-cache').send(pageFor(req.tenant));
+    },
+  });
+}

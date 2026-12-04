@@ -4,26 +4,26 @@ The security rules for KodSpot Praxis and how each is proved. Target: OWASP ASVS
 
 ## 1. ASVS 5.0 chapter map
 
-This table maps at chapter level. The requirement-by-requirement Level 2 checklist is built from the official ASVS 5.0 file in Phase 0 and kept in `docs/qa/asvs-l2.md`. Chapter names here are from memory of ASVS 5.0.0 and are checked against that file then.
+This table maps at chapter level, with the chapter names of the official ASVS 5.0.0 file. The requirement-by-requirement Level 2 checklist is `docs/qa/asvs-l2.md`, generated from that file by `scripts/asvs.ts`. On 4 Dec 2026: 73 met, 60 partly met, 52 planned, 68 not applicable, of 253.
 
 | Chapter | How we meet it |
 |---|---|
-| V1 Encoding and sanitization | React escapes output. Student text is rendered as text, never as HTML. Typst and SQL inputs are passed as data, never built from strings. |
-| V2 Validation and business logic | Zod at every boundary. Status changes go through one transition function. Idempotency keys on writes. |
-| V3 Web frontend | CSP, security headers, no third-party scripts except Turnstile, host-only cookies. |
-| V4 API and web service | One contract per route, OpenAPI generated, same-origin only, no CORS. |
-| V5 File handling | Section 6. |
+| V1 Encoding and Sanitization | React escapes output. Student text is rendered as text, never as HTML. Typst and SQL inputs are passed as data, never built from strings. |
+| V2 Validation and Business Logic | Zod at every boundary. Status changes go through one transition function. Idempotency keys on writes. |
+| V3 Web Frontend Security | CSP, security headers, no third-party scripts except Turnstile, host-only cookies. |
+| V4 API and Web Service | One contract per route, OpenAPI generated, same-origin only, no CORS. |
+| V5 File Handling | Section 6. |
 | V6 Authentication | Section 2. |
-| V7 Session management | Section 3. |
-| V8 Authorisation | Sections 4 and 5. |
-| V9 Self-contained tokens | Not used for sessions. Attendance codes are short-lived HMACs (ADR-0008). |
+| V7 Session Management | Section 3. |
+| V8 Authorization | Sections 4 and 5. |
+| V9 Self-contained Tokens | Not used for sessions. Attendance codes are short-lived HMACs (ADR-0008). |
 | V10 OAuth and OIDC | Not used in the app. GitHub OIDC is used only by the deploy pipeline. |
 | V11 Cryptography | Argon2id, HMAC-SHA-256, WebCrypto P-256, TLS 1.2 or later. No home-made primitives. |
-| V12 Secure communication | TLS at Cloudflare, encrypted Tunnel to the VM, no open inbound port. |
+| V12 Secure Communication | TLS at Cloudflare, encrypted Tunnel to the VM, no open inbound port. |
 | V13 Configuration | Env schema validated at start-up. Secrets outside the repo. Dev and prod fully separate. |
-| V14 Data protection | PII inventory with retention, private buckets, encrypted backups, no personal data in logs. |
-| V15 Secure coding and architecture | Pinned dependencies, CI scans, route registry, reviewer agent. |
-| V16 Logging and error handling | Structured logs with ids, append-only audit log, alerts. |
+| V14 Data Protection | PII inventory with retention, private buckets, encrypted backups, no personal data in logs. |
+| V15 Secure Coding and Architecture | Pinned dependencies, CI scans, route registry, reviewer agent. |
+| V16 Security Logging and Error Handling | Structured logs with ids, append-only audit log, alerts. |
 | V17 WebRTC | Not used. |
 
 ## 2. Authentication
@@ -31,13 +31,23 @@ This table maps at chapter level. The requirement-by-requirement Level 2 checkli
 - Accounts are created only by the principal or super-admin. There is no public sign-up route.
 - Email and password. Passwords are 12 to 128 characters with no composition rules. Hashing is Argon2id (19 MiB memory, 2 iterations, 1 lane).
 - New and changed passwords are checked against known breaches through the Have I Been Pwned range API. Only the first 5 characters of a hash leave the server.
-- First sign-in forces a new password.
+- First sign-in forces a new password, and it must differ from the one-time password.
 - MFA is mandatory for principal, professors and super-admin: TOTP with backup codes, or a passkey with fingerprint or face. Enrolment is forced before any other screen.
+- Backup codes (shown once when the authenticator app is set up) work at sign-in and at the check, each once.
+- The security screen lists a person's passkeys. Removing one needs the 10-minute check. For an account without the authenticator app, a password sign-in in the last 10 minutes by a session that has passed no check is also enough, so a student can remove a passkey someone else added; staff always pass the check first.
+- Every forced step (new password, MFA set-up, the check) offers Sign out.
+- A password change starts a new session, which has passed no check: staff pass it again.
+- Every staff session must check its passkey or code before anything else, even before a forced new password, including one opened before the factor was set up and a "trusted device" one. Setting up an authenticator app, or passing its code at sign-in, ends the person's sessions that never checked one. (Review finding, 4 Dec 2026.)
+- While a forced step is pending (new password, MFA set-up, the check), the auth endpoints serve only what completes it, and sign-out.
+- Only the auth endpoints the app uses are served (sign-in, sign-out, password change, authenticator set-up and code, passkey set-up and sign-in). The library's others, such as update-user, list-sessions and account linking, answer 404, so nothing bypasses the route registry and the audit log.
 - A passkey is offered to every user. User verification is always required. Passkeys are bound to the exact host name.
+- Once an account has a second factor, adding, removing or changing a factor (passkey or authenticator app) needs a passkey or code check from the last 10 minutes. A first passkey needs a password sign-in from the last 10 minutes, so a session left open (say on a lab computer) can never add one; that first registration then counts as the check. The same holds for turning on the authenticator app. Without this, a stolen password could add the attacker's own factor and walk past MFA. (Found and fixed 4 Dec 2026, proved by an integration test.)
 - Sensitive staff actions need a passkey re-check within the last 10 minutes: marks sign-off or change, permission changes, block or delete, bulk actions, data exports.
 - Turnstile runs on sign-in and password reset.
-- Sign-in failures get progressive delays, then a temporary lock. The response never says whether the account exists.
-- Auth is Better Auth 1.7.29, pinned and wrapped (ADR-0005). Every rule in this section has its own test.
+- Sign-in failures get progressive delays, then a temporary lock. The response never says whether the account exists. Each attempt is counted before its password is checked, so parallel guesses cannot share one count.
+- Authenticator codes typed inside a session are counted the same way: 5 wrong in a row lock codes for 15 minutes. (The library counts only codes typed at sign-in.)
+- The library's own "fresh session" rule is off: it would stop students adding a passkey after the first day. The 10-minute check above guards factor changes instead.
+- Auth is Better Auth 1.7.28, pinned and wrapped (ADR-0005). Every rule in this section has its own test.
 
 ## 3. Sessions
 
@@ -49,10 +59,11 @@ Sessions are server-side rows. The cookie is `__Host-` prefixed, HttpOnly, Secur
 | Principal, professor | 12 hours | 7 days |
 | Super-admin | 30 minutes | 12 hours |
 
-- Each person can list their sessions and sign out of all devices.
+- A person may be signed in on any number of devices at once; each is its own session, shown on the security screen with its device and last use. They can sign out of all other devices there at any time. The list comes from our own route and carries session ids only, never tokens or IP addresses.
 - Blocking an account ends every session at once.
 - A password change ends all other sessions.
 - Every request checks that the session's tenant equals the host's tenant.
+- A college answers only at its own host, spelled one way: lower case, and with no port behind the tunnel. Each other spelling would get its own auth instance.
 
 ## 4. Authorisation
 
@@ -110,10 +121,14 @@ Default permissions by role:
 
 **Rate limits (starting values, tuned in hardening)**
 
+A whole class shares the college's one public IP, so per-IP limits stay high and the per-account limits do the protecting. (Changed 4 Dec 2026: the first draft had 20 sign-ins per 15 minutes per IP, which would lock out a class signing in together.)
+
 | What | Limit |
 |---|---|
-| Sign-in | 5 per 15 minutes per account, 20 per 15 minutes per IP, delays from the 3rd failure, 15-minute lock after 10 |
-| Password reset | 3 per hour per account |
+| Sign-in | Per email, whether or not the account exists: delays of 1, 2, 4 and 8 s from the 3rd failure; paused until the window ends after 5 failures in 15 minutes; 15-minute lock after 10 failures without a success. Per IP: 200 per 15 minutes. |
+| Authenticator and backup codes | Per person: 5 wrong in a row lock codes for 15 minutes (at sign-in, the library's own lock). Per IP: 200 per 15 minutes; the library's default of 3 per 10 seconds would trip on staff sharing the college's IP. |
+| Password change | Per IP: 200 per 15 minutes (the library's default of 3 per 10 seconds would turn away a class making its first change together). A session and the current password are needed. |
+| Password reset | 3 per hour per account (Phase 1, with email); 60 per hour per IP |
 | Attendance scan | 10 per minute per student |
 | "Improve my method" | 5 per day per student, 30 per minute per tenant |
 | Photo upload | 60 per hour per student |
@@ -132,7 +147,8 @@ Default permissions by role:
 - The deploy pipeline holds no long-lived cloud secret (GitHub OIDC).
 
 **Logging, audit, alerts**
-- Structured JSON logs carry request id, user id and tenant id. Never names, emails, URNs, tokens or text content.
+- Structured JSON logs carry request id, user id and tenant id. Never names, emails, URNs, tokens or text content. Logged URLs lose their query string, and a reset token in the path is masked.
+- The API's request limit is keyed by session only when the cookie's signature is ours; anything else counts against the IP.
 - The audit log is append-only and hash-chained. It covers admin, permission, catalogue, marks and attendance changes.
 - Alerts: error spikes, sign-in failure spikes, backup failure, disk above 80%, site down.
 
@@ -167,7 +183,8 @@ Default permissions by role:
 
 ## 10. Open points
 
-- The requirement-level ASVS checklist does not exist yet (Phase 0).
+- ASVS V6.3.3 asks, at Level 2, for MFA or a passkey for every user. The spec makes MFA mandatory for staff only, so students may sign in with a password alone. Decision for Kishan.
+- No email yet tells a person that a passkey was added or the password changed. It comes with email in Phase 1.
 - No automatic photo moderation at launch.
 - A live video relay of the attendance screen passes unless the location check is on (ADR-0008).
-- Branch protection on a private repo may need a paid GitHub plan. Until confirmed, a local hook and the Claude rules guard `main`.
+- Branch protection on a private repo may need a paid GitHub plan. Until confirmed, a local hook and the Claude rules guard `main`: changes reach it only through a pull request that Claude merges after CI is green and the reviewer passes (Kishan, 4 Dec 2026).

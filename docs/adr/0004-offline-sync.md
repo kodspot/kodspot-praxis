@@ -42,3 +42,7 @@ Attendance scanning is not offline. The server must verify the code.
 - The sync protocol is ours to test: unit tests for each rule and Playwright tests with the network off.
 - Device clocks are never trusted for deadlines. Late work is a professor decision, not an automatic refusal.
 - iOS may evict storage for a site that is not installed. The app asks the student to install it and warns when storage is low.
+
+## Amendment, 4 Dec 2026: hand-written service worker
+
+Workbox (through vite-plugin-pwa) is not used. Its build tool 7.4.1 depends on a forked package whose pinned version was published without the provenance its earlier version had, and pnpm's trust policy refused it as a possible takeover. Rather than weaken that guard, the app-shell service worker is written by hand (`apps/web/public/sw.js`, about 50 lines): it precaches the built shell listed by a small Vite plugin, serves navigations network-first with the cached shell as the offline fallback, and never caches the API. The offline outbox, photo queue and push handlers of later phases extend the same file.

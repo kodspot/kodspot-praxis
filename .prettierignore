@@ -1,0 +1,5 @@
+# Prose and generated files are not formatted by Prettier.
+*.md
+pnpm-lock.yaml
+packages/db/schema.sql
+packages/db/src/types.ts

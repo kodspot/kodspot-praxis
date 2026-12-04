@@ -1,0 +1,225 @@
+// The platform rules every route inherits: tenant from host, CSRF, headers, the route registry,
+// the generated authorisation matrix, and the dev-only test API.
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { runWithTenant } from '@praxis/db';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { loggedUrl } from '../src/app.ts';
+import {
+  closeDbs,
+  db,
+  newCollege,
+  newPerson,
+  signIn,
+  startApp,
+  TEST_API_SECRET,
+  type College,
+  type TestApp,
+} from './helpers.ts';
+
+let app: TestApp;
+let a: College;
+let b: College;
+
+beforeAll(async () => {
+  app = await startApp();
+  [a, b] = await Promise.all([newCollege(), newCollege()]);
+});
+afterAll(async () => {
+  await app.close();
+  await closeDbs();
+});
+
+describe('platform', () => {
+  it('answers health checks on any host', async () => {
+    expect((await app.inject('localhost', { method: 'GET', url: '/healthz' })).json()).toEqual({
+      ok: true,
+    });
+    expect((await app.inject('localhost', { method: 'GET', url: '/readyz' })).json()).toEqual({
+      ok: true,
+    });
+  });
+
+  it('refuses hosts that belong to no college', async () => {
+    const response = await app.inject('nowhere.test.localhost', {
+      method: 'GET',
+      url: '/api/bootstrap',
+    });
+    expect(response.statusCode).toBe(404);
+    expect(response.json().error).toBe('unknown_host');
+  });
+
+  it("serves each host its own college's branding, signed out", async () => {
+    const body = (await app.inject(a.host, { method: 'GET', url: '/api/bootstrap' })).json();
+    expect(body.user).toBeNull();
+    expect(body.tenant.shortName).toBe(a.host.split('.')[0]);
+  });
+
+  it('refuses state-changing requests from another origin or with no origin', async () => {
+    const payload = { email: 'x@example.com', password: 'whatever-long' };
+    const foreign = await app.inject(a.host, {
+      method: 'POST',
+      url: '/api/auth/sign-in/email',
+      payload,
+      headers: { origin: 'https://evil.example' },
+    });
+    expect(foreign.statusCode).toBe(403);
+    const none = await app.inject(a.host, {
+      method: 'POST',
+      url: '/api/auth/sign-in/email',
+      payload,
+      headers: { origin: '' },
+    });
+    expect(none.statusCode).toBe(403);
+  });
+
+  it('sends the security headers', async () => {
+    const secure = await startApp({ env: { APP_ENV: 'dev', TEST_API_SECRET: undefined } });
+    try {
+      const headers = (await secure.inject(a.host, { method: 'GET', url: '/api/bootstrap' }))
+        .headers;
+      const csp = String(headers['content-security-policy']);
+      expect(csp).toContain("default-src 'self'");
+      expect(csp).toContain("frame-ancestors 'none'");
+      expect(csp).toContain("object-src 'none'");
+      expect(csp).toContain('https://challenges.cloudflare.com');
+      expect(headers['strict-transport-security']).toContain('max-age=31536000');
+      expect(headers['x-content-type-options']).toBe('nosniff');
+      expect(headers['referrer-policy']).toBe('strict-origin-when-cross-origin');
+      expect(headers['cross-origin-opener-policy']).toBe('same-origin');
+      expect(String(headers['permissions-policy'])).toContain('camera=(self)');
+    } finally {
+      await secure.close();
+    }
+  });
+
+  it('refuses to start a route that declares no access', async () => {
+    const broken = await startApp();
+    try {
+      // The types already refuse this; prove the run-time check too, as plain JavaScript would call it.
+      const withoutPermission = { method: 'GET', url: '/x', handler: async () => ({}) };
+      expect(() =>
+        Reflect.apply(broken.router.guarded, broken.router, [withoutPermission]),
+      ).toThrow('guarded routes need a permission');
+      // Around the router, straight on Fastify: the start-up hook refuses it.
+      let refused: unknown;
+      try {
+        broken.server.route({ method: 'GET', url: '/no-access', handler: async () => ({}) });
+        await broken.server.ready();
+      } catch (error) {
+        refused = error;
+      }
+      expect(String(refused)).toContain('declares no permission and is not public');
+    } finally {
+      await broken.close();
+    }
+  });
+
+  it('records the colleges it creates in the audit log, as the platform', async () => {
+    const entries = await runWithTenant(a.id, () =>
+      db.selectFrom('audit_log').select(['action', 'actor_kind', 'actor_id']).execute(),
+    );
+    expect(entries).toContainEqual({
+      action: 'college.created',
+      actor_kind: 'platform',
+      actor_id: null,
+    });
+  });
+
+  it('logs URLs without query strings or reset tokens', () => {
+    expect(loggedUrl('/api/auth/reset-password/abc123?callbackURL=%2F')).toBe(
+      '/api/auth/reset-password/[token]',
+    );
+    expect(loggedUrl('/reset?token=abc123')).toBe('/reset');
+    expect(loggedUrl('/api/me')).toBe('/api/me');
+  });
+});
+
+describe('web app', () => {
+  it("serves the built app with the college's name, caches hashed files, and keeps paths inside the build", async () => {
+    const root = mkdtempSync(join(tmpdir(), 'praxis-web-'));
+    const dist = join(root, 'dist');
+    mkdirSync(join(dist, 'assets'), { recursive: true });
+    // Next to the build folder, so an escaping path would reach it.
+    writeFileSync(join(root, 'secret.txt'), 'SENTINEL-OUTSIDE-THE-BUILD');
+    writeFileSync(
+      join(dist, 'index.html'),
+      '<html><head><meta name="theme-color" content="#f6f1e7" /><title>Praxis</title></head></html>',
+    );
+    writeFileSync(join(dist, 'assets', 'app-1234.js'), 'console.log(1)');
+    writeFileSync(join(dist, 'sw.js'), '// worker');
+    const web = await startApp({ webDist: dist });
+    try {
+      const page = await web.inject(a.host, { method: 'GET', url: '/some/screen' });
+      expect(page.headers['content-type']).toContain('text/html');
+      expect(page.body).toContain(`<title>${a.host.split('.')[0]}</title>`);
+      expect(page.headers['cache-control']).toBe('no-cache');
+      const asset = await web.inject(a.host, { method: 'GET', url: '/assets/app-1234.js' });
+      expect(asset.headers['cache-control']).toContain('immutable');
+      expect(
+        (await web.inject(a.host, { method: 'GET', url: '/sw.js' })).headers['cache-control'],
+      ).toBe('no-cache');
+      for (const url of [
+        '/..%2Fsecret.txt',
+        '/../secret.txt',
+        '/%2e%2e/secret.txt',
+        '/assets/..%2F..%2Fsecret.txt',
+      ]) {
+        const escape = await web.inject(a.host, { method: 'GET', url });
+        expect({ url, leaked: escape.body.includes('SENTINEL') }).toEqual({ url, leaked: false });
+      }
+      const api = await web.inject(a.host, { method: 'GET', url: '/api/nothing-here' });
+      expect(api.statusCode).toBe(404);
+      expect(api.json().error).toBe('not_found');
+    } finally {
+      await web.close();
+    }
+  });
+});
+
+describe('authorisation matrix', () => {
+  it("refuses every guarded route when signed out and with another college's session", async () => {
+    const outsider = await newPerson(b, 'principal');
+    const { cookie: otherCollege } = await signIn(app, b, outsider);
+    const guarded = app.router.registered.filter((r) => 'permission' in r.access);
+    expect(guarded.length).toBeGreaterThan(0);
+    for (const route of guarded) {
+      for (const method of [route.method].flat()) {
+        for (const cookie of ['', otherCollege]) {
+          const response = await app.inject(a.host, { method, url: route.url, cookie });
+          expect(response.statusCode, `${method} ${route.url}`).toBe(401);
+        }
+      }
+    }
+  });
+});
+
+const make = (target: TestApp, secret?: string) =>
+  target.inject(a.host, {
+    method: 'POST',
+    url: '/api/test/people',
+    payload: { role: 'student' },
+    headers: secret ? { 'x-test-api-secret': secret } : {},
+  });
+
+describe('test API', () => {
+  it('creates a synthetic person only with the secret', async () => {
+    expect((await make(app)).statusCode).toBe(404);
+    expect((await make(app, 'wrong-secret')).statusCode).toBe(404);
+    const made = await make(app, TEST_API_SECRET);
+    expect(made.statusCode).toBe(200);
+    const person = made.json<{ email: string; password: string }>();
+    expect(person.email).toMatch(/@example\.com$/);
+    expect((await signIn(app, a, person)).response.statusCode).toBe(200);
+  });
+
+  it('does not exist in prod', async () => {
+    const prod = await startApp({ env: { APP_ENV: 'prod' } });
+    try {
+      expect((await make(prod, TEST_API_SECRET)).statusCode).toBe(404);
+    } finally {
+      await prod.close();
+    }
+  });
+});

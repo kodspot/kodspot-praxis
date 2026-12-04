@@ -30,3 +30,16 @@ Use **Typst 0.15.1** for both.
 - Typst has no blur or drop-shadow. Share-card designs must not depend on them.
 - WebP support in Typst was not verified, so templates receive JPEG only.
 - My expectation that a long journal compiles in seconds with little memory is unmeasured until Phase 0.
+
+## Measurement, 4 Dec 2026 (the Phase 0A exit criterion)
+
+A 30-dish journal (32 A4 pages, an ingredient table, method and three photos per dish) compiled with Typst 0.15.1. Typst decodes every image, so memory grows with the number of photos times their pixels.
+
+| Photos | Peak memory | Time | PDF |
+|---|---|---|---|
+| 90 at 2048 px (the screen size) | about 1,020 MB; killed under a 768 MB limit on arm64 | 1.8 s | 50 MB |
+| 90 at 1200 px (a print size) | about 380 MB | 0.4 s | 17 MB |
+
+Local numbers are from the Windows dev PC; the arm64 numbers for both sizes are in the CI job "Render and grammar measurements" and `docs/qa/phase-0a.md`.
+
+**Decision:** Typst stays. PDFs embed a 1200 px print variant made by the photo pipeline (about 500 dpi at the printed width of 60 mm), never the screen size. The worker keeps its 768 MB limit. Budgets for J8.6: a 30-dish journal renders in under 10 s inside 768 MB, and the PDF stays under 25 MB.

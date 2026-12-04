@@ -1,0 +1,163 @@
+// Phase 0A browser checks: sign-in, forced steps, passkeys, isolation by host, accessibility.
+import { expect, test } from '@playwright/test';
+import { otherCollegeURL } from '../playwright.config.ts';
+import { addVirtualAuthenticator, expectAccessible, makePerson, signIn } from './support.ts';
+
+test('a student signs in, sees their home, and signs out', async ({ page, request, baseURL }) => {
+  const student = await makePerson(request, String(baseURL), 'student');
+  await signIn(page, student);
+  await expect(page.getByRole('heading', { name: /Good to see you/ })).toBeVisible();
+  await page.getByRole('button', { name: 'Sign out' }).click();
+  await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible();
+});
+
+test('a wrong password says so without saying whether the account exists', async ({
+  page,
+  request,
+  baseURL,
+}) => {
+  const student = await makePerson(request, String(baseURL), 'student');
+  await signIn(page, { email: student.email, password: 'not-the-password' });
+  await expect(page.getByRole('alert')).toHaveText('That email and password do not match.');
+});
+
+test('the first sign-in asks for a new password before anything else', async ({
+  page,
+  request,
+  baseURL,
+}) => {
+  const student = await makePerson(request, String(baseURL), 'student', {
+    mustChangePassword: true,
+  });
+  await signIn(page, student);
+  await expect(page.getByRole('heading', { name: 'Choose your password' })).toBeVisible();
+  await page.getByLabel('Current password').fill(student.password);
+  await page.getByLabel('New password', { exact: true }).fill('a calm kitchen at dawn 2026');
+  await page.getByLabel('New password again').fill('a calm kitchen at dawn 2026');
+  await page.getByRole('button', { name: 'Save password' }).click();
+  await expect(page.getByRole('heading', { name: /Good to see you/ })).toBeVisible();
+});
+
+test('a professor must add a passkey first, then signs in with it', async ({
+  page,
+  request,
+  baseURL,
+  browserName,
+}) => {
+  test.skip(browserName !== 'chromium', 'The virtual authenticator is a Chromium DevTools feature');
+  await addVirtualAuthenticator(page);
+  const professor = await makePerson(request, String(baseURL), 'professor');
+  await signIn(page, professor);
+  await expect(page.getByRole('heading', { name: 'Secure your account' })).toBeVisible();
+  await page.getByRole('button', { name: 'Add a passkey' }).click();
+  // Registering the first passkey needed fingerprint or face, so this session counts as checked.
+  await expect(page.getByRole('heading', { name: /Good to see you/ })).toBeVisible();
+
+  await page.getByRole('button', { name: 'Sign out' }).click();
+  await page.getByRole('button', { name: 'Sign in with a passkey' }).click();
+  await expect(page.getByRole('heading', { name: /Good to see you/ })).toBeVisible();
+});
+
+test("one college's session cookie does nothing at another college's host", async ({
+  page,
+  context,
+  request,
+  baseURL,
+}) => {
+  const student = await makePerson(request, String(baseURL), 'student');
+  await signIn(page, student);
+  await expect(page.getByRole('heading', { name: /Good to see you/ })).toBeVisible();
+  // Browsers never send it there; prove the server refuses it even if it arrives.
+  const other = new URL(otherCollegeURL);
+  const cookies = await context.cookies();
+  await context.addCookies(cookies.map((c) => ({ ...c, domain: other.hostname })));
+  await page.goto(otherCollegeURL);
+  await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible();
+});
+
+test('a person sees where they are signed in and signs out everywhere else', async ({
+  browser,
+  page,
+  request,
+  baseURL,
+}) => {
+  const student = await makePerson(request, String(baseURL), 'student');
+  const otherDevice = await browser.newContext({ baseURL: String(baseURL) });
+  const otherPage = await otherDevice.newPage();
+  try {
+    await signIn(otherPage, student);
+    await expect(otherPage.getByRole('heading', { name: /Good to see you/ })).toBeVisible();
+    await signIn(page, student);
+    await page.getByRole('button', { name: 'Account security' }).click();
+    const list = page
+      .getByRole('region', { name: 'Where you are signed in' })
+      .getByRole('listitem');
+    await expect(list).toHaveCount(2);
+    await expect(page.getByText('This device')).toBeVisible();
+    await page.getByRole('button', { name: 'Sign out everywhere else' }).click();
+    await expect(list).toHaveCount(1);
+    await otherPage.reload();
+    await expect(otherPage.getByRole('heading', { name: 'Sign in' })).toBeVisible();
+  } finally {
+    await otherDevice.close();
+  }
+});
+
+test('the sign-in page is accessible', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible();
+  await expectAccessible(page);
+});
+
+for (const [direction, mode] of ['Mise', 'Pass', 'Glasshouse'].flatMap(
+  (d) =>
+    [
+      [d, 'Light'],
+      [d, 'Dark'],
+    ] as const,
+)) {
+  test(`the ${direction} direction is accessible on every sample screen, ${mode.toLowerCase()}`, async ({
+    page,
+  }) => {
+    await page.goto('/dev/ui');
+    await page
+      .getByRole('radiogroup', { name: 'Direction' })
+      .getByRole('radio', { name: direction })
+      .click();
+    await page.getByRole('radiogroup', { name: 'Mode' }).getByRole('radio', { name: mode }).click();
+    for (const screen of [
+      'Student home',
+      'Record editor',
+      'Attendance',
+      'Professor review',
+      'States',
+      'Components',
+    ]) {
+      await page
+        .getByRole('navigation', { name: 'Screens' })
+        .getByRole('button', { name: screen })
+        .click();
+      await expectAccessible(page);
+    }
+  });
+}
+
+test('a student adds a passkey, sees it listed, and removes it', async ({
+  page,
+  request,
+  baseURL,
+  browserName,
+}) => {
+  test.skip(browserName !== 'chromium', 'The virtual authenticator is a Chromium DevTools feature');
+  await addVirtualAuthenticator(page);
+  const student = await makePerson(request, String(baseURL), 'student');
+  await signIn(page, student);
+  await expect(page.getByRole('heading', { name: /Good to see you/ })).toBeVisible();
+  await page.goto('/security');
+  const passkeys = page.getByRole('region', { name: 'Your passkeys' });
+  await expect(passkeys.getByText('No passkey yet.')).toBeVisible();
+  await page.getByRole('button', { name: 'Add a passkey' }).click();
+  await expect(passkeys.getByRole('button', { name: 'Remove' })).toHaveCount(1);
+  await passkeys.getByRole('button', { name: 'Remove' }).click();
+  await expect(passkeys.getByText('No passkey yet.')).toBeVisible();
+});

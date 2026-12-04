@@ -1,0 +1,128 @@
+// Health checks, the start-up bootstrap for the web app, and the signed-in person's own view.
+import { sql, type Db } from '@praxis/db';
+import type { RequestUser } from '@praxis/shared';
+import { z } from 'zod';
+import type { Router } from '../routes.ts';
+
+export const MeView = z.object({
+  id: z.string(),
+  name: z.string(),
+  email: z.string(),
+  roles: z.array(z.string()),
+  permissions: z.array(z.string()),
+  mustChangePassword: z.boolean(),
+  mfaEnrolmentRequired: z.boolean(),
+  mfaStepUpRequired: z.boolean(),
+});
+
+export function meView(user: RequestUser): z.input<typeof MeView> {
+  return { ...user, permissions: [...user.permissions].toSorted() };
+}
+
+const DeviceSession = z.object({
+  id: z.string(),
+  userAgent: z.string().nullable(),
+  lastActiveAt: z.string(),
+  current: z.boolean(),
+});
+
+const Bootstrap = z.object({
+  tenant: z.object({
+    name: z.string(),
+    shortName: z.string(),
+    appName: z.string(),
+    accentColor: z.string().nullable(),
+  }),
+  user: MeView.nullable(),
+  /** The design preview at /dev/ui. Never in prod. */
+  devTools: z.boolean(),
+});
+
+export function registerCore(router: Router, db: Db, version: string, devTools: boolean): void {
+  router.open({
+    method: 'GET',
+    url: '/healthz',
+    noTenant: true,
+    handler: async () => ({ ok: true }),
+  });
+
+  router.open({
+    method: 'GET',
+    url: '/readyz',
+    noTenant: true,
+    handler: async ({ reply }) => {
+      try {
+        await sql`select 1`.execute(db);
+        return { ok: true };
+      } catch {
+        return reply.code(503).send({ ok: false });
+      }
+    },
+  });
+
+  router.open({
+    method: 'GET',
+    url: '/version',
+    noTenant: true,
+    handler: async () => ({ version }),
+  });
+
+  router.open({
+    method: 'GET',
+    url: '/api/bootstrap',
+    response: Bootstrap,
+    handler: async ({ req, getUser }) => {
+      const user = await getUser();
+      const tenant = req.tenant;
+      if (!tenant) throw new Error('bootstrap without a tenant');
+      return { tenant, user: user ? meView(user) : null, devTools };
+    },
+  });
+
+  router.guarded({
+    method: 'GET',
+    url: '/api/me',
+    permission: 'profile.read',
+    allowDuring: ['password_change', 'mfa'],
+    response: MeView,
+    handler: async ({ user }) => meView(user),
+  });
+
+  // Where the person is signed in (SECURITY.md section 3). Ids only: never a token or an IP.
+  router.guarded({
+    method: 'GET',
+    url: '/api/me/sessions',
+    permission: 'profile.read',
+    response: z.array(DeviceSession),
+    handler: async ({ user }) => {
+      const rows = await db
+        .selectFrom('auth_sessions')
+        .select(['id', 'user_agent', 'last_seen_at'])
+        .where('user_id', '=', user.id)
+        .where('expires_at', '>', new Date())
+        .orderBy('last_seen_at', 'desc')
+        .execute();
+      return rows.map((r) => ({
+        id: r.id,
+        userAgent: r.user_agent,
+        lastActiveAt: r.last_seen_at.toISOString(),
+        current: r.id === user.sessionId,
+      }));
+    },
+  });
+
+  router.guarded({
+    method: 'POST',
+    url: '/api/me/sessions/sign-out-others',
+    permission: 'profile.read',
+    response: z.object({ ended: z.number() }),
+    handler: async ({ user }) => {
+      const result = await db
+        .deleteFrom('auth_sessions')
+        .where('user_id', '=', user.id)
+        .where('id', '!=', user.sessionId)
+        .executeTakeFirst();
+      return { ended: Number(result.numDeletedRows) };
+    },
+  });
+}

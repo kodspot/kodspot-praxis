@@ -2,7 +2,7 @@
 
 White-label PWA that replaces the paper Food Production Journal Sheet for a hotel-management college. Multi-tenant from the first migration: tenant = one college. Owner: Kishan (KodSpot). AI writes, reviews and tests the code. Kishan reviews and approves.
 
-**Status:** kickoff steps 3 and 4 are done (docs only). There is no `package.json` yet. Phase 0 creates the code and the commands below.
+**Status:** Phase 0A (foundation on the PC) is done: `docs/qa/phase-0a.md`. Phase 0B (cloud) waits for Kishan. Phase 1 is next.
 
 ## Hard rules
 
@@ -22,8 +22,8 @@ White-label PWA that replaces the paper Food Production Journal Sheet for a hote
 
 - Never read, print or write env files or anything under `secrets/`. Scripts load them at run time.
 - Never push to `main`. Never deploy to prod. One feature branch per phase, small commits, tests and docs in the same commits.
-- Push the phase branch and open a pull request. Kishan merges every pull request himself. Never merge one.
-- Stop for Kishan's approval at the end of every phase, with a short report and evidence.
+- Push the branch and open a pull request. Claude merges it once CI is green and the reviewer agent passes (Kishan, 4 Dec 2026).
+- At the end of every phase, write the report and evidence to docs/qa/, merge, and go on to the next phase. Stop only for what needs Kishan: cloud accounts, paid services, prod, legal.
 - All database access goes through the tenant-aware pool in `packages/db`. Background jobs wrap work in `runWithTenant()`.
 - A route needs a permission key or `public: true`, or it does not register.
 - A bug fix starts with a failing test.
@@ -33,14 +33,15 @@ White-label PWA that replaces the paper Food Production Journal Sheet for a hote
 - Never send personal data to the AI provider.
 - List contradictions and better options for Kishan. Never change direction silently.
 
-## Commands (from Phase 0)
+## Commands
 
 | Task | Command |
 |---|---|
 | Install | `pnpm install` |
 | Create the local secrets file | `pnpm setup:local` |
-| Local services (Postgres, S3 emulator, Mailpit) | `pnpm stack:up`, `pnpm stack:down` |
-| Run everything locally | `pnpm dev` |
+| Local PostgreSQL 18, no Docker needed | `pnpm stack:up`, `pnpm stack:down` |
+| Run everything locally (API and web; open http://demo.localhost:5173) | `pnpm dev` |
+| Build the web app | `pnpm build` |
 | Type-check | `pnpm typecheck` |
 | Lint, format | `pnpm lint`, `pnpm format` |
 | Unit tests | `pnpm test` |
@@ -50,9 +51,9 @@ White-label PWA that replaces the paper Food Production Journal Sheet for a hote
 | Every layer | `pnpm test:all` (or `/test-all`) |
 | Find-and-fix loop | `/fix-loop` |
 | New migration | `pnpm db:new <name>` |
-| Migrate (also dumps schema.sql and regenerates types) | `pnpm db:migrate` |
+| Migrate (also dumps schema.sql, syncs permissions, regenerates types) | `pnpm db:migrate` |
 | Roll back the last migration locally | `pnpm db:rollback` |
-| Seed synthetic data | `pnpm db:seed` |
+| Seed two synthetic colleges, locally only (sign-ins in .local/seed-accounts.txt) | `pnpm db:seed` |
 | Super-admin CLI | `pnpm admin <command>` |
 
 ## Repo map

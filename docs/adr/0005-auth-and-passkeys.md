@@ -8,9 +8,10 @@ Fixed requirements: email and password with Argon2id and a breached-password che
 
 ## Decision
 
-Use **Better Auth 1.7.29**, pinned to the exact version, behind our own interface in `packages/auth`.
+Use **Better Auth 1.7.28**, pinned to the exact version, behind our own interface in `packages/auth`. (1.7.29 was under 7 days old on 4 Dec 2026 and its notes list no security fix.)
 
-- Enabled plugins only: passkey, two-factor, admin, Have I Been Pwned, captcha (Turnstile). Nothing else.
+- Enabled plugins only: passkey, two-factor, Have I Been Pwned, captcha (Turnstile). Nothing else.
+- Amended 4 Dec 2026: the admin plugin is not used. Creating and blocking people is our own code on the same tables (insert the user and its credential row; block = status plus deleting the sessions). The plugin would add its own role field next to our roles and one more surface with a history of advisories.
 - Passwords are hashed with Argon2id through a custom hasher (`@node-rs/argon2`).
 - Sessions are rows in PostgreSQL. The cookie is `__Host-` prefixed, HttpOnly, Secure and SameSite, set for the host only.
 - Auth tables are renamed with an `auth_` prefix and carry `tenant_id` with row-level security. The library runs on the tenant-aware pool (ADR-0002).

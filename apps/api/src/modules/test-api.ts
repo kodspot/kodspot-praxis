@@ -1,0 +1,40 @@
+// Dev and local only (TEST_PLAN.md section 3): end-to-end runs make their own synthetic people in
+// the college of the request's host. Guarded by TEST_API_SECRET; the env schema refuses that
+// secret when APP_ENV=prod, and app.ts registers this module only outside prod.
+import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
+import { createPerson } from '@praxis/auth';
+import type { Db } from '@praxis/db';
+import { ROLE_KEYS } from '@praxis/shared';
+import { z } from 'zod';
+import { assignRole } from '../colleges.ts';
+import type { Router } from '../routes.ts';
+
+const digest = (value: string) => createHash('sha256').update(value).digest();
+
+export function registerTestApi(router: Router, db: Db, secret: string): void {
+  router.open({
+    method: 'POST',
+    url: '/api/test/people',
+    body: z.object({
+      role: z.enum(ROLE_KEYS).exclude(['super_admin']),
+      mustChangePassword: z.boolean().default(false),
+    }),
+    handler: async ({ req, reply, body }) => {
+      const given = req.headers['x-test-api-secret'];
+      // Compare digests, so the comparison takes the same time whatever the input length.
+      if (typeof given !== 'string' || !timingSafeEqual(digest(given), digest(secret))) {
+        return reply.code(404).send({ error: 'not_found' });
+      }
+      const email = `test-${randomUUID()}@example.com`;
+      const password = randomBytes(18).toString('base64url');
+      const person = await createPerson(db, {
+        email,
+        name: 'Synthetic Tester',
+        password,
+        mustChangePassword: body.mustChangePassword,
+      });
+      await assignRole(db, person.id, body.role);
+      return { id: person.id, email, password };
+    },
+  });
+}

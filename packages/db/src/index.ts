@@ -1,0 +1,118 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
+import { Kysely, PostgresDialect } from 'kysely';
+import { Client, Pool, types } from 'pg';
+import type { DB, JsonObject } from './types.ts';
+
+export { sql, type Insertable, type Selectable, type Transaction, type Updateable } from 'kysely';
+export type { DB, JsonObject } from './types.ts';
+export type Db = Kysely<DB>;
+
+// Dates stay 'YYYY-MM-DD' strings. Parsing them into a JS Date shifts them by the local time zone.
+types.setTypeParser(types.builtins.DATE, (value) => value);
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const tenantContext = new AsyncLocalStorage<string>();
+
+/**
+ * Runs fn with a tenant in context. Every query inside it, including the auth library's,
+ * sees only that tenant's rows. Background jobs must wrap their work in this.
+ */
+export function runWithTenant<T>(tenantId: string, fn: () => T): T {
+  if (!UUID.test(tenantId)) throw new Error('runWithTenant needs a tenant id');
+  return tenantContext.run(tenantId, fn);
+}
+
+export function currentTenantId(): string | undefined {
+  return tenantContext.getStore();
+}
+
+/**
+ * The tenant-aware database (ADR-0002). Every connection checkout sets app.tenant_id from the
+ * context, or clears it, so row-level security applies to every query. With no tenant in
+ * context, tenant tables return no rows. Nothing else in the codebase may open a connection.
+ */
+export function createDb(connectionString: string, options: { max?: number } = {}): Db {
+  const pool = new Pool({ connectionString, max: options.max ?? 10 });
+  // An idle connection that drops (database restart) reports here; unhandled, it ends the process.
+  pool.on('error', (error) => console.error(`Idle database connection failed: ${error.message}`));
+  return new Kysely<DB>({
+    dialect: new PostgresDialect({
+      pool: {
+        // Kysely uses these to open a side connection that cancels a running query.
+        Client,
+        options: pool.options,
+        async connect() {
+          const client = await pool.connect();
+          try {
+            await client.query("select set_config('app.tenant_id', $1, false)", [
+              tenantContext.getStore() ?? '',
+            ]);
+          } catch (error) {
+            client.release(error instanceof Error ? error : true);
+            throw error;
+          }
+          return client;
+        },
+        end: () => pool.end(),
+      },
+    }),
+  });
+}
+
+/** Who acted: a person of the college must be named; platform tools and jobs name no one. */
+export type AuditActor =
+  { actorKind?: 'user'; actorId: string } | { actorKind: 'platform' | 'system'; actorId?: never };
+
+export type AuditEntry = AuditActor & AuditFields;
+
+interface AuditFields {
+  /** For example person.created or role.assigned. */
+  action: string;
+  entityType: string;
+  entityId?: string;
+  before?: JsonObject;
+  after?: JsonObject;
+  requestId?: string;
+  /** Only where no tenant is in context yet, such as while creating the college. */
+  tenantId?: string;
+}
+
+/**
+ * Appends to the college's hash-chained audit log (DATA_MODEL.md section 7). Pass the transaction
+ * that makes the change, so both are kept or neither. Never put personal data in before or after.
+ */
+export async function writeAudit(db: Db, entry: AuditEntry): Promise<void> {
+  await db
+    .insertInto('audit_log')
+    .values({
+      ...(entry.tenantId ? { tenant_id: entry.tenantId } : {}),
+      actor_kind: entry.actorKind ?? 'user',
+      actor_id: entry.actorId ?? null,
+      action: entry.action,
+      entity_type: entry.entityType,
+      entity_id: entry.entityId ?? null,
+      before: entry.before ?? null,
+      after: entry.after ?? null,
+      request_id: entry.requestId ?? null,
+    })
+    .execute();
+}
+
+/** Upserts the permission keys the code knows. Runs as the owner after migrations. */
+export async function syncPermissions(
+  db: Db,
+  permissions: Record<string, { module: string; description: string }>,
+): Promise<void> {
+  const rows = Object.entries(permissions).map(([key, p]) => ({ key, ...p }));
+  if (rows.length === 0) return;
+  await db
+    .insertInto('permissions')
+    .values(rows)
+    .onConflict((oc) =>
+      oc.column('key').doUpdateSet((eb) => ({
+        module: eb.ref('excluded.module'),
+        description: eb.ref('excluded.description'),
+      })),
+    )
+    .execute();
+}

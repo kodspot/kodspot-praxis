@@ -1,0 +1,201 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+# Actions are pinned to a commit hash. The comment names the release it belongs to.
+jobs:
+  checks:
+    name: Static checks and tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # the healer guard reads the branch history
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          cache: true
+      # pnpm also downloads the Node version pinned in package.json (devEngines.runtime).
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm typecheck
+      - run: pnpm lint
+      - run: pnpm format:check
+      - run: pnpm test
+      # Branch names come in through the environment, never pasted into the script: a branch name
+      # can be chosen by whoever opens the pull request.
+      - name: Healer commits never change assertions
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          git fetch --no-tags origin "$BASE_REF"
+          node scripts/healer-guard.ts "origin/$BASE_REF"
+
+  scans:
+    name: Security scans
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # the secret scan reads the whole history
+      - name: Secrets in the history (gitleaks)
+        run: >
+          docker run --rm -v "$PWD:/repo"
+          -e GIT_CONFIG_COUNT=1 -e GIT_CONFIG_KEY_0=safe.directory -e GIT_CONFIG_VALUE_0=/repo
+          ghcr.io/gitleaks/gitleaks:v8.30.1 git /repo --redact --no-banner
+      # Each scan runs even when an earlier one fails, so one run shows every finding.
+      - name: Risky code patterns (Semgrep)
+        if: ${{ !cancelled() }}
+        run: >
+          docker run --rm -v "$PWD:/src" semgrep/semgrep:1.188.0
+          semgrep scan --config p/default --error --metrics off /src
+      - name: Vulnerable dependencies and risky config (Trivy)
+        if: ${{ !cancelled() }}
+        run: >
+          docker run --rm -v "$PWD:/repo" ghcr.io/aquasecurity/trivy:0.77.0
+          fs --scanners vuln,misconfig --severity HIGH,CRITICAL --exit-code 1 /repo
+
+  integration:
+    name: Database and integration tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          cache: true
+      - name: PostgreSQL 18 from the PostgreSQL apt repository
+        run: |
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+          sudo apt-get install -y --no-install-recommends postgresql-18
+      - run: pnpm install --frozen-lockfile
+      # Random throwaway secrets for this run only.
+      - run: pnpm setup:local
+      - run: pnpm stack:up
+      - name: schema.sql and the generated types match the migrations
+        run: |
+          pnpm db:migrate
+          git diff --exit-code -I '^-- Dumped' packages/db/schema.sql packages/db/src/types.ts
+      - run: pnpm test:int
+
+  image:
+    name: Docker image
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Build
+        run: docker build --tag praxis:ci .
+      - name: Starts and answers health checks
+        run: |
+          docker run --detach --name praxis --publish 127.0.0.1:3000:3000 \
+            -e APP_ENV=dev -e APP_BASE_DOMAIN=example.com \
+            -e DATABASE_URL_APP=postgres://ci:ci@127.0.0.1:1/ci \
+            -e AUTH_SECRET=ci-only-secret-that-is-at-least-32-chars \
+            -e TURNSTILE_SITE_KEY=1x00000000000000000000AA -e TURNSTILE_SECRET_KEY=1x0000000000000000000000000000000AA \
+            praxis:ci
+          for i in $(seq 1 30); do curl -fsS http://127.0.0.1:3000/healthz && break; sleep 1; done
+          curl -fsS http://127.0.0.1:3000/healthz
+          test "$(docker inspect --format '{{.Config.User}}' praxis:ci)" = node
+      - name: Show the logs if it did not start
+        if: failure()
+        run: docker logs praxis || true
+      - name: Vulnerabilities in the image (Trivy)
+        run: >
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock ghcr.io/aquasecurity/trivy:0.77.0
+          image --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 praxis:ci
+
+  e2e:
+    name: Browser tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          cache: true
+      - name: PostgreSQL 18 from the PostgreSQL apt repository
+        run: |
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+          sudo apt-get install -y --no-install-recommends postgresql-18
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec playwright install --with-deps chromium
+      - run: pnpm setup:local
+      - run: pnpm stack:up
+      - run: pnpm db:migrate
+      - run: pnpm db:seed
+      - run: pnpm e2e
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: playwright-report
+          path: |
+            playwright-report/
+            test-results/
+          retention-days: 7
+
+  measure:
+    name: Render and grammar measurements (arm64, like the VM)
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          cache: true
+      - run: pnpm install --frozen-lockfile
+      - name: Harper size and speed
+        run: pnpm exec node scripts/measure.ts harper | tee harper.txt
+      - name: Two 30-dish journals, photos at screen size (2048 px) and print size (1200 px)
+        run: |
+          pnpm exec node scripts/measure.ts journal work/screen 2048
+          pnpm exec node scripts/measure.ts journal work/print 1200
+      # shortcut: the Typst binary is not checksum-pinned here, because this job only measures;
+      # the worker image pins it when PDFs are built for real (Phase 7).
+      - name: Typst 0.15.1
+        run: |
+          curl -fsSL -o typst.tar.xz https://github.com/typst/typst/releases/download/v0.15.1/typst-aarch64-unknown-linux-musl.tar.xz
+          sha256sum typst.tar.xz
+          tar -xf typst.tar.xz --strip-components=1
+          ./typst --version
+      - name: Compile both; the print-size journal must fit the worker's 768 MB limit
+        run: |
+          measure() {
+            /usr/bin/time -v ./typst compile --root "work/$1" "work/$1/journal.typ" "work/$1/journal.pdf" 2> "time-$1.txt"
+            wall=$(grep 'Elapsed (wall clock)' "time-$1.txt" | awk '{print $NF}')
+            peak=$(( $(grep 'Maximum resident set size' "time-$1.txt" | awk '{print $NF}') / 1024 ))
+            size=$(( $(stat -c %s "work/$1/journal.pdf") / 1048576 ))
+            echo "| $1 | $wall | $peak MB | $size MB |"
+          }
+          {
+            echo '### Typst 0.15.1 on arm64: a 30-dish journal with 90 photos'
+            echo
+            echo '| Photos | Wall time | Peak memory | PDF |'
+            echo '|---|---|---|---|'
+            measure screen
+            measure print
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+          sudo systemd-run --scope --quiet -p MemoryMax=768M -p MemorySwapMax=0 --uid="$(id -u)" --gid="$(id -g)" \
+            ./typst compile --root work/print work/print/journal.typ work/print/journal-capped.pdf
+          echo 'Print-size journal compiled inside a 768 MB limit.' | tee -a "$GITHUB_STEP_SUMMARY"
+          { echo; echo '### Harper'; echo; sed 's/^/- /' harper.txt; } | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: measurements
+          path: |
+            work/print/journal.pdf
+            time-*.txt
+            harper.txt
+          retention-days: 30

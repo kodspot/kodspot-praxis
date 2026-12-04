@@ -39,7 +39,8 @@ create policy tenant_isolation on work_records to praxis_app
 ```
 
 - The tenant-aware pool sets `app.tenant_id` on every connection checkout, from the request context. No tenant in context means no rows.
-- Database roles: `praxis_owner` (migrations only), `praxis_app` (runtime, `NOBYPASSRLS`, no DDL), `praxis_platform` (super-admin CLI only, separate credentials, its own permissive policy).
+- Database roles: `praxis_owner` (migrations only, `BYPASSRLS`), `praxis_app` (runtime, `NOBYPASSRLS`, no DDL), `praxis_platform` (super-admin CLI only, separate credentials, `BYPASSRLS`). Policies name `praxis_app` only.
+- Every tenant table gets its policy from one procedure, `apply_tenant_policy(table)`, so they cannot drift.
 - Global tables with no `tenant_id`, on the test's allow-list: `permissions`. Read-only for `praxis_app`.
 - `tenants` uses `id = current_tenant_id()`. Host-to-tenant lookup before any tenant is known goes through the `resolve_tenant(host)` function.
 - A test reads the Postgres catalog and fails if any other table lacks `tenant_id`, forced RLS or a tenant policy.
@@ -53,15 +54,16 @@ create policy tenant_isolation on work_records to praxis_app
 |---|---|---|
 | `tenants` | One row per college, plus one `platform` row for KodSpot | `kind`, `name`, `short_name`, `slug`, `status`, `timezone` |
 | `tenant_domains` | Host names that map to a tenant | `host` unique, `is_primary` |
-| `tenant_branding` | Logo, header, icons, app name, accent colour, PDF header text | `logo_media_id`, `header_media_id`, `app_name`, `accent_color` |
+| `tenant_branding` | Logo, header, icons, app name, accent colour, PDF header text. One row per tenant; `tenant_id` is the key. | `logo_media_id`, `header_media_id`, `app_name`, `accent_color`, `pdf_header_text` |
 | `tenant_settings` | Module toggles and every configurable default | `key`, `value jsonb`, `updated_by`; primary key `(tenant_id, key)` |
 
 ### People and access
 
 | Table | Holds | Key columns |
 |---|---|---|
-| `users` | Every person in a tenant | `email`, `name`, `urn`, `date_of_birth`, `minor_until`, `status`, `must_change_password`, `deletion_scheduled_for`, `last_processed_at` |
-| `auth_sessions`, `auth_accounts`, `auth_verifications`, `auth_passkeys`, `auth_two_factors`, `auth_rate_limits` | Tables owned by the auth library, renamed with the `auth_` prefix | `auth_sessions.last_strong_auth_at` is ours |
+| `users` | Every person in a tenant | `email`, `name`, `urn`, `date_of_birth`, `minor_until` (computed from the date of birth), `status`, `must_change_password`, `deletion_scheduled_for`, `last_processed_at`; for the auth library: `email_verified`, `image` (never used), `two_factor_enabled` |
+| `auth_sessions`, `auth_accounts`, `auth_verifications`, `auth_passkeys`, `auth_two_factors` | Tables owned by the auth library, renamed with the `auth_` prefix and snake_case columns | `auth_sessions.last_seen_at` and `last_strong_auth_at` are ours |
+| `auth_sign_in_attempts` | Failed sign-ins per email, for delays and the temporary lock | `email_hash` (SHA-256 of the lower-cased email), `window_started_at`, `window_failures`, `consecutive_failures`, `locked_until` |
 | `user_devices` | The one device bound to a student for attendance | `public_key`, `key_thumbprint`, `bound_at`, `revoked_at` |
 | `push_subscriptions` | Web push endpoints per device | `endpoint`, `p256dh`, `auth`, `revoked_at` |
 | `permissions` | Global list of action keys, synced from code at deploy | `key` primary key, `module`, `description` |
@@ -70,7 +72,7 @@ create policy tenant_isolation on work_records to praxis_app
 | `user_roles` | Which roles a person has, optionally scoped | `user_id`, `role_id`, `scope_type`, `scope_id`, `valid_until` |
 | `user_permission_grants` | Per-person allow or deny, such as catalogue editing | `user_id`, `permission_key`, `effect`, `granted_by`, `valid_until`, `revoked_at` |
 
-`users.email` is unique per tenant, ignoring case. `users.urn` is unique per tenant where set. `date_of_birth` is stored only while the person is under 18.
+`users.email` is stored lower-case and is unique per tenant. `users.urn` is unique per tenant where set. `date_of_birth` is stored only while the person is under 18.
 
 ### Academic structure
 
@@ -103,7 +105,7 @@ create policy tenant_isolation on work_records to praxis_app
 | `record_ingredient_lines` | The student's own copy of the ingredient table | `record_id`, `ingredient_id`, `ingredient_name`, `quantity`, `unit_id`, `mise_en_place`, `position`, `source_dish_ingredient_id`, `is_manual`, `version`, `removed_at` |
 | `record_revisions` | Older text kept after a conflict or a return | `record_id`, `section`, `content`, `reason` |
 | `sync_commands` | Ids of offline commands already applied, so retries do nothing | `id` (client UUIDv7), `user_id`, `type`, `result` |
-| `media` | Every upload and generated file. The one media table. | `kind`, `store`, `owner_user_id`, `entity_type`, `entity_id`, `object_key`, `content_type`, `byte_size`, `sha256`, `variants jsonb`, `credit_text`, `position`, `captured_at`, `status`, `delete_after` |
+| `media` | Every upload and generated file. The one media table. | `kind`, `owner_user_id`, `entity_type`, `entity_id`, `object_key`, `content_type`, `byte_size`, `sha256`, `variants jsonb`, `credit_text`, `position`, `captured_at`, `status`, `delete_after` |
 
 `work_records` is unique on `(tenant_id, student_id, session_id, dish_id)`. `media.kind` is one of `dish_photo`, `selfie`, `consent_scan`, `pdf_export`, `share_image`, `tenant_logo`, `tenant_icon`, `data_export`. The kind decides the key prefix and the lifecycle rule. All files are in S3 Mumbai (ADR-0017).
 
@@ -146,7 +148,7 @@ create policy tenant_isolation on work_records to praxis_app
 |---|---|---|
 | `consent_entries` | Append-only consent ledger. Current state is the newest entry per person and purpose. | `user_id`, `purpose_key`, `action`, `given_by`, `method`, `notice_version`, `recorded_by`, `letter_on`, `is_letter_verified`, `scan_media_id` |
 | `rights_requests` | Access, correction, erasure and grievance requests | `user_id`, `type`, `details`, `status`, `due_at`, `resolved_at`, `handled_by` |
-| `audit_log` | Append-only, hash-chained record of admin, permission, catalogue, marks and attendance changes | `at`, `actor_id`, `action`, `entity_type`, `entity_id`, `before jsonb`, `after jsonb`, `request_id`, `prev_hash`, `hash` |
+| `audit_log` | Append-only, hash-chained record of admin, permission, catalogue, marks and attendance changes. A trigger sets `seq`, `at`, `prev_hash` and `hash`; one writer per tenant at a time, so the chain never forks. | `seq`, `at`, `actor_kind` (`user`, `platform` for the super-admin tools, `system` for jobs; only `user` entries carry an `actor_id`), `actor_id`, `action`, `entity_type`, `entity_id`, `before jsonb`, `after jsonb`, `request_id`, `prev_hash`, `hash` (SHA-256 over the previous hash and the row as one JSON array) |
 | `status_events` | Every status change of any entity. The one status history. | `entity_type`, `entity_id`, `from_status`, `to_status`, `actor_id`, `reason`, `at` |
 | `ai_usage` | AI budget ledger. No text is stored. | `user_id`, `feature`, `model`, `input_tokens`, `output_tokens`, `cost_paise`, `is_cache_hit`, `input_hash` |
 | `ai_cache` | Recent AI results by input hash | `input_hash`, `output`, `expires_at` |
@@ -258,10 +260,20 @@ Legal basis codes, all for the lawyer to confirm:
 | `user_devices` public key | Device | Until unbound or the account is erased | EDU |
 | `push_subscriptions` endpoint | Device | Until revoked or the account is erased | CONSENT |
 | `auth_sessions` IP address, user agent | Device | Session expiry + 30 days | SEC |
+| `auth_sessions.token` | Secret. Never in an API answer: the session list shows ids only. | Until sign-out, expiry or the per-role limit | SEC |
+| `auth_sessions.last_seen_at`, `last_strong_auth_at` | Usage | With the session | SEC |
+| `auth_verifications`: reset tokens, two-factor sign-in challenges, trusted-device records, passkey challenges | Secret | Until used or expired (a reset token lasts 1 hour, challenges minutes). Expired rows are deleted by the retention job. | SEC |
+| `auth_two_factors.backup_codes` (encrypted), `failed_verification_count`, `locked_until` | Secret | Until the authenticator is removed or the account is erased | SEC |
+| `auth_passkeys.name`, `credential_id`, `aaguid`, `transports`, `device_type`, `backed_up` | Device | Until the passkey is removed or the account is erased | SEC |
+| `user_roles`, `user_permission_grants` (who has which role or grant, who granted it, why) | Identity | With the account; revoked grants stay with it for the audit trail | EDU, EMP, SEC |
 | `auth_accounts` password hash, `auth_two_factors` secret, `auth_passkeys` public key | Secret | Until the account is erased | SEC |
+| `auth_sign_in_attempts.email_hash` | Contact, hashed. Kept for unknown emails too. | Until 1 day after the last failure | SEC |
 | `consent_entries` | Legal | With the account | LEGAL |
 | `rights_requests.details` | Legal, may hold personal details | Resolution + 1 year | LEGAL |
 | `audit_log` actor, entity ids, old and new values | Academic and usage | At least 1 year. On erasure the ids point at an empty tombstone. | SEC, LEGAL |
+| `status_events.actor_id`, `reason` (free text, may name a person) | Usage | With the entity, at least 1 year | SEC, LEGAL |
+| `tenant_settings.updated_by` | Identity (a staff member's id) | With the setting | EMP |
+| `users.image` | Image | Never stored: the auth library's update-user endpoint, which would set it, is not served | none |
 | `notifications` | Usage | 1 year | EDU |
 | `email_messages` | Contact-related | 90 days | SEC |
 | `share_events` | Usage | 1 year | CONSENT |
@@ -272,7 +284,7 @@ Legal basis codes, all for the lawyer to confirm:
 | Application logs: request id, user id, IP | Device and usage | 400 days | SEC |
 | Database backups | Everything above | 35 days | SEC |
 
-Tables with no personal data: `tenants`, `tenant_domains`, `tenant_branding`, `tenant_settings`, `permissions`, `roles`, `role_permissions`, `programmes`, `batches`, `terms`, `subjects`, `syllabus_items`, `units`, `ingredients`, `dishes`, `dish_ingredients`, `activity_sessions`, `session_items`.
+Tables with no personal data: `tenants`, `tenant_domains`, `tenant_branding`, `permissions`, `roles`, `role_permissions`, `programmes`, `batches`, `terms`, `subjects`, `syllabus_items`, `units`, `ingredients`, `dishes`, `dish_ingredients`, `activity_sessions`, `session_items`.
 
 Erasure and the retention engine are described in `docs/PRIVACY.md`.
 

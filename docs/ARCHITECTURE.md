@@ -115,11 +115,11 @@ Code is organised by module inside `apps/api/src/modules/<name>` and `apps/web/s
 | | Local | Dev | Prod |
 |---|---|---|---|
 | Host | `*.localhost` | `praxis-dev.kodspot.online`, `praxis-dev-b.kodspot.online` | `praxis.kodspot.online` |
-| Runs on | Your PC, Docker Desktop | The VM, project `praxis-dev` | The VM, project `praxis-prod` |
+| Runs on | Your PC: PostgreSQL from the project folder, no Docker | The VM, project `praxis-dev` | The VM, project `praxis-prod` |
 | Data | Synthetic | Synthetic only | Real |
 | Access | Open | Cloudflare Access login | Public |
 | Email | Mailpit | Mailpit | SES |
-| Storage | S3 emulator in Docker | Dev buckets on S3 Mumbai | Prod buckets on S3 Mumbai |
+| Storage | An in-memory stand-in in tests | Dev buckets on S3 Mumbai | Prod buckets on S3 Mumbai |
 | Turnstile | Dummy keys | Dummy keys | Real keys |
 | Limits | None | CPU and memory caps | Higher limits |
 | Deploy | `pnpm dev` | Automatic on merge to `main` | Manual, from a `v*` tag |

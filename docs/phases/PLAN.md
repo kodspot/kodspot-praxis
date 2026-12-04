@@ -2,7 +2,7 @@
 
 The order of work for KodSpot Praxis: foundation, one slice per journey, hardening, launch. Journeys and their acceptance criteria are in `docs/SPEC.md`. Last updated 3 Dec 2026.
 
-**Status:** approved by Kishan on 3 Dec 2026 with two changes: all files in S3 Mumbai (ADR-0017), and Phase 0 split into 0A (on the PC) and 0B (in the cloud). Phase 0A is in progress.
+**Status:** approved by Kishan on 3 Dec 2026 with two changes: all files in S3 Mumbai (ADR-0017), and Phase 0 split into 0A (on the PC) and 0B (in the cloud). Phase 0A is done (`docs/qa/phase-0a.md`). Phase 0B waits for Kishan's cloud setup. Phase 1 is next.
 
 ## Rules for every phase
 
@@ -10,7 +10,7 @@ The order of work for KodSpot Praxis: foundation, one slice per journey, hardeni
 2. Schema changes follow `docs/DATA_MODEL.md` section 10.
 3. Every new screen has the five states and uses `packages/ui` only.
 4. At the end: `pnpm test:all`, exploratory browser QA written to `docs/qa/phase-<n>.md`, the reviewer subagent on the phase diff with every FAIL fixed.
-5. Then a short phase report with evidence, and **stop for Kishan's approval**.
+5. Then a short phase report with evidence. Claude merges the pull request once CI is green and the reviewer passes, and goes on to the next phase. It stops for Kishan only for cloud accounts, paid services, prod and legal points (Kishan, 4 Dec 2026; CLAUDE.md).
 6. Never push to `main`, deploy to prod, add a paid service, or read secrets.
 
 ## Order
@@ -54,6 +54,8 @@ The college logo is tenant data. A placeholder is used until the real file arriv
 - *UI system:* tokens, the component set, the app shell, the five states, and `/dev/ui` showing the three visual directions on four sample screens.
 - *Measurements:* Typst (one 30-dish journal and one share card: time, memory and size, in a container sized like the VM), Harper's download size and speed on a throttled profile, the ASVS Level 2 checklist file.
 
+*Moved out of 0A (4 Dec 2026, recorded in `docs/qa/phase-0a.md`):* Mailpit and the email adapter to Phase 1, with the first email; error tracking to Phase 0B, because it runs on the VM; the storage client and its local S3 stand-in to Phase 5, the first phase that stores files; the share-card measurement to Phase 7, with the designed templates on the same engine.
+
 **Areas touched.** Everything. All new.
 
 **Tests.** Migrations up and down. RLS catalog test. Tenant-pool isolation under concurrency. The same email in two tenants signs in to the right one. Every auth rule in `docs/SECURITY.md` section 2. Sign-in end to end for each role. Cross-tenant isolation across two local hosts, by screen and by API. axe and visual checks on `/dev/ui`.
@@ -70,7 +72,7 @@ The college logo is tenant data. A placeholder is used until the real file arriv
 
 **Goal.** The same image running on the VM behind Cloudflare, deployed by the pipeline, backed up and proved restorable.
 
-**Deliverables.** Compose files for dev and prod. Cloud setup with Kishan (`docs/RUNBOOK.md` section 4). The dev deploy pipeline. Backups and a first restore drill. The Playwright harness against live dev. Email deliverability to seed inboxes. Harper on a real mid-range phone.
+**Deliverables.** Compose files for dev and prod. Error tracking (Bugsink on the VM). Cloud setup with Kishan (`docs/RUNBOOK.md` section 4). The dev deploy pipeline. Backups and a first restore drill. The Playwright harness against live dev. Email deliverability to seed inboxes. Harper on a real mid-range phone.
 
 **Areas touched.** `infra/`, `.github/workflows/`, `e2e/` configuration, docs.
 
@@ -160,7 +162,7 @@ The college logo is tenant data. A placeholder is used until the real file arriv
 
 **Goal.** A student can finish and submit a record in a kitchen, with or without network.
 
-**Deliverables.** The outbox, the persisted read cache and the sync rules of ADR-0004. Photo capture, on-device compression, queued upload, server processing and the serving route. Harper grammar checking. "Improve my method" with the ledger, limits, cache and the unavailable state. Submit with sign-off and lock. Upload window with professor control. Sync chip and offline banner everywhere.
+**Deliverables.** The storage client (S3 Mumbai, ADR-0017) and a Docker-free S3 stand-in for the PC and CI. The outbox, the persisted read cache and the sync rules of ADR-0004. Photo capture, on-device compression, queued upload, server processing and the serving route. Harper grammar checking. "Improve my method" with the ledger, limits, cache and the unavailable state. Submit with sign-off and lock. Upload window with professor control. Sync chip and offline banner everywhere.
 
 **Areas touched.** Web offline layer, `packages/db` (`sync_commands`, `record_revisions`, `ai_usage`, `ai_cache`), `media` pipeline in API and worker, `ai_writing` module, service worker.
 
@@ -196,7 +198,7 @@ The college logo is tenant data. A placeholder is used until the real file arriv
 
 **Goal.** A student gets a professional journal PDF that the college accepts as the academic record.
 
-**Deliverables.** Three Typst journal templates with the college header, index, dish sections, photos, sign-offs and blank signature spaces. The export job and its history. The PDF builder with record selection, template choice and preview. Short-lived download links, 30-day expiry and regeneration.
+**Deliverables.** The share-card measurement moved from Phase 0A (time, memory and size, sized like the VM). Three Typst journal templates with the college header, index, dish sections, photos, sign-offs and blank signature spaces. The export job and its history. The PDF builder with record selection, template choice and preview. Short-lived download links, 30-day expiry and regeneration.
 
 **Areas touched.** `packages/render-templates`, worker render job, `packages/db` (`pdf_exports`, `pdf_export_items`), PDF builder screen.
 

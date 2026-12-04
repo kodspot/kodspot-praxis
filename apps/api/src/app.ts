@@ -1,0 +1,202 @@
+import { randomUUID } from 'node:crypto';
+import helmet from '@fastify/helmet';
+import rateLimit from '@fastify/rate-limit';
+import { signedSessionToken, toHeaders, type Auth } from '@praxis/auth';
+import type { Db } from '@praxis/db';
+import type { Env, RequestUser } from '@praxis/shared';
+import Fastify, {
+  type FastifyReply,
+  type FastifyRequest,
+  type FastifyServerOptions,
+} from 'fastify';
+import { ZodError } from 'zod';
+import { registerAuth } from './modules/auth.ts';
+import { registerBranding } from './modules/branding.ts';
+import { registerCore } from './modules/core.ts';
+import { registerTestApi } from './modules/test-api.ts';
+import { registerWeb } from './modules/web.ts';
+import { loadRequestUser } from './request-user.ts';
+import { createRouter, type Router } from './routes.ts';
+import { createTenantResolver } from './tenants.ts';
+
+export interface AppOptions {
+  env: Pick<Env, 'APP_ENV' | 'LOG_LEVEL' | 'TEST_API_SECRET' | 'AUTH_SECRET'>;
+  db: Db;
+  authFor: (origin: string, appName: string) => Auth;
+  version?: string;
+  logger?: FastifyServerOptions['logger'];
+  /** The built web app to serve. Locally the Vite dev server serves it instead. */
+  webDist?: string;
+}
+
+const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
+const PERMISSIONS_POLICY =
+  'camera=(self), geolocation=(self), microphone=(), payment=(), usb=(), serial=(), bluetooth=(), browsing-topics=()';
+
+function firstHeader(value: string | string[] | undefined): string | undefined {
+  return Array.isArray(value) ? value[0] : value;
+}
+
+/** The URL as logged: no query string, and no reset token in the path (SECURITY.md section 6). */
+export function loggedUrl(url: string): string {
+  return (url.split('?')[0] ?? '').replace(/(\/reset-password\/)[^/]+/, '$1[token]');
+}
+
+export async function buildApp(
+  o: AppOptions,
+): Promise<{ app: ReturnType<typeof Fastify>; router: Router }> {
+  const app = Fastify({
+    logger: o.logger ?? {
+      level: o.env.LOG_LEVEL,
+      // Logs carry ids, never cookies, tokens or personal data (SECURITY.md section 6).
+      redact: ['req.headers.cookie', 'req.headers.authorization', 'res.headers["set-cookie"]'],
+      serializers: {
+        req: (req: FastifyRequest) => ({
+          method: req.method,
+          url: loggedUrl(req.url),
+          host: req.host,
+          remoteAddress: req.ip,
+        }),
+      },
+    },
+    genReqId: () => randomUUID(),
+    bodyLimit: 1024 * 1024,
+  });
+
+  // Dev and prod are reached only through the Cloudflare Tunnel, over HTTPS.
+  const secure = o.env.APP_ENV !== 'local';
+  const originOf = (req: FastifyRequest) => `${secure ? 'https' : 'http'}://${req.host}`;
+  // Behind the tunnel, Cloudflare sets this header and nothing else can reach the app.
+  const clientIp = (req: FastifyRequest) =>
+    (secure ? firstHeader(req.headers['cf-connecting-ip']) : undefined) ?? req.ip;
+  const resolveTenant = createTenantResolver(o.db);
+
+  // Every route declares its access, or the app does not start (ADR-0003).
+  app.addHook('onRoute', (route) => {
+    if (!route.config?.access) {
+      throw new Error(
+        `${String(route.method)} ${route.url} declares no permission and is not public`,
+      );
+    }
+  });
+
+  await app.register(helmet, {
+    contentSecurityPolicy: {
+      directives: {
+        defaultSrc: ["'self'"],
+        scriptSrc: ["'self'", "'wasm-unsafe-eval'", 'https://challenges.cloudflare.com'],
+        styleSrc: ["'self'"],
+        imgSrc: ["'self'", 'blob:', 'data:'],
+        connectSrc: ["'self'", 'https://challenges.cloudflare.com'],
+        frameSrc: ['https://challenges.cloudflare.com'],
+        workerSrc: ["'self'", 'blob:'],
+        manifestSrc: ["'self'"],
+        fontSrc: ["'self'"],
+        frameAncestors: ["'none'"],
+        objectSrc: ["'none'"],
+        baseUri: ["'self'"],
+        formAction: ["'self'"],
+        upgradeInsecureRequests: secure ? [] : null,
+      },
+    },
+    hsts: secure ? { maxAge: 31_536_000, includeSubDomains: true } : false,
+    crossOriginEmbedderPolicy: false, // the Turnstile frame would be blocked
+    crossOriginOpenerPolicy: { policy: 'same-origin' },
+    referrerPolicy: { policy: 'strict-origin-when-cross-origin' },
+  });
+  app.addHook('onSend', async (req, reply, payload) => {
+    reply.header('permissions-policy', PERMISSIONS_POLICY);
+    // API answers carry personal data: never stored by a browser or proxy (ASVS V14.3.2).
+    if (req.url.startsWith('/api/') && !reply.hasHeader('cache-control'))
+      reply.header('cache-control', 'no-store');
+    return payload;
+  });
+
+  // Per session where there is one, else per IP. A whole class shares one IP at college. Only a
+  // cookie we signed counts as a session: made-up ones would each get a fresh allowance.
+  await app.register(rateLimit, {
+    max: 300,
+    timeWindow: '1 minute',
+    keyGenerator: (req) => {
+      const session = signedSessionToken(req.headers.cookie, o.env.AUTH_SECRET);
+      return session ? `s:${session}` : `ip:${clientIp(req)}`;
+    },
+  });
+
+  app.decorateRequest('tenant', null);
+  app.addHook('onRequest', async (req, reply) => {
+    if (req.routeOptions.config.noTenant) return undefined;
+    // One spelling per college: lower case, and no port behind the tunnel. Every other spelling
+    // would get its own origin and auth instance. Browsers always send the host in lower case.
+    const canonical = req.host === req.host.toLowerCase() && (!secure || req.host === req.hostname);
+    const tenant = canonical ? await resolveTenant(req.hostname) : null;
+    if (!tenant) {
+      return reply
+        .code(404)
+        .send({ error: 'unknown_host', message: 'There is no college at this address.' });
+    }
+    req.tenant = tenant;
+    return undefined;
+  });
+
+  // CSRF: a state-changing request must come from this exact origin (SECURITY.md section 6).
+  app.addHook('onRequest', async (req, reply) => {
+    if (SAFE_METHODS.has(req.method)) return undefined;
+    if (req.headers.origin !== originOf(req)) {
+      return reply.code(403).send({ error: 'bad_origin', message: 'Request refused.' });
+    }
+    return undefined;
+  });
+
+  const authFor = (req: FastifyRequest): Auth => {
+    if (!req.tenant) throw new Error('auth needs a college');
+    return o.authFor(originOf(req), req.tenant.appName);
+  };
+  // One lookup per request, however many times it is asked for.
+  const users = new WeakMap<FastifyRequest, Promise<RequestUser | null>>();
+  const getUser = (req: FastifyRequest, reply: FastifyReply): Promise<RequestUser | null> => {
+    let pending = users.get(req);
+    if (!pending) {
+      pending = req.tenant
+        ? loadRequestUser(o.db, authFor(req), toHeaders(req.headers)).then((loaded) => {
+            for (const cookie of loaded.setCookies) reply.header('set-cookie', cookie);
+            return loaded.user;
+          })
+        : Promise.resolve(null);
+      users.set(req, pending);
+    }
+    return pending;
+  };
+
+  const router = createRouter(app, getUser);
+  registerCore(router, o.db, o.version ?? 'local', o.env.APP_ENV !== 'prod');
+  registerAuth(router, { authFor, originOf, clientIp });
+  registerBranding(router);
+  if (o.env.TEST_API_SECRET && o.env.APP_ENV !== 'prod')
+    registerTestApi(router, o.db, o.env.TEST_API_SECRET);
+  if (o.webDist) await registerWeb(app, router, o.webDist);
+
+  app.setErrorHandler((error, req, reply) => {
+    if (error instanceof ZodError) {
+      return reply.code(400).send({
+        error: 'invalid_request',
+        issues: error.issues.map((i) => ({ path: i.path.join('.'), message: i.message })),
+      });
+    }
+    const status =
+      typeof error === 'object' && error !== null && 'statusCode' in error
+        ? Number(error.statusCode)
+        : 500;
+    if (status >= 400 && status < 500) {
+      return reply.code(status).send({
+        error: 'bad_request',
+        message: error instanceof Error ? error.message : 'Bad request',
+      });
+    }
+    req.log.error({ err: error }, 'request failed');
+    return reply.code(500).send({ error: 'server_error', requestId: req.id });
+  });
+  app.setNotFoundHandler((_req, reply) => reply.code(404).send({ error: 'not_found' }));
+
+  return { app, router };
+}

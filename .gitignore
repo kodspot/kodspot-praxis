@@ -22,6 +22,7 @@ e2e/.auth/
 
 # local tooling
 .claude/settings.local.json
-tools/bin/
+.local/
 .DS_Store
 Thumbs.db
+work/

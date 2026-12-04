@@ -1,0 +1,350 @@
+// Account security: add a passkey, or set up an authenticator app with backup codes. Loaded only
+// when needed, so its QR encoder stays out of the first download.
+import { authClient } from '@praxis/auth/client';
+import {
+  Badge,
+  Button,
+  ErrorState,
+  Heading,
+  LoadingList,
+  OtpField,
+  PasswordField,
+} from '@praxis/ui';
+import { Fingerprint, ShieldCheck, Smartphone } from 'lucide-react';
+import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { encode } from 'uqr';
+import { apiJson, field, isStaff, type Me } from '../api.ts';
+import { AuthLayout } from '../brand.tsx';
+import { t } from '../messages.ts';
+import { codeError, SignOutButton, useAuthAction, useRefreshBootstrap } from './auth.tsx';
+
+export function SecurityScreen({
+  college,
+  me,
+  onDone,
+  forced = false,
+}: {
+  college: string;
+  me: Me;
+  onDone?: () => void;
+  /** Shown as a forced first step: only the set-up, nothing else. */
+  forced?: boolean;
+}) {
+  const refresh = useRefreshBootstrap();
+  const [notice, setNotice] = useState<string>();
+  const [totp, setTotp] = useState<{ uri: string; codes: string[] }>();
+  const [verified, setVerified] = useState(false);
+  const [added, setAdded] = useState(0);
+  const { busy, error, run } = useAuthAction();
+
+  const addPasskey = () =>
+    run(async () => {
+      const result = await authClient.passkey.addPasskey();
+      if (result?.error) {
+        return 'code' in result.error && result.error.code === 'STRONG_AUTH_REQUIRED'
+          ? t.security.reauth
+          : t.security.passkeyFailed;
+      }
+      setNotice(t.security.passkeyAdded);
+      setAdded((n) => n + 1);
+      await refresh();
+      return undefined;
+    });
+
+  function startApp(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const password = field(new FormData(event.currentTarget), 'password');
+    return run(async () => {
+      const { data, error: failure } = await authClient.twoFactor.enable({ password });
+      if (failure && 'code' in failure && failure.code === 'STRONG_AUTH_REQUIRED')
+        return t.security.reauth;
+      if (failure || data?.method !== 'totp') return t.password.failed;
+      setTotp({ uri: data.totpURI, codes: data.backupCodes });
+      return undefined;
+    });
+  }
+
+  const verify = (code: string) =>
+    run(async () => {
+      const { error: failure } = await authClient.twoFactor.verifyTotp({ code });
+      if (failure) return codeError(failure);
+      setVerified(true);
+      return undefined;
+    });
+
+  const secret = totp ? (new URL(totp.uri).searchParams.get('secret') ?? '') : '';
+  return (
+    <AuthLayout college={college}>
+      <span
+        aria-hidden
+        className="mb-4 inline-flex size-12 items-center justify-center rounded-full bg-accent-soft text-accent-ink"
+      >
+        <ShieldCheck className="size-6" />
+      </span>
+      <Heading level={2}>{t.security.title}</Heading>
+      <p className="mb-6 mt-2 text-text-muted">
+        {isStaff(me) ? t.security.staffLead : t.security.studentLead}
+      </p>
+      {notice ? (
+        <p className="mb-4 rounded-md bg-success-soft px-4 py-3 text-sm font-medium text-success">
+          {notice}
+        </p>
+      ) : null}
+      {error ? (
+        <p
+          role="alert"
+          className="mb-4 rounded-md bg-danger-soft px-4 py-3 text-sm font-medium text-danger"
+        >
+          {error}
+        </p>
+      ) : null}
+
+      {verified && totp ? (
+        <div className="flex flex-col gap-4">
+          <Heading level={3}>{t.security.backupTitle}</Heading>
+          <p className="text-text-muted">{t.security.backupLead}</p>
+          <ul className="tabular grid grid-cols-2 gap-2 rounded-md bg-surface-sunken p-4 font-mono text-sm">
+            {totp.codes.map((code) => (
+              <li key={code}>{code}</li>
+            ))}
+          </ul>
+          <Button
+            variant="secondary"
+            onClick={() => void navigator.clipboard.writeText(totp.codes.join('\n'))}
+          >
+            {t.security.copy}
+          </Button>
+          <Button size="lg" wide onClick={() => void refresh().then(onDone)}>
+            {t.security.done}
+          </Button>
+        </div>
+      ) : totp ? (
+        <div className="flex flex-col gap-4">
+          <p className="text-text-muted">{t.security.scan}</p>
+          <QrCode value={totp.uri} label={t.security.scan} />
+          <p className="text-sm text-text-muted">
+            {t.security.manual} <code className="break-all font-mono text-text">{secret}</code>
+          </p>
+          <OtpField label={t.signIn.code} onComplete={verify} disabled={busy} />
+        </div>
+      ) : (
+        <div className="flex flex-col gap-3">
+          <Button size="lg" wide onClick={addPasskey} disabled={busy}>
+            <Fingerprint aria-hidden className="size-5" />
+            {t.security.addPasskey}
+          </Button>
+          {isStaff(me) ? (
+            <details className="rounded-md border border-border p-4">
+              <summary className="flex cursor-pointer items-center gap-2 font-semibold">
+                <Smartphone aria-hidden className="size-5" />
+                {t.security.useApp}
+              </summary>
+              <form onSubmit={startApp} className="mt-4 flex flex-col gap-3">
+                <PasswordField
+                  label={t.security.confirmPassword}
+                  name="password"
+                  autoComplete="current-password"
+                  required
+                />
+                <Button type="submit" variant="secondary" loading={busy}>
+                  {t.security.showQr}
+                </Button>
+              </form>
+            </details>
+          ) : null}
+        </div>
+      )}
+      {forced ? <SignOutButton /> : <Passkeys added={added} />}
+      {forced ? null : <Sessions />}
+    </AuthLayout>
+  );
+}
+
+interface OwnPasskey {
+  id: string;
+  name?: string | null | undefined;
+  createdAt: Date | string;
+}
+
+/** The person's passkeys, so one added from a forgotten session can be seen and removed. */
+function Passkeys({ added }: { added: number }) {
+  const [keys, setKeys] = useState<OwnPasskey[]>();
+  const [failed, setFailed] = useState(false);
+  const { busy, error, run } = useAuthAction();
+  const load = useCallback(async () => {
+    setFailed(false);
+    try {
+      const { data, error: failure } = await authClient.passkey.listUserPasskeys();
+      if (failure || !data) return setFailed(true);
+      return setKeys(data);
+    } catch {
+      return setFailed(true);
+    }
+  }, []);
+  useEffect(() => {
+    void load();
+  }, [load, added]);
+  const remove = (id: string) =>
+    run(async () => {
+      const { error: failure } = await authClient.passkey.deletePasskey({ id });
+      if (failure)
+        return 'code' in failure && failure.code === 'STRONG_AUTH_REQUIRED'
+          ? t.security.reauth
+          : t.security.removeFailed;
+      await load();
+      return undefined;
+    });
+  const when = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' });
+  return (
+    <section className="mt-8 border-t border-border pt-6" aria-labelledby="passkeys-title">
+      <h3 id="passkeys-title" className="font-display text-lg font-semibold">
+        {t.security.passkeys}
+      </h3>
+      {error ? (
+        <p
+          role="alert"
+          className="mt-3 rounded-md bg-danger-soft px-4 py-3 text-sm font-medium text-danger"
+        >
+          {error}
+        </p>
+      ) : null}
+      {failed ? (
+        <ErrorState
+          title={navigator.onLine ? t.app.unreachable : t.app.offlineAction}
+          onRetry={() => void load()}
+          retryLabel={t.app.retry}
+        />
+      ) : !keys ? (
+        <LoadingList rows={1} label={t.security.passkeys} />
+      ) : keys.length === 0 ? (
+        <p className="mt-3 text-text-muted">{t.security.noPasskeys}</p>
+      ) : (
+        <ul className="mt-3 flex flex-col divide-y divide-border">
+          {keys.map((k) => (
+            <li key={k.id} className="flex items-center gap-3 py-3">
+              <span className="min-w-0 flex-1">
+                <span className="block font-semibold">{k.name || t.security.passkeyName}</span>
+                <span className="block text-sm text-text-muted">
+                  {t.security.addedOn} {when.format(new Date(k.createdAt))}
+                </span>
+              </span>
+              <Button variant="ghost" disabled={busy} onClick={() => void remove(k.id)}>
+                {t.security.remove}
+              </Button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+interface DeviceSession {
+  id: string;
+  userAgent: string | null;
+  lastActiveAt: string;
+  current: boolean;
+}
+
+/** A plain name for a device from its browser's user agent. */
+function deviceName(userAgent: string | null | undefined): string {
+  const ua = userAgent ?? '';
+  const device = /iPhone|iPad/.test(ua)
+    ? 'iPhone or iPad'
+    : /Android/.test(ua)
+      ? 'Android phone'
+      : /Windows/.test(ua)
+        ? 'Windows computer'
+        : /Mac OS X/.test(ua)
+          ? 'Mac'
+          : 'Device';
+  const browser = /Edg\//.test(ua)
+    ? 'Edge'
+    : /Chrome\//.test(ua)
+      ? 'Chrome'
+      : /Firefox\//.test(ua)
+        ? 'Firefox'
+        : /Safari\//.test(ua)
+          ? 'Safari'
+          : 'a browser';
+  return `${device}, ${browser}`;
+}
+
+/** Where the person is signed in, and a way to sign out everywhere else (SECURITY.md section 3). */
+function Sessions() {
+  const [sessions, setSessions] = useState<DeviceSession[]>();
+  const [failed, setFailed] = useState(false);
+  const load = useCallback(async () => {
+    setFailed(false);
+    try {
+      setSessions(await apiJson<DeviceSession[]>('/api/me/sessions'));
+    } catch {
+      setFailed(true);
+    }
+  }, []);
+  const signOutOthers = () =>
+    apiJson('/api/me/sessions/sign-out-others', 'POST')
+      .then(load)
+      .catch(() => setFailed(true));
+  useEffect(() => {
+    void load();
+  }, [load]);
+  const when = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+  return (
+    <section className="mt-8 border-t border-border pt-6" aria-labelledby="sessions-title">
+      <h3 id="sessions-title" className="font-display text-lg font-semibold">
+        {t.security.sessions}
+      </h3>
+      {failed ? (
+        <ErrorState
+          title={navigator.onLine ? t.app.unreachable : t.app.offlineAction}
+          onRetry={() => void load()}
+          retryLabel={t.app.retry}
+        />
+      ) : !sessions ? (
+        <LoadingList rows={2} label={t.security.sessions} />
+      ) : (
+        <>
+          <ul className="mt-3 flex flex-col divide-y divide-border">
+            {sessions.map((s) => (
+              <li key={s.id} className="flex items-center gap-3 py-3">
+                <span className="min-w-0 flex-1">
+                  <span className="block font-semibold">{deviceName(s.userAgent)}</span>
+                  <span className="block text-sm text-text-muted">
+                    {t.security.lastActive} {when.format(new Date(s.lastActiveAt))}
+                  </span>
+                </span>
+                {s.current ? <Badge tone="success">{t.security.thisDevice}</Badge> : null}
+              </li>
+            ))}
+          </ul>
+          {sessions.length > 1 ? (
+            <Button variant="secondary" wide className="mt-3" onClick={() => void signOutOthers()}>
+              {t.security.signOutOthers}
+            </Button>
+          ) : null}
+        </>
+      )}
+    </section>
+  );
+}
+
+/** A real QR code, drawn as SVG cells from the encoder's grid. */
+function QrCode({ value, label }: { value: string; label: string }) {
+  const { data, size } = encode(value, { border: 2 });
+  return (
+    <svg
+      viewBox={`0 0 ${size} ${size}`}
+      role="img"
+      aria-label={label}
+      className="mx-auto w-52 rounded-md bg-white"
+      shapeRendering="crispEdges"
+    >
+      {data.flatMap((row, y) =>
+        row.map((on, x) =>
+          on ? <rect key={`${x}-${y}`} x={x} y={y} width={1} height={1} fill="#111" /> : null,
+        ),
+      )}
+    </svg>
+  );
+}

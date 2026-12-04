@@ -17,21 +17,21 @@ How to set up, deploy and operate KodSpot Praxis. Written before the system exis
 
 ## 2. Local setup (Windows 11)
 
-1. Install Node 26 LTS and enable pnpm 12 through corepack. Docker Desktop must be running.
+1. Install Node 24 or later and pnpm 9 or later. The project pins its own Node and pnpm versions (`package.json`) and pnpm downloads them. Docker is not needed.
 2. `pnpm install`
 3. `pnpm setup:local` creates `.env.local` with random local secrets. Do not edit or print it by hand.
-4. `pnpm stack:up` starts PostgreSQL, the S3 emulator and Mailpit in Docker.
+4. `pnpm stack:up` starts PostgreSQL 18 from the project folder. The first run downloads the portable Windows build (about 390 MB, checked against a pinned SHA-256) into the ignored `.local/` folder. No install and no admin rights. `pnpm stack:down` stops it.
 5. `pnpm db:migrate`, then `pnpm db:seed`.
 6. `pnpm dev` starts the API, worker and web app. Open `http://demo.localhost:5173`.
 
-Notes for this machine: the project path contains a space, so quote it. On 3 Dec 2026 Docker Hub pulls over IPv6 were being reset on this network; retry, or prefer IPv4, if pulls fail.
+Notes for this machine: the project path contains a space, so quote it. The PC also runs other work, so stop the database (`pnpm stack:down`) when not building. Docker work (the production image, Linux screenshots, render measurements) runs in GitHub Actions, not on this PC.
 
 ## 3. Daily loop
 
 1. Branch from `main`. Never commit to `main` directly.
 2. Build with tests. The Stop hook runs type-check and lint.
 3. Open a pull request. CI runs static, unit and integration layers.
-4. Kishan merges it. The image builds and deploys to dev, and the full Playwright suite runs against live dev.
+4. Claude merges it once CI is green and the reviewer agent passes (Kishan may merge too). The image builds and deploys to dev, and the full Playwright suite runs against live dev.
 5. When ready, tag `vX.Y.Z` and start the prod deploy by hand (section 6).
 
 ## 4. First-time cloud setup
