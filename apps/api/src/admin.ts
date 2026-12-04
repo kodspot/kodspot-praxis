@@ -6,7 +6,7 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { createPerson } from '@praxis/auth';
-import { createDb, runWithTenant } from '@praxis/db';
+import { createDb, runWithTenant, writeAudit } from '@praxis/db';
 import { assignRole, createCollege } from './colleges.ts';
 
 const local = join(import.meta.dirname, '..', '..', '..', '.env.local');
@@ -55,14 +55,30 @@ try {
   if (email) {
     // Shown once, here only. The principal must change it at first sign-in.
     const password = randomBytes(15).toString('base64url');
-    await runWithTenant(tenantId, async () => {
-      const person = await createPerson(db, {
-        email,
-        name: values['principal-name'] ?? 'Principal',
-        password,
-      });
-      await assignRole(db, person.id, 'principal');
-    });
+    await runWithTenant(tenantId, () =>
+      db.transaction().execute(async (trx) => {
+        const person = await createPerson(trx, {
+          email,
+          name: values['principal-name'] ?? 'Principal',
+          password,
+        });
+        await assignRole(trx, person.id, 'principal');
+        // Ids only: the audit log holds no names or emails.
+        await writeAudit(trx, {
+          actorKind: 'platform',
+          action: 'person.created',
+          entityType: 'user',
+          entityId: person.id,
+        });
+        await writeAudit(trx, {
+          actorKind: 'platform',
+          action: 'role.assigned',
+          entityType: 'user',
+          entityId: person.id,
+          after: { role: 'principal' },
+        });
+      }),
+    );
     console.log(
       `Principal ${email}: one-time password ${password} (must be changed at first sign-in).`,
     );

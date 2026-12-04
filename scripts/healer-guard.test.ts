@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { removedAssertions } from './healer-guard.ts';
+import { weakenings } from './healer-guard.ts';
 
 it('finds assertions a diff removed or changed, and ignores locator and wait changes', () => {
   const diff = [
@@ -12,12 +12,39 @@ it('finds assertions a diff removed or changed, and ignores locator and wait cha
     "+  await expect(page.getByText('Saved')).toBeVisible({ timeout: 10000 });",
     '-  expect(total).toBe(3);',
   ].join('\n');
-  expect(removedAssertions(diff)).toEqual([
-    "await expect(page.getByText('Saved')).toBeVisible();",
-    'expect(total).toBe(3);',
+  expect(weakenings(diff)).toEqual([
+    "removed: await expect(page.getByText('Saved')).toBeVisible();",
+    'removed: expect(total).toBe(3);',
   ]);
 });
 
-it('finds nothing in a diff that only adds', () => {
-  expect(removedAssertions('+++ b/e2e/a.spec.ts\n+  expect(x).toBe(1);')).toEqual([]);
+it('finds matchers that Prettier put on their own line, and expect.poll', () => {
+  const diff = [
+    '-  ).toBe(401);',
+    '-    .not.toBeVisible();',
+    '-    .poll(() => page.evaluate(() => navigator.onLine))',
+    '-  await expect.poll(async () => count()).toBe(2);',
+    "-  const name = 'toBe(';",
+  ].join('\n');
+  expect(weakenings(diff)).toEqual([
+    'removed: ).toBe(401);',
+    'removed: .not.toBeVisible();',
+    'removed: .poll(() => page.evaluate(() => navigator.onLine))',
+    'removed: await expect.poll(async () => count()).toBe(2);',
+  ]);
+});
+
+it('finds tests that were skipped, parked, marked to fail or focused', () => {
+  const diff = [
+    "+test.fixme('saves a record', async ({ page }) => {",
+    "+  test.skip(browserName === 'webkit');",
+    "+test.describe.only('sign-in', () => {",
+    "+it.fail('counts', () => {});",
+    '+  test.slow();',
+  ].join('\n');
+  expect(weakenings(diff)).toHaveLength(4);
+});
+
+it('finds nothing in a diff that only adds assertions', () => {
+  expect(weakenings('+++ b/e2e/a.spec.ts\n+  expect(x).toBe(1);')).toEqual([]);
 });

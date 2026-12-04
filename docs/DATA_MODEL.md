@@ -149,7 +149,7 @@ create policy tenant_isolation on work_records to praxis_app
 |---|---|---|
 | `consent_entries` | Append-only consent ledger. Current state is the newest entry per person and purpose. | `user_id`, `purpose_key`, `action`, `given_by`, `method`, `notice_version`, `recorded_by`, `letter_on`, `is_letter_verified`, `scan_media_id` |
 | `rights_requests` | Access, correction, erasure and grievance requests | `user_id`, `type`, `details`, `status`, `due_at`, `resolved_at`, `handled_by` |
-| `audit_log` | Append-only, hash-chained record of admin, permission, catalogue, marks and attendance changes. A trigger sets `seq`, `at`, `prev_hash` and `hash`; one writer per tenant at a time, so the chain never forks. | `seq`, `at`, `actor_id`, `action`, `entity_type`, `entity_id`, `before jsonb`, `after jsonb`, `request_id`, `prev_hash`, `hash` |
+| `audit_log` | Append-only, hash-chained record of admin, permission, catalogue, marks and attendance changes. A trigger sets `seq`, `at`, `prev_hash` and `hash`; one writer per tenant at a time, so the chain never forks. | `seq`, `at`, `actor_kind` (`user`, `platform` for the super-admin tools, `system` for jobs; only `user` entries carry an `actor_id`), `actor_id`, `action`, `entity_type`, `entity_id`, `before jsonb`, `after jsonb`, `request_id`, `prev_hash`, `hash` (SHA-256 over the previous hash and the row as one JSON array) |
 | `status_events` | Every status change of any entity. The one status history. | `entity_type`, `entity_id`, `from_status`, `to_status`, `actor_id`, `reason`, `at` |
 | `ai_usage` | AI budget ledger. No text is stored. | `user_id`, `feature`, `model`, `input_tokens`, `output_tokens`, `cost_paise`, `is_cache_hit`, `input_hash` |
 | `ai_cache` | Recent AI results by input hash | `input_hash`, `output`, `expires_at` |
@@ -261,11 +261,20 @@ Legal basis codes, all for the lawyer to confirm:
 | `user_devices` public key | Device | Until unbound or the account is erased | EDU |
 | `push_subscriptions` endpoint | Device | Until revoked or the account is erased | CONSENT |
 | `auth_sessions` IP address, user agent | Device | Session expiry + 30 days | SEC |
+| `auth_sessions.token` | Secret. Never in an API answer: the session list shows ids only. | Until sign-out, expiry or the per-role limit | SEC |
+| `auth_sessions.last_seen_at`, `last_strong_auth_at` | Usage | With the session | SEC |
+| `auth_verifications`: reset tokens, two-factor sign-in challenges, trusted-device records, passkey challenges | Secret | Until used or expired (a reset token lasts 1 hour, challenges minutes). Expired rows are deleted by the retention job. | SEC |
+| `auth_two_factors.backup_codes` (encrypted), `failed_verification_count`, `locked_until` | Secret | Until the authenticator is removed or the account is erased | SEC |
+| `auth_passkeys.name`, `credential_id`, `aaguid`, `transports`, `device_type`, `backed_up` | Device | Until the passkey is removed or the account is erased | SEC |
+| `user_roles`, `user_permission_grants` (who has which role or grant, who granted it, why) | Identity | With the account; revoked grants stay with it for the audit trail | EDU, EMP, SEC |
 | `auth_accounts` password hash, `auth_two_factors` secret, `auth_passkeys` public key | Secret | Until the account is erased | SEC |
 | `auth_sign_in_attempts.email_hash` | Contact, hashed. Kept for unknown emails too. | Until 1 day after the last failure | SEC |
 | `consent_entries` | Legal | With the account | LEGAL |
 | `rights_requests.details` | Legal, may hold personal details | Resolution + 1 year | LEGAL |
 | `audit_log` actor, entity ids, old and new values | Academic and usage | At least 1 year. On erasure the ids point at an empty tombstone. | SEC, LEGAL |
+| `status_events.actor_id`, `reason` (free text, may name a person) | Usage | With the entity, at least 1 year | SEC, LEGAL |
+| `tenant_settings.updated_by` | Identity (a staff member's id) | With the setting | EMP |
+| `users.image` | Image | Never stored: the auth library's update-user endpoint, which would set it, is not served | none |
 | `notifications` | Usage | 1 year | EDU |
 | `email_messages` (`error` may quote an address) | Contact-related | 90 days | SEC |
 | `invites.token_hash` | Secret, hashed | Until used, or 7 days | EDU |
@@ -277,7 +286,7 @@ Legal basis codes, all for the lawyer to confirm:
 | Application logs: request id, user id, IP | Device and usage | 400 days | SEC |
 | Database backups | Everything above | 35 days | SEC |
 
-Tables with no personal data: `tenants`, `tenant_domains`, `tenant_branding`, `tenant_settings`, `permissions`, `roles`, `role_permissions`, `programmes`, `batches`, `terms`, `subjects`, `syllabus_items`, `units`, `ingredients`, `dishes`, `dish_ingredients`, `activity_sessions`, `session_items`.
+Tables with no personal data: `tenants`, `tenant_domains`, `tenant_branding`, `permissions`, `roles`, `role_permissions`, `programmes`, `batches`, `terms`, `subjects`, `syllabus_items`, `units`, `ingredients`, `dishes`, `dish_ingredients`, `activity_sessions`, `session_items`.
 
 Erasure and the retention engine are described in `docs/PRIVACY.md`.
 

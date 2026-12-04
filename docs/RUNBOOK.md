@@ -31,7 +31,7 @@ Notes for this machine: the project path contains a space, so quote it. The PC a
 1. Branch from `main`. Never commit to `main` directly.
 2. Build with tests. The Stop hook runs type-check and lint.
 3. Open a pull request. CI runs static, unit and integration layers.
-4. Kishan merges it. The image builds and deploys to dev, and the full Playwright suite runs against live dev.
+4. Claude merges it once CI is green and the reviewer agent passes (Kishan may merge too). The image builds and deploys to dev, and the full Playwright suite runs against live dev.
 5. When ready, tag `vX.Y.Z` and start the prod deploy by hand (section 6).
 
 ## 4. First-time cloud setup

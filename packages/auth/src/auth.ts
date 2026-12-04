@@ -9,7 +9,13 @@ import { betterAuth } from 'better-auth';
 import { APIError, createAuthMiddleware, getSessionFromCtx, isAPIError } from 'better-auth/api';
 import { captcha, haveIBeenPwned, twoFactor } from 'better-auth/plugins';
 import { hashPassword, PASSWORD_MAX, PASSWORD_MIN, verifyPassword } from './password.ts';
-import { clearAttempts, delayMs, isLocked, readAttempts, recordFailure } from './sign-in-guard.ts';
+import {
+  clearAttempts,
+  clearCodeChecks,
+  delayMs,
+  reserveAttempt,
+  reserveCodeCheck,
+} from './sign-in-guard.ts';
 
 export interface AuthOptions {
   db: Db;
@@ -40,6 +46,8 @@ const STRONG_AUTH_PATHS = new Set([
   '/two-factor/verify-totp',
   '/two-factor/verify-backup-code',
 ]);
+// Typed codes: guessable, so counted and locked inside a session too.
+const CODE_PATHS = new Set(['/two-factor/verify-totp', '/two-factor/verify-backup-code']);
 // Managing second factors. Once an account has one, these need a strong check from the last
 // 10 minutes. Otherwise a stolen password could add the attacker's own factor or remove the
 // owner's, and walk past MFA.
@@ -84,9 +92,10 @@ async function mayManageFactors(
 
 /** Returns the auth instance for an origin such as https://praxis.kodspot.online. */
 export function createAuthFactory(options: AuthOptions): (origin: string, appName: string) => Auth {
-  // Bounded: the API calls this only for hosts that resolved to a college.
+  // Bounded: the API calls this only for a college's own host, spelled one way (see app.ts).
   const instances = new Map<string, Auth>();
-  return (origin, appName) => {
+  return (rawOrigin, appName) => {
+    const origin = new URL(rawOrigin).origin;
     let auth = instances.get(origin);
     if (!auth) {
       auth = buildAuth(options, origin, appName);
@@ -94,6 +103,16 @@ export function createAuthFactory(options: AuthOptions): (origin: string, appNam
     }
     return auth;
   };
+}
+
+/** Ends a person's sessions that never checked a passkey or code, except the one kept. */
+async function endUnprovenSessions(db: Db, userId: string, keepToken: string): Promise<void> {
+  await db
+    .deleteFrom('auth_sessions')
+    .where('user_id', '=', userId)
+    .where('token', '!=', keepToken)
+    .where('last_strong_auth_at', 'is', null)
+    .execute();
 }
 
 function emailOf(body: unknown): string {
@@ -141,6 +160,9 @@ function buildAuth(o: AuthOptions, origin: string, appName: string) {
       // The longest idle time of any role. Shorter per-role limits are checked by the API.
       expiresIn: 7 * DAY_S,
       updateAge: DAY_S,
+      // Off: the library's own "fresh session" rule (24 h) would lock students out of adding a
+      // passkey for most of their 30 days. The 10-minute strong check below guards factor changes.
+      freshAge: 0,
       fields: {
         expiresAt: 'expires_at',
         createdAt: 'created_at',
@@ -178,6 +200,9 @@ function buildAuth(o: AuthOptions, origin: string, appName: string) {
       // per-account guard below does the real protecting (SECURITY.md section 6).
       customRules: {
         '/sign-in/email': { window: 900, max: 200 },
+        // The library's default is 3 per 10 s per IP: a class making its forced first password
+        // change together, from the college's one IP, would be turned away.
+        '/change-password': { window: 900, max: 200 },
         '/request-password-reset': { window: 3600, max: 60 },
       },
     },
@@ -232,15 +257,25 @@ function buildAuth(o: AuthOptions, origin: string, appName: string) {
     hooks: {
       before: createAuthMiddleware(async (ctx) => {
         if (ctx.path === '/sign-in/email') {
-          const attempts = await readAttempts(o.db, emailOf(ctx.body));
-          if (isLocked(attempts, new Date())) {
+          const { locked, previous } = await reserveAttempt(o.db, emailOf(ctx.body), new Date());
+          if (locked) {
             throw new APIError('TOO_MANY_REQUESTS', {
               message: 'Too many failed sign-ins. Try again in 15 minutes.',
               code: 'SIGN_IN_PAUSED',
             });
           }
-          const wait = delayMs(attempts);
+          const wait = delayMs(previous);
           if (wait > 0) await sleep(wait);
+        }
+        if (CODE_PATHS.has(ctx.path)) {
+          const current = await getSessionFromCtx(ctx);
+          // At sign-in (no session yet) the library counts wrong codes itself.
+          if (current && !(await reserveCodeCheck(o.db, current.user.id, new Date()))) {
+            throw new APIError('TOO_MANY_REQUESTS', {
+              message: 'Too many wrong codes. Try again in 15 minutes.',
+              code: 'CODES_PAUSED',
+            });
+          }
         }
         if (FACTOR_PATHS.has(ctx.path)) {
           const current = await getSessionFromCtx(ctx);
@@ -255,9 +290,17 @@ function buildAuth(o: AuthOptions, origin: string, appName: string) {
             });
           }
         }
-        // A password change always ends every other session (SECURITY.md section 3).
         if (ctx.path === '/change-password') {
-          return { context: { body: { ...ctx.body, revokeOtherSessions: true } } };
+          const body: Record<string, unknown> = { ...ctx.body };
+          // The library does not compare them; the forced first change must really change it.
+          if (body.newPassword === body.currentPassword) {
+            throw new APIError('BAD_REQUEST', {
+              message: 'Choose a password different from the current one.',
+              code: 'PASSWORD_UNCHANGED',
+            });
+          }
+          // A password change always ends every other session (SECURITY.md section 3).
+          return { context: { body: { ...body, revokeOtherSessions: true } } };
         }
         return undefined;
       }),
@@ -266,20 +309,25 @@ function buildAuth(o: AuthOptions, origin: string, appName: string) {
         // A passkey (with fingerprint or face) or a second factor was just checked: record it on the
         // session, for staff MFA and the re-check before sensitive actions.
         if (STRONG_AUTH_PATHS.has(ctx.path) && !isAPIError(returned)) {
-          const token = ctx.context.newSession?.session.token ?? ctx.context.session?.session.token;
-          if (token) {
-            await o.db
-              .updateTable('auth_sessions')
-              .set({ last_strong_auth_at: new Date() })
-              .where('token', '=', token)
-              .execute();
+          const fresh = ctx.context.newSession?.session;
+          const current = fresh ?? (await getSessionFromCtx(ctx))?.session;
+          if (!current) return;
+          await o.db
+            .updateTable('auth_sessions')
+            .set({ last_strong_auth_at: new Date() })
+            .where('token', '=', current.token)
+            .execute();
+          if (CODE_PATHS.has(ctx.path)) {
+            await clearCodeChecks(o.db, current.userId);
+            // A code that opened a new session (at sign-in, or when the app was just set up) ends
+            // the sessions that never checked one: one opened before set-up, or a "trusted device".
+            if (fresh) await endUnprovenSessions(o.db, fresh.userId, fresh.token);
           }
           return;
         }
-        if (ctx.path !== '/sign-in/email') return;
-        if (!isAPIError(returned)) await clearAttempts(o.db, emailOf(ctx.body));
-        else if (returned.statusCode === 401)
-          await recordFailure(o.db, emailOf(ctx.body), new Date());
+        // Every attempt was counted as failed beforehand; a success clears the count.
+        if (ctx.path === '/sign-in/email' && !isAPIError(returned))
+          await clearAttempts(o.db, emailOf(ctx.body));
       }),
     },
     databaseHooks: {

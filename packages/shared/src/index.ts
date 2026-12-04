@@ -1,6 +1,7 @@
 export {
   can,
   DEFAULT_ROLES,
+  hasPermission,
   PERMISSIONS,
   ROLE_KEYS,
   type PermissionKey,

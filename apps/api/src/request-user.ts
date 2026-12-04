@@ -101,9 +101,12 @@ export async function loadRequestUser(
       permissions: await effectivePermissions(db, user.id, now),
       mustChangePassword: user.must_change_password,
       mfaEnrolmentRequired: staff && !user.two_factor_enabled && !hasPasskey,
+      // Any staff session that has not checked its factor: also one opened before the factor
+      // was set up, or a "trusted device" one.
       mfaStepUpRequired:
-        staff && !user.two_factor_enabled && hasPasskey && !session.last_strong_auth_at,
+        staff && (user.two_factor_enabled || hasPasskey) && !session.last_strong_auth_at,
       strongAuthAt: session.last_strong_auth_at,
+      sessionId: session.id,
     },
   };
 }

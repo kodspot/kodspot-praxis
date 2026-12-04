@@ -3,9 +3,12 @@
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { runWithTenant } from '@praxis/db';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { loggedUrl } from '../src/app.ts';
 import {
   closeDbs,
+  db,
   newCollege,
   newPerson,
   signIn,
@@ -99,16 +102,47 @@ describe('platform', () => {
       expect(() =>
         Reflect.apply(broken.router.guarded, broken.router, [withoutPermission]),
       ).toThrow('guarded routes need a permission');
+      // Around the router, straight on Fastify: the start-up hook refuses it.
+      let refused: unknown;
+      try {
+        broken.server.route({ method: 'GET', url: '/no-access', handler: async () => ({}) });
+        await broken.server.ready();
+      } catch (error) {
+        refused = error;
+      }
+      expect(String(refused)).toContain('declares no permission and is not public');
     } finally {
       await broken.close();
     }
+  });
+
+  it('records the colleges it creates in the audit log, as the platform', async () => {
+    const entries = await runWithTenant(a.id, () =>
+      db.selectFrom('audit_log').select(['action', 'actor_kind', 'actor_id']).execute(),
+    );
+    expect(entries).toContainEqual({
+      action: 'college.created',
+      actor_kind: 'platform',
+      actor_id: null,
+    });
+  });
+
+  it('logs URLs without query strings or reset tokens', () => {
+    expect(loggedUrl('/api/auth/reset-password/abc123?callbackURL=%2F')).toBe(
+      '/api/auth/reset-password/[token]',
+    );
+    expect(loggedUrl('/reset?token=abc123')).toBe('/reset');
+    expect(loggedUrl('/api/me')).toBe('/api/me');
   });
 });
 
 describe('web app', () => {
   it("serves the built app with the college's name, caches hashed files, and keeps paths inside the build", async () => {
-    const dist = mkdtempSync(join(tmpdir(), 'praxis-web-'));
-    mkdirSync(join(dist, 'assets'));
+    const root = mkdtempSync(join(tmpdir(), 'praxis-web-'));
+    const dist = join(root, 'dist');
+    mkdirSync(join(dist, 'assets'), { recursive: true });
+    // Next to the build folder, so an escaping path would reach it.
+    writeFileSync(join(root, 'secret.txt'), 'SENTINEL-OUTSIDE-THE-BUILD');
     writeFileSync(
       join(dist, 'index.html'),
       '<html><head><meta name="theme-color" content="#f6f1e7" /><title>Praxis</title></head></html>',
@@ -126,8 +160,15 @@ describe('web app', () => {
       expect(
         (await web.inject(a.host, { method: 'GET', url: '/sw.js' })).headers['cache-control'],
       ).toBe('no-cache');
-      const escape = await web.inject(a.host, { method: 'GET', url: '/..%2Fpackage.json' });
-      expect(escape.body).not.toContain('"name"');
+      for (const url of [
+        '/..%2Fsecret.txt',
+        '/../secret.txt',
+        '/%2e%2e/secret.txt',
+        '/assets/..%2F..%2Fsecret.txt',
+      ]) {
+        const escape = await web.inject(a.host, { method: 'GET', url });
+        expect({ url, leaked: escape.body.includes('SENTINEL') }).toEqual({ url, leaked: false });
+      }
       const api = await web.inject(a.host, { method: 'GET', url: '/api/nothing-here' });
       expect(api.statusCode).toBe(404);
       expect(api.json().error).toBe('not_found');

@@ -18,7 +18,8 @@ export async function createPerson(db: Db, person: NewPerson): Promise<{ id: str
     throw new Error(`Passwords are ${PASSWORD_MIN} to ${PASSWORD_MAX} characters.`);
   }
   const passwordHash = await hashPassword(person.password);
-  return db.transaction().execute(async (trx) => {
+  // Joins the caller's transaction when given one, so the caller's audit entry lands with it.
+  const write = async (trx: Db) => {
     const user = await trx
       .insertInto('users')
       .values({
@@ -40,5 +41,6 @@ export async function createPerson(db: Db, person: NewPerson): Promise<{ id: str
       })
       .execute();
     return user;
-  });
+  };
+  return db.isTransaction ? write(db) : db.transaction().execute(write);
 }

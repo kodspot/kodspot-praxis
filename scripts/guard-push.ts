@@ -7,6 +7,8 @@ export function pushesToMain(stdin: string): boolean {
 }
 
 if (import.meta.main && pushesToMain(readFileSync(0, 'utf8'))) {
-  console.error('Refused: main is updated only by a pull request that Kishan merges.');
+  console.error(
+    'Refused: main changes only through a merged pull request, after CI and the reviewer pass.',
+  );
   process.exit(1);
 }

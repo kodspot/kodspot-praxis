@@ -1,10 +1,10 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { Kysely, PostgresDialect } from 'kysely';
 import { Client, Pool, types } from 'pg';
-import type { DB } from './types.ts';
+import type { DB, JsonObject } from './types.ts';
 
 export { sql, type Insertable, type Selectable, type Transaction, type Updateable } from 'kysely';
-export type { DB } from './types.ts';
+export type { DB, JsonObject } from './types.ts';
 export type Db = Kysely<DB>;
 
 // Dates stay 'YYYY-MM-DD' strings. Parsing them into a JS Date shifts them by the local time zone.
@@ -33,6 +33,8 @@ export function currentTenantId(): string | undefined {
  */
 export function createDb(connectionString: string, options: { max?: number } = {}): Db {
   const pool = new Pool({ connectionString, max: options.max ?? 10 });
+  // An idle connection that drops (database restart) reports here; unhandled, it ends the process.
+  pool.on('error', (error) => console.error(`Idle database connection failed: ${error.message}`));
   return new Kysely<DB>({
     dialect: new PostgresDialect({
       pool: {
@@ -55,6 +57,42 @@ export function createDb(connectionString: string, options: { max?: number } = {
       },
     }),
   });
+}
+
+export interface AuditEntry {
+  /** A person of the college. Platform tools and background jobs have none. */
+  actorId?: string;
+  actorKind?: 'user' | 'platform' | 'system';
+  /** For example person.created or role.assigned. */
+  action: string;
+  entityType: string;
+  entityId?: string;
+  before?: JsonObject;
+  after?: JsonObject;
+  requestId?: string;
+  /** Only where no tenant is in context yet, such as while creating the college. */
+  tenantId?: string;
+}
+
+/**
+ * Appends to the college's hash-chained audit log (DATA_MODEL.md section 7). Pass the transaction
+ * that makes the change, so both are kept or neither. Never put personal data in before or after.
+ */
+export async function writeAudit(db: Db, entry: AuditEntry): Promise<void> {
+  await db
+    .insertInto('audit_log')
+    .values({
+      ...(entry.tenantId ? { tenant_id: entry.tenantId } : {}),
+      actor_kind: entry.actorKind ?? 'user',
+      actor_id: entry.actorId ?? null,
+      action: entry.action,
+      entity_type: entry.entityType,
+      entity_id: entry.entityId ?? null,
+      before: entry.before ?? null,
+      after: entry.after ?? null,
+      request_id: entry.requestId ?? null,
+    })
+    .execute();
 }
 
 /** Upserts the permission keys the code knows. Runs as the owner after migrations. */

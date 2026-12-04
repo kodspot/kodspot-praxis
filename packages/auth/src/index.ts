@@ -11,6 +11,7 @@ export {
 export {
   handleAuthRequest,
   lookupSession,
+  signedSessionToken,
   toHeaders,
   type PlainRequest,
   type SessionLookup,

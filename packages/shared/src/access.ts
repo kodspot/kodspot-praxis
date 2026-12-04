@@ -33,19 +33,30 @@ export interface RequestUser {
   mfaEnrolmentRequired: boolean;
   /** When this session last checked a passkey or second factor. */
   strongAuthAt: Date | null;
+  /** This session's id: never its token. */
+  sessionId: string;
 }
 
 /** Record-level rules, added by modules: own records, own batches. */
 export type ResourceRule = (user: RequestUser, resource: Record<string, unknown>) => boolean;
 const RESOURCE_RULES: Partial<Record<PermissionKey, ResourceRule>> = {};
 
-/** The one check every handler makes (SECURITY.md section 4). Deny by default. */
+/** The route-level check: does the person hold the permission at all? */
+export function hasPermission(user: RequestUser | null, action: PermissionKey): boolean {
+  return !!user && user.permissions.has(action);
+}
+
+/**
+ * The one check every handler makes (SECURITY.md section 4). Deny by default: where a permission
+ * has a record-level rule, a call without the record is refused.
+ */
 export function can(
   user: RequestUser | null,
   action: PermissionKey,
   resource?: Record<string, unknown>,
 ): boolean {
-  if (!user || !user.permissions.has(action)) return false;
+  if (!user || !hasPermission(user, action)) return false;
   const rule = RESOURCE_RULES[action];
-  return rule && resource ? rule(user, resource) : true;
+  if (!rule) return true;
+  return resource ? rule(user, resource) : false;
 }

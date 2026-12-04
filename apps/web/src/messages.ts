@@ -9,6 +9,7 @@ export const t = {
     unreachable: 'Praxis could not be reached.',
     offlineStart:
       'You are offline. Connect once to sign in; after that, Praxis opens without a network.',
+    offlineAction: 'You are offline. Connect to the internet, then try again.',
     retry: 'Try again',
     poweredBy: 'Powered by KodSpot',
   },
@@ -28,6 +29,7 @@ export const t = {
     codeLead: 'Open your authenticator app and type the 6-digit code for Praxis.',
     code: 'Code',
     codeFailed: 'That code is not right. Codes change every 30 seconds.',
+    codesPaused: 'Too many wrong codes. Try again in 15 minutes.',
   },
   password: {
     title: 'Choose your password',
@@ -39,6 +41,7 @@ export const t = {
     mismatch: 'The two new passwords are not the same.',
     tooShort: 'Use at least 12 characters.',
     breached: 'This password appears in known data breaches. Choose another.',
+    same: 'Choose a password different from the current one.',
     failed: 'The password could not be changed. Check your current password.',
   },
   security: {
@@ -63,8 +66,9 @@ export const t = {
     copied: 'Copied',
     done: 'Done',
     stepUpTitle: 'Confirm it is you',
-    stepUpLead: 'Use your passkey to continue.',
+    stepUpLead: 'Use your passkey, or the code from your authenticator app, to continue.',
     stepUp: 'Confirm with passkey',
+    stepUpCode: 'Or type the code from your authenticator app',
     sessions: 'Where you are signed in',
     thisDevice: 'This device',
     lastActive: 'Last used',

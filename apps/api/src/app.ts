@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import helmet from '@fastify/helmet';
 import rateLimit from '@fastify/rate-limit';
-import { toHeaders, type Auth } from '@praxis/auth';
+import { signedSessionToken, toHeaders, type Auth } from '@praxis/auth';
 import type { Db } from '@praxis/db';
 import type { Env, RequestUser } from '@praxis/shared';
 import Fastify, {
@@ -20,7 +20,7 @@ import { createRouter, type Router } from './routes.ts';
 import { createTenantResolver } from './tenants.ts';
 
 export interface AppOptions {
-  env: Pick<Env, 'APP_ENV' | 'LOG_LEVEL' | 'TEST_API_SECRET'>;
+  env: Pick<Env, 'APP_ENV' | 'LOG_LEVEL' | 'TEST_API_SECRET' | 'AUTH_SECRET'>;
   db: Db;
   authFor: (origin: string, appName: string) => Auth;
   version?: string;
@@ -37,6 +37,11 @@ function firstHeader(value: string | string[] | undefined): string | undefined {
   return Array.isArray(value) ? value[0] : value;
 }
 
+/** The URL as logged: no query string, and no reset token in the path (SECURITY.md section 6). */
+export function loggedUrl(url: string): string {
+  return (url.split('?')[0] ?? '').replace(/(\/reset-password\/)[^/]+/, '$1[token]');
+}
+
 export async function buildApp(
   o: AppOptions,
 ): Promise<{ app: ReturnType<typeof Fastify>; router: Router }> {
@@ -45,6 +50,14 @@ export async function buildApp(
       level: o.env.LOG_LEVEL,
       // Logs carry ids, never cookies, tokens or personal data (SECURITY.md section 6).
       redact: ['req.headers.cookie', 'req.headers.authorization', 'res.headers["set-cookie"]'],
+      serializers: {
+        req: (req: FastifyRequest) => ({
+          method: req.method,
+          url: loggedUrl(req.url),
+          host: req.host,
+          remoteAddress: req.ip,
+        }),
+      },
     },
     genReqId: () => randomUUID(),
     bodyLimit: 1024 * 1024,
@@ -99,13 +112,13 @@ export async function buildApp(
     return payload;
   });
 
-  // Per session where there is one, else per IP. A whole class shares one IP at college.
+  // Per session where there is one, else per IP. A whole class shares one IP at college. Only a
+  // cookie we signed counts as a session: made-up ones would each get a fresh allowance.
   await app.register(rateLimit, {
     max: 300,
     timeWindow: '1 minute',
     keyGenerator: (req) => {
-      const cookie = req.headers.cookie ?? '';
-      const session = /(?:^|;\s*)(?:__Host-)?praxis\.session_token=([^;]+)/.exec(cookie)?.[1];
+      const session = signedSessionToken(req.headers.cookie, o.env.AUTH_SECRET);
       return session ? `s:${session}` : `ip:${clientIp(req)}`;
     },
   });
@@ -113,7 +126,10 @@ export async function buildApp(
   app.decorateRequest('tenant', null);
   app.addHook('onRequest', async (req, reply) => {
     if (req.routeOptions.config.noTenant) return undefined;
-    const tenant = await resolveTenant(req.hostname);
+    // One spelling per college: lower case, and no port behind the tunnel. Every other spelling
+    // would get its own origin and auth instance. Browsers always send the host in lower case.
+    const canonical = req.host === req.host.toLowerCase() && (!secure || req.host === req.hostname);
+    const tenant = canonical ? await resolveTenant(req.hostname) : null;
     if (!tenant) {
       return reply
         .code(404)
