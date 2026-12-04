@@ -1,0 +1,61 @@
+// Today's sessions on the home screen (J3.2). Its own chunk, so the first load stays small.
+import { Button, Card, EmptyState, ErrorState, LoadingList, SessionTicket } from '@praxis/ui';
+import { useQuery } from '@tanstack/react-query';
+import { CalendarDays } from 'lucide-react';
+import { can, type Me } from '../api.ts';
+import { s, sessionTitle } from '../messages-sessions.ts';
+import { t } from '../messages.ts';
+import { sessionsQuery } from '../sessions-data.ts';
+
+/** Today's sessions (J3.2): a student's batch, or the batches a professor teaches. */
+export default function Today({ me, onOpen }: { me: Me; onOpen: () => void }) {
+  const query = useQuery({ ...sessionsQuery('today'), enabled: can(me, 'sessions.read') });
+  const staff = can(me, 'sessions.manage');
+  if (query.isPending && can(me, 'sessions.read'))
+    return <LoadingList rows={2} label={s.loading} />;
+  if (query.error)
+    return (
+      <Card className="p-2">
+        <ErrorState
+          title={navigator.onLine ? s.unreachable : t.app.offlineAction}
+          onRetry={() => void query.refetch()}
+          retryLabel={t.app.retry}
+        />
+      </Card>
+    );
+  const sessions = query.data?.sessions ?? [];
+  if (sessions.length === 0)
+    return (
+      <Card className="p-2">
+        <EmptyState
+          title={staff ? s.home.staffEmptyTitle : t.home.noLabTitle}
+          action={
+            staff ? (
+              <Button variant="secondary" onClick={onOpen}>
+                <CalendarDays aria-hidden className="size-4" />
+                {s.home.openSessions}
+              </Button>
+            ) : undefined
+          }
+        >
+          {staff ? s.home.staffEmpty : t.home.noLab}
+        </EmptyState>
+      </Card>
+    );
+  return (
+    <section aria-label={s.home.title} className="flex flex-col gap-4">
+      {sessions.map((x, i) => (
+        <SessionTicket
+          key={x.id}
+          number={String(i + 1).padStart(2, '0')}
+          title={sessionTitle(x)}
+          when={x.startTime}
+          batch={x.batchName}
+          dishes={x.dishes.map((d) => d.name)}
+          status="open"
+          statusLabel={x.kind === 'outside_activity' ? s.kinds.outside_activity : s.today}
+        />
+      ))}
+    </section>
+  );
+}

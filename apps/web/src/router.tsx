@@ -23,6 +23,7 @@ const PeopleScreen = lazy(() => import('./screens/people.tsx'));
 const ImportScreen = lazy(() => import('./screens/import.tsx'));
 const AcademicScreen = lazy(() => import('./screens/academic.tsx'));
 const CatalogueScreen = lazy(() => import('./screens/catalogue.tsx'));
+const SessionsScreen = lazy(() => import('./screens/sessions.tsx'));
 const PrivacyScreen = lazy(() => import('./screens/privacy.tsx'));
 const NoticeScreen = lazy(() =>
   import('./screens/privacy.tsx').then((m) => ({ default: m.NoticeScreen })),
@@ -109,6 +110,8 @@ function Gate({ data, path }: { data: Bootstrap; path: string }) {
       <AcademicScreen data={data} me={me} />
     ) : path.startsWith('/catalogue') ? (
       <CatalogueScreen data={data} me={me} />
+    ) : path.startsWith('/sessions') ? (
+      <SessionsScreen data={data} me={me} />
     ) : path.startsWith('/privacy') ? (
       <PrivacyScreen data={data} me={me} />
     ) : null;
@@ -157,6 +160,7 @@ const routeTree = rootRoute.addChildren(
     '/people',
     '/people/import',
     '/catalogue',
+    '/sessions',
     '/academic',
     '/privacy',
     '/welcome',

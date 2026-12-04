@@ -27,6 +27,24 @@ export type Numeric = ColumnType<string, number | string, number | string>;
 
 export type Timestamp = ColumnType<Date, Date | string, Date | string>;
 
+export interface ActivitySessions {
+  allow_alternate_dish: Generated<boolean>;
+  batch_id: string;
+  copied_from_session_id: string | null;
+  created_at: Generated<Timestamp>;
+  created_by: string;
+  id: Generated<string>;
+  kind: string;
+  scheduled_on: string;
+  starts_at: Timestamp;
+  status: Generated<string>;
+  subject_id: string | null;
+  tenant_id: Generated<string>;
+  term_id: string | null;
+  updated_at: Generated<Timestamp>;
+  upload_window_minutes: Generated<number>;
+}
+
 export interface AuditLog {
   action: string;
   actor_id: string | null;
@@ -291,6 +309,14 @@ export interface Roles {
   updated_at: Generated<Timestamp>;
 }
 
+export interface SessionItems {
+  dish_id: string;
+  id: Generated<string>;
+  position: number;
+  session_id: string;
+  tenant_id: Generated<string>;
+}
+
 export interface StatusEvents {
   actor_id: string | null;
   at: Generated<Timestamp>;
@@ -313,6 +339,14 @@ export interface Subjects {
   status: Generated<string>;
   tenant_id: Generated<string>;
   updated_at: Generated<Timestamp>;
+}
+
+export interface SyllabusItems {
+  dish_id: string;
+  id: Generated<string>;
+  position: number;
+  subject_id: string;
+  tenant_id: Generated<string>;
 }
 
 export interface TenantBranding {
@@ -415,6 +449,7 @@ export interface Users {
 }
 
 export interface DB {
+  activity_sessions: ActivitySessions;
   audit_log: AuditLog;
   auth_accounts: AuthAccounts;
   auth_passkeys: AuthPasskeys;
@@ -436,8 +471,10 @@ export interface DB {
   programmes: Programmes;
   role_permissions: RolePermissions;
   roles: Roles;
+  session_items: SessionItems;
   status_events: StatusEvents;
   subjects: Subjects;
+  syllabus_items: SyllabusItems;
   tenant_branding: TenantBranding;
   tenant_domains: TenantDomains;
   tenant_settings: TenantSettings;
