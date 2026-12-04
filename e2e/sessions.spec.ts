@@ -146,7 +146,7 @@ test('a professor plans and copies a lab; only that batch sees it today', async 
   const pupil = await newPage();
   await signIn(pupil, mine);
   await expect(pupil.getByRole('heading', { name: 'Kitchen lab' })).toHaveCount(1);
-  await expect(pupil.getByText(dishNames[0] ?? '')).toBeVisible();
+  await expect(pupil.getByText(dishNames[0] ?? '', { exact: true })).toBeVisible();
   await expectAccessible(pupil);
   const outsider = await newPage();
   await signIn(outsider, theirs);

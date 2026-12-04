@@ -1,0 +1,921 @@
+// A student's record (J4): one sheet for one dish in one session. The header and ingredient lines
+// are copied from the catalogue when it is made, so the catalogue never changes it (J2.4) and it
+// never changes the catalogue (J4.3). Only its student writes it; the professors who teach the
+// batch and the principal read it. Online only in this phase; the sync rules come in Phase 5.
+import { recordStatus, sql, writeAudit, type Db } from '@praxis/db';
+import {
+  can,
+  ITEM_STATUS,
+  normalizeName,
+  RECORD_STATUS,
+  REQUEST_STATUS,
+  scaleQuantity,
+  SESSION_STATUS,
+  setResourceRule,
+  type RequestUser,
+} from '@praxis/shared';
+import { z } from 'zod';
+import { createIngredient, IngredientInput, lockNames, nameClash } from '../catalogue.ts';
+import { HttpError, type Router } from '../routes.ts';
+import { LabDay } from './sessions.ts';
+
+setResourceRule(
+  'records.read',
+  (user, record) =>
+    record.studentId === user.id ||
+    user.permissions.has('academic.manage') ||
+    (Array.isArray(record.facultyIds) && record.facultyIds.includes(user.id)),
+);
+setResourceRule('records.write', (user, record) => record.studentId === user.id);
+
+const MAX_LINES = 200;
+const MAX_OPEN_REQUESTS = 20;
+const QUEUE = 200;
+const IdParams = z.object({ id: z.uuid() });
+const Name = z
+  .string()
+  .trim()
+  .min(1)
+  .max(120)
+  .refine((name) => normalizeName(name).length <= 120, 'Too long');
+const Quantity = z.number().min(0.001).max(999_999);
+
+const LineView = z.object({
+  id: z.string(),
+  ingredientId: z.string().nullable(),
+  ingredientName: z.string(),
+  request: z.object({ id: z.string(), status: z.string() }).nullable(),
+  quantity: z.number().nullable(),
+  baseQuantity: z.number().nullable(),
+  unitId: z.string().nullable(),
+  miseEnPlace: z.string().nullable(),
+  isManual: z.boolean(),
+});
+const RecordView = z.object({
+  /** Something the student should know about the save, such as a request not made. */
+  notice: z.string().nullable().optional(),
+  id: z.string(),
+  sessionId: z.string(),
+  dishId: z.string(),
+  studentId: z.string(),
+  sheetNo: z.number(),
+  recordOn: z.string(),
+  semesterNo: z.number().nullable(),
+  basePax: z.number(),
+  pax: z.number(),
+  cookingTimeMin: z.number().nullable(),
+  temperatureC: z.number().nullable(),
+  dishName: z.string(),
+  method: z.string(),
+  notes: z.string(),
+  yieldPortions: z.number().nullable(),
+  portionSize: z.number().nullable(),
+  portionUnitId: z.string().nullable(),
+  status: z.string(),
+  canEdit: z.boolean(),
+  lines: z.array(LineView),
+});
+
+const notFound = () => new HttpError(404, 'not_found', 'There is no such record.');
+const invalid = (path: string, message: string) =>
+  new HttpError(400, 'invalid_request', message, [{ path, message }]);
+
+async function facultyOf(db: Db, batchId: string): Promise<string[]> {
+  const rows = await db
+    .selectFrom('batch_members')
+    .select('user_id')
+    .where('batch_id', '=', batchId)
+    .where('member_kind', '=', 'faculty')
+    .where('left_on', 'is', null)
+    .execute();
+  return rows.map((r) => r.user_id);
+}
+
+/** The record with what the access rules need, or a 404 that does not say whether it exists. */
+async function findRecord(
+  db: Db,
+  user: RequestUser,
+  id: string,
+  action: 'records.read' | 'records.write',
+) {
+  const record = await db
+    .selectFrom('work_records as r')
+    .innerJoin('activity_sessions as s', 's.id', 'r.session_id')
+    .selectAll('r')
+    .select('s.batch_id')
+    .where('r.id', '=', id)
+    .executeTakeFirst();
+  if (!record) throw notFound();
+  const resource = {
+    studentId: record.student_id,
+    facultyIds: await facultyOf(db, record.batch_id),
+  };
+  if (!can(user, 'records.read', resource)) throw notFound();
+  if (action === 'records.write' && !can(user, 'records.write', resource))
+    throw new HttpError(403, 'forbidden', 'Only the student who owns a record changes it.');
+  return { record, canEdit: can(user, 'records.write', resource) };
+}
+
+async function linesOf(db: Db, recordId: string) {
+  return db
+    .selectFrom('record_ingredient_lines as l')
+    .leftJoin('ingredient_requests as q', 'q.id', 'l.request_id')
+    .select([
+      'l.id',
+      'l.ingredient_id',
+      'l.ingredient_name',
+      'l.request_id',
+      'q.status as request_status',
+      'q.normalized_name as request_name',
+      'q.resolved_ingredient_id as request_resolved_to',
+      'l.quantity',
+      'l.base_quantity',
+      'l.unit_id',
+      'l.mise_en_place',
+      'l.position',
+      'l.is_manual',
+    ])
+    .where('l.record_id', '=', recordId)
+    .where('l.removed_at', 'is', null)
+    .orderBy('l.position')
+    .execute();
+}
+
+async function view(db: Db, user: RequestUser, id: string): Promise<z.input<typeof RecordView>> {
+  const { record: r, canEdit } = await findRecord(db, user, id, 'records.read');
+  const lines = await linesOf(db, r.id);
+  return {
+    id: r.id,
+    sessionId: r.session_id,
+    dishId: r.dish_id,
+    studentId: r.student_id,
+    sheetNo: r.sheet_no,
+    recordOn: r.record_on,
+    semesterNo: r.semester_no,
+    basePax: r.base_pax,
+    pax: r.pax,
+    cookingTimeMin: r.cooking_time_min,
+    temperatureC: r.temperature_c,
+    dishName: r.dish_name,
+    method: r.method,
+    notes: r.notes,
+    yieldPortions: r.yield_portions,
+    portionSize: r.portion_size === null ? null : Number(r.portion_size),
+    portionUnitId: r.portion_unit_id,
+    status: r.status,
+    canEdit: canEdit && r.status === RECORD_STATUS.draft,
+    lines: lines.map((l) => ({
+      id: l.id,
+      ingredientId: l.ingredient_id,
+      ingredientName: l.ingredient_name,
+      request: l.request_id ? { id: l.request_id, status: l.request_status ?? '' } : null,
+      quantity: l.quantity === null ? null : Number(l.quantity),
+      baseQuantity: l.base_quantity === null ? null : Number(l.base_quantity),
+      unitId: l.unit_id,
+      miseEnPlace: l.mise_en_place,
+      isManual: l.is_manual,
+    })),
+  };
+}
+
+function catalogueMatch(trx: Db, normalized: string) {
+  return trx
+    .selectFrom('ingredients')
+    .select(['id', 'name'])
+    .where('status', '=', ITEM_STATUS.active)
+    .where((eb) =>
+      eb.or([
+        eb('normalized_name', '=', normalized),
+        eb(sql.val(normalized), '=', eb.fn.any('aliases')),
+      ]),
+    )
+    .executeTakeFirst();
+}
+
+/**
+ * The catalogue item a typed name stands for, by name or any other name. Otherwise free text and,
+ * once the student asks for it (on leaving the field, not while typing), the open request for the
+ * name: one per name in a college, so a second student's line joins the first.
+ */
+async function resolveName(trx: Db, user: RequestUser, name: string, requestIt: boolean) {
+  const normalized = normalizeName(name);
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const found = await catalogueMatch(trx, normalized);
+    if (found) return { ingredientId: found.id, ingredientName: found.name, requestId: null };
+    if (!requestIt) return { ingredientId: null, ingredientName: name, requestId: null };
+    // Held until this save ends, so a decision cannot slip in between linking and saving.
+    const open = await trx
+      .selectFrom('ingredient_requests')
+      .select('id')
+      .where('normalized_name', '=', normalized)
+      .where('status', '=', REQUEST_STATUS.open)
+      .forShare()
+      .executeTakeFirst();
+    if (open) return { ingredientId: null, ingredientName: name, requestId: open.id };
+    // Only requests some record still uses count, as in the queue.
+    const { waiting } = await trx
+      .selectFrom('ingredient_requests as q')
+      .select((eb) => eb.fn.countAll<string>().as('waiting'))
+      .where('q.requested_by', '=', user.id)
+      .where('q.status', '=', REQUEST_STATUS.open)
+      .where((eb) =>
+        eb.exists(
+          eb
+            .selectFrom('record_ingredient_lines as l')
+            .select('l.id')
+            .whereRef('l.request_id', '=', 'q.id')
+            .where('l.removed_at', 'is', null),
+        ),
+      )
+      .executeTakeFirstOrThrow();
+    // Over the limit the line still saves, as plain text, and the editor says why.
+    if (Number(waiting) >= MAX_OPEN_REQUESTS)
+      return { ingredientId: null, ingredientName: name, requestId: null, capped: true };
+    await trx
+      .insertInto('ingredient_requests')
+      .values({ requested_by: user.id, name, normalized_name: normalized })
+      .onConflict((oc) =>
+        oc.columns(['tenant_id', 'normalized_name']).where('status', '=', 'open').doNothing(),
+      )
+      .execute();
+    // Decided between the two statements: look again, it may be in the catalogue now.
+  }
+  throw new HttpError(409, 'busy', 'The catalogue changed while saving. Saving again will work.');
+}
+
+const Header = z
+  .object({
+    pax: z.number().int().min(1).max(500),
+    recordOn: LabDay,
+    cookingTimeMin: z.number().int().min(0).max(1440).nullable(),
+    temperatureC: z.number().int().min(-40).max(400).nullable(),
+    yieldPortions: z.number().int().min(0).max(5000).nullable(),
+    portionSize: z.number().min(0.01).max(99_999).nullable(),
+    portionUnitId: z.uuid().nullable(),
+    method: z.string().max(20_000),
+    notes: z.string().max(4000),
+  })
+  .partial()
+  .refine((patch) => Object.keys(patch).length > 0, 'Nothing to change');
+
+const Line = z
+  .object({
+    /** An existing line; a new line has none. */
+    id: z.uuid().optional(),
+    ingredientId: z.uuid().nullable(),
+    ingredientName: Name,
+    quantity: Quantity.nullable(),
+    unitId: z.uuid().nullable(),
+    miseEnPlace: z.string().trim().max(200).nullable(),
+    /** The student typed this quantity: pax changes leave it alone. The client knows; the server
+     * cannot tell a typed value from one scaled on the screen. */
+    isManual: z.boolean().default(false),
+    /** Ask the catalogue for this free-text name (sent when the student leaves the field). */
+    requestIt: z.boolean().default(false),
+  })
+  .refine((l) => l.quantity === null || l.unitId !== null, {
+    path: ['unitId'],
+    message: 'Choose the unit for this quantity.',
+  });
+
+type StoredLine = Awaited<ReturnType<typeof linesOf>>[number];
+
+/**
+ * The student sent the word this line already stands for: the name it has, or the name its request
+ * was made under. A screen opened before a request was decided still sends the old word.
+ */
+function sameWord(old: StoredLine, sent: string): boolean {
+  const word = normalizeName(sent);
+  return normalizeName(old.ingredient_name) === word || old.request_name === word;
+}
+
+/**
+ * Keeps what the server knows about a line whose word did not change: its catalogue item, or its
+ * request, following a request decided meanwhile to the item it was decided for.
+ */
+async function keptLink(
+  trx: Db,
+  user: RequestUser,
+  old: StoredLine,
+  sent: string,
+  requestIt: boolean,
+) {
+  if (old.ingredient_id)
+    return {
+      ingredientId: old.ingredient_id,
+      ingredientName: old.ingredient_name,
+      requestId: null,
+    };
+  if (old.request_resolved_to) {
+    const item = await trx
+      .selectFrom('ingredients')
+      .select(['id', 'name'])
+      .where('id', '=', old.request_resolved_to)
+      .executeTakeFirstOrThrow();
+    return { ingredientId: item.id, ingredientName: item.name, requestId: null };
+  }
+  if (old.request_id)
+    return { ingredientId: null, ingredientName: old.ingredient_name, requestId: old.request_id };
+  return resolveName(trx, user, sent, requestIt);
+}
+
+/** Locks the record for the change. Only a draft changes; submitting (Phase 5) locks it. */
+async function lockDraft(trx: Db, id: string) {
+  const row = await trx
+    .selectFrom('work_records')
+    .select(['status', 'pax', 'base_pax', 'portion_size', 'portion_unit_id'])
+    .where('id', '=', id)
+    .forUpdate()
+    .executeTakeFirstOrThrow();
+  if (row.status !== RECORD_STATUS.draft)
+    throw new HttpError(409, 'locked', 'This record is submitted and can no longer be changed.');
+  return { ...row, portion_size: row.portion_size === null ? null : Number(row.portion_size) };
+}
+
+/**
+ * Ingredients and units must be in this college's catalogue. An archived ingredient stays only on
+ * a line that already has it. Returns each ingredient's catalogue name, which the line takes.
+ */
+async function checkRefs(
+  trx: Db,
+  lines: z.infer<typeof Line>[],
+  existing: Map<string, { ingredient_id: string | null }>,
+): Promise<Map<string, string>> {
+  const ingredientIds = [
+    ...new Set(lines.flatMap((l) => (l.ingredientId ? [l.ingredientId] : []))),
+  ];
+  const unitIds = [...new Set(lines.flatMap((l) => (l.unitId ? [l.unitId] : [])))];
+  const [ingredients, units] = await Promise.all([
+    ingredientIds.length === 0
+      ? []
+      : trx
+          .selectFrom('ingredients')
+          .select(['id', 'name', 'status'])
+          .where('id', 'in', ingredientIds)
+          .execute(),
+    unitIds.length === 0
+      ? []
+      : trx.selectFrom('units').select('id').where('id', 'in', unitIds).execute(),
+  ]);
+  const byId = new Map(ingredients.map((i) => [i.id, i]));
+  const unitSet = new Set(units.map((u) => u.id));
+  for (const [i, l] of lines.entries()) {
+    if (l.ingredientId) {
+      const found = byId.get(l.ingredientId);
+      if (!found) throw invalid(`lines.${i}.ingredientId`, 'There is no such ingredient.');
+      const had = l.id !== undefined && existing.get(l.id)?.ingredient_id === l.ingredientId;
+      if (found.status !== ITEM_STATUS.active && !had)
+        throw invalid(`lines.${i}.ingredientId`, 'This ingredient is archived.');
+    }
+    if (l.unitId && !unitSet.has(l.unitId))
+      throw invalid(`lines.${i}.unitId`, 'There is no such unit.');
+  }
+  return new Map(ingredients.map((i) => [i.id, i.name]));
+}
+
+export function registerRecords(router: Router, db: Db): void {
+  // Opening a dish of a session makes the record, or finds the one already made (J4.1, J4.5).
+  router.guarded({
+    method: 'POST',
+    url: '/api/records',
+    permission: 'records.write',
+    body: z.object({ sessionId: z.uuid(), dishId: z.uuid() }),
+    response: z.object({ id: z.string() }),
+    handler: async ({ user, body, req }) => {
+      const session = await db
+        .selectFrom('activity_sessions as s')
+        .leftJoin('terms as t', 't.id', 's.term_id')
+        .select([
+          's.id',
+          's.kind',
+          's.batch_id',
+          's.subject_id',
+          's.scheduled_on',
+          's.allow_alternate_dish',
+          't.semester_no',
+        ])
+        .where('s.id', '=', body.sessionId)
+        .where('s.status', '!=', SESSION_STATUS.archived)
+        .executeTakeFirst();
+      // Only a student currently in the session's batch makes records for it, on any day of a
+      // session that is not cancelled: catching up on a missed lab, or preparing the next.
+      const inBatch =
+        session &&
+        (await db
+          .selectFrom('batch_members')
+          .select('id')
+          .where('batch_id', '=', session.batch_id)
+          .where('user_id', '=', user.id)
+          .where('member_kind', '=', 'student')
+          .where('left_on', 'is', null)
+          .executeTakeFirst());
+      if (!session || !inBatch) throw new HttpError(404, 'not_found', 'There is no such session.');
+      if (session.kind !== 'kitchen_lab')
+        throw invalid('sessionId', 'An outside activity has no records.');
+      const onMenu = await db
+        .selectFrom('session_items')
+        .select('id')
+        .where('session_id', '=', session.id)
+        .where('dish_id', '=', body.dishId)
+        .executeTakeFirst();
+      const inSyllabus =
+        !onMenu && session.allow_alternate_dish && session.subject_id
+          ? await db
+              .selectFrom('syllabus_items as i')
+              .innerJoin('dishes as d', 'd.id', 'i.dish_id')
+              .select('i.id')
+              .where('i.subject_id', '=', session.subject_id)
+              .where('i.dish_id', '=', body.dishId)
+              // A new record is new use: an archived dish is not offered from the syllabus.
+              .where('d.status', '=', ITEM_STATUS.active)
+              .executeTakeFirst()
+          : undefined;
+      if (!onMenu && !inSyllabus)
+        throw invalid(
+          'dishId',
+          session.allow_alternate_dish
+            ? 'Pick a dish from the menu or the subject’s syllabus.'
+            : 'Pick a dish from the session’s menu.',
+        );
+      const existing = await db
+        .selectFrom('work_records')
+        .select('id')
+        .where('student_id', '=', user.id)
+        .where('session_id', '=', session.id)
+        .where('dish_id', '=', body.dishId)
+        .executeTakeFirst();
+      if (existing) return existing;
+      return db.transaction().execute(async (trx) => {
+        // Sheet numbers count up per student: one at a time.
+        await sql`select pg_advisory_xact_lock(hashtext(${`sheet:${user.id}`}))`.execute(trx);
+        const again = await trx
+          .selectFrom('work_records')
+          .select('id')
+          .where('student_id', '=', user.id)
+          .where('session_id', '=', session.id)
+          .where('dish_id', '=', body.dishId)
+          .executeTakeFirst();
+        if (again) return again;
+        const dish = await trx
+          .selectFrom('dishes')
+          .selectAll()
+          .where('id', '=', body.dishId)
+          .executeTakeFirstOrThrow();
+        const { next } = await trx
+          .selectFrom('work_records')
+          .select(sql<number>`coalesce(max(sheet_no), 0) + 1`.as('next'))
+          .where('student_id', '=', user.id)
+          .executeTakeFirstOrThrow();
+        const { id } = await trx
+          .insertInto('work_records')
+          .values({
+            session_id: session.id,
+            student_id: user.id,
+            dish_id: dish.id,
+            sheet_no: next,
+            record_on: session.scheduled_on,
+            semester_no: session.semester_no,
+            base_pax: dish.base_pax,
+            pax: dish.base_pax,
+            cooking_time_min: dish.cooking_time_min,
+            temperature_c: dish.temperature_c,
+            dish_name: dish.name,
+            portion_size: dish.portion_size,
+            portion_unit_id: dish.portion_unit_id,
+          })
+          .returning('id')
+          .executeTakeFirstOrThrow();
+        await sql`
+          insert into record_ingredient_lines
+            (record_id, ingredient_id, ingredient_name, quantity, base_quantity, unit_id,
+             mise_en_place, position)
+          select ${id}, di.ingredient_id, i.name, di.quantity, di.quantity, di.unit_id,
+                 di.mise_en_place, di.position
+          from dish_ingredients di
+          join ingredients i on i.id = di.ingredient_id
+          where di.dish_id = ${dish.id}
+          order by di.position`.execute(trx);
+        await writeAudit(trx, {
+          actorId: user.id,
+          action: 'record.created',
+          entityType: 'work_record',
+          entityId: id,
+          after: { sessionId: session.id, dishId: dish.id },
+          requestId: req.id,
+        });
+        return { id };
+      });
+    },
+  });
+
+  // The signed-in student's records for a session: which dishes are started.
+  router.guarded({
+    method: 'GET',
+    url: '/api/records',
+    permission: 'records.read',
+    query: z.object({ sessionId: z.uuid() }),
+    response: z.array(
+      z.object({ id: z.string(), dishId: z.string(), dishName: z.string(), status: z.string() }),
+    ),
+    handler: async ({ user, query }) => {
+      const rows = await db
+        .selectFrom('work_records')
+        .select(['id', 'dish_id', 'dish_name', 'status', 'student_id'])
+        .where('session_id', '=', query.sessionId)
+        .where('student_id', '=', user.id)
+        .orderBy('sheet_no')
+        .execute();
+      return rows
+        .filter((r) => can(user, 'records.read', { studentId: r.student_id }))
+        .map((r) => ({ id: r.id, dishId: r.dish_id, dishName: r.dish_name, status: r.status }));
+    },
+  });
+
+  router.guarded({
+    method: 'GET',
+    url: '/api/records/:id',
+    permission: 'records.read',
+    params: IdParams,
+    response: RecordView,
+    handler: async ({ user, params }) => view(db, user, params.id),
+  });
+  // The header, method and notes. Changing pax rescales every line not changed by hand (J4.2).
+  router.guarded({
+    method: 'PATCH',
+    url: '/api/records/:id',
+    permission: 'records.write',
+    params: IdParams,
+    body: Header,
+    response: RecordView,
+    handler: async ({ user, params, body }) => {
+      const { record } = await findRecord(db, user, params.id, 'records.write');
+      if (body.portionUnitId) {
+        const unit = await db
+          .selectFrom('units')
+          .select('id')
+          .where('id', '=', body.portionUnitId)
+          .executeTakeFirst();
+        if (!unit) throw invalid('portionUnitId', 'There is no such unit.');
+      }
+      await db.transaction().execute(async (trx) => {
+        const current = await lockDraft(trx, record.id);
+        const size = body.portionSize === undefined ? undefined : body.portionSize;
+        const unitId = body.portionUnitId;
+        const nextSize = size === undefined ? current.portion_size : size;
+        const nextUnit = unitId === undefined ? current.portion_unit_id : unitId;
+        if ((nextSize === null) !== (nextUnit === null))
+          throw invalid('portionUnitId', 'Give the portion size and its unit together.');
+        const header = [
+          'pax',
+          'recordOn',
+          'cookingTimeMin',
+          'temperatureC',
+          'yieldPortions',
+          'portionSize',
+          'portionUnitId',
+        ].some((k) => k in body);
+        await trx
+          .updateTable('work_records')
+          .set((eb) => ({
+            ...(body.pax === undefined ? {} : { pax: body.pax }),
+            ...(body.recordOn === undefined ? {} : { record_on: body.recordOn }),
+            ...(body.cookingTimeMin === undefined ? {} : { cooking_time_min: body.cookingTimeMin }),
+            ...(body.temperatureC === undefined ? {} : { temperature_c: body.temperatureC }),
+            ...(body.yieldPortions === undefined ? {} : { yield_portions: body.yieldPortions }),
+            ...(size === undefined ? {} : { portion_size: size }),
+            ...(unitId === undefined ? {} : { portion_unit_id: unitId }),
+            ...(body.method === undefined
+              ? {}
+              : { method: body.method, method_version: eb('method_version', '+', 1) }),
+            ...(body.notes === undefined
+              ? {}
+              : { notes: body.notes, notes_version: eb('notes_version', '+', 1) }),
+            ...(header ? { header_version: eb('header_version', '+', 1) } : {}),
+          }))
+          .where('id', '=', record.id)
+          .execute();
+        if (body.pax !== undefined && body.pax !== current.pax) {
+          const scalable = await trx
+            .selectFrom('record_ingredient_lines')
+            .select(['id', 'base_quantity'])
+            .where('record_id', '=', record.id)
+            .where('removed_at', 'is', null)
+            .where('is_manual', '=', false)
+            .where('base_quantity', 'is not', null)
+            .execute();
+          for (const line of scalable) {
+            await trx
+              .updateTable('record_ingredient_lines')
+              .set((eb) => ({
+                quantity: scaleQuantity(
+                  Number(line.base_quantity),
+                  current.base_pax,
+                  body.pax ?? current.pax,
+                ),
+                version: eb('version', '+', 1),
+              }))
+              .where('id', '=', line.id)
+              .execute();
+          }
+          if (scalable.length > 0)
+            await trx
+              .updateTable('work_records')
+              .set((eb) => ({ lines_version: eb('lines_version', '+', 1) }))
+              .where('id', '=', record.id)
+              .execute();
+        }
+      });
+      return view(db, user, record.id);
+    },
+  });
+
+  // The ingredient table as a whole, in order (J4.3). Lines keep their ids; a line left out is
+  // removed (kept as a tombstone for the sync rules); a quantity changed by hand is marked.
+  router.guarded({
+    method: 'PUT',
+    url: '/api/records/:id/lines',
+    permission: 'records.write',
+    params: IdParams,
+    body: z.object({ lines: z.array(Line).max(MAX_LINES) }),
+    response: RecordView,
+    handler: async ({ user, params, body }) => {
+      const { record } = await findRecord(db, user, params.id, 'records.write');
+      let capped = false;
+      await db.transaction().execute(async (trx) => {
+        const current = await lockDraft(trx, record.id);
+        const existing = new Map((await linesOf(trx, record.id)).map((l) => [l.id, l]));
+        const ids = body.lines.flatMap((l) => (l.id ? [l.id] : []));
+        if (new Set(ids).size !== ids.length) throw invalid('lines', 'A line is listed twice.');
+        for (const [i, l] of body.lines.entries())
+          if (l.id && !existing.has(l.id))
+            throw invalid(`lines.${i}.id`, 'This line is not on the record.');
+        const names = await checkRefs(trx, body.lines, existing);
+        let changed = false;
+        for (const [position, l] of body.lines.entries()) {
+          const old = l.id ? existing.get(l.id) : undefined;
+          const named = l.ingredientId
+            ? {
+                ingredientId: l.ingredientId,
+                ingredientName: names.get(l.ingredientId) ?? l.ingredientName,
+                requestId: null,
+              }
+            : old && sameWord(old, l.ingredientName)
+              ? await keptLink(trx, user, old, l.ingredientName, l.requestIt)
+              : await resolveName(trx, user, l.ingredientName, l.requestIt);
+          if ('capped' in named && named.capped) capped = true;
+          const manual = old ? old.is_manual || l.isManual : true;
+          // A line not changed by hand follows the record's pax, whatever the screen sent: the
+          // screen may not have rescaled yet when it saved.
+          const quantity =
+            old && !manual && old.base_quantity !== null
+              ? scaleQuantity(Number(old.base_quantity), current.base_pax, current.pax)
+              : l.quantity;
+          const row = {
+            ingredient_id: named.ingredientId,
+            ingredient_name: named.ingredientName,
+            request_id: named.requestId,
+            quantity,
+            unit_id: l.unitId,
+            mise_en_place: l.miseEnPlace || null,
+            position,
+          };
+          if (!old) {
+            await trx
+              .insertInto('record_ingredient_lines')
+              .values({ ...row, record_id: record.id, is_manual: true })
+              .execute();
+            changed = true;
+            continue;
+          }
+          const oldQuantity = old.quantity === null ? null : Number(old.quantity);
+          const same =
+            old.ingredient_id === row.ingredient_id &&
+            old.ingredient_name === row.ingredient_name &&
+            old.request_id === row.request_id &&
+            oldQuantity === row.quantity &&
+            old.unit_id === row.unit_id &&
+            (old.mise_en_place ?? null) === row.mise_en_place &&
+            old.position === position &&
+            manual === old.is_manual;
+          if (same) continue;
+          await trx
+            .updateTable('record_ingredient_lines')
+            .set((eb) => ({
+              ...row,
+              is_manual: manual,
+              version: eb('version', '+', 1),
+            }))
+            .where('id', '=', old.id)
+            .execute();
+          changed = true;
+        }
+        const kept = new Set(ids);
+        const removed = [...existing.keys()].filter((id) => !kept.has(id));
+        if (removed.length > 0) {
+          await trx
+            .updateTable('record_ingredient_lines')
+            .set((eb) => ({ removed_at: new Date(), version: eb('version', '+', 1) }))
+            .where('id', 'in', removed)
+            .execute();
+          changed = true;
+        }
+        if (changed)
+          await trx
+            .updateTable('work_records')
+            .set((eb) => ({ lines_version: eb('lines_version', '+', 1) }))
+            .where('id', '=', record.id)
+            .execute();
+      });
+      const saved = await view(db, user, record.id);
+      return capped
+        ? {
+            ...saved,
+            notice: `You have ${MAX_OPEN_REQUESTS} ingredient requests waiting, so a new name was kept as plain text. It can be requested once the catalogue catches up.`,
+          }
+        : saved;
+    },
+  });
+
+  // The approval queue (J4.4): whoever may edit the catalogue resolves students' requests.
+  router.guarded({
+    method: 'GET',
+    url: '/api/ingredient-requests',
+    permission: 'catalogue.edit',
+    response: z.object({
+      requests: z.array(
+        z.object({ id: z.string(), name: z.string(), lines: z.number(), createdAt: z.string() }),
+      ),
+      /** More are waiting than one answer holds: resolve these first. */
+      more: z.boolean(),
+    }),
+    handler: async () => {
+      const rows = await db
+        .selectFrom('ingredient_requests as q')
+        .select([
+          'q.id',
+          'q.name',
+          'q.created_at',
+          (eb) =>
+            eb
+              .selectFrom('record_ingredient_lines as l')
+              .select(eb.fn.countAll<string>().as('n'))
+              .whereRef('l.request_id', '=', 'q.id')
+              .where('l.removed_at', 'is', null)
+              .as('lines'),
+        ])
+        .where('q.status', '=', REQUEST_STATUS.open)
+        // Only names some record still uses: a request left behind by retyping waits for nobody.
+        .where((eb) =>
+          eb.exists(
+            eb
+              .selectFrom('record_ingredient_lines as l')
+              .select('l.id')
+              .whereRef('l.request_id', '=', 'q.id')
+              .where('l.removed_at', 'is', null),
+          ),
+        )
+        .orderBy('q.created_at')
+        .limit(QUEUE + 1)
+        .execute();
+      return {
+        requests: rows.slice(0, QUEUE).map((r) => ({
+          id: r.id,
+          name: r.name,
+          lines: Number(r.lines ?? 0),
+          createdAt: r.created_at.toISOString(),
+        })),
+        more: rows.length > QUEUE,
+      };
+    },
+  });
+
+  // Add it to the catalogue, point it at an item already there, or turn it down. Lines waiting on
+  // it link to the item; in a draft they also take its name.
+  router.guarded({
+    method: 'POST',
+    url: '/api/ingredient-requests/:id/resolve',
+    permission: 'catalogue.edit',
+    params: IdParams,
+    body: z.discriminatedUnion('action', [
+      z.object({ action: z.literal('add'), ingredient: IngredientInput }),
+      z.object({ action: z.literal('merge'), ingredientId: z.uuid() }),
+      z.object({ action: z.literal('reject'), note: z.string().trim().max(500).optional() }),
+    ]),
+    response: z.object({ ingredientId: z.string().nullable() }),
+    handler: async ({ user, params, body, req }) =>
+      db.transaction().execute(async (trx) => {
+        // The records first, then the request: the order a record save takes them in, so the
+        // two never wait on each other in a circle.
+        await sql`
+          select r.id from work_records r
+          where r.id in (select l.record_id from record_ingredient_lines l
+                         where l.request_id = ${params.id})
+          order by r.id
+          for update`.execute(trx);
+        const request = await trx
+          .selectFrom('ingredient_requests')
+          .select(['id', 'status', 'normalized_name'])
+          .where('id', '=', params.id)
+          .forUpdate()
+          .executeTakeFirst();
+        if (!request) throw new HttpError(404, 'not_found', 'There is no such request.');
+        if (request.status !== REQUEST_STATUS.open)
+          throw new HttpError(409, 'resolved', 'This request has already been dealt with.');
+        let ingredient: { id: string; name: string } | null = null;
+        let aliasAdded = false;
+        if (body.action === 'add') {
+          const { id } = await createIngredient(
+            trx,
+            { actorId: user.id, requestId: req.id },
+            body.ingredient,
+          );
+          ingredient = { id, name: body.ingredient.name };
+        } else if (body.action === 'merge') {
+          const found = await trx
+            .selectFrom('ingredients')
+            .select(['id', 'name'])
+            .where('id', '=', body.ingredientId)
+            .where('status', '=', ITEM_STATUS.active)
+            .executeTakeFirst();
+          if (!found) throw invalid('ingredientId', 'There is no such ingredient.');
+          ingredient = found;
+          // The student's word becomes another name for the item, so typing it again finds it.
+          await lockNames(trx);
+          if (!(await nameClash(trx, [request.normalized_name]))) {
+            const added = await trx
+              .updateTable('ingredients')
+              .set({ aliases: sql<string[]>`array_append(aliases, ${request.normalized_name})` })
+              .where('id', '=', found.id)
+              .where(sql<boolean>`cardinality(aliases) < 20`)
+              .returning('id')
+              .executeTakeFirst();
+            aliasAdded = added !== undefined;
+          }
+          // A catalogue change, audited like any other (J2.7).
+          if (aliasAdded)
+            await writeAudit(trx, {
+              actorId: user.id,
+              action: 'ingredient.updated',
+              entityType: 'ingredient',
+              entityId: found.id,
+              after: { aliasAdded: request.normalized_name },
+              requestId: req.id,
+            });
+        }
+        const to =
+          body.action === 'add'
+            ? REQUEST_STATUS.approved
+            : body.action === 'merge'
+              ? REQUEST_STATUS.merged
+              : REQUEST_STATUS.rejected;
+        await trx
+          .updateTable('ingredient_requests')
+          .set({
+            status: to,
+            resolved_by: user.id,
+            resolved_ingredient_id: ingredient?.id ?? null,
+            resolved_at: new Date(),
+            note: body.action === 'reject' ? (body.note ?? null) : null,
+          })
+          .where('id', '=', request.id)
+          .execute();
+        if (ingredient) {
+          const linked = ingredient;
+          await sql`
+            update record_ingredient_lines l
+            set ingredient_id = ${linked.id},
+                ingredient_name = case when r.status = 'draft' then ${linked.name} else l.ingredient_name end,
+                version = l.version + 1
+            from work_records r
+            where r.id = l.record_id and l.request_id = ${request.id}`.execute(trx);
+          await sql`
+            update work_records r set lines_version = lines_version + 1
+            where exists (select 1 from record_ingredient_lines l
+                          where l.record_id = r.id and l.request_id = ${request.id})`.execute(trx);
+        }
+        await recordStatus(trx, {
+          entityType: 'ingredient_request',
+          entityId: request.id,
+          from: REQUEST_STATUS.open,
+          to,
+          actorId: user.id,
+        });
+        await writeAudit(trx, {
+          actorId: user.id,
+          action: `ingredient_request.${to}`,
+          entityType: 'ingredient_request',
+          entityId: request.id,
+          before: { status: REQUEST_STATUS.open },
+          // The note is free text and may name someone: the audit says only that there is one.
+          after: {
+            status: to,
+            ingredientId: ingredient?.id ?? null,
+            hasNote: body.action === 'reject' && !!body.note,
+            aliasAdded,
+          },
+          requestId: req.id,
+        });
+        return { ingredientId: ingredient?.id ?? null };
+      }),
+  });
+}

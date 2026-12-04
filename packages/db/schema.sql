@@ -1049,6 +1049,32 @@ ALTER TABLE ONLY public.import_runs FORCE ROW LEVEL SECURITY;
 
 
 --
+-- Name: ingredient_requests; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.ingredient_requests (
+    id uuid DEFAULT uuidv7() NOT NULL,
+    tenant_id uuid DEFAULT public.current_tenant_id() NOT NULL,
+    requested_by uuid NOT NULL,
+    name text NOT NULL,
+    normalized_name text NOT NULL,
+    status text DEFAULT 'open'::text NOT NULL,
+    resolved_by uuid,
+    resolved_ingredient_id uuid,
+    resolved_at timestamp with time zone,
+    note text,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT ingredient_requests_check CHECK (((status = 'open'::text) = (resolved_at IS NULL))),
+    CONSTRAINT ingredient_requests_name_check CHECK (((length(name) >= 1) AND (length(name) <= 120))),
+    CONSTRAINT ingredient_requests_normalized_name_check CHECK (((length(normalized_name) >= 1) AND (length(normalized_name) <= 120))),
+    CONSTRAINT ingredient_requests_note_check CHECK ((length(note) <= 500)),
+    CONSTRAINT ingredient_requests_status_check CHECK ((status = ANY (ARRAY['open'::text, 'approved'::text, 'rejected'::text, 'merged'::text])))
+);
+
+ALTER TABLE ONLY public.ingredient_requests FORCE ROW LEVEL SECURITY;
+
+
+--
 -- Name: ingredients; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -1158,6 +1184,36 @@ CREATE TABLE public.programmes (
 );
 
 ALTER TABLE ONLY public.programmes FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: record_ingredient_lines; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.record_ingredient_lines (
+    id uuid DEFAULT uuidv7() NOT NULL,
+    tenant_id uuid DEFAULT public.current_tenant_id() NOT NULL,
+    record_id uuid NOT NULL,
+    ingredient_id uuid,
+    ingredient_name text NOT NULL,
+    request_id uuid,
+    quantity numeric(12,3),
+    unit_id uuid,
+    base_quantity numeric(12,3),
+    mise_en_place text,
+    "position" integer NOT NULL,
+    is_manual boolean DEFAULT false NOT NULL,
+    version integer DEFAULT 1 NOT NULL,
+    removed_at timestamp with time zone,
+    CONSTRAINT record_ingredient_lines_base_quantity_check CHECK ((base_quantity > (0)::numeric)),
+    CONSTRAINT record_ingredient_lines_check CHECK (((quantity IS NULL) OR (unit_id IS NOT NULL))),
+    CONSTRAINT record_ingredient_lines_ingredient_name_check CHECK (((length(ingredient_name) >= 1) AND (length(ingredient_name) <= 120))),
+    CONSTRAINT record_ingredient_lines_mise_en_place_check CHECK ((length(mise_en_place) <= 200)),
+    CONSTRAINT record_ingredient_lines_position_check CHECK (("position" >= 0)),
+    CONSTRAINT record_ingredient_lines_quantity_check CHECK ((quantity > (0)::numeric))
+);
+
+ALTER TABLE ONLY public.record_ingredient_lines FORCE ROW LEVEL SECURITY;
 
 
 --
@@ -1459,6 +1515,60 @@ CREATE TABLE public.users (
 );
 
 ALTER TABLE ONLY public.users FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: work_records; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.work_records (
+    id uuid DEFAULT uuidv7() NOT NULL,
+    tenant_id uuid DEFAULT public.current_tenant_id() NOT NULL,
+    kind text DEFAULT 'food_production'::text NOT NULL,
+    session_id uuid NOT NULL,
+    student_id uuid NOT NULL,
+    dish_id uuid NOT NULL,
+    sheet_no integer NOT NULL,
+    record_on date NOT NULL,
+    semester_no smallint,
+    base_pax smallint NOT NULL,
+    pax smallint NOT NULL,
+    cooking_time_min smallint,
+    temperature_c smallint,
+    dish_name text NOT NULL,
+    method text DEFAULT ''::text NOT NULL,
+    notes text DEFAULT ''::text NOT NULL,
+    yield_portions smallint,
+    portion_size numeric(10,2),
+    portion_unit_id uuid,
+    status text DEFAULT 'draft'::text NOT NULL,
+    submitted_at timestamp with time zone,
+    signoff_name text,
+    is_late boolean DEFAULT false NOT NULL,
+    header_version integer DEFAULT 1 NOT NULL,
+    lines_version integer DEFAULT 1 NOT NULL,
+    method_version integer DEFAULT 1 NOT NULL,
+    notes_version integer DEFAULT 1 NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT work_records_base_pax_check CHECK (((base_pax >= 1) AND (base_pax <= 500))),
+    CONSTRAINT work_records_check CHECK (((portion_size IS NULL) = (portion_unit_id IS NULL))),
+    CONSTRAINT work_records_cooking_time_min_check CHECK (((cooking_time_min >= 0) AND (cooking_time_min <= 1440))),
+    CONSTRAINT work_records_dish_name_check CHECK (((length(dish_name) >= 1) AND (length(dish_name) <= 120))),
+    CONSTRAINT work_records_kind_check CHECK ((kind = 'food_production'::text)),
+    CONSTRAINT work_records_method_check CHECK ((length(method) <= 20000)),
+    CONSTRAINT work_records_notes_check CHECK ((length(notes) <= 4000)),
+    CONSTRAINT work_records_pax_check CHECK (((pax >= 1) AND (pax <= 500))),
+    CONSTRAINT work_records_portion_size_check CHECK ((portion_size > (0)::numeric)),
+    CONSTRAINT work_records_semester_no_check CHECK (((semester_no >= 1) AND (semester_no <= 12))),
+    CONSTRAINT work_records_sheet_no_check CHECK ((sheet_no > 0)),
+    CONSTRAINT work_records_signoff_name_check CHECK (((length(signoff_name) >= 1) AND (length(signoff_name) <= 120))),
+    CONSTRAINT work_records_status_check CHECK ((status = ANY (ARRAY['draft'::text, 'submitted'::text, 'reviewed'::text]))),
+    CONSTRAINT work_records_temperature_c_check CHECK (((temperature_c >= '-40'::integer) AND (temperature_c <= 400))),
+    CONSTRAINT work_records_yield_portions_check CHECK (((yield_portions >= 0) AND (yield_portions <= 5000)))
+);
+
+ALTER TABLE ONLY public.work_records FORCE ROW LEVEL SECURITY;
 
 
 --
@@ -1867,6 +1977,22 @@ ALTER TABLE ONLY public.import_runs
 
 
 --
+-- Name: ingredient_requests ingredient_requests_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ingredient_requests
+    ADD CONSTRAINT ingredient_requests_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: ingredient_requests ingredient_requests_tenant_id_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ingredient_requests
+    ADD CONSTRAINT ingredient_requests_tenant_id_id_key UNIQUE (tenant_id, id);
+
+
+--
 -- Name: ingredients ingredients_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -1968,6 +2094,22 @@ ALTER TABLE ONLY public.programmes
 
 ALTER TABLE ONLY public.programmes
     ADD CONSTRAINT programmes_tenant_id_id_key UNIQUE (tenant_id, id);
+
+
+--
+-- Name: record_ingredient_lines record_ingredient_lines_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.record_ingredient_lines
+    ADD CONSTRAINT record_ingredient_lines_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: record_ingredient_lines record_ingredient_lines_tenant_id_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.record_ingredient_lines
+    ADD CONSTRAINT record_ingredient_lines_tenant_id_id_key UNIQUE (tenant_id, id);
 
 
 --
@@ -2267,6 +2409,38 @@ ALTER TABLE ONLY public.users
 
 
 --
+-- Name: work_records work_records_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.work_records
+    ADD CONSTRAINT work_records_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: work_records work_records_tenant_id_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.work_records
+    ADD CONSTRAINT work_records_tenant_id_id_key UNIQUE (tenant_id, id);
+
+
+--
+-- Name: work_records work_records_tenant_id_student_id_session_id_dish_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.work_records
+    ADD CONSTRAINT work_records_tenant_id_student_id_session_id_dish_id_key UNIQUE (tenant_id, student_id, session_id, dish_id);
+
+
+--
+-- Name: work_records work_records_tenant_id_student_id_sheet_no_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.work_records
+    ADD CONSTRAINT work_records_tenant_id_student_id_sheet_no_key UNIQUE (tenant_id, student_id, sheet_no);
+
+
+--
 -- Name: job_common_i1; Type: INDEX; Schema: pgboss; Owner: -
 --
 
@@ -2512,6 +2686,13 @@ CREATE INDEX email_messages_user ON public.email_messages USING btree (tenant_id
 
 
 --
+-- Name: ingredient_requests_one_open; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX ingredient_requests_one_open ON public.ingredient_requests USING btree (tenant_id, normalized_name) WHERE (status = 'open'::text);
+
+
+--
 -- Name: ingredients_aliases; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -2530,6 +2711,20 @@ CREATE INDEX invites_user ON public.invites USING btree (tenant_id, user_id);
 --
 
 CREATE INDEX media_entity ON public.media USING btree (tenant_id, entity_type, entity_id);
+
+
+--
+-- Name: record_lines_record; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX record_lines_record ON public.record_ingredient_lines USING btree (tenant_id, record_id, "position");
+
+
+--
+-- Name: record_lines_request; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX record_lines_request ON public.record_ingredient_lines USING btree (tenant_id, request_id) WHERE (request_id IS NOT NULL);
 
 
 --
@@ -2565,6 +2760,13 @@ CREATE UNIQUE INDEX users_email_per_tenant ON public.users USING btree (tenant_i
 --
 
 CREATE UNIQUE INDEX users_urn_per_tenant ON public.users USING btree (tenant_id, urn) WHERE (urn IS NOT NULL);
+
+
+--
+-- Name: work_records_session; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX work_records_session ON public.work_records USING btree (tenant_id, session_id);
 
 
 --
@@ -2705,6 +2907,13 @@ CREATE TRIGGER set_updated_at BEFORE UPDATE ON public.tenants FOR EACH ROW EXECU
 --
 
 CREATE TRIGGER set_updated_at BEFORE UPDATE ON public.users FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
+
+
+--
+-- Name: work_records set_updated_at; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER set_updated_at BEFORE UPDATE ON public.work_records FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
 
 
 --
@@ -3060,6 +3269,38 @@ ALTER TABLE ONLY public.import_runs
 
 
 --
+-- Name: ingredient_requests ingredient_requests_tenant_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ingredient_requests
+    ADD CONSTRAINT ingredient_requests_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES public.tenants(id);
+
+
+--
+-- Name: ingredient_requests ingredient_requests_tenant_id_requested_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ingredient_requests
+    ADD CONSTRAINT ingredient_requests_tenant_id_requested_by_fkey FOREIGN KEY (tenant_id, requested_by) REFERENCES public.users(tenant_id, id);
+
+
+--
+-- Name: ingredient_requests ingredient_requests_tenant_id_resolved_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ingredient_requests
+    ADD CONSTRAINT ingredient_requests_tenant_id_resolved_by_fkey FOREIGN KEY (tenant_id, resolved_by) REFERENCES public.users(tenant_id, id);
+
+
+--
+-- Name: ingredient_requests ingredient_requests_tenant_id_resolved_ingredient_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ingredient_requests
+    ADD CONSTRAINT ingredient_requests_tenant_id_resolved_ingredient_id_fkey FOREIGN KEY (tenant_id, resolved_ingredient_id) REFERENCES public.ingredients(tenant_id, id);
+
+
+--
 -- Name: ingredients ingredients_tenant_id_default_unit_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -3121,6 +3362,46 @@ ALTER TABLE ONLY public.media
 
 ALTER TABLE ONLY public.programmes
     ADD CONSTRAINT programmes_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES public.tenants(id);
+
+
+--
+-- Name: record_ingredient_lines record_ingredient_lines_tenant_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.record_ingredient_lines
+    ADD CONSTRAINT record_ingredient_lines_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES public.tenants(id);
+
+
+--
+-- Name: record_ingredient_lines record_ingredient_lines_tenant_id_ingredient_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.record_ingredient_lines
+    ADD CONSTRAINT record_ingredient_lines_tenant_id_ingredient_id_fkey FOREIGN KEY (tenant_id, ingredient_id) REFERENCES public.ingredients(tenant_id, id);
+
+
+--
+-- Name: record_ingredient_lines record_ingredient_lines_tenant_id_record_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.record_ingredient_lines
+    ADD CONSTRAINT record_ingredient_lines_tenant_id_record_id_fkey FOREIGN KEY (tenant_id, record_id) REFERENCES public.work_records(tenant_id, id) ON DELETE CASCADE;
+
+
+--
+-- Name: record_ingredient_lines record_ingredient_lines_tenant_id_request_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.record_ingredient_lines
+    ADD CONSTRAINT record_ingredient_lines_tenant_id_request_id_fkey FOREIGN KEY (tenant_id, request_id) REFERENCES public.ingredient_requests(tenant_id, id) ON DELETE SET NULL (request_id);
+
+
+--
+-- Name: record_ingredient_lines record_ingredient_lines_tenant_id_unit_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.record_ingredient_lines
+    ADD CONSTRAINT record_ingredient_lines_tenant_id_unit_id_fkey FOREIGN KEY (tenant_id, unit_id) REFERENCES public.units(tenant_id, id);
 
 
 --
@@ -3372,6 +3653,46 @@ ALTER TABLE ONLY public.users
 
 
 --
+-- Name: work_records work_records_tenant_id_dish_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.work_records
+    ADD CONSTRAINT work_records_tenant_id_dish_id_fkey FOREIGN KEY (tenant_id, dish_id) REFERENCES public.dishes(tenant_id, id);
+
+
+--
+-- Name: work_records work_records_tenant_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.work_records
+    ADD CONSTRAINT work_records_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES public.tenants(id);
+
+
+--
+-- Name: work_records work_records_tenant_id_portion_unit_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.work_records
+    ADD CONSTRAINT work_records_tenant_id_portion_unit_id_fkey FOREIGN KEY (tenant_id, portion_unit_id) REFERENCES public.units(tenant_id, id);
+
+
+--
+-- Name: work_records work_records_tenant_id_session_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.work_records
+    ADD CONSTRAINT work_records_tenant_id_session_id_fkey FOREIGN KEY (tenant_id, session_id) REFERENCES public.activity_sessions(tenant_id, id);
+
+
+--
+-- Name: work_records work_records_tenant_id_student_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.work_records
+    ADD CONSTRAINT work_records_tenant_id_student_id_fkey FOREIGN KEY (tenant_id, student_id) REFERENCES public.users(tenant_id, id);
+
+
+--
 -- Name: activity_sessions; Type: ROW SECURITY; Schema: public; Owner: -
 --
 
@@ -3462,6 +3783,12 @@ ALTER TABLE public.email_messages ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.import_runs ENABLE ROW LEVEL SECURITY;
 
 --
+-- Name: ingredient_requests; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.ingredient_requests ENABLE ROW LEVEL SECURITY;
+
+--
 -- Name: ingredients; Type: ROW SECURITY; Schema: public; Owner: -
 --
 
@@ -3484,6 +3811,12 @@ ALTER TABLE public.media ENABLE ROW LEVEL SECURITY;
 --
 
 ALTER TABLE public.programmes ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: record_ingredient_lines; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.record_ingredient_lines ENABLE ROW LEVEL SECURITY;
 
 --
 -- Name: role_permissions; Type: ROW SECURITY; Schema: public; Owner: -
@@ -3639,6 +3972,13 @@ CREATE POLICY tenant_isolation ON public.import_runs TO praxis_app USING ((tenan
 
 
 --
+-- Name: ingredient_requests tenant_isolation; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY tenant_isolation ON public.ingredient_requests TO praxis_app USING ((tenant_id = public.current_tenant_id())) WITH CHECK ((tenant_id = public.current_tenant_id()));
+
+
+--
 -- Name: ingredients tenant_isolation; Type: POLICY; Schema: public; Owner: -
 --
 
@@ -3664,6 +4004,13 @@ CREATE POLICY tenant_isolation ON public.media TO praxis_app USING ((tenant_id =
 --
 
 CREATE POLICY tenant_isolation ON public.programmes TO praxis_app USING ((tenant_id = public.current_tenant_id())) WITH CHECK ((tenant_id = public.current_tenant_id()));
+
+
+--
+-- Name: record_ingredient_lines tenant_isolation; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY tenant_isolation ON public.record_ingredient_lines TO praxis_app USING ((tenant_id = public.current_tenant_id())) WITH CHECK ((tenant_id = public.current_tenant_id()));
 
 
 --
@@ -3772,6 +4119,13 @@ CREATE POLICY tenant_isolation ON public.users TO praxis_app USING ((tenant_id =
 
 
 --
+-- Name: work_records tenant_isolation; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY tenant_isolation ON public.work_records TO praxis_app USING ((tenant_id = public.current_tenant_id())) WITH CHECK ((tenant_id = public.current_tenant_id()));
+
+
+--
 -- Name: tenant_settings; Type: ROW SECURITY; Schema: public; Owner: -
 --
 
@@ -3814,6 +4168,12 @@ ALTER TABLE public.user_roles ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.users ENABLE ROW LEVEL SECURITY;
 
 --
+-- Name: work_records; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.work_records ENABLE ROW LEVEL SECURITY;
+
+--
 -- PostgreSQL database dump complete
 --
 
@@ -3836,4 +4196,5 @@ INSERT INTO public.schema_migrations (version) VALUES
     ('20261204120200'),
     ('20261204120300'),
     ('20261205090000'),
-    ('20261205100000');
+    ('20261205100000'),
+    ('20261205110000');

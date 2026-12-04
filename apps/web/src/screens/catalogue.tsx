@@ -22,8 +22,10 @@ import { Notice, Problem, useAction } from '../action.tsx';
 import { ListStates } from '../list-states.tsx';
 import { apiJson, can, field, type Bootstrap, type Me } from '../api.ts';
 import { c } from '../messages-catalogue.ts';
+import { r } from '../messages-records.ts';
 import { t } from '../messages.ts';
 import { Shell } from '../shell.tsx';
+import { Requests } from './requests.tsx';
 
 interface Unit {
   id: string;
@@ -99,6 +101,7 @@ export default function CatalogueScreen({ data, me }: { data: Bootstrap; me: Me 
         items={[
           { value: 'dishes', label: c.dishes, content: <Dishes edit={edit} /> },
           { value: 'ingredients', label: c.ingredients, content: <Ingredients edit={edit} /> },
+          ...(edit ? [{ value: 'requests', label: r.requests.tab, content: <Requests /> }] : []),
         ]}
       />
     </Shell>

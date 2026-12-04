@@ -231,6 +231,20 @@ export interface ImportRuns {
   tenant_id: Generated<string>;
 }
 
+export interface IngredientRequests {
+  created_at: Generated<Timestamp>;
+  id: Generated<string>;
+  name: string;
+  normalized_name: string;
+  note: string | null;
+  requested_by: string;
+  resolved_at: Timestamp | null;
+  resolved_by: string | null;
+  resolved_ingredient_id: string | null;
+  status: Generated<string>;
+  tenant_id: Generated<string>;
+}
+
 export interface Ingredients {
   aliases: Generated<string[]>;
   category: string | null;
@@ -291,6 +305,23 @@ export interface Programmes {
   status: Generated<string>;
   tenant_id: Generated<string>;
   updated_at: Generated<Timestamp>;
+}
+
+export interface RecordIngredientLines {
+  base_quantity: Numeric | null;
+  id: Generated<string>;
+  ingredient_id: string | null;
+  ingredient_name: string;
+  is_manual: Generated<boolean>;
+  mise_en_place: string | null;
+  position: number;
+  quantity: Numeric | null;
+  record_id: string;
+  removed_at: Timestamp | null;
+  request_id: string | null;
+  tenant_id: Generated<string>;
+  unit_id: string | null;
+  version: Generated<number>;
 }
 
 export interface RolePermissions {
@@ -448,6 +479,38 @@ export interface Users {
   urn: string | null;
 }
 
+export interface WorkRecords {
+  base_pax: number;
+  cooking_time_min: number | null;
+  created_at: Generated<Timestamp>;
+  dish_id: string;
+  dish_name: string;
+  header_version: Generated<number>;
+  id: Generated<string>;
+  is_late: Generated<boolean>;
+  kind: Generated<string>;
+  lines_version: Generated<number>;
+  method: Generated<string>;
+  method_version: Generated<number>;
+  notes: Generated<string>;
+  notes_version: Generated<number>;
+  pax: number;
+  portion_size: Numeric | null;
+  portion_unit_id: string | null;
+  record_on: string;
+  semester_no: number | null;
+  session_id: string;
+  sheet_no: number;
+  signoff_name: string | null;
+  status: Generated<string>;
+  student_id: string;
+  submitted_at: Timestamp | null;
+  temperature_c: number | null;
+  tenant_id: Generated<string>;
+  updated_at: Generated<Timestamp>;
+  yield_portions: number | null;
+}
+
 export interface DB {
   activity_sessions: ActivitySessions;
   audit_log: AuditLog;
@@ -464,11 +527,13 @@ export interface DB {
   dishes: Dishes;
   email_messages: EmailMessages;
   import_runs: ImportRuns;
+  ingredient_requests: IngredientRequests;
   ingredients: Ingredients;
   invites: Invites;
   media: Media;
   permissions: Permissions;
   programmes: Programmes;
+  record_ingredient_lines: RecordIngredientLines;
   role_permissions: RolePermissions;
   roles: Roles;
   session_items: SessionItems;
@@ -484,4 +549,5 @@ export interface DB {
   user_permission_grants: UserPermissionGrants;
   user_roles: UserRoles;
   users: Users;
+  work_records: WorkRecords;
 }
