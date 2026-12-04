@@ -97,8 +97,11 @@ const Cursor = z
   .max(80)
   .transform((text, ctx) => {
     const [at = '', id = ''] = text.split('_');
+    // Within the lab-day window: every real start is, and older instants can carry offsets with
+    // seconds (India before 1942) that the driver writes in a form Postgres refuses.
     if (
       !z.iso.datetime().safeParse(at).success ||
+      !(at >= '2000-01-01T00:00:00.000Z' && at < '2101-01-02T00:00:00.000Z') ||
       Number.isNaN(Date.parse(at)) ||
       !z.uuid().safeParse(id).success
     ) {

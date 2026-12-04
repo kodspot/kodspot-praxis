@@ -425,6 +425,8 @@ describe('review fixes', () => {
     for (const bad of [
       `2026-13-99T99:99:99.999Z_${template}`,
       `2026-01-01T00:00:00.000Z_${'-'.repeat(36)}`,
+      // Before 1942 India's offset had seconds, which the driver writes in a form Postgres refuses.
+      `1900-01-01T00:00:00.000Z_${template}`,
       'nonsense',
     ]) {
       const refused = await call(
