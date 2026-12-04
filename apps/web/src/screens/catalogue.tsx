@@ -19,7 +19,8 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Plus } from 'lucide-react';
 import { useDeferredValue, useState, type FormEvent, type ReactNode } from 'react';
 import { Notice, Problem, useAction } from '../action.tsx';
-import { ApiError, apiJson, can, field, type Bootstrap, type Me } from '../api.ts';
+import { ListStates } from '../list-states.tsx';
+import { apiJson, can, field, type Bootstrap, type Me } from '../api.ts';
 import { c } from '../messages-catalogue.ts';
 import { t } from '../messages.ts';
 import { Shell } from '../shell.tsx';
@@ -78,33 +79,6 @@ const listUrl = (kind: string, q: string, archived: boolean) => {
   const query = params.toString();
   return `/api/catalogue/${kind}${query ? `?${query}` : ''}`;
 };
-
-/** A list with its five states: no permission, loading, error or offline, empty, no match. */
-function ListStates<T>({
-  query,
-  searching,
-  empty,
-  children,
-}: {
-  query: { isPending: boolean; error: unknown; data: T[] | undefined; refetch: () => unknown };
-  searching: boolean;
-  empty: ReactNode;
-  children: (rows: T[]) => ReactNode;
-}) {
-  if (query.error instanceof ApiError && query.error.status === 403)
-    return <NoPermissionState title={c.noPermission} />;
-  if (query.isPending) return <LoadingList rows={4} label={c.loading} />;
-  if (query.error || !query.data)
-    return (
-      <ErrorState
-        title={navigator.onLine ? c.unreachable : t.app.offlineAction}
-        onRetry={() => void query.refetch()}
-        retryLabel={t.app.retry}
-      />
-    );
-  if (query.data.length === 0) return searching ? <EmptyState title={c.noMatch} /> : empty;
-  return children(query.data);
-}
 
 export default function CatalogueScreen({ data, me }: { data: Bootstrap; me: Me }) {
   const [tab, setTab] = useState('dishes');
@@ -190,6 +164,7 @@ function Ingredients({ edit }: { edit: boolean }) {
         action={add}
       />
       <ListStates
+        labels={c}
         query={list}
         searching={q.trim() !== ''}
         empty={
@@ -407,6 +382,7 @@ function Dishes({ edit }: { edit: boolean }) {
         action={add}
       />
       <ListStates
+        labels={c}
         query={list}
         searching={q.trim() !== ''}
         empty={

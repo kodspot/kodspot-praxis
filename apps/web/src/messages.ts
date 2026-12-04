@@ -91,6 +91,7 @@ export const t = {
     people: 'People',
     academic: 'Academic',
     catalogue: 'Catalogue',
+    sessions: 'Sessions',
     privacy: 'Privacy',
     security: 'Security',
     design: 'Design',

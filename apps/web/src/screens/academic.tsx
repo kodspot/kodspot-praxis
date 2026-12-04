@@ -17,9 +17,11 @@ import { useState, type FormEvent } from 'react';
 import { useAction, useRecheck } from '../action.tsx';
 import { ApiError, apiJson, can, field, type Bootstrap, type Me } from '../api.ts';
 import { p } from '../messages-people.ts';
+import { s as sy } from '../messages-sessions.ts';
 import { t } from '../messages.ts';
 import { Shell } from '../shell.tsx';
 import { academicQuery, peopleQuery } from './people.tsx';
+import { SyllabusSheet } from './syllabus.tsx';
 
 type Form =
   | { kind: 'programme' }
@@ -41,6 +43,7 @@ export default function AcademicScreen({ data, me }: { data: Bootstrap; me: Me }
   const manage = can(me, 'academic.manage');
   const academic = useQuery({ ...academicQuery, enabled: allowed });
   const [form, setForm] = useState<Form>();
+  const [syllabus, setSyllabus] = useState<{ id: string; code: string; name: string }>();
   const queryClient = useQueryClient();
   const removal = useAction();
   const removeTeacher = (batchId: string, userId: string) =>
@@ -139,9 +142,22 @@ export default function AcademicScreen({ data, me }: { data: Bootstrap; me: Me }
             {pr.subjects.length > 0 ? (
               <div>
                 <h3 className="mb-1 font-semibold">{p.academic.subjects}</h3>
-                <p className="text-sm text-text-muted">
-                  {pr.subjects.map((s) => `${s.code} ${s.name} (${s.semesterNo})`).join(' · ')}
-                </p>
+                {manage ? (
+                  <ul className="flex flex-col">
+                    {pr.subjects.map((s) => (
+                      <li key={s.id} className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="text-sm text-text-muted">{`${s.code} ${s.name} (${s.semesterNo})`}</span>
+                        <Button variant="ghost" onClick={() => setSyllabus(s)}>
+                          {sy.syllabus.open}
+                        </Button>
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="text-sm text-text-muted">
+                    {pr.subjects.map((s) => `${s.code} ${s.name} (${s.semesterNo})`).join(' · ')}
+                  </p>
+                )}
               </div>
             ) : null}
             <div className="flex flex-wrap gap-1">
@@ -179,6 +195,9 @@ export default function AcademicScreen({ data, me }: { data: Bootstrap; me: Me }
       ) : null}
       {body}
       {form ? <FormSheet form={form} onClose={() => setForm(undefined)} /> : null}
+      {syllabus ? (
+        <SyllabusSheet subject={syllabus} onClose={() => setSyllabus(undefined)} />
+      ) : null}
     </Shell>
   );
 }

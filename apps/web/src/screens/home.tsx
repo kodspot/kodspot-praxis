@@ -1,11 +1,15 @@
 import { authClient } from '@praxis/auth/client';
-import { Button, Card, EmptyState, PageHeader } from '@praxis/ui';
-import { useQueryClient } from '@tanstack/react-query';
+import { Button, Card, LoadingList, PageHeader } from '@praxis/ui';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
 import { FileUp, GraduationCap, ShieldCheck, UserPlus } from 'lucide-react';
+import { lazy, Suspense } from 'react';
 import { can, type Bootstrap, type Me } from '../api.ts';
 import { t } from '../messages.ts';
+import { sessionsQuery } from '../sessions-data.ts';
 import { Shell } from '../shell.tsx';
+
+const Today = lazy(() => import('./today.tsx'));
 
 /** The first screen: the principal's dashboard, or the student's day. */
 export function HomeScreen({ data, me }: { data: Bootstrap; me: Me }) {
@@ -16,6 +20,8 @@ export function HomeScreen({ data, me }: { data: Bootstrap; me: Me }) {
     await queryClient.invalidateQueries({ queryKey: ['bootstrap'] });
   }
   const go = (to: string) => () => void navigate({ to });
+  // Asked for now, while the today chunk loads, not after it.
+  useQuery({ ...sessionsQuery('today'), enabled: can(me, 'sessions.read') });
   return (
     <Shell data={data} me={me} active="home">
       <PageHeader eyebrow={data.tenant.shortName} title={t.home.greeting(me.name)}>
@@ -38,9 +44,9 @@ export function HomeScreen({ data, me }: { data: Bootstrap; me: Me }) {
             </div>
           </Card>
         ) : (
-          <Card className="p-2">
-            <EmptyState title={t.home.noLabTitle}>{t.home.noLab}</EmptyState>
-          </Card>
+          <Suspense fallback={<LoadingList rows={2} label={t.app.loading} />}>
+            <Today me={me} onOpen={go('/sessions')} />
+          </Suspense>
         )}
         {can(me, 'academic.manage') ? (
           <Card className="flex flex-col gap-3 p-6">

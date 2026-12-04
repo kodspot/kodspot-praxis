@@ -26,6 +26,14 @@ export const PERMISSIONS = {
   },
   'catalogue.read': { module: 'catalogue', description: 'See ingredients and dishes' },
   'catalogue.edit': { module: 'catalogue', description: 'Edit ingredients and dishes' },
+  'sessions.read': {
+    module: 'sessions',
+    description: 'See lab sessions: all, the batches you teach, or your own batch',
+  },
+  'sessions.manage': {
+    module: 'sessions',
+    description: 'Plan, change and cancel lab sessions: all batches, or the batches you teach',
+  },
 } as const satisfies Record<string, { module: string; description: string }>;
 
 export type PermissionKey = keyof typeof PERMISSIONS;
@@ -47,13 +55,22 @@ export const DEFAULT_ROLES: Record<RoleKey, { name: string; permissions: Permiss
       'consent.record',
       'catalogue.read',
       'catalogue.edit',
+      'sessions.read',
+      'sessions.manage',
     ],
   },
   professor: {
     name: 'Professor',
-    permissions: ['profile.read', 'people.read', 'academic.read', 'catalogue.read'],
+    permissions: [
+      'profile.read',
+      'people.read',
+      'academic.read',
+      'catalogue.read',
+      'sessions.read',
+      'sessions.manage',
+    ],
   },
-  student: { name: 'Student', permissions: ['profile.read', 'catalogue.read'] },
+  student: { name: 'Student', permissions: ['profile.read', 'catalogue.read', 'sessions.read'] },
   super_admin: { name: 'Super-admin', permissions: ['profile.read'] },
 };
 

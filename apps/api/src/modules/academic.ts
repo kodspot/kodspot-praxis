@@ -1,7 +1,7 @@
 // The college's academic structure (J1): programmes, batches, terms, subjects, and who teaches
 // which batch. Everyone with academic.read sees it; academic.manage changes it.
 import { sql, writeAudit, type Db } from '@praxis/db';
-import { can, setResourceRule, type RequestUser } from '@praxis/shared';
+import { can, ITEM_STATUS, setResourceRule, type RequestUser } from '@praxis/shared';
 import { z } from 'zod';
 import { HttpError, type Router } from '../routes.ts';
 
@@ -61,6 +61,9 @@ async function unique<T>(work: Promise<T>, message: string, path: string): Promi
     throw error;
   }
 }
+
+const dishIssue = (message: string) =>
+  new HttpError(400, 'invalid_request', message, [{ path: 'dishIds', message }]);
 
 async function created(
   db: Db,
@@ -326,6 +329,113 @@ export function registerAcademic(router: Router, db: Db): void {
           entityType: 'batch',
           entityId: params.id,
           after: { userId: body.userId, subjectId: body.subjectId ?? null },
+          requestId: req.id,
+        });
+      });
+      return { ok: true as const };
+    },
+  });
+
+  // A subject's syllabus dishes (J3): dish names only, so everyone who reads the catalogue sees it.
+  const SubjectParams = z.object({ id: z.uuid() });
+  const Syllabus = z.object({
+    dishes: z.array(
+      z.object({ id: z.string(), code: z.string(), name: z.string(), archived: z.boolean() }),
+    ),
+  });
+  const syllabusOf = async (subjectId: string) => {
+    const rows = await db
+      .selectFrom('syllabus_items as i')
+      .innerJoin('dishes as d', 'd.id', 'i.dish_id')
+      .select(['d.id', 'd.code', 'd.name', 'd.status'])
+      .where('i.subject_id', '=', subjectId)
+      .orderBy('i.position')
+      .execute();
+    return rows.map((d) => ({
+      id: d.id,
+      code: d.code,
+      name: d.name,
+      archived: d.status === ITEM_STATUS.archived,
+    }));
+  };
+
+  router.guarded({
+    method: 'GET',
+    url: '/api/academic/subjects/:id/syllabus',
+    permission: 'catalogue.read',
+    params: SubjectParams,
+    response: Syllabus,
+    handler: async ({ params }) => {
+      const subject = await db
+        .selectFrom('subjects')
+        .select('id')
+        .where('id', '=', params.id)
+        .executeTakeFirst();
+      if (!subject) throw new HttpError(404, 'not_found', 'There is no such subject.');
+      return { dishes: await syllabusOf(subject.id) };
+    },
+  });
+
+  // Replaced as a whole. An archived dish stays only if it was already there.
+  router.guarded({
+    method: 'PUT',
+    url: '/api/academic/subjects/:id/syllabus',
+    permission: 'academic.manage',
+    params: SubjectParams,
+    body: z.object({
+      dishIds: z
+        .array(z.uuid())
+        .max(500)
+        .refine((list) => new Set(list).size === list.length, 'A dish is listed twice'),
+    }),
+    response: z.object({ ok: z.literal(true) }),
+    handler: async ({ user, params, body, req }) => {
+      await db.transaction().execute(async (trx) => {
+        const subject = await trx
+          .selectFrom('subjects')
+          .select('id')
+          .where('id', '=', params.id)
+          .forUpdate()
+          .executeTakeFirst();
+        if (!subject) throw new HttpError(404, 'not_found', 'There is no such subject.');
+        const before = await trx
+          .selectFrom('syllabus_items')
+          .select('dish_id')
+          .where('subject_id', '=', subject.id)
+          .orderBy('position')
+          .execute();
+        const had = new Set(before.map((r) => r.dish_id));
+        if (body.dishIds.length > 0) {
+          const dishes = await trx
+            .selectFrom('dishes')
+            .select(['id', 'name', 'status'])
+            .where('id', 'in', body.dishIds)
+            .execute();
+          if (dishes.length !== body.dishIds.length)
+            throw dishIssue('A dish on the list is not in the catalogue.');
+          const archived = dishes.find((d) => d.status === ITEM_STATUS.archived && !had.has(d.id));
+          if (archived) throw dishIssue(`“${archived.name}” is archived. Choose another dish.`);
+        }
+        await trx.deleteFrom('syllabus_items').where('subject_id', '=', subject.id).execute();
+        if (body.dishIds.length > 0) {
+          await trx
+            .insertInto('syllabus_items')
+            .values(
+              body.dishIds.map((dishId, position) => ({
+                subject_id: subject.id,
+                dish_id: dishId,
+                position,
+              })),
+            )
+            .execute();
+        }
+        await writeAudit(trx, {
+          actorId: user.id,
+          action: 'syllabus.updated',
+          entityType: 'subject',
+          entityId: subject.id,
+          before: { dishIds: before.map((r) => r.dish_id) },
+          after: { dishIds: body.dishIds },
           requestId: req.id,
         });
       });

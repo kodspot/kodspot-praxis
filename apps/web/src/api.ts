@@ -44,7 +44,7 @@ export class ApiError extends Error {
 /** Calls our API. Throws ApiError with the server's error code, or the network's error offline. */
 export async function apiJson<T>(
   path: string,
-  method: 'GET' | 'POST' | 'PATCH' = 'GET',
+  method: 'GET' | 'POST' | 'PATCH' | 'PUT' = 'GET',
   payload?: unknown,
 ): Promise<T> {
   const response = await fetch(path, {

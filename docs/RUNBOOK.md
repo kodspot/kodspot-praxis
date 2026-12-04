@@ -86,7 +86,7 @@ Do these once, in this order. Each needs Kishan, because each creates billable o
 1. Check dev is green for the image you want.
 2. Tag: `git tag vX.Y.Z` on that commit and push the tag.
 3. In GitHub Actions run "deploy-prod" by hand, give the tag and type the confirmation.
-4. The workflow takes a backup, runs migrations, deploys the same image digest that passed on dev, and runs the smoke test.
+4. The workflow takes a backup, runs migrations, deploys the same image digest that passed on dev, and runs the smoke test. After migrating it must also run the sync that `pnpm db:migrate` runs locally (permissions, system roles, default units, in `scripts/db.ts`): without it, existing colleges miss permissions added by a release, such as `sessions.*` in Phase 3.
 5. Check `/version`, sign in, open a record.
 
 **Rollback:** run "deploy-prod" with the previous tag. Migrations are backward compatible for one release, so the older image runs on the newer schema. If a migration must be undone, use its down step or follow its rollback note.

@@ -733,6 +733,35 @@ CREATE TABLE pgboss.warning (
 
 
 --
+-- Name: activity_sessions; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.activity_sessions (
+    id uuid DEFAULT uuidv7() NOT NULL,
+    tenant_id uuid DEFAULT public.current_tenant_id() NOT NULL,
+    kind text NOT NULL,
+    batch_id uuid NOT NULL,
+    subject_id uuid,
+    term_id uuid,
+    scheduled_on date NOT NULL,
+    starts_at timestamp with time zone NOT NULL,
+    upload_window_minutes smallint DEFAULT 180 NOT NULL,
+    allow_alternate_dish boolean DEFAULT false NOT NULL,
+    copied_from_session_id uuid,
+    status text DEFAULT 'open'::text NOT NULL,
+    created_by uuid NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT activity_sessions_check CHECK (((NOT allow_alternate_dish) OR (subject_id IS NOT NULL))),
+    CONSTRAINT activity_sessions_kind_check CHECK ((kind = ANY (ARRAY['kitchen_lab'::text, 'outside_activity'::text]))),
+    CONSTRAINT activity_sessions_status_check CHECK ((status = ANY (ARRAY['draft'::text, 'open'::text, 'closed'::text, 'archived'::text]))),
+    CONSTRAINT activity_sessions_upload_window_minutes_check CHECK (((upload_window_minutes >= 30) AND (upload_window_minutes <= 1440)))
+);
+
+ALTER TABLE ONLY public.activity_sessions FORCE ROW LEVEL SECURITY;
+
+
+--
 -- Name: auth_accounts; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -1173,6 +1202,22 @@ CREATE TABLE public.schema_migrations (
 
 
 --
+-- Name: session_items; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.session_items (
+    id uuid DEFAULT uuidv7() NOT NULL,
+    tenant_id uuid DEFAULT public.current_tenant_id() NOT NULL,
+    session_id uuid NOT NULL,
+    dish_id uuid NOT NULL,
+    "position" smallint NOT NULL,
+    CONSTRAINT session_items_position_check CHECK ((("position" >= 0) AND ("position" <= 5)))
+);
+
+ALTER TABLE ONLY public.session_items FORCE ROW LEVEL SECURITY;
+
+
+--
 -- Name: status_events; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -1213,6 +1258,22 @@ CREATE TABLE public.subjects (
 );
 
 ALTER TABLE ONLY public.subjects FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: syllabus_items; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.syllabus_items (
+    id uuid DEFAULT uuidv7() NOT NULL,
+    tenant_id uuid DEFAULT public.current_tenant_id() NOT NULL,
+    subject_id uuid NOT NULL,
+    dish_id uuid NOT NULL,
+    "position" smallint NOT NULL,
+    CONSTRAINT syllabus_items_position_check CHECK ((("position" >= 0) AND ("position" <= 499)))
+);
+
+ALTER TABLE ONLY public.syllabus_items FORCE ROW LEVEL SECURITY;
 
 
 --
@@ -1523,6 +1584,22 @@ ALTER TABLE ONLY pgboss.version
 
 ALTER TABLE ONLY pgboss.warning
     ADD CONSTRAINT warning_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: activity_sessions activity_sessions_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.activity_sessions
+    ADD CONSTRAINT activity_sessions_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: activity_sessions activity_sessions_tenant_id_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.activity_sessions
+    ADD CONSTRAINT activity_sessions_tenant_id_id_key UNIQUE (tenant_id, id);
 
 
 --
@@ -1934,6 +2011,38 @@ ALTER TABLE ONLY public.schema_migrations
 
 
 --
+-- Name: session_items session_items_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.session_items
+    ADD CONSTRAINT session_items_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: session_items session_items_tenant_id_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.session_items
+    ADD CONSTRAINT session_items_tenant_id_id_key UNIQUE (tenant_id, id);
+
+
+--
+-- Name: session_items session_items_tenant_id_session_id_dish_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.session_items
+    ADD CONSTRAINT session_items_tenant_id_session_id_dish_id_key UNIQUE (tenant_id, session_id, dish_id);
+
+
+--
+-- Name: session_items session_items_tenant_id_session_id_position_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.session_items
+    ADD CONSTRAINT session_items_tenant_id_session_id_position_key UNIQUE (tenant_id, session_id, "position");
+
+
+--
 -- Name: status_events status_events_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -1971,6 +2080,30 @@ ALTER TABLE ONLY public.subjects
 
 ALTER TABLE ONLY public.subjects
     ADD CONSTRAINT subjects_tenant_id_programme_id_code_key UNIQUE (tenant_id, programme_id, code);
+
+
+--
+-- Name: syllabus_items syllabus_items_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.syllabus_items
+    ADD CONSTRAINT syllabus_items_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: syllabus_items syllabus_items_tenant_id_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.syllabus_items
+    ADD CONSTRAINT syllabus_items_tenant_id_id_key UNIQUE (tenant_id, id);
+
+
+--
+-- Name: syllabus_items syllabus_items_tenant_id_subject_id_dish_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.syllabus_items
+    ADD CONSTRAINT syllabus_items_tenant_id_subject_id_dish_id_key UNIQUE (tenant_id, subject_id, dish_id);
 
 
 --
@@ -2281,6 +2414,20 @@ CREATE INDEX warning_i1 ON pgboss.warning USING btree (created_on DESC);
 
 
 --
+-- Name: activity_sessions_batch_day; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX activity_sessions_batch_day ON public.activity_sessions USING btree (tenant_id, batch_id, scheduled_on);
+
+
+--
+-- Name: activity_sessions_day; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX activity_sessions_day ON public.activity_sessions USING btree (tenant_id, scheduled_on);
+
+
+--
 -- Name: audit_log_entity; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -2470,6 +2617,13 @@ CREATE TRIGGER chain BEFORE INSERT ON public.audit_log FOR EACH ROW EXECUTE FUNC
 
 
 --
+-- Name: activity_sessions set_updated_at; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER set_updated_at BEFORE UPDATE ON public.activity_sessions FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
+
+
+--
 -- Name: batches set_updated_at; Type: TRIGGER; Schema: public; Owner: -
 --
 
@@ -2591,6 +2745,54 @@ ALTER TABLE ONLY pgboss.schedule
 
 ALTER TABLE ONLY pgboss.subscription
     ADD CONSTRAINT subscription_name_fkey FOREIGN KEY (name) REFERENCES pgboss.queue(name) ON DELETE CASCADE;
+
+
+--
+-- Name: activity_sessions activity_sessions_tenant_id_batch_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.activity_sessions
+    ADD CONSTRAINT activity_sessions_tenant_id_batch_id_fkey FOREIGN KEY (tenant_id, batch_id) REFERENCES public.batches(tenant_id, id);
+
+
+--
+-- Name: activity_sessions activity_sessions_tenant_id_copied_from_session_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.activity_sessions
+    ADD CONSTRAINT activity_sessions_tenant_id_copied_from_session_id_fkey FOREIGN KEY (tenant_id, copied_from_session_id) REFERENCES public.activity_sessions(tenant_id, id);
+
+
+--
+-- Name: activity_sessions activity_sessions_tenant_id_created_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.activity_sessions
+    ADD CONSTRAINT activity_sessions_tenant_id_created_by_fkey FOREIGN KEY (tenant_id, created_by) REFERENCES public.users(tenant_id, id);
+
+
+--
+-- Name: activity_sessions activity_sessions_tenant_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.activity_sessions
+    ADD CONSTRAINT activity_sessions_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES public.tenants(id);
+
+
+--
+-- Name: activity_sessions activity_sessions_tenant_id_subject_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.activity_sessions
+    ADD CONSTRAINT activity_sessions_tenant_id_subject_id_fkey FOREIGN KEY (tenant_id, subject_id) REFERENCES public.subjects(tenant_id, id);
+
+
+--
+-- Name: activity_sessions activity_sessions_tenant_id_term_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.activity_sessions
+    ADD CONSTRAINT activity_sessions_tenant_id_term_id_fkey FOREIGN KEY (tenant_id, term_id) REFERENCES public.terms(tenant_id, id);
 
 
 --
@@ -2954,6 +3156,30 @@ ALTER TABLE ONLY public.roles
 
 
 --
+-- Name: session_items session_items_tenant_id_dish_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.session_items
+    ADD CONSTRAINT session_items_tenant_id_dish_id_fkey FOREIGN KEY (tenant_id, dish_id) REFERENCES public.dishes(tenant_id, id);
+
+
+--
+-- Name: session_items session_items_tenant_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.session_items
+    ADD CONSTRAINT session_items_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES public.tenants(id);
+
+
+--
+-- Name: session_items session_items_tenant_id_session_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.session_items
+    ADD CONSTRAINT session_items_tenant_id_session_id_fkey FOREIGN KEY (tenant_id, session_id) REFERENCES public.activity_sessions(tenant_id, id) ON DELETE CASCADE;
+
+
+--
 -- Name: status_events status_events_tenant_id_actor_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -2983,6 +3209,30 @@ ALTER TABLE ONLY public.subjects
 
 ALTER TABLE ONLY public.subjects
     ADD CONSTRAINT subjects_tenant_id_programme_id_fkey FOREIGN KEY (tenant_id, programme_id) REFERENCES public.programmes(tenant_id, id);
+
+
+--
+-- Name: syllabus_items syllabus_items_tenant_id_dish_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.syllabus_items
+    ADD CONSTRAINT syllabus_items_tenant_id_dish_id_fkey FOREIGN KEY (tenant_id, dish_id) REFERENCES public.dishes(tenant_id, id);
+
+
+--
+-- Name: syllabus_items syllabus_items_tenant_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.syllabus_items
+    ADD CONSTRAINT syllabus_items_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES public.tenants(id);
+
+
+--
+-- Name: syllabus_items syllabus_items_tenant_id_subject_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.syllabus_items
+    ADD CONSTRAINT syllabus_items_tenant_id_subject_id_fkey FOREIGN KEY (tenant_id, subject_id) REFERENCES public.subjects(tenant_id, id) ON DELETE CASCADE;
 
 
 --
@@ -3122,6 +3372,12 @@ ALTER TABLE ONLY public.users
 
 
 --
+-- Name: activity_sessions; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.activity_sessions ENABLE ROW LEVEL SECURITY;
+
+--
 -- Name: audit_log; Type: ROW SECURITY; Schema: public; Owner: -
 --
 
@@ -3242,6 +3498,12 @@ ALTER TABLE public.role_permissions ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.roles ENABLE ROW LEVEL SECURITY;
 
 --
+-- Name: session_items; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.session_items ENABLE ROW LEVEL SECURITY;
+
+--
 -- Name: status_events; Type: ROW SECURITY; Schema: public; Owner: -
 --
 
@@ -3254,6 +3516,12 @@ ALTER TABLE public.status_events ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.subjects ENABLE ROW LEVEL SECURITY;
 
 --
+-- Name: syllabus_items; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.syllabus_items ENABLE ROW LEVEL SECURITY;
+
+--
 -- Name: tenant_branding; Type: ROW SECURITY; Schema: public; Owner: -
 --
 
@@ -3264,6 +3532,13 @@ ALTER TABLE public.tenant_branding ENABLE ROW LEVEL SECURITY;
 --
 
 ALTER TABLE public.tenant_domains ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: activity_sessions tenant_isolation; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY tenant_isolation ON public.activity_sessions TO praxis_app USING ((tenant_id = public.current_tenant_id())) WITH CHECK ((tenant_id = public.current_tenant_id()));
+
 
 --
 -- Name: audit_log tenant_isolation; Type: POLICY; Schema: public; Owner: -
@@ -3406,6 +3681,13 @@ CREATE POLICY tenant_isolation ON public.roles TO praxis_app USING ((tenant_id =
 
 
 --
+-- Name: session_items tenant_isolation; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY tenant_isolation ON public.session_items TO praxis_app USING ((tenant_id = public.current_tenant_id())) WITH CHECK ((tenant_id = public.current_tenant_id()));
+
+
+--
 -- Name: status_events tenant_isolation; Type: POLICY; Schema: public; Owner: -
 --
 
@@ -3417,6 +3699,13 @@ CREATE POLICY tenant_isolation ON public.status_events TO praxis_app USING ((ten
 --
 
 CREATE POLICY tenant_isolation ON public.subjects TO praxis_app USING ((tenant_id = public.current_tenant_id())) WITH CHECK ((tenant_id = public.current_tenant_id()));
+
+
+--
+-- Name: syllabus_items tenant_isolation; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY tenant_isolation ON public.syllabus_items TO praxis_app USING ((tenant_id = public.current_tenant_id())) WITH CHECK ((tenant_id = public.current_tenant_id()));
 
 
 --
@@ -3546,4 +3835,5 @@ INSERT INTO public.schema_migrations (version) VALUES
     ('20261204120100'),
     ('20261204120200'),
     ('20261204120300'),
-    ('20261205090000');
+    ('20261205090000'),
+    ('20261205100000');

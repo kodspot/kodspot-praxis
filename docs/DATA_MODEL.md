@@ -82,7 +82,7 @@ create policy tenant_isolation on work_records to praxis_app
 | `batches` | A year-batch of a programme | `programme_id`, `name`, `start_year`, `course_ends_on`, `status` |
 | `terms` | One semester of one batch | `batch_id`, `semester_no`, `starts_on`, `ends_on` |
 | `subjects` | A syllabus subject | `programme_id`, `semester_no`, `code`, `name` |
-| `syllabus_items` | The dishes a subject covers | `subject_id`, `dish_id`, `position` |
+| `syllabus_items` | The dishes a subject covers, replaced as a whole. A session that allows another dish lets students pick from its subject's list. | `subject_id`, `dish_id`, `position` |
 | `batch_members` | Who belongs to a batch, students and faculty alike. A change of batch closes the old row and opens a new one, so the history stays. A student has at most one open row. Faculty membership is per batch: a teacher has at most one open row per batch, and `subject_id` names their main subject there (optional). | `batch_id`, `user_id`, `member_kind`, `subject_id`, `joined_on`, `left_on` |
 
 ### Catalogue
@@ -99,8 +99,8 @@ create policy tenant_isolation on work_records to praxis_app
 
 | Table | Holds | Key columns |
 |---|---|---|
-| `activity_sessions` | One class activity for a batch. The one "session" concept. | `kind`, `batch_id`, `subject_id`, `term_id`, `scheduled_on`, `starts_at`, `upload_window_minutes`, `allow_alternate_dish`, `copied_from_session_id`, `status` |
-| `session_items` | The session's menu | `session_id`, `dish_id`, `position` |
+| `activity_sessions` | One class activity for a batch. The one "session" concept. `scheduled_on` is the college's day and `starts_at` the instant; `term_id` is the batch's term covering the day, if any. Made `open`; cancelling archives it. The kind and batch never change. | `kind`, `batch_id`, `subject_id`, `term_id`, `scheduled_on`, `starts_at`, `upload_window_minutes`, `allow_alternate_dish`, `copied_from_session_id`, `status`, `created_by` |
+| `session_items` | The session's menu: 1 to 6 dishes for a kitchen lab, none for an outside activity. Replaced as a whole. | `session_id`, `dish_id`, `position` |
 | `work_records` | One student's sheet for one dish. The one "record" concept. | `kind`, `session_id`, `student_id`, `dish_id`, `sheet_no`, `record_on`, `semester_no`, `pax`, `cooking_time_min`, `temperature_c`, `dish_name`, `method`, `notes`, `yield_portions`, `portion_size`, `portion_unit_id`, `status`, `submitted_at`, `signoff_name`, `is_late`, section version columns |
 | `record_ingredient_lines` | The student's own copy of the ingredient table | `record_id`, `ingredient_id`, `ingredient_name`, `quantity`, `unit_id`, `mise_en_place`, `position`, `is_manual`, `version`, `removed_at` |
 | `record_revisions` | Older text kept after a conflict or a return | `record_id`, `section`, `content`, `reason` |
@@ -274,6 +274,7 @@ Legal basis codes, all for the lawyer to confirm:
 | `audit_log` actor, entity ids, old and new values | Academic and usage | At least 1 year. On erasure the ids point at an empty tombstone. | SEC, LEGAL |
 | `status_events.actor_id`, `reason` (free text, may name a person) | Usage | With the entity, at least 1 year | SEC, LEGAL |
 | `import_runs.started_by` | Identity (a staff member's id) | With the run: 1 year | EMP |
+| `activity_sessions.created_by` | Identity (a staff member's id) | With the session | EMP |
 | `tenant_settings.updated_by` | Identity (a staff member's id) | With the setting | EMP |
 | `users.image` | Image | Never stored: the auth library's update-user endpoint, which would set it, is not served | none |
 | `notifications` | Usage | 1 year | EDU |
@@ -288,7 +289,7 @@ Legal basis codes, all for the lawyer to confirm:
 | Application logs: request id, user id, IP | Device and usage | 400 days | SEC |
 | Database backups | Everything above | 35 days | SEC |
 
-Tables with no personal data: `tenants`, `tenant_domains`, `tenant_branding`, `permissions`, `roles`, `role_permissions`, `programmes`, `batches`, `terms`, `subjects`, `syllabus_items`, `units`, `ingredients`, `dishes`, `dish_ingredients`, `activity_sessions`, `session_items`.
+Tables with no personal data: `tenants`, `tenant_domains`, `tenant_branding`, `permissions`, `roles`, `role_permissions`, `programmes`, `batches`, `terms`, `subjects`, `syllabus_items`, `units`, `ingredients`, `dishes`, `dish_ingredients`, `session_items`.
 
 Erasure and the retention engine are described in `docs/PRIVACY.md`.
 

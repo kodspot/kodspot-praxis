@@ -1,7 +1,16 @@
 // The signed-in frame shared by every screen: navigation shows only what the person may open.
 import { AppShell, OfflineBanner, type NavItem } from '@praxis/ui';
 import { useNavigate } from '@tanstack/react-router';
-import { ChefHat, GraduationCap, Home, Palette, ShieldCheck, UsersRound, Lock } from 'lucide-react';
+import {
+  CalendarDays,
+  ChefHat,
+  GraduationCap,
+  Home,
+  Palette,
+  ShieldCheck,
+  UsersRound,
+  Lock,
+} from 'lucide-react';
 import type { ReactNode } from 'react';
 import { can, type Bootstrap, type Me } from './api.ts';
 import { CollegeMark } from './brand.tsx';
@@ -35,6 +44,9 @@ export function Shell({
       : []),
     ...(can(me, 'academic.read')
       ? [{ key: 'academic', label: t.nav.academic, icon: <GraduationCap />, href: '/academic' }]
+      : []),
+    ...(can(me, 'sessions.manage')
+      ? [{ key: 'sessions', label: t.nav.sessions, icon: <CalendarDays />, href: '/sessions' }]
       : []),
     ...(can(me, 'catalogue.read')
       ? [{ key: 'catalogue', label: t.nav.catalogue, icon: <ChefHat />, href: '/catalogue' }]
