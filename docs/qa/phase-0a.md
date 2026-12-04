@@ -16,14 +16,14 @@ The foundation runs end to end on the dev PC with no Docker and no cloud account
 
 ## Evidence
 
-`pnpm test:all` on 4 Dec 2026:
+`pnpm test:all` on 4 Dec 2026, after the review fixes:
 
 ```
 PASS  Type-check
 PASS  Lint
 PASS  Format
-PASS  Unit            21 tests
-PASS  Integration     44 tests
+PASS  Unit            23 tests
+PASS  Integration     56 tests
 PASS  Browser         29 tests (phone, laptop, offline)
 ```
 
@@ -33,9 +33,9 @@ CI on GitHub runs the same layers plus: security scans (gitleaks, Semgrep, Trivy
 
 - **Tenant isolation:** every tenant table has `tenant_id`, forced row-level security and only the tenant policy (catalog test, shown to fail on a table without them); every reference between tenant tables includes `tenant_id`; 200 interleaved requests from two colleges on two connections never mix; a reference to another college's row is refused even for the platform role; the same email in two colleges signs in only at its own host; a college's session cookie is refused at another college's host (API test and browser test).
 - **Migrations:** every migration runs up, all the way down and up again on every integration run; CI checks `schema.sql` and the generated types match the migrations.
-- **Audit log:** concurrent writes chain into one unbroken sequence per college; a changed row is detected; updates and deletes are refused even for the platform role.
-- **Auth:** right password works, wrong password and unknown email look the same; no public sign-up; delays from the third failure and a pause after five, for unknown emails too; blocked accounts refused after the password check and their sessions ended; forced new password ends other sessions; passwords under 12 characters refused; breach check sends only 5 hash characters; Turnstile checked against a local stand-in; staff idle and absolute session limits; staff must set up an authenticator app or passkey, then need it at sign-in (real TOTP codes); passkey options bound to the exact host with user verification required; passkey enrolment and passkey sign-in in Chromium with a virtual authenticator; once an account has a second factor, a password-only session cannot add, remove or swap factors.
-- **Platform:** unknown hosts refused; state-changing requests from another origin or none refused; security headers present; a route without a permission cannot register; the authorisation matrix refuses every guarded route signed out and with another college's session; the dev-only test API needs its secret and does not exist in prod; the built web app is served with the college's name, hashed files cached, paths kept inside the build, unknown API paths answer 404.
+- **Audit log:** concurrent writes chain into one unbroken sequence per college; a changed row is detected, and so is text moved from one field into the next; updates and deletes are refused even for the platform role; platform and job entries cannot name a person; creating a college is recorded, with the platform as the actor.
+- **Auth:** right password works, wrong password and unknown email look the same; no public sign-up; delays from the third failure and a pause after five, for unknown emails too; blocked accounts refused after the password check and their sessions ended; forced new password ends other sessions; passwords under 12 characters refused; breach check sends only 5 hash characters; Turnstile checked against a local stand-in; staff idle and absolute session limits; staff must set up an authenticator app or passkey, then need it at sign-in (real TOTP codes); passkey options bound to the exact host with user verification required; passkey enrolment and passkey sign-in in Chromium with a virtual authenticator; once an account has a second factor, a password-only session cannot add, remove or swap factors; parallel wrong passwords still get only 5 tries; codes typed inside a session lock after 5 wrong ones; setting up an authenticator app ends earlier password-only sessions, and any staff session that has not checked its factor is held at the check; while a forced step is pending only that step's endpoints answer; the library's unused endpoints (update-user, list-sessions, get-session, revoking) answer 404, also through '..' in the path; the forced new password must differ from the old one; sessions are listed without tokens and ended whatever their age; the rate-limit key trusts only a cookie we signed.
+- **Platform:** unknown hosts refused, and a college's host in capitals or with a port behind the tunnel too; logged URLs lose query strings and reset tokens; state-changing requests from another origin or none refused; security headers present; a route without a permission cannot register, also when added straight to Fastify around the router; the authorisation matrix refuses every guarded route signed out and with another college's session; the dev-only test API needs its secret and does not exist in prod; the built web app is served with the college's name, hashed files cached, paths kept inside the build (four escape spellings tried against a file next to it), unknown API paths answer 404.
 - **Web:** sign-in, wrong password, forced password, passkey flow, "where you are signed in" and "sign out everywhere else"; the app opens offline from the service worker; axe finds no serious or critical issue on the sign-in page and on every `/dev/ui` screen in every direction, light and dark, on phone and laptop.
 
 ### Measurements (arm64 CI runner, like the VM)
@@ -70,6 +70,37 @@ CI on GitHub runs the same layers plus: security scans (gitleaks, Semgrep, Trivy
 - **Accessibility:** a scrolling dish row not reachable by keyboard; two contrast failures in Pass light and Glasshouse dark.
 - **Platform-role queries.** The seed found that a lookup by role key with the platform role (which bypasses row-level security) picked another college's role; the composite foreign key refused the insert. Platform-role code now filters by the current college explicitly.
 
+## Review
+
+The reviewer agent read the whole diff against SPEC, DATA_MODEL, SECURITY and PRIVACY, including Better Auth's own code where its behaviour mattered.
+
+**First review: FAIL** (2 high, 6 medium, 6 low, plus weak tests, data-model gaps and spec gaps). All fixed on this branch:
+
+| # | Finding | Fix |
+|---|---|---|
+| 1 | High: once a staff member turned on an authenticator app, their older password-only sessions (or a "trusted device" one) had full access | Any staff session that has not checked its factor is held at the check; setting up the app, or its code at sign-in, ends sessions that never checked one |
+| 2 | High: a session still waiting for its check could call every auth endpoint, including change-password, list-sessions (other devices' tokens) and update-user | Allow-list of the auth endpoints the app uses; while a forced step is pending, only that step's endpoints and sign-out |
+| 3 | Medium: the auth instance was cached per raw Host header, so case and port variants grew memory without limit | One spelling per college: lower case, no port behind the tunnel; the cache keys on the normalised origin |
+| 4 | Medium: the sign-in lock read the count before checking the password, so a parallel burst got about 200 guesses instead of 5 | Each attempt is counted, under a row lock, before the password is checked |
+| 5 | Medium: codes typed inside a session were never counted, so a stolen session could guess the authenticator code | Counted the same way; 5 wrong lock codes for 15 minutes |
+| 6 | Medium: the library's 24-hour "fresh session" rule broke the session list and passkey set-up for most of a student's 30 days | Our own session routes (ids only, no tokens); the library rule off, the 10-minute check guards factor changes |
+| 7 | Medium: `can()` passed when a record-level rule existed but no record was given | It refuses; the router uses a separate `hasPermission()` |
+| 8 | Medium: creating a college and its principal wrote no audit entry, and a platform actor could not be recorded | `actor_kind` (user, platform, system) in a new migration; the CLI writes the entries in the same transaction |
+| 9 | Low: the forced new password could equal the one-time password | Refused, with a test |
+| 10 | Low: a made-up session cookie gave a fresh rate-limit allowance on every request | Only a cookie whose signature is ours keys by session |
+| 11 | Low: reset tokens would have reached the request log | URLs logged without query strings; the path token masked |
+| 12 | Low: a dropped idle database connection would end the API process | The pool's error is logged |
+| 13 | Low: the audit hash input was ambiguous between neighbouring fields | The hash covers the row as one JSON array (same new migration) |
+| 14 | Low: the healer guard missed matchers on their own line, and skipped or parked tests | Both caught, with tests; the healer agent no longer parks tests |
+| 15 | Tests that proved less than their names (path escape, route registry, strong-session check) | Rewritten as listed under "What the tests prove" |
+| 16 | Auth and access fields missing from the PII inventory | Added to DATA_MODEL section 8 |
+| 17 | Sign-in, password and security screens had no offline state; buttons spun forever offline | Offline banner on every auth screen; every auth call shows a message when the network fails |
+| 18 | Merge rule and deliverables not recorded | See "Changes from the approved plan" |
+
+Found while fixing: Better Auth allows 3 password changes per 10 seconds per IP by default, which would turn away a class making its forced first change together from the college's one IP. Raised to 200 per 15 minutes per IP, like sign-in.
+
+**Second review:** see below.
+
 ## Changes from the approved plan
 
 | Change | Why | Where recorded |
@@ -80,7 +111,8 @@ CI on GitHub runs the same layers plus: security scans (gitleaks, Semgrep, Trivy
 | No Workbox | Supply-chain trust check | ADR-0004 |
 | Typed message catalogue instead of Paraglide JS | One language does not need a compiler step | DESIGN_SYSTEM section 10 |
 | Owner and platform database roles bypass row-level security | `resolve_tenant()`, migrations and the CLI need every college | ADR-0002, DATA_MODEL section 3 |
-| Claude merges its own pull requests | Kishan, 4 Dec 2026 | CLAUDE.md |
+| Claude merges its own pull requests once CI is green and the reviewer passes, and goes on to the next phase | Kishan, in this session on 4 Dec 2026: "Push, you merge" (answer to the merge question) and "You can merge your uh, everything. Why you need me to do that? I told you last time also." | CLAUDE.md, PLAN.md rule 5, RUNBOOK, `scripts/guard-push.ts` |
+| Moved out of 0A: Mailpit and the email adapter (Phase 1), error tracking (Phase 0B), the storage client and its local S3 stand-in (Phase 5), the share-card measurement (Phase 7) | Each lands with the first feature that needs it; error tracking runs on the VM | PLAN.md |
 
 ## Decisions for Kishan
 
