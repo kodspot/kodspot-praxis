@@ -25,7 +25,7 @@ PASS  Type-check
 PASS  Lint
 PASS  Format
 PASS  Unit            32 tests
-PASS  Integration     98 tests
+PASS  Integration    100 tests
 PASS  Browser         41 tests (phone, laptop, offline)
 ```
 
@@ -59,8 +59,17 @@ First-load JavaScript: 164.7 KB compressed (budget 170 KB); the catalogue screen
 
 - The college's real data: duplicates, mixed units and local names are the risk PLAN.md names. The import reports each problem row; real files may need column mapping.
 - WebKit (iPhone) and real phones: Phase 0B.
-- The reviewer's verdict: see below.
+- The retention job for import runs: documented, built with the other retention jobs. `started_by` is always empty while the import runs only from the CLI.
 
 ## Review
 
-Pending.
+Reviewer agent, two rounds.
+
+| Round | Verdict | Findings |
+|---|---|---|
+| 1 | FAIL | 5: the import dropped values that were not numbers; archive and restore wrote no status history; the data model planned a link to dish lines that get new ids on every save; tiny quantities and names that normalise past 120 characters gave a 500 |
+| 2 | PASS | All five fixed, each with a test that fails without the fix. Tenant isolation, authorisation, duplicate handling and audit were sound in round 1 |
+
+The same round fixed a race the browser tests caught once: the ingredient sheet could open before the unit list loaded. It now waits, with loading and error states; the catalogue browser tests passed 12 of 12 repeated runs.
+
+Decision recorded in DATA_MODEL.md: a record line keeps its own copy of a dish's default line and does not point back at it.
