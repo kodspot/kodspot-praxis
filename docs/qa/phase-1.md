@@ -26,7 +26,7 @@ The principal can set up the college's programmes, batches, semesters and subjec
 PASS  Type-check
 PASS  Lint
 PASS  Format
-PASS  Unit            30 tests
+PASS  Unit            32 tests
 PASS  Integration     90 tests
 PASS  Browser         37 tests (phone, laptop, offline)
 ```
@@ -131,4 +131,4 @@ Not covered by a browser test: the re-check sheet opening from the teacher form 
 
 **Fourth review:** P1 to P4 confirmed fixed. One low left from P5: an email job that started while a one-time password was being issued could still mail a working link. The worker now re-reads the email's state once it holds the person's row and sends nothing if it was called off; test. The same harmless database abort noted above can also happen between an accept and a one-time password.
 
-**Fifth review:** see below.
+**Fifth review: PASS.** The call-off fix confirmed in both lock orders, and no new problem. Noted, not a problem: the race test waits 300 ms for the job to reach the lock; on a very slow machine it would still pass through the earlier status check.
