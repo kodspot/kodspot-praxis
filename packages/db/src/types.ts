@@ -164,6 +164,7 @@ export interface EmailMessages {
   error: string | null;
   id: Generated<string>;
   provider_message_id: string | null;
+  requested_by: string | null;
   sent_at: Timestamp | null;
   status: Generated<string>;
   template: string;

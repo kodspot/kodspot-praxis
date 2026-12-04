@@ -929,6 +929,7 @@ CREATE TABLE public.email_messages (
     id uuid DEFAULT uuidv7() NOT NULL,
     tenant_id uuid DEFAULT public.current_tenant_id() NOT NULL,
     user_id uuid,
+    requested_by uuid,
     template text NOT NULL,
     status text DEFAULT 'queued'::text NOT NULL,
     provider_message_id text,
@@ -2508,6 +2509,14 @@ ALTER TABLE ONLY public.consent_entries
 
 ALTER TABLE ONLY public.email_messages
     ADD CONSTRAINT email_messages_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES public.tenants(id);
+
+
+--
+-- Name: email_messages email_messages_tenant_id_requested_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.email_messages
+    ADD CONSTRAINT email_messages_tenant_id_requested_by_fkey FOREIGN KEY (tenant_id, requested_by) REFERENCES public.users(tenant_id, id);
 
 
 --

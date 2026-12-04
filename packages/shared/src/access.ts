@@ -2,7 +2,29 @@
 // Keys are code; roles, the role-to-permission map and per-person grants are data.
 
 export const PERMISSIONS = {
-  'profile.read': { module: 'core', description: 'See your own profile, sessions and passkeys' },
+  'profile.read': {
+    module: 'core',
+    description: 'See your own profile, sessions, passkeys and consents',
+  },
+  'people.read': {
+    module: 'people',
+    description: 'See people: all of them, or for a professor their own batches',
+  },
+  'people.manage': {
+    module: 'people',
+    description: 'Add, edit and import people, and change batches',
+  },
+  'permissions.manage': { module: 'people', description: 'Grant and revoke permissions' },
+  'academic.read': { module: 'people', description: 'See programmes, batches, terms and subjects' },
+  'academic.manage': {
+    module: 'people',
+    description: 'Set up programmes, batches, terms and subjects',
+  },
+  'consent.record': {
+    module: 'people',
+    description: 'Record parent letters for students under 18',
+  },
+  'catalogue.edit': { module: 'catalogue', description: 'Edit ingredients and dishes' },
 } as const satisfies Record<string, { module: string; description: string }>;
 
 export type PermissionKey = keyof typeof PERMISSIONS;
@@ -12,11 +34,26 @@ export type RoleKey = (typeof ROLE_KEYS)[number];
 
 /** Given to a college's roles when the college is created. The principal can change them. */
 export const DEFAULT_ROLES: Record<RoleKey, { name: string; permissions: PermissionKey[] }> = {
-  principal: { name: 'Principal', permissions: ['profile.read'] },
-  professor: { name: 'Professor', permissions: ['profile.read'] },
+  principal: {
+    name: 'Principal',
+    permissions: [
+      'profile.read',
+      'people.read',
+      'people.manage',
+      'permissions.manage',
+      'academic.read',
+      'academic.manage',
+      'consent.record',
+      'catalogue.edit',
+    ],
+  },
+  professor: { name: 'Professor', permissions: ['profile.read', 'people.read', 'academic.read'] },
   student: { name: 'Student', permissions: ['profile.read'] },
   super_admin: { name: 'Super-admin', permissions: ['profile.read'] },
 };
+
+/** What a principal may grant to one person on top of their role (SECURITY.md section 4). */
+export const GRANTABLE: readonly PermissionKey[] = ['catalogue.edit'];
 
 /** What the API knows about the signed-in person on every request. */
 export interface RequestUser {

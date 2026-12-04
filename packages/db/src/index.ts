@@ -1,11 +1,15 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { Kysely, PostgresDialect } from 'kysely';
+import { createHash } from 'node:crypto';
+import { Kysely, PostgresDialect, sql } from 'kysely';
 import { Client, Pool, types } from 'pg';
 import type { DB, JsonObject } from './types.ts';
 
 export { sql, type Insertable, type Selectable, type Transaction, type Updateable } from 'kysely';
 export type { DB, JsonObject } from './types.ts';
 export type Db = Kysely<DB>;
+
+/** How a single-use token (an invite link) is stored: its SHA-256, never the token. */
+export const hashToken = (token: string): Buffer => createHash('sha256').update(token).digest();
 
 // Dates stay 'YYYY-MM-DD' strings. Parsing them into a JS Date shifts them by the local time zone.
 types.setTypeParser(types.builtins.DATE, (value) => value);
@@ -113,4 +117,31 @@ export async function syncPermissions(
     )
     .execute();
 }
-export { createQueue, inTransaction, QUEUES, type EmailJob, type TenantJob } from './queue.ts';
+export {
+  createQueue,
+  ensureQueues,
+  inTransaction,
+  QUEUES,
+  type EmailJob,
+  type Queue,
+  type TenantJob,
+} from './queue.ts';
+
+/**
+ * Adds any default permission a built-in role is missing, in every college. Never removes one, so a
+ * principal's own changes stay. Runs as the owner after migrations, with syncPermissions().
+ */
+export async function syncSystemRoles(
+  db: Db,
+  defaults: Record<string, { permissions: readonly string[] }>,
+): Promise<void> {
+  for (const [key, role] of Object.entries(defaults)) {
+    if (role.permissions.length === 0) continue;
+    await sql`
+      insert into role_permissions (tenant_id, role_id, permission_key)
+      select r.tenant_id, r.id, p.key
+      from roles r cross join unnest(${[...role.permissions]}::text[]) as p(key)
+      where r.key = ${key} and r.is_system
+      on conflict do nothing`.execute(db);
+  }
+}

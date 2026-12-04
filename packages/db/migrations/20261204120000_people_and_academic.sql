@@ -115,6 +115,8 @@ create table email_messages (
   id uuid primary key default uuidv7(),
   tenant_id uuid not null default current_tenant_id() references tenants (id),
   user_id uuid,
+  -- Who asked for it (for an invite, who invited); null for mail the system sends by itself.
+  requested_by uuid,
   template text not null check (template ~ '^[a-z_]+$'),
   status text not null default 'queued'
     check (status in ('queued', 'sent', 'failed', 'bounced', 'complained')),
@@ -125,7 +127,8 @@ create table email_messages (
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
   unique (tenant_id, id),
-  foreign key (tenant_id, user_id) references users (tenant_id, id)
+  foreign key (tenant_id, user_id) references users (tenant_id, id),
+  foreign key (tenant_id, requested_by) references users (tenant_id, id)
 );
 create index email_messages_user on email_messages (tenant_id, user_id);
 create trigger set_updated_at before update on email_messages

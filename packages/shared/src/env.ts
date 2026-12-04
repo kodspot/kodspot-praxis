@@ -4,46 +4,92 @@ import { z } from 'zod';
 const TURNSTILE_TEST_KEY = /^[123]x0{10}/;
 
 // Grows with the features: a variable is added here in the change that first reads it.
-const schema = z
+const shape = {
+  APP_ENV: z.enum(['local', 'dev', 'prod']),
+  APP_BASE_DOMAIN: z.string().min(1),
+  LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace']).default('info'),
+  DATABASE_URL_APP: z.url(),
+  AUTH_SECRET: z.string().min(32),
+  TURNSTILE_SITE_KEY: z.string().min(1),
+  TURNSTILE_SECRET_KEY: z.string().min(1),
+  TEST_API_SECRET: z.string().min(32).optional(),
+};
+
+function checkProd(
+  env: { APP_ENV: string; TEST_API_SECRET?: string | undefined } & Record<string, unknown>,
+  ctx: z.RefinementCtx,
+): void {
+  if (env.APP_ENV !== 'prod') return;
+  if (env.TEST_API_SECRET !== undefined) {
+    ctx.addIssue({ code: 'custom', path: ['TEST_API_SECRET'], message: 'must not be set in prod' });
+  }
+  for (const key of ['TURNSTILE_SITE_KEY', 'TURNSTILE_SECRET_KEY'] as const) {
+    const value = env[key];
+    if (typeof value === 'string' && TURNSTILE_TEST_KEY.test(value)) {
+      ctx.addIssue({ code: 'custom', path: [key], message: 'is a Cloudflare test key' });
+    }
+  }
+}
+
+const schema = z.object(shape).superRefine(checkProd);
+
+// The worker also sends mail: Amazon SES over SMTP in dev and prod (ADR-0012); on the PC and in CI,
+// Mailpit, which the defaults point at.
+const workerSchema = z
   .object({
-    APP_ENV: z.enum(['local', 'dev', 'prod']),
-    APP_BASE_DOMAIN: z.string().min(1),
-    LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace']).default('info'),
-    DATABASE_URL_APP: z.url(),
-    AUTH_SECRET: z.string().min(32),
-    TURNSTILE_SITE_KEY: z.string().min(1),
-    TURNSTILE_SECRET_KEY: z.string().min(1),
-    TEST_API_SECRET: z.string().min(32).optional(),
+    ...shape,
+    SMTP_HOST: z.string().min(1).optional(),
+    SMTP_PORT: z.coerce.number().int().min(1).max(65_535).optional(),
+    SMTP_USER: z.string().min(1).optional(),
+    SMTP_PASSWORD: z.string().min(1).optional(),
+    MAIL_FROM: z.string().min(3).optional(),
+    /** The port the web app is reached on, for links in mail. On the PC only (Vite's 5173). */
+    APP_PUBLIC_PORT: z.coerce.number().int().min(1).max(65_535).optional(),
   })
   .superRefine((env, ctx) => {
-    if (env.APP_ENV !== 'prod') return;
-    if (env.TEST_API_SECRET !== undefined) {
-      ctx.addIssue({
-        code: 'custom',
-        path: ['TEST_API_SECRET'],
-        message: 'must not be set in prod',
-      });
+    checkProd(env, ctx);
+    if (env.APP_ENV === 'local') return;
+    for (const key of ['SMTP_HOST', 'SMTP_USER', 'SMTP_PASSWORD', 'MAIL_FROM'] as const) {
+      if (!env[key])
+        ctx.addIssue({ code: 'custom', path: [key], message: 'is required outside local' });
     }
-    for (const key of ['TURNSTILE_SITE_KEY', 'TURNSTILE_SECRET_KEY'] as const) {
-      if (TURNSTILE_TEST_KEY.test(env[key])) {
-        ctx.addIssue({ code: 'custom', path: [key], message: 'is a Cloudflare test key' });
-      }
+    if (env.APP_PUBLIC_PORT !== undefined) {
+      ctx.addIssue({ code: 'custom', path: ['APP_PUBLIC_PORT'], message: 'is for local only' });
     }
-  });
+  })
+  .transform(({ SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASSWORD, MAIL_FROM, ...env }) => ({
+    ...env,
+    mail: {
+      host: SMTP_HOST ?? '127.0.0.1',
+      port: SMTP_PORT ?? (env.APP_ENV === 'local' ? 11_025 : 587),
+      auth: SMTP_USER && SMTP_PASSWORD ? { user: SMTP_USER, pass: SMTP_PASSWORD } : undefined,
+      from: MAIL_FROM ?? 'Praxis <praxis@mail.localhost>',
+    },
+  }));
 
 export type Env = z.infer<typeof schema>;
+export type WorkerEnv = z.output<typeof workerSchema>;
 
 /**
  * Validates configuration once at start-up. Throws one error that names every bad variable.
  * The error carries variable names and rules only, never a value.
  */
-export function parseEnv(source: Record<string, string | undefined>): Env {
+function parseWith<S extends z.ZodType>(
+  s: S,
+  source: Record<string, string | undefined>,
+): z.output<S> {
   // An empty value in an env file means "not set".
   const set = Object.fromEntries(Object.entries(source).filter(([, value]) => value !== ''));
-  const result = schema.safeParse(set);
+  const result = s.safeParse(set);
   if (result.success) return result.data;
   const problems = result.error.issues.map(
     (issue) => `  ${issue.path.join('.')}: ${issue.message}`,
   );
   throw new Error(`Invalid configuration:\n${problems.join('\n')}`);
 }
+
+export const parseEnv = (source: Record<string, string | undefined>): Env =>
+  parseWith(schema, source);
+
+export const parseWorkerEnv = (source: Record<string, string | undefined>): WorkerEnv =>
+  parseWith(workerSchema, source);

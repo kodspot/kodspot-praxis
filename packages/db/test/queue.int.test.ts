@@ -14,7 +14,8 @@ it('sends a job and a worker receives it, as the app role', async () => {
     const job: EmailJob = { tenantId: randomUUID(), emailId: randomUUID() };
     const received = new Promise<EmailJob>((resolve) => {
       void queue.work<EmailJob>(QUEUES.email, { pollingIntervalSeconds: 0.5 }, async ([first]) => {
-        if (first) resolve(first.data);
+        // The queue is shared with other test files: wait for this test's own job.
+        if (first?.data.emailId === job.emailId) resolve(first.data);
       });
     });
     await queue.send(QUEUES.email, job);

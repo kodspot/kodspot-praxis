@@ -17,7 +17,8 @@ export default async function setup(): Promise<void> {
   await client.connect();
   try {
     await client.query(
-      'drop schema public cascade; create schema public; grant usage on schema public to praxis_app, praxis_platform',
+      // pgboss is the job queue's own schema, made by a migration like everything in public.
+      'drop schema if exists pgboss cascade; drop schema public cascade; create schema public; grant usage on schema public to praxis_app, praxis_platform',
     );
   } finally {
     await client.end();

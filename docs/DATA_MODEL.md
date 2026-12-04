@@ -131,7 +131,7 @@ create policy tenant_isolation on work_records to praxis_app
 |---|---|---|
 | `announcements` | What the principal publishes | `author_id`, `title`, `body`, `audience_type`, `audience_id`, `published_at` |
 | `notifications` | Each person's inbox. A read receipt is `read_at` on the row. | `user_id`, `type`, `title`, `body`, `link`, `source_announcement_id`, `pushed_at`, `read_at` |
-| `email_messages` | Delivery state of sent mail. No body is stored. | `user_id`, `template`, `status`, `provider_message_id`, `error`, `sent_at`, `bounced_at` |
+| `email_messages` | Delivery state of sent mail. No body is stored. | `user_id`, `requested_by`, `template`, `status`, `provider_message_id`, `error`, `sent_at`, `bounced_at` |
 | `invites` | A single-use invite link for a new person (J1.2). Only a SHA-256 hash of the token is stored; the link lives 7 days. | `user_id`, `token_hash`, `expires_at`, `used_at`, `created_by` |
 
 ### Showcase, exports, sharing

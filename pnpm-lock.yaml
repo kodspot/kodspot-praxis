@@ -374,6 +374,34 @@ importers:
         specifier: 8.4.0
         version: 8.4.0(@types/node@26.6.11)(jiti@2.7.0)(yaml@2.9.1)
 
+  apps/worker:
+    dependencies:
+      '@praxis/db':
+        specifier: workspace:*
+        version: link:../../packages/db
+      '@praxis/shared':
+        specifier: workspace:*
+        version: link:../../packages/shared
+      nodemailer:
+        specifier: 10.6.1
+        version: 10.6.1
+    devDependencies:
+      '@praxis/api':
+        specifier: workspace:*
+        version: link:../api
+      '@praxis/auth':
+        specifier: workspace:*
+        version: link:../../packages/auth
+      '@types/node':
+        specifier: 'catalog:'
+        version: 26.6.11
+      '@types/nodemailer':
+        specifier: 8.0.2
+        version: 8.0.2
+      typescript:
+        specifier: 'catalog:'
+        version: 7.0.2
+
   packages/auth:
     dependencies:
       '@better-auth/passkey':
@@ -1471,6 +1499,9 @@ packages:
   '@types/node@26.6.11':
     resolution: {integrity: sha512-uUyQ2XLEz+EXh34lmS3GhKrkqn/8FU7KUiKRpk347At2bmnMVWss45yz8b4FG/tUtmV1tV/+TVkITItPROyeeQ==}
 
+  '@types/nodemailer@8.0.2':
+    resolution: {integrity: sha512-c7M5ox8p0nEOfbJ2E9Qcmt8/QCu/VzsiAhzBiZbvky2PhKZDHpKB3sQHBM5MEZNkCfBOaS6S9//AGPRTNB7IaA==}
+
   '@types/pg@8.23.1':
     resolution: {integrity: sha512-fKVHpikPdg4GKks3JuLEhvwSyvwzF23hnabPy6DD8ljVbC7+6J5dQzdv4arV6jqq57djnMgs1HKBxX4P8aBI3A==}
 
@@ -2408,6 +2439,10 @@ packages:
               libc: musl
     version: 26.13.1
     hasBin: true
+
+  nodemailer@10.6.1:
+    resolution: {integrity: sha512-d7kfFfS/tR4Aca+SBvRaQ+MXKNv7d2JiRe5TxaRcFT/kYMh4GGPnW9aKksTIEvyEbA7d/7HYWE4YPDEHxzJj/g==}
+    engines: {node: '>=20.0.0'}
 
   non-error@0.1.0:
     resolution: {integrity: sha512-TMB1uHiGsHRGv1uYclfhivcnf0/PdFp2pNqRxXjncaAsjYMoisaQJI+SSZCqRq+VliwRTC8tsMQfmrWjDMhkPQ==}
@@ -3648,6 +3683,10 @@ snapshots:
     dependencies:
       undici-types: 8.9.0
 
+  '@types/nodemailer@8.0.2':
+    dependencies:
+      '@types/node': 26.6.11
+
   '@types/pg@8.23.1':
     dependencies:
       '@types/node': 26.6.11
@@ -4243,6 +4282,8 @@ snapshots:
     optional: true
 
   node@runtime:26.13.1: {}
+
+  nodemailer@10.6.1: {}
 
   non-error@0.1.0: {}
 
