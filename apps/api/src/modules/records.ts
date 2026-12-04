@@ -52,6 +52,8 @@ const LineView = z.object({
   isManual: z.boolean(),
 });
 const RecordView = z.object({
+  /** Something the student should know about the save, such as a request not made. */
+  notice: z.string().nullable().optional(),
   id: z.string(),
   sessionId: z.string(),
   dishId: z.string(),
@@ -210,17 +212,25 @@ async function resolveName(trx: Db, user: RequestUser, name: string, requestIt: 
       .forShare()
       .executeTakeFirst();
     if (open) return { ingredientId: null, ingredientName: name, requestId: open.id };
+    // Only requests some record still uses count, as in the queue.
     const { waiting } = await trx
-      .selectFrom('ingredient_requests')
+      .selectFrom('ingredient_requests as q')
       .select((eb) => eb.fn.countAll<string>().as('waiting'))
-      .where('requested_by', '=', user.id)
-      .where('status', '=', REQUEST_STATUS.open)
+      .where('q.requested_by', '=', user.id)
+      .where('q.status', '=', REQUEST_STATUS.open)
+      .where((eb) =>
+        eb.exists(
+          eb
+            .selectFrom('record_ingredient_lines as l')
+            .select('l.id')
+            .whereRef('l.request_id', '=', 'q.id')
+            .where('l.removed_at', 'is', null),
+        ),
+      )
       .executeTakeFirstOrThrow();
+    // Over the limit the line still saves, as plain text, and the editor says why.
     if (Number(waiting) >= MAX_OPEN_REQUESTS)
-      throw invalid(
-        'lines',
-        `You have ${MAX_OPEN_REQUESTS} ingredient requests waiting. Use a catalogue item for now.`,
-      );
+      return { ingredientId: null, ingredientName: name, requestId: null, capped: true };
     await trx
       .insertInto('ingredient_requests')
       .values({ requested_by: user.id, name, normalized_name: normalized })
@@ -630,8 +640,9 @@ export function registerRecords(router: Router, db: Db): void {
     response: RecordView,
     handler: async ({ user, params, body }) => {
       const { record } = await findRecord(db, user, params.id, 'records.write');
+      let capped = false;
       await db.transaction().execute(async (trx) => {
-        await lockDraft(trx, record.id);
+        const current = await lockDraft(trx, record.id);
         const existing = new Map((await linesOf(trx, record.id)).map((l) => [l.id, l]));
         const ids = body.lines.flatMap((l) => (l.id ? [l.id] : []));
         if (new Set(ids).size !== ids.length) throw invalid('lines', 'A line is listed twice.');
@@ -651,11 +662,19 @@ export function registerRecords(router: Router, db: Db): void {
             : old && sameWord(old, l.ingredientName)
               ? await keptLink(trx, user, old, l.ingredientName, l.requestIt)
               : await resolveName(trx, user, l.ingredientName, l.requestIt);
+          if ('capped' in named && named.capped) capped = true;
+          const manual = old ? old.is_manual || l.isManual : true;
+          // A line not changed by hand follows the record's pax, whatever the screen sent: the
+          // screen may not have rescaled yet when it saved.
+          const quantity =
+            old && !manual && old.base_quantity !== null
+              ? scaleQuantity(Number(old.base_quantity), current.base_pax, current.pax)
+              : l.quantity;
           const row = {
             ingredient_id: named.ingredientId,
             ingredient_name: named.ingredientName,
             request_id: named.requestId,
-            quantity: l.quantity,
+            quantity,
             unit_id: l.unitId,
             mise_en_place: l.miseEnPlace || null,
             position,
@@ -676,13 +695,14 @@ export function registerRecords(router: Router, db: Db): void {
             oldQuantity === row.quantity &&
             old.unit_id === row.unit_id &&
             (old.mise_en_place ?? null) === row.mise_en_place &&
-            old.position === position;
+            old.position === position &&
+            manual === old.is_manual;
           if (same) continue;
           await trx
             .updateTable('record_ingredient_lines')
             .set((eb) => ({
               ...row,
-              is_manual: old.is_manual || l.isManual,
+              is_manual: manual,
               version: eb('version', '+', 1),
             }))
             .where('id', '=', old.id)
@@ -706,7 +726,13 @@ export function registerRecords(router: Router, db: Db): void {
             .where('id', '=', record.id)
             .execute();
       });
-      return view(db, user, record.id);
+      const saved = await view(db, user, record.id);
+      return capped
+        ? {
+            ...saved,
+            notice: `You have ${MAX_OPEN_REQUESTS} ingredient requests waiting, so a new name was kept as plain text. It can be requested once the catalogue catches up.`,
+          }
+        : saved;
     },
   });
 
@@ -796,6 +822,7 @@ export function registerRecords(router: Router, db: Db): void {
         if (request.status !== REQUEST_STATUS.open)
           throw new HttpError(409, 'resolved', 'This request has already been dealt with.');
         let ingredient: { id: string; name: string } | null = null;
+        let aliasAdded = false;
         if (body.action === 'add') {
           const { id } = await createIngredient(
             trx,
@@ -814,13 +841,26 @@ export function registerRecords(router: Router, db: Db): void {
           ingredient = found;
           // The student's word becomes another name for the item, so typing it again finds it.
           await lockNames(trx);
-          if (!(await nameClash(trx, [request.normalized_name])))
-            await trx
+          if (!(await nameClash(trx, [request.normalized_name]))) {
+            const added = await trx
               .updateTable('ingredients')
               .set({ aliases: sql<string[]>`array_append(aliases, ${request.normalized_name})` })
               .where('id', '=', found.id)
               .where(sql<boolean>`cardinality(aliases) < 20`)
-              .execute();
+              .returning('id')
+              .executeTakeFirst();
+            aliasAdded = added !== undefined;
+          }
+          // A catalogue change, audited like any other (J2.7).
+          if (aliasAdded)
+            await writeAudit(trx, {
+              actorId: user.id,
+              action: 'ingredient.updated',
+              entityType: 'ingredient',
+              entityId: found.id,
+              after: { aliasAdded: request.normalized_name },
+              requestId: req.id,
+            });
         }
         const to =
           body.action === 'add'
@@ -871,6 +911,7 @@ export function registerRecords(router: Router, db: Db): void {
             status: to,
             ingredientId: ingredient?.id ?? null,
             hasNote: body.action === 'reject' && !!body.note,
+            aliasAdded,
           },
           requestId: req.id,
         });

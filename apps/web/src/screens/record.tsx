@@ -12,6 +12,7 @@ import {
   LoadingList,
   PageHeader,
   SelectField,
+  Sheet,
   TextAreaField,
   TextField,
 } from '@praxis/ui';
@@ -19,6 +20,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useBlocker } from '@tanstack/react-router';
 import { ArrowDown, ArrowUp, Minus, PencilLine, Plus, Trash2 } from 'lucide-react';
 import { memo, startTransition, useEffect, useMemo, useRef, useState } from 'react';
+import { Notice } from '../action.tsx';
 import { ApiError, apiJson, type Bootstrap, type Me } from '../api.ts';
 import { r } from '../messages-records.ts';
 import { t } from '../messages.ts';
@@ -64,6 +66,7 @@ export interface RecordData {
   status: string;
   canEdit: boolean;
   lines: ServerLine[];
+  notice?: string | null;
 }
 interface Unit {
   id: string;
@@ -93,6 +96,7 @@ type FieldErrors = Partial<Record<keyof Header, string>>;
 
 const SAVE_AFTER_MS = 800;
 const SAVE_WITHIN_MS = 1500;
+const LEAVE_WAIT_MS = 4000;
 const MAX_LINES = 200;
 const HEADER_KEYS = new Set<string>([
   'recordOn',
@@ -133,6 +137,22 @@ function headerProblem(key: keyof Header, value: Header[keyof Header]): string |
     default:
       return undefined;
   }
+}
+
+/** Whether a save left a line as it was on the screen. */
+function sameLine(a: Line, b: Line): boolean {
+  return (
+    a.id === b.id &&
+    a.savedName === b.savedName &&
+    a.savedIngredientId === b.savedIngredientId &&
+    a.baseQuantity === b.baseQuantity &&
+    a.isManual === b.isManual &&
+    a.ingredientId === b.ingredientId &&
+    a.ingredientName === b.ingredientName &&
+    a.request?.id === b.request?.id &&
+    a.request?.status === b.request?.status &&
+    a.requestIt === b.requestIt
+  );
 }
 
 /** Lines the API would refuse, by key: a quantity out of range or without its unit. */
@@ -247,6 +267,7 @@ function Editor({
   );
   const [state, setState] = useState<SaveState>('saved');
   const [problem, setProblem] = useState<string>();
+  const [notice, setNotice] = useState<string>();
   // What cannot be saved yet, against its field: the header's by name, each line's by its key.
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
   const [lineErrors, setLineErrors] = useState<Record<number, Record<string, string>>>({});
@@ -342,6 +363,7 @@ function Editor({
             }),
           });
           setLineErrors({});
+          setNotice(saved.notice ?? undefined);
           // New lines learn their ids; a name left alone learns whether it matched the catalogue.
           setLines((all) =>
             all.map((l) => {
@@ -350,7 +372,7 @@ function Editor({
               const sentName = sent[i]?.ingredientName ?? '';
               if (i < 0 || !server) return l;
               const untouched = sentName.trim() !== '' && l.ingredientName === sentName;
-              return {
+              const next: Line = {
                 ...l,
                 id: server.id,
                 savedName: server.ingredientName,
@@ -366,6 +388,8 @@ function Editor({
                     }
                   : {}),
               };
+              // The same object when nothing changed, so a save does not redraw every row.
+              return sameLine(l, next) ? l : next;
             }),
           );
         } catch (error) {
@@ -442,64 +466,83 @@ function Editor({
   }, []);
   // Leaving the editor inside the app saves first; if it cannot (no network, a refused value),
   // the student is asked. Closing the tab with changes waiting asks too.
-  useBlocker({
+  const leaving = useBlocker({
     shouldBlockFn: async () => {
       if (!unsaved()) return false;
-      await flush();
-      return unsaved() && !window.confirm(r.save.leave);
+      // A save on a weak connection gets a few seconds, then the student decides.
+      await Promise.race([flush(), new Promise((done) => setTimeout(done, LEAVE_WAIT_MS))]);
+      return unsaved();
     },
     enableBeforeUnload: unsaved,
+    withResolver: true,
   });
 
-  const setField = <K extends keyof Header>(key: K, value: Header[K]) => {
-    const next = { ...header, [key]: value };
-    setHeader(next);
-    // The portion size and its unit go together, or not at all.
-    const keys: (keyof Header)[] =
-      key === 'portionSize' || key === 'portionUnitId' ? ['portionSize', 'portionUnitId'] : [key];
-    const problems: FieldErrors = {};
-    for (const k of keys) {
-      const message = headerProblem(k, next[k]);
-      if (message) problems[k] = message;
-    }
-    if (
-      keys.length === 2 &&
-      !problems.portionSize &&
-      (next.portionSize === null) !== (next.portionUnitId === null)
-    )
-      problems.portionUnitId = r.limits.portionPair;
-    setFieldErrors((errors) => ({ ...withoutKeys(errors, keys), ...problems }));
-    if (Object.keys(problems).length > 0) {
-      // Not sent until it can be saved; whatever else waits still goes.
-      dirtyHeader.current = withoutKeys(dirtyHeader.current, keys);
-      return;
-    }
-    for (const k of keys) dirtyHeader.current = { ...dirtyHeader.current, [k]: next[k] };
-    schedule();
-  };
-  const setPax = (pax: number) => {
-    if (!Number.isInteger(pax) || pax < 1 || pax > 500) return;
-    setField('pax', pax);
-    // The server rescales the same way; doing it here shows it straight after. As a transition,
-    // so the tap paints at once even when sixty lines change.
-    startTransition(() =>
-      setLines((all) =>
-        all.map((l) =>
-          !l.isManual && l.baseQuantity !== null
-            ? { ...l, quantity: scaleQuantity(l.baseQuantity, record.basePax, pax) }
-            : l,
-        ),
-      ),
-    );
-  };
+  // Stable handlers for the header, so its parts redraw only when their own values change. They
+  // read the latest header from a ref, and a second change before a render builds on the first.
+  const scheduleRef = useRef(schedule);
+  scheduleRef.current = schedule;
+  const headerRef = useRef(header);
+  headerRef.current = header;
+  const fieldActions = useMemo<FieldActions>(() => {
+    const set: FieldActions['set'] = (key, value) => {
+      const next = { ...headerRef.current, [key]: value };
+      headerRef.current = next;
+      setHeader(next);
+      // The portion size and its unit go together, or not at all.
+      const keys: (keyof Header)[] =
+        key === 'portionSize' || key === 'portionUnitId' ? ['portionSize', 'portionUnitId'] : [key];
+      const problems: FieldErrors = {};
+      for (const k of keys) {
+        const message = headerProblem(k, next[k]);
+        if (message) problems[k] = message;
+      }
+      if (
+        keys.length === 2 &&
+        !problems.portionSize &&
+        (next.portionSize === null) !== (next.portionUnitId === null)
+      )
+        problems.portionUnitId = r.limits.portionPair;
+      setFieldErrors((errors) => ({ ...withoutKeys(errors, keys), ...problems }));
+      if (Object.keys(problems).length > 0) {
+        // Not sent until it can be saved; whatever else waits still goes.
+        dirtyHeader.current = withoutKeys(dirtyHeader.current, keys);
+        return;
+      }
+      for (const k of keys) dirtyHeader.current = { ...dirtyHeader.current, [k]: next[k] };
+      scheduleRef.current();
+    };
+    return {
+      set,
+      // The method and notes keep their own text while typed; only the save needs it.
+      text: (key, value) => {
+        dirtyHeader.current = { ...dirtyHeader.current, [key]: value };
+        scheduleRef.current();
+      },
+      pax: (pax) => {
+        if (!Number.isInteger(pax) || pax < 1 || pax > 500) return;
+        set('pax', pax);
+        // The server rescales the same way; doing it here shows it straight after. As a
+        // transition, so the tap paints at once even when sixty lines change.
+        startTransition(() =>
+          setLines((all) =>
+            all.map((l) => {
+              if (l.isManual || l.baseQuantity === null) return l;
+              const quantity = scaleQuantity(l.baseQuantity, record.basePax, pax);
+              // React may run this again after each keystroke: unchanged lines stay the same
+              // object, so only rows whose quantity really changed are drawn again.
+              return quantity === l.quantity ? l : { ...l, quantity };
+            }),
+          ),
+        );
+      },
+    };
+  }, [record.basePax]);
   const changeLines = (update: (all: Line[]) => Line[]) => {
     setLines(update);
     dirtyLines.current = true;
     schedule();
   };
   // Stable across renders, so a line row re-renders only when its own line changes.
-  const scheduleRef = useRef(schedule);
-  scheduleRef.current = schedule;
   const actions = useMemo<LineActions>(() => {
     const changeAll = (update: (all: Line[]) => Line[]) => {
       setLines(update);
@@ -518,7 +561,13 @@ function Editor({
                   ...l,
                   ingredientName: name,
                   ingredientId: match?.id ?? null,
-                  request: match ? null : l.request,
+                  // A different word is a new question: its old request (turned down, or
+                  // waiting) no longer applies, and leaving the field asks again.
+                  request:
+                    !match && normalizeName(name) === normalizeName(l.savedName ?? '')
+                      ? l.request
+                      : null,
+                  requestIt: false,
                   unitId: l.unitId ?? match?.defaultUnitId ?? null,
                 }
               : l,
@@ -563,76 +612,33 @@ function Editor({
 
   return (
     <div className="flex flex-col gap-5">
+      <Sheet
+        open={leaving.status === 'blocked'}
+        onOpenChange={(open) => (open ? undefined : leaving.reset?.())}
+        title={r.save.leaveTitle}
+        description={r.save.leave}
+      >
+        <div className="flex flex-col gap-2">
+          <Button wide onClick={() => leaving.reset?.()}>
+            {r.save.stay}
+          </Button>
+          <Button variant="danger" wide onClick={() => leaving.proceed?.()}>
+            {r.save.leaveAnyway}
+          </Button>
+        </div>
+      </Sheet>
+      <Notice>{notice}</Notice>
       <SaveStatus
         state={heldBack && state === 'saved' ? 'failed' : state}
         problem={heldBack && state === 'saved' ? r.save.held : problem}
         onRetry={() => void flush()}
       />
-      <Card className="flex flex-col gap-4 p-5">
-        <h2 className="font-display text-lg font-semibold">{r.header}</h2>
-        <div className="grid grid-cols-2 gap-3">
-          <TextField
-            label={r.date}
-            type="date"
-            value={header.recordOn}
-            onChange={(e) => e.target.value && setField('recordOn', e.target.value)}
-            error={fieldErrors.recordOn}
-          />
-          <div className="flex flex-col gap-1.5">
-            <div className="flex items-end gap-1">
-              <Button
-                variant="secondary"
-                aria-label={r.fewer}
-                onClick={() => setPax(header.pax - 1)}
-                disabled={header.pax <= 1}
-              >
-                <Minus aria-hidden className="size-4" />
-              </Button>
-              <TextField
-                className="min-w-0 flex-1"
-                label={r.pax}
-                type="number"
-                inputMode="numeric"
-                min={1}
-                max={500}
-                value={header.pax}
-                onChange={(e) => setPax(Number(e.target.value))}
-              />
-              <Button
-                variant="secondary"
-                aria-label={r.more}
-                onClick={() => setPax(header.pax + 1)}
-                disabled={header.pax >= 500}
-              >
-                <Plus aria-hidden className="size-4" />
-              </Button>
-            </div>
-          </div>
-          <TextField
-            label={r.time}
-            type="number"
-            inputMode="numeric"
-            min={0}
-            max={1440}
-            step={1}
-            value={header.cookingTimeMin ?? ''}
-            onChange={(e) => setField('cookingTimeMin', numberOrNull(e.target.value))}
-            error={fieldErrors.cookingTimeMin}
-          />
-          <TextField
-            label={r.temperature}
-            type="number"
-            inputMode="numeric"
-            min={-40}
-            max={400}
-            step={1}
-            value={header.temperatureC ?? ''}
-            onChange={(e) => setField('temperatureC', numberOrNull(e.target.value))}
-            error={fieldErrors.temperatureC}
-          />
-        </div>
-        <p className="text-sm text-text-muted">{r.paxHint(record.basePax)}</p>
-      </Card>
+      <HeaderCard
+        header={header}
+        errors={fieldErrors}
+        basePax={record.basePax}
+        actions={fieldActions}
+      />
 
       <Card className="flex flex-col gap-4 p-5">
         <h2 className="font-display text-lg font-semibold">{r.lines}</h2>
@@ -658,55 +664,204 @@ function Editor({
         {lines.length >= MAX_LINES ? <p className="text-sm text-text-muted">{r.full}</p> : null}
       </Card>
 
-      <Card className="flex flex-col gap-4 p-5">
-        <TextAreaField
-          label={r.method}
-          description={r.methodHint}
-          value={header.method}
-          maxLength={20_000}
-          onChange={(e) => setField('method', e.target.value)}
-        />
-        <div className="grid grid-cols-2 gap-3">
-          <TextField
-            label={r.yield}
-            type="number"
-            inputMode="numeric"
-            min={0}
-            max={5000}
-            step={1}
-            value={header.yieldPortions ?? ''}
-            onChange={(e) => setField('yieldPortions', numberOrNull(e.target.value))}
-            error={fieldErrors.yieldPortions}
-          />
-          <TextField
-            label={r.portion}
-            type="number"
-            inputMode="decimal"
-            min={0}
-            step="any"
-            value={header.portionSize ?? ''}
-            onChange={(e) => setField('portionSize', numberOrNull(e.target.value))}
-            error={fieldErrors.portionSize}
-          />
-          <SelectField
-            label={r.portionUnit}
-            value={header.portionUnitId ?? ''}
-            onChange={(e) => setField('portionUnitId', e.target.value || null)}
-            error={fieldErrors.portionUnitId}
-            options={[
-              { value: '', label: r.none },
-              ...units.map((u) => ({ value: u.id, label: u.code })),
-            ]}
-          />
-        </div>
-        <TextAreaField
-          label={r.notes}
-          value={header.notes}
-          maxLength={4000}
-          onChange={(e) => setField('notes', e.target.value)}
-        />
-      </Card>
+      <DishCard
+        method={record.method}
+        notes={record.notes}
+        yieldPortions={header.yieldPortions}
+        portionSize={header.portionSize}
+        portionUnitId={header.portionUnitId}
+        errors={fieldErrors}
+        units={units}
+        actions={fieldActions}
+      />
     </div>
+  );
+}
+
+/** The header's handlers, stable for the life of the editor. */
+interface FieldActions {
+  set: <K extends keyof Header>(key: K, value: Header[K]) => void;
+  text: (key: 'method' | 'notes', value: string) => void;
+  pax: (pax: number) => void;
+}
+
+const HeaderCard = memo(function HeaderCard({
+  header,
+  errors,
+  basePax,
+  actions,
+}: {
+  header: Header;
+  errors: FieldErrors;
+  basePax: number;
+  actions: FieldActions;
+}) {
+  return (
+    <Card className="flex flex-col gap-4 p-5">
+      <h2 className="font-display text-lg font-semibold">{r.header}</h2>
+      <div className="grid grid-cols-2 gap-3">
+        <TextField
+          label={r.date}
+          type="date"
+          value={header.recordOn}
+          onChange={(e) => e.target.value && actions.set('recordOn', e.target.value)}
+          error={errors.recordOn}
+        />
+        <div className="flex flex-col gap-1.5">
+          <div className="flex items-end gap-1">
+            <Button
+              variant="secondary"
+              aria-label={r.fewer}
+              onClick={() => actions.pax(header.pax - 1)}
+              disabled={header.pax <= 1}
+            >
+              <Minus aria-hidden className="size-4" />
+            </Button>
+            <TextField
+              className="min-w-0 flex-1"
+              label={r.pax}
+              type="number"
+              inputMode="numeric"
+              min={1}
+              max={500}
+              value={header.pax}
+              onChange={(e) => actions.pax(Number(e.target.value))}
+            />
+            <Button
+              variant="secondary"
+              aria-label={r.more}
+              onClick={() => actions.pax(header.pax + 1)}
+              disabled={header.pax >= 500}
+            >
+              <Plus aria-hidden className="size-4" />
+            </Button>
+          </div>
+        </div>
+        <TextField
+          label={r.time}
+          type="number"
+          inputMode="numeric"
+          min={0}
+          max={1440}
+          step={1}
+          value={header.cookingTimeMin ?? ''}
+          onChange={(e) => actions.set('cookingTimeMin', numberOrNull(e.target.value))}
+          error={errors.cookingTimeMin}
+        />
+        <TextField
+          label={r.temperature}
+          type="number"
+          inputMode="numeric"
+          min={-40}
+          max={400}
+          step={1}
+          value={header.temperatureC ?? ''}
+          onChange={(e) => actions.set('temperatureC', numberOrNull(e.target.value))}
+          error={errors.temperatureC}
+        />
+      </div>
+      <p className="text-sm text-text-muted">{r.paxHint(basePax)}</p>
+    </Card>
+  );
+});
+
+const DishCard = memo(function DishCard({
+  method,
+  notes,
+  yieldPortions,
+  portionSize,
+  portionUnitId,
+  errors,
+  units,
+  actions,
+}: {
+  method: string;
+  notes: string;
+  yieldPortions: number | null;
+  portionSize: number | null;
+  portionUnitId: string | null;
+  errors: FieldErrors;
+  units: Unit[];
+  actions: FieldActions;
+}) {
+  return (
+    <Card className="flex flex-col gap-4 p-5">
+      <OwnText
+        label={r.method}
+        description={r.methodHint}
+        initial={method}
+        maxLength={20_000}
+        onType={(value) => actions.text('method', value)}
+      />
+      <div className="grid grid-cols-2 gap-3">
+        <TextField
+          label={r.yield}
+          type="number"
+          inputMode="numeric"
+          min={0}
+          max={5000}
+          step={1}
+          value={yieldPortions ?? ''}
+          onChange={(e) => actions.set('yieldPortions', numberOrNull(e.target.value))}
+          error={errors.yieldPortions}
+        />
+        <TextField
+          label={r.portion}
+          type="number"
+          inputMode="decimal"
+          min={0}
+          step="any"
+          value={portionSize ?? ''}
+          onChange={(e) => actions.set('portionSize', numberOrNull(e.target.value))}
+          error={errors.portionSize}
+        />
+        <SelectField
+          label={r.portionUnit}
+          value={portionUnitId ?? ''}
+          onChange={(e) => actions.set('portionUnitId', e.target.value || null)}
+          error={errors.portionUnitId}
+          options={[
+            { value: '', label: r.none },
+            ...units.map((u) => ({ value: u.id, label: u.code })),
+          ]}
+        />
+      </div>
+      <OwnText
+        label={r.notes}
+        initial={notes}
+        maxLength={4000}
+        onType={(value) => actions.text('notes', value)}
+      />
+    </Card>
+  );
+});
+
+/** A long text that keeps its own value while typed, so typing redraws only this field. */
+function OwnText({
+  label,
+  description,
+  initial,
+  maxLength,
+  onType,
+}: {
+  label: string;
+  description?: string;
+  initial: string;
+  maxLength: number;
+  onType: (value: string) => void;
+}) {
+  const [value, setValue] = useState(initial);
+  return (
+    <TextAreaField
+      label={label}
+      description={description}
+      value={value}
+      maxLength={maxLength}
+      onChange={(e) => {
+        setValue(e.target.value);
+        onType(e.target.value);
+      }}
+    />
   );
 }
 
@@ -734,80 +889,201 @@ const LineRow = memo(function LineRow({
   actions: LineActions;
   errors: Record<string, string> | undefined;
 }) {
+  // Each part takes plain values and is memoised on its own: when pax changes, sixty rows change
+  // but only their quantity field is drawn again.
   return (
     // Rows off screen skip layout and paint: sixty of them on a slow phone.
     <li className="flex flex-col gap-2 rounded-md border border-border p-3 [contain-intrinsic-size:auto_15rem] [content-visibility:auto]">
+      <NameField
+        lineKey={l.key}
+        index={i}
+        name={l.ingredientName}
+        linked={l.ingredientId !== null}
+        requestStatus={l.request?.status ?? null}
+        error={errors?.ingredientName}
+        actions={actions}
+      />
+      <div className="grid grid-cols-2 gap-2">
+        <QuantityField
+          lineKey={l.key}
+          quantity={l.quantity}
+          error={errors?.quantity}
+          actions={actions}
+        />
+        <UnitField
+          lineKey={l.key}
+          unitId={l.unitId}
+          unitOptions={unitOptions}
+          error={errors?.unitId}
+          actions={actions}
+        />
+      </div>
+      <MiseField lineKey={l.key} mise={l.miseEnPlace} actions={actions} />
+      <LineControls
+        lineKey={l.key}
+        index={i}
+        last={last}
+        marked={l.isManual && l.baseQuantity !== null}
+        actions={actions}
+      />
+    </li>
+  );
+});
+
+const NameField = memo(function NameField({
+  lineKey,
+  index,
+  name,
+  linked,
+  requestStatus,
+  error,
+  actions,
+}: {
+  lineKey: number;
+  index: number;
+  name: string;
+  linked: boolean;
+  requestStatus: string | null;
+  error: string | undefined;
+  actions: LineActions;
+}) {
+  return (
+    <>
       <TextField
-        label={r.ingredient(i + 1)}
+        label={r.ingredient(index + 1)}
         list="ingredient-names"
         autoComplete="off"
-        value={l.ingredientName}
-        onChange={(e) => actions.rename(l.key, e.target.value)}
+        value={name}
+        onChange={(e) => actions.rename(lineKey, e.target.value)}
         onBlur={() => {
-          if (!l.ingredientId && !l.request && l.ingredientName.trim()) actions.ask(l.key);
+          if (!linked && requestStatus === null && name.trim()) actions.ask(lineKey);
         }}
-        description={l.ingredientId ? undefined : r.ingredientHint}
-        error={errors?.ingredientName}
+        description={linked ? undefined : r.ingredientHint}
+        error={error}
       />
-      {l.request && !l.ingredientId ? (
-        <Badge tone={l.request.status === 'rejected' ? 'danger' : 'warning'}>
-          {l.request.status === 'rejected' ? r.rejected : r.requested}
+      {requestStatus !== null && !linked ? (
+        <Badge tone={requestStatus === 'rejected' ? 'danger' : 'warning'}>
+          {requestStatus === 'rejected' ? r.rejected : r.requested}
         </Badge>
       ) : null}
-      <div className="grid grid-cols-2 gap-2">
-        <TextField
-          label={r.quantity}
-          type="number"
-          inputMode="decimal"
-          min={0}
-          step="any"
-          value={l.quantity ?? ''}
-          onChange={(e) =>
-            actions.change(l.key, { quantity: numberOrNull(e.target.value), isManual: true })
-          }
-          error={errors?.quantity}
-        />
-        <SelectField
-          label={r.unit}
-          value={l.unitId ?? ''}
-          onChange={(e) => actions.change(l.key, { unitId: e.target.value || null })}
-          options={unitOptions}
-          error={errors?.unitId}
-        />
-      </div>
-      <TextField
-        label={r.mise}
-        value={l.miseEnPlace ?? ''}
-        onChange={(e) => actions.change(l.key, { miseEnPlace: e.target.value })}
-      />
-      <div className="flex items-center justify-end gap-1">
-        {l.isManual && l.baseQuantity !== null ? (
-          <span className="mr-auto inline-flex items-center gap-1 text-sm text-accent-ink">
-            <PencilLine aria-hidden className="size-4" />
-            {r.manual}
-          </span>
-        ) : null}
-        <Button
-          variant="ghost"
-          aria-label={r.up(i + 1)}
-          disabled={i === 0}
-          onClick={() => actions.move(i, -1)}
-        >
-          <ArrowUp aria-hidden className="size-4" />
-        </Button>
-        <Button
-          variant="ghost"
-          aria-label={r.down(i + 1)}
-          disabled={last}
-          onClick={() => actions.move(i, 1)}
-        >
-          <ArrowDown aria-hidden className="size-4" />
-        </Button>
-        <Button variant="ghost" aria-label={r.remove(i + 1)} onClick={() => actions.remove(l.key)}>
-          <Trash2 aria-hidden className="size-4" />
-        </Button>
-      </div>
-    </li>
+    </>
+  );
+});
+
+const QuantityField = memo(function QuantityField({
+  lineKey,
+  quantity,
+  error,
+  actions,
+}: {
+  lineKey: number;
+  quantity: number | null;
+  error: string | undefined;
+  actions: LineActions;
+}) {
+  return (
+    <TextField
+      label={r.quantity}
+      type="number"
+      inputMode="decimal"
+      min={0}
+      step="any"
+      value={quantity ?? ''}
+      onChange={(e) =>
+        actions.change(lineKey, { quantity: numberOrNull(e.target.value), isManual: true })
+      }
+      error={error}
+    />
+  );
+});
+
+const UnitField = memo(function UnitField({
+  lineKey,
+  unitId,
+  unitOptions,
+  error,
+  actions,
+}: {
+  lineKey: number;
+  unitId: string | null;
+  unitOptions: { value: string; label: string }[];
+  error: string | undefined;
+  actions: LineActions;
+}) {
+  return (
+    <SelectField
+      label={r.unit}
+      value={unitId ?? ''}
+      onChange={(e) => actions.change(lineKey, { unitId: e.target.value || null })}
+      options={unitOptions}
+      error={error}
+    />
+  );
+});
+
+const MiseField = memo(function MiseField({
+  lineKey,
+  mise,
+  actions,
+}: {
+  lineKey: number;
+  mise: string | null;
+  actions: LineActions;
+}) {
+  return (
+    <TextField
+      label={r.mise}
+      value={mise ?? ''}
+      onChange={(e) => actions.change(lineKey, { miseEnPlace: e.target.value })}
+    />
+  );
+});
+
+const LineControls = memo(function LineControls({
+  lineKey,
+  index,
+  last,
+  marked,
+  actions,
+}: {
+  lineKey: number;
+  index: number;
+  last: boolean;
+  marked: boolean;
+  actions: LineActions;
+}) {
+  return (
+    <div className="flex items-center justify-end gap-1">
+      {marked ? (
+        <span className="mr-auto inline-flex items-center gap-1 text-sm text-accent-ink">
+          <PencilLine aria-hidden className="size-4" />
+          {r.manual}
+        </span>
+      ) : null}
+      <Button
+        variant="ghost"
+        aria-label={r.up(index + 1)}
+        disabled={index === 0}
+        onClick={() => actions.move(index, -1)}
+      >
+        <ArrowUp aria-hidden className="size-4" />
+      </Button>
+      <Button
+        variant="ghost"
+        aria-label={r.down(index + 1)}
+        disabled={last}
+        onClick={() => actions.move(index, 1)}
+      >
+        <ArrowDown aria-hidden className="size-4" />
+      </Button>
+      <Button
+        variant="ghost"
+        aria-label={r.remove(index + 1)}
+        onClick={() => actions.remove(lineKey)}
+      >
+        <Trash2 aria-hidden className="size-4" />
+      </Button>
+    </div>
   );
 });
 

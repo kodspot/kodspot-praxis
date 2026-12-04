@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import { AxeBuilder } from '@axe-core/playwright';
 import { expect, type APIRequestContext, type Page } from '@playwright/test';
 
@@ -81,3 +82,41 @@ export async function addVirtualAuthenticator(page: Page): Promise<void> {
     },
   });
 }
+
+export const tag = () => randomBytes(3).toString('hex');
+
+/** Today in the test college, which keeps the default time zone. */
+export const todayInCollege = () =>
+  new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date());
+
+/** Staff sign in and add a passkey, which also counts as a fresh check for sensitive actions. */
+export async function staffWithPasskey(page: Page, person: TestPerson): Promise<void> {
+  await addVirtualAuthenticator(page);
+  await signIn(page, person);
+  await page.getByRole('button', { name: 'Add a passkey' }).click();
+  await expect(page.getByRole('heading', { name: /Good to see you/ })).toBeVisible();
+}
+
+/** A call the signed-in page makes itself: same origin, its own cookies. Returns the answer. */
+export async function pageApi(
+  page: Page,
+  method: string,
+  path: string,
+  data?: object,
+): Promise<unknown> {
+  const result = await page.evaluate(
+    async ([verb, url, body]) => {
+      const response = await fetch(url, {
+        method: verb,
+        headers: { 'content-type': 'application/json' },
+        ...(body ? { body: JSON.stringify(body) } : {}),
+      });
+      return { status: response.status, text: await response.text() };
+    },
+    [method, path, data] as const,
+  );
+  expect(result.status, result.text).toBe(200);
+  return JSON.parse(result.text);
+}
+
+export const idOf = (value: unknown) => String(Reflect.get(Object(value), 'id') ?? '');

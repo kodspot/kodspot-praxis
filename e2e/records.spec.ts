@@ -1,46 +1,19 @@
 // Journey J4 in the browser: a student opens today's dish and gets a filled sheet, changes pax after
 // editing one line by hand, requests a missing ingredient that the principal then adds, and the
 // record saves itself; another student cannot open it.
-import { randomBytes } from 'node:crypto';
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test } from '@playwright/test';
 import {
-  addVirtualAuthenticator,
   expectAccessible,
+  idOf,
   makePerson,
+  pageApi as api,
   signIn,
-  type TestPerson,
+  staffWithPasskey as staff,
+  tag,
+  todayInCollege as today,
 } from './support.ts';
 
 test.skip(({ browserName }) => browserName !== 'chromium', 'Staff sign in with a virtual passkey');
-
-const tag = () => randomBytes(3).toString('hex');
-const today = () =>
-  new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date());
-
-async function staff(page: Page, person: TestPerson) {
-  await addVirtualAuthenticator(page);
-  await signIn(page, person);
-  await page.getByRole('button', { name: 'Add a passkey' }).click();
-  await expect(page.getByRole('heading', { name: /Good to see you/ })).toBeVisible();
-}
-
-/** A call the signed-in page makes itself. Returns the parsed answer. */
-async function api(page: Page, method: string, path: string, data?: object): Promise<unknown> {
-  const result = await page.evaluate(
-    async ([verb, url, body]) => {
-      const response = await fetch(url, {
-        method: verb,
-        headers: { 'content-type': 'application/json' },
-        ...(body ? { body: JSON.stringify(body) } : {}),
-      });
-      return { status: response.status, text: await response.text() };
-    },
-    [method, path, data] as const,
-  );
-  expect(result.status, result.text).toBe(200);
-  return JSON.parse(result.text);
-}
-const idOf = (value: unknown) => String(Reflect.get(Object(value), 'id') ?? '');
 
 test('a student fills a sheet from the catalogue, rescales it and requests an ingredient', async ({
   browser,
@@ -139,6 +112,26 @@ test('a student fills a sheet from the catalogue, rescales it and requests an in
   await expect(pupil.getByRole('status').filter({ hasText: 'Saved' })).toBeVisible();
   await expectAccessible(pupil);
 
+  // Retyping a requested name asks again under the new name; the old request leaves the queue.
+  const first = `Ajwain ${t}`;
+  const second = `Carom seeds ${t}`;
+  await pupil.getByRole('button', { name: 'Add an ingredient' }).click();
+  const name5 = pupil.getByLabel('Ingredient 5', { exact: true });
+  await name5.fill(first);
+  // Leaving the name field (here, for the quantity) asks the catalogue.
+  await pupil.getByLabel('Quantity').nth(4).fill('1');
+  await pupil.getByLabel('Unit').nth(4).selectOption({ label: 'g' });
+  await expect(pupil.getByText('Requested: waiting for the catalogue')).toHaveCount(2);
+  await name5.fill(second);
+  await pupil.getByLabel('Quantity').nth(4).focus();
+  await expect(pupil.getByText('Requested: waiting for the catalogue')).toHaveCount(2);
+  await expect(pupil.getByRole('status').filter({ hasText: 'Saved' })).toBeVisible();
+  const queued = JSON.stringify(await api(boss, 'GET', '/api/ingredient-requests'));
+  expect(queued).toContain(second);
+  expect(queued).not.toContain(first);
+  await pupil.getByRole('button', { name: 'Remove ingredient 5' }).click();
+  await expect(pupil.getByRole('status').filter({ hasText: 'Saved' })).toBeVisible();
+
   // A value the server would refuse is held back and named; everything else still saves.
   await pupil.getByLabel('Temperature (°C)').fill('450');
   await expect(pupil.getByText('A whole number from -40 to 400.')).toBeVisible();
@@ -207,108 +200,4 @@ test('a student fills a sheet from the catalogue, rescales it and requests an in
   await expect(peer.getByRole('heading', { name: /Good to see you/ })).toBeVisible();
   await peer.goto(url);
   await expect(peer.getByText('There is no such record, or it is not yours to see.')).toBeVisible();
-});
-
-test('the editor answers within 200 ms with 60 lines on a slowed phone', async ({
-  browser,
-  request,
-  baseURL,
-}) => {
-  test.slow();
-  const base = String(baseURL);
-  const t = tag();
-  const newPage = async () => (await browser.newContext()).newPage();
-  const [principal, student] = await Promise.all([
-    makePerson(request, base, 'principal'),
-    makePerson(request, base, 'student'),
-  ]);
-  const boss = await newPage();
-  await staff(boss, principal);
-  const listed = await api(boss, 'GET', '/api/catalogue/units');
-  const grams = idOf(
-    (Array.isArray(listed) ? listed : []).find(
-      (u: unknown) => Reflect.get(Object(u), 'code') === 'g',
-    ),
-  );
-  const ingredients: string[] = [];
-  for (let i = 0; i < 20; i++)
-    ingredients.push(
-      idOf(
-        await api(boss, 'POST', '/api/catalogue/ingredients', {
-          name: `Item ${t} ${i}`,
-          defaultUnitId: grams,
-        }),
-      ),
-    );
-  const dishName = `Big dish ${t}`;
-  const dishId = idOf(
-    await api(boss, 'POST', '/api/catalogue/dishes', {
-      code: `BD-${t}`,
-      name: dishName,
-      basePax: 4,
-      lines: Array.from({ length: 60 }, (_, i) => ({
-        ingredientId: ingredients[i % 20],
-        quantity: 10 + i,
-        unitId: grams,
-        miseEnPlace: `cut ${i}`,
-      })),
-    }),
-  );
-  const programmeId = idOf(
-    await api(boss, 'POST', '/api/academic/programmes', {
-      name: `Programme ${t}`,
-      code: `Q-${t}`,
-      durationSemesters: 6,
-    }),
-  );
-  const batchId = idOf(
-    await api(boss, 'POST', '/api/academic/batches', {
-      programmeId,
-      name: `Big ${t}`,
-      startYear: 2026,
-      courseEndsOn: '2029-05-31',
-    }),
-  );
-  await api(boss, 'POST', `/api/people/${student.id}/batch`, { batchId });
-  await api(boss, 'POST', '/api/sessions', {
-    kind: 'kitchen_lab',
-    batchId,
-    scheduledOn: today(),
-    startTime: '09:30',
-    dishIds: [dishId],
-  });
-
-  const pupil = await newPage();
-  await signIn(pupil, student);
-  await pupil.getByRole('button', { name: `Open ${dishName}` }).click();
-  await expect(pupil.getByLabel('Ingredient 60', { exact: true })).toBeVisible();
-  // A mid-range phone is about four times slower than this machine.
-  const cdp = await pupil.context().newCDPSession(pupil);
-  await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 });
-  await pupil.evaluate(() => {
-    const durations: string[] = [];
-    Reflect.set(window, 'praxisDurations', durations);
-    new PerformanceObserver((list) => {
-      for (const entry of list.getEntries()) durations.push(`${entry.duration} ${entry.name}`);
-    }).observe({
-      type: 'event',
-      buffered: false,
-      durationThreshold: 16,
-    } as PerformanceObserverInit);
-  });
-  // Rescaling rewrites every line; typing changes one.
-  for (let i = 0; i < 3; i++) await pupil.getByRole('button', { name: 'More people' }).click();
-  await pupil.getByLabel('Quantity').nth(30).fill('');
-  await pupil.getByLabel('Quantity').nth(30).pressSequentially('123');
-  await pupil.getByLabel('Method').pressSequentially('Rinse twice.');
-  await expect(pupil.getByRole('status').filter({ hasText: 'Saved' })).toBeVisible({
-    timeout: 15_000,
-  });
-  const durations = await pupil.evaluate(() => {
-    const value: unknown = Reflect.get(window, 'praxisDurations');
-    return Array.isArray(value) ? value.map(String) : [];
-  });
-  const slowest = Math.max(...durations.map((d) => Number.parseFloat(d)));
-  expect(durations.length).toBeGreaterThan(0);
-  expect(slowest, durations.join(', ')).toBeLessThan(200);
 });

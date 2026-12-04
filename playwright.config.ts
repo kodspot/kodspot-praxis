@@ -21,11 +21,17 @@ export default defineConfig({
   reporter: process.env.CI ? [['list'], ['html', { open: 'never' }]] : [['list']],
   use: { baseURL, trace: 'retain-on-failure', screenshot: 'only-on-failure' },
   projects: [
-    { name: 'phone', testIgnore: /offline/, use: { ...devices['Pixel 7'] } },
+    { name: 'phone', testIgnore: /offline|performance/, use: { ...devices['Pixel 7'] } },
     {
       name: 'laptop',
-      testIgnore: /offline/,
+      testIgnore: /offline|performance/,
       use: { ...devices['Desktop Chrome'], viewport: { width: 1280, height: 800 } },
+    },
+    // The interaction budget is measured on a production build: live dev's, or the local one.
+    {
+      name: 'performance',
+      testMatch: /performance/,
+      use: { ...devices['Pixel 7'], baseURL: process.env.E2E_BASE_URL ? baseURL : builtURL },
     },
     ...(process.env.E2E_BASE_URL
       ? []

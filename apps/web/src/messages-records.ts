@@ -46,7 +46,10 @@ export const r = {
     failed: 'Not saved.',
     retry: 'Try again',
     check: 'Fix the highlighted ingredient to save the ingredient table.',
-    leave: 'Some changes are not saved yet. Leave anyway and lose them?',
+    leaveTitle: 'Leave without saving?',
+    leave: 'Some changes could not be saved yet. If you leave now, they are lost.',
+    stay: 'Stay and keep editing',
+    leaveAnyway: 'Leave',
     held: 'Fix the highlighted field; everything else is saved.',
   },
   limits: {

@@ -467,6 +467,20 @@ const queueNames = async () =>
     .json<{ requests: { name: string }[] }>()
     .requests.map((q) => q.name);
 
+/** A new draft record with the dish's lines, in a session of its own. */
+async function freshRecord(cookie: string): Promise<string> {
+  const sessionId = (
+    await call('POST', '/api/sessions', boss, {
+      kind: 'kitchen_lab',
+      batchId: taughtBatch,
+      scheduledOn: today(),
+      startTime: '15:00',
+      dishIds: [dish],
+    })
+  ).json<{ id: string }>().id;
+  return (await created(cookie, { sessionId, dishId: dish })).id;
+}
+
 describe('review fixes', () => {
   it('makes a request only when asked, and lists only requests a record still uses', async () => {
     const { id } = await created(pupil, { sessionId: session, dishId: dish });
@@ -481,14 +495,41 @@ describe('review fixes', () => {
     expect(await queueNames()).not.toContain(asked);
   });
 
-  it('caps the requests one student has waiting', async () => {
+  it('caps the requests one student has waiting, counting only those a record uses', async () => {
     const { id } = await created(classmate, { sessionId: openSession, dishId: syllabusDish });
     const many = Array.from({ length: 21 }, (_, i) =>
       freeText(`Rare ${tag()} ${i}`, { requestIt: true }),
     );
-    const refused = await put(classmate, id, many);
-    expect(refused.statusCode).toBe(400);
-    expect(refused.json<{ issues: { path: string }[] }>().issues[0]?.path).toBe('lines');
+    // Over the limit the table still saves; the extra name stays plain text, and the answer says so.
+    const over = await put(classmate, id, many);
+    expect(over.statusCode).toBe(200);
+    const saved = over.json<RecordView & { notice: string | null }>();
+    expect(saved.notice).toContain('20');
+    expect(saved.lines.filter((l) => l.request).length).toBe(20);
+    expect(saved.lines[20]).toMatchObject({ ingredientId: null, request: null });
+    // Those lines removed, their requests stop counting.
+    expect((await put(classmate, id, [])).statusCode).toBe(200);
+    const again = await put(classmate, id, [freeText(`Rare ${tag()} new`, { requestIt: true })]);
+    expect(again.json<RecordView>().lines[0]?.request).not.toBeNull();
+  });
+
+  it('stores a hand-edit mark even when the quantity typed ends up the same', async () => {
+    const id = await freshRecord(pupil);
+    const [first, ...rest] = (await read(pupil, id)).lines;
+    if (!first) throw new Error('no lines');
+    expect(
+      (await put(pupil, id, payload([{ ...first, isManual: true }, ...rest]))).statusCode,
+    ).toBe(200);
+    expect((await read(pupil, id)).lines[0]?.isManual).toBe(true);
+  });
+
+  it('keeps lines not changed by hand in step with pax, whatever the screen sent', async () => {
+    const id = await freshRecord(pupil);
+    const before = (await read(pupil, id)).lines;
+    expect((await call('PATCH', `/api/records/${id}`, pupil, { pax: 8 })).statusCode).toBe(200);
+    // A screen that had not rescaled yet sends the quantities for 4 people.
+    expect((await put(pupil, id, payload(before))).statusCode).toBe(200);
+    expect((await read(pupil, id)).lines.map((l) => l.quantity)).toEqual([500, 60, 2]);
   });
 
   it('keeps a merged link when a screen opened earlier sends the old word, and learns the word', async () => {
@@ -519,7 +560,22 @@ describe('review fixes', () => {
         .executeTakeFirstOrThrow(),
     );
     expect(entry.before).toEqual({ status: 'open' });
-    expect(entry.after).toEqual({ status: 'merged', ingredientId: salt, hasNote: false });
+    expect(entry.after).toEqual({
+      status: 'merged',
+      ingredientId: salt,
+      hasNote: false,
+      aliasAdded: true,
+    });
+    // The item itself changed: audited as a catalogue change (J2.7).
+    const itemChange = await runWithTenant(a.id, () =>
+      db
+        .selectFrom('audit_log')
+        .select('after')
+        .where('entity_id', '=', salt)
+        .where('action', '=', 'ingredient.updated')
+        .executeTakeFirst(),
+    );
+    expect(itemChange?.after).toEqual({ aliasAdded: word.toLowerCase() });
   });
 
   it('marks a line as changed by hand only when the student says so', async () => {

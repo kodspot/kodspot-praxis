@@ -26,13 +26,15 @@ PASS  Type-check
 PASS  Lint
 PASS  Format
 PASS  Unit            36 tests
-PASS  Integration    128 tests
-PASS  Browser         47 tests (phone, laptop, offline)
+PASS  Integration    130 tests
+PASS  Browser         46 tests (phone, laptop, offline, performance)
 ```
 
 First-load JavaScript: 165.7 KB compressed (budget 170 KB). The editor is its own 4.0 KB chunk.
 
-**Interaction budget** (DESIGN_SYSTEM.md: interaction to next paint under 200 ms). A browser test opens a 60-line record with the CPU slowed four times, taps "more people" three times (every line rescales), retypes a quantity and types in the method. The slowest interaction is 112 ms. The first version measured 1,944 ms; three changes brought it down: line rows re-render only when their own line changes, the rescale runs as a transition so the tap paints first, and rows off screen skip layout and paint.
+**Interaction budget** (DESIGN_SYSTEM.md: interaction to next paint under 200 ms). A browser test opens a 60-line record on the production build, with the CPU slowed four times like a mid-range phone, taps "more people" three times (every line rescales), retypes a quantity and types in the method while saves run. The slowest interaction is 48 to 64 ms (192 ms even at eight times slower). It runs in its own project against the production build, because the development build is several times slower and is not what students get.
+
+Getting there: the first version measured 1,944 ms. Line rows now redraw only when their own line changes, and each row's fields redraw only when their own value changes, so a rescale redraws one field per row. The rescale runs as a transition and keeps unchanged lines as the same objects, so React can run it again after a keystroke without redrawing every row. A save keeps unchanged lines as they are. The method and notes keep their own text while typed. Rows off screen skip layout and paint.
 
 ### Browser QA script (PLAN.md Phase 4)
 
@@ -82,4 +84,6 @@ Reviewer agent.
 |---|---|---|
 | 1 | FAIL | 16. Editor: reopening a record showed the first-loaded sheet and the next save wrote it back; leaving inside the app dropped unsaved changes; lines were marked as changed by hand when the server guessed wrong; a cleared name was refilled while retyping; one invalid header value blocked every save without saying which; steady typing never saved. Requests: half-typed names opened requests, without a cap; a merge could be undone by a screen opened earlier; races between linking and deciding (a 500, a line stuck as requested, a deadlock); the merge choice preselected an item. Schema: requests could not be deleted by retention; a quantity could have no unit. API: an empty change gave a 500; an archived syllabus dish was accepted; the decision audit lacked the statuses; one claimed check had no test |
 
-All 16 fixed. Each API fix has a test that fails without it (six new tests); the editor fixes are covered by new browser steps.
+| 2 | FAIL | 4, from the round-1 fixes: a retyped name that had a request was never asked again; the 20-request cap counted requests no record uses and then refused the whole table; a hand-edit mark was lost when the quantity ended up the same; lines sent with an old pax were stored against the new one. Also noted: the merge's added name was not audited, leaving could hang on a weak connection, and the leave prompt was the browser's own |
+
+Round 1: all 16 fixed; six new API tests fail without the fixes, and new browser steps cover the editor. Round 2: all fixed. A retyped name drops its old request and asks again on leaving the field; the cap counts only requests a record uses, and over it the line saves as plain text with a notice; the hand-edit mark counts as a change; the server computes the quantity of every line not changed by hand from the record's pax; the merge writes an `ingredient.updated` entry; leaving waits at most 4 s, then asks in the app's own dialog. CI also caught the interaction budget failing on its slower machine (1,128 ms): a save redrew every row, and the rescale rebuilt every line each time React ran it again. Both fixed, and the budget now runs on the production build.
