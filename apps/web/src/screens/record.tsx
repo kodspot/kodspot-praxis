@@ -17,7 +17,7 @@ import {
 } from '@praxis/ui';
 import { useQuery } from '@tanstack/react-query';
 import { ArrowDown, ArrowUp, Minus, PencilLine, Plus, Trash2 } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { memo, startTransition, useEffect, useMemo, useRef, useState } from 'react';
 import { ApiError, apiJson, type Bootstrap, type Me } from '../api.ts';
 import { r } from '../messages-records.ts';
 import { t } from '../messages.ts';
@@ -195,15 +195,29 @@ function Editor({
   const saving = useRef(false);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
 
-  const byName = new Map<string, Ingredient>();
-  for (const i of ingredients) {
-    byName.set(normalizeName(i.name), i);
-    for (const alias of i.aliases) byName.set(alias, i);
-  }
-  const unitOptions = [
-    { value: '', label: r.noUnit },
-    ...units.map((u) => ({ value: u.id, label: u.code })),
-  ];
+  // Built once: a college can have thousands of ingredients, and typing must stay instant.
+  const byName = useMemo(() => {
+    const map = new Map<string, Ingredient>();
+    for (const i of ingredients) {
+      map.set(normalizeName(i.name), i);
+      for (const alias of i.aliases) map.set(alias, i);
+    }
+    return map;
+  }, [ingredients]);
+  const unitOptions = useMemo(
+    () => [{ value: '', label: r.noUnit }, ...units.map((u) => ({ value: u.id, label: u.code }))],
+    [units],
+  );
+  const datalist = useMemo(
+    () => (
+      <datalist id="ingredient-names">
+        {ingredients.map((i) => (
+          <option key={i.id} value={i.name} />
+        ))}
+      </datalist>
+    ),
+    [ingredients],
+  );
 
   async function flush(): Promise<void> {
     if (saving.current) return; // the save under way runs flush again when it ends
@@ -297,12 +311,15 @@ function Editor({
   const setPax = (pax: number) => {
     if (!Number.isInteger(pax) || pax < 1 || pax > 500) return;
     setField('pax', pax);
-    // The server rescales the same way; doing it here shows it at once.
-    setLines((all) =>
-      all.map((l) =>
-        !l.isManual && l.baseQuantity !== null
-          ? { ...l, quantity: scaleQuantity(l.baseQuantity, record.basePax, pax) }
-          : l,
+    // The server rescales the same way; doing it here shows it straight after. As a transition,
+    // so the tap paints at once even when sixty lines change.
+    startTransition(() =>
+      setLines((all) =>
+        all.map((l) =>
+          !l.isManual && l.baseQuantity !== null
+            ? { ...l, quantity: scaleQuantity(l.baseQuantity, record.basePax, pax) }
+            : l,
+        ),
       ),
     );
   };
@@ -311,31 +328,44 @@ function Editor({
     dirtyLines.current = true;
     schedule();
   };
-  const changeLine = (key: number, patch: Partial<Line>) =>
-    changeLines((all) => all.map((l) => (l.key === key ? { ...l, ...patch } : l)));
-  const rename = (key: number, name: string) => {
-    const match = byName.get(normalizeName(name));
-    changeLines((all) =>
-      all.map((l) =>
-        l.key === key
-          ? {
-              ...l,
-              ingredientName: name,
-              ingredientId: match?.id ?? null,
-              request: match ? null : l.request,
-              unitId: l.unitId ?? match?.defaultUnitId ?? null,
-            }
-          : l,
-      ),
-    );
-  };
-  const move = (index: number, by: -1 | 1) =>
-    changeLines((all) => {
-      const next = [...all];
-      const [line] = next.splice(index, 1);
-      if (line) next.splice(index + by, 0, line);
-      return next;
-    });
+  // Stable across renders, so a line row re-renders only when its own line changes.
+  const scheduleRef = useRef(schedule);
+  scheduleRef.current = schedule;
+  const actions = useMemo<LineActions>(() => {
+    const changeAll = (update: (all: Line[]) => Line[]) => {
+      setLines(update);
+      dirtyLines.current = true;
+      scheduleRef.current();
+    };
+    return {
+      change: (key, patch) =>
+        changeAll((all) => all.map((l) => (l.key === key ? { ...l, ...patch } : l))),
+      rename: (key, name) => {
+        const match = byName.get(normalizeName(name));
+        changeAll((all) =>
+          all.map((l) =>
+            l.key === key
+              ? {
+                  ...l,
+                  ingredientName: name,
+                  ingredientId: match?.id ?? null,
+                  request: match ? null : l.request,
+                  unitId: l.unitId ?? match?.defaultUnitId ?? null,
+                }
+              : l,
+          ),
+        );
+      },
+      move: (index, by) =>
+        changeAll((all) => {
+          const next = [...all];
+          const [line] = next.splice(index, 1);
+          if (line) next.splice(index + by, 0, line);
+          return next;
+        }),
+      remove: (key) => changeAll((all) => all.filter((x) => x.key !== key)),
+    };
+  }, [byName]);
   const addLine = () => {
     const key = nextKey.current++;
     changeLines((all) => [
@@ -418,83 +448,17 @@ function Editor({
       <Card className="flex flex-col gap-4 p-5">
         <h2 className="font-display text-lg font-semibold">{r.lines}</h2>
         {lines.length === 0 ? <p className="text-text-muted">{r.noLines}</p> : null}
-        <datalist id="ingredient-names">
-          {ingredients.map((i) => (
-            <option key={i.id} value={i.name} />
-          ))}
-        </datalist>
+        {datalist}
         <ol className="flex flex-col gap-3">
           {lines.map((l, i) => (
-            <li key={l.key} className="flex flex-col gap-2 rounded-md border border-border p-3">
-              <TextField
-                label={r.ingredient(i + 1)}
-                list="ingredient-names"
-                autoComplete="off"
-                value={l.ingredientName}
-                onChange={(e) => rename(l.key, e.target.value)}
-                description={l.ingredientId ? undefined : r.ingredientHint}
-              />
-              {l.request && !l.ingredientId ? (
-                <Badge tone={l.request.status === 'rejected' ? 'danger' : 'warning'}>
-                  {l.request.status === 'rejected' ? r.rejected : r.requested}
-                </Badge>
-              ) : null}
-              <div className="grid grid-cols-2 gap-2">
-                <TextField
-                  label={r.quantity}
-                  type="number"
-                  inputMode="decimal"
-                  min={0}
-                  step="any"
-                  value={l.quantity ?? ''}
-                  onChange={(e) =>
-                    changeLine(l.key, { quantity: numberOrNull(e.target.value), isManual: true })
-                  }
-                />
-                <SelectField
-                  label={r.unit}
-                  value={l.unitId ?? ''}
-                  onChange={(e) => changeLine(l.key, { unitId: e.target.value || null })}
-                  options={unitOptions}
-                />
-              </div>
-              <TextField
-                label={r.mise}
-                value={l.miseEnPlace ?? ''}
-                onChange={(e) => changeLine(l.key, { miseEnPlace: e.target.value })}
-              />
-              <div className="flex items-center justify-end gap-1">
-                {l.isManual && l.baseQuantity !== null ? (
-                  <span className="mr-auto inline-flex items-center gap-1 text-sm text-accent-ink">
-                    <PencilLine aria-hidden className="size-4" />
-                    {r.manual}
-                  </span>
-                ) : null}
-                <Button
-                  variant="ghost"
-                  aria-label={r.up(i + 1)}
-                  disabled={i === 0}
-                  onClick={() => move(i, -1)}
-                >
-                  <ArrowUp aria-hidden className="size-4" />
-                </Button>
-                <Button
-                  variant="ghost"
-                  aria-label={r.down(i + 1)}
-                  disabled={i === lines.length - 1}
-                  onClick={() => move(i, 1)}
-                >
-                  <ArrowDown aria-hidden className="size-4" />
-                </Button>
-                <Button
-                  variant="ghost"
-                  aria-label={r.remove(i + 1)}
-                  onClick={() => changeLines((all) => all.filter((x) => x.key !== l.key))}
-                >
-                  <Trash2 aria-hidden className="size-4" />
-                </Button>
-              </div>
-            </li>
+            <LineRow
+              key={l.key}
+              line={l}
+              index={i}
+              last={i === lines.length - 1}
+              unitOptions={unitOptions}
+              actions={actions}
+            />
           ))}
         </ol>
         <Button variant="secondary" onClick={addLine}>
@@ -549,6 +513,97 @@ function Editor({
     </div>
   );
 }
+
+interface LineActions {
+  change: (key: number, patch: Partial<Line>) => void;
+  rename: (key: number, name: string) => void;
+  move: (index: number, by: -1 | 1) => void;
+  remove: (key: number) => void;
+}
+
+const LineRow = memo(function LineRow({
+  line: l,
+  index: i,
+  last,
+  unitOptions,
+  actions,
+}: {
+  line: Line;
+  index: number;
+  last: boolean;
+  unitOptions: { value: string; label: string }[];
+  actions: LineActions;
+}) {
+  return (
+    // Rows off screen skip layout and paint: sixty of them on a slow phone.
+    <li className="flex flex-col gap-2 rounded-md border border-border p-3 [contain-intrinsic-size:auto_15rem] [content-visibility:auto]">
+      <TextField
+        label={r.ingredient(i + 1)}
+        list="ingredient-names"
+        autoComplete="off"
+        value={l.ingredientName}
+        onChange={(e) => actions.rename(l.key, e.target.value)}
+        description={l.ingredientId ? undefined : r.ingredientHint}
+      />
+      {l.request && !l.ingredientId ? (
+        <Badge tone={l.request.status === 'rejected' ? 'danger' : 'warning'}>
+          {l.request.status === 'rejected' ? r.rejected : r.requested}
+        </Badge>
+      ) : null}
+      <div className="grid grid-cols-2 gap-2">
+        <TextField
+          label={r.quantity}
+          type="number"
+          inputMode="decimal"
+          min={0}
+          step="any"
+          value={l.quantity ?? ''}
+          onChange={(e) =>
+            actions.change(l.key, { quantity: numberOrNull(e.target.value), isManual: true })
+          }
+        />
+        <SelectField
+          label={r.unit}
+          value={l.unitId ?? ''}
+          onChange={(e) => actions.change(l.key, { unitId: e.target.value || null })}
+          options={unitOptions}
+        />
+      </div>
+      <TextField
+        label={r.mise}
+        value={l.miseEnPlace ?? ''}
+        onChange={(e) => actions.change(l.key, { miseEnPlace: e.target.value })}
+      />
+      <div className="flex items-center justify-end gap-1">
+        {l.isManual && l.baseQuantity !== null ? (
+          <span className="mr-auto inline-flex items-center gap-1 text-sm text-accent-ink">
+            <PencilLine aria-hidden className="size-4" />
+            {r.manual}
+          </span>
+        ) : null}
+        <Button
+          variant="ghost"
+          aria-label={r.up(i + 1)}
+          disabled={i === 0}
+          onClick={() => actions.move(i, -1)}
+        >
+          <ArrowUp aria-hidden className="size-4" />
+        </Button>
+        <Button
+          variant="ghost"
+          aria-label={r.down(i + 1)}
+          disabled={last}
+          onClick={() => actions.move(i, 1)}
+        >
+          <ArrowDown aria-hidden className="size-4" />
+        </Button>
+        <Button variant="ghost" aria-label={r.remove(i + 1)} onClick={() => actions.remove(l.key)}>
+          <Trash2 aria-hidden className="size-4" />
+        </Button>
+      </div>
+    </li>
+  );
+});
 
 function SaveStatus({
   state,

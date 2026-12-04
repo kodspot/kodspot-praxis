@@ -63,7 +63,7 @@ Each acceptance criterion in `docs/SPEC.md` has at least one test that names it.
 | J1 People and permissions | `e2e/people.spec.ts` (invite email through Mailpit, import, professor refused) | `apps/api/test/people.int.test.ts` (J1.1 to J1.9), `apps/worker/test/email.int.test.ts`, auth suite, authorisation matrix |
 | J2 Catalogue | `e2e/catalogue.spec.ts` (add, find by alias, duplicate refused, dish with a line; professor without the grant) | `apps/api/test/catalogue.int.test.ts` (J2.1 to J2.7, import dry run and second run) |
 | J3 Lab sessions | `e2e/sessions.spec.ts` (professor plans a six-dish lab for the batch they teach and copies it; that batch's student sees it today, another batch's does not) | `apps/api/test/sessions.int.test.ts` (J3.1 to J3.5, menu rules, cancel and status history, syllabus) |
-| J4 Record auto-fill and editing | `j04-record.spec.ts` | Pax-scaling unit tests |
+| J4 Record auto-fill and editing | `e2e/records.spec.ts` (filled sheet, pax after a hand edit, a requested ingredient approved, saved across a reload, another student refused; 60 lines within 200 ms on a four-times slower CPU) | `apps/api/test/records.int.test.ts` (J4.1 to J4.7), `packages/shared/src/scaling.test.ts` |
 | J5 Writing, photos, submit, offline | `j05-submit.spec.ts`, `offline/*.spec.ts` | Sync-rule unit tests, upload integration tests |
 | J6 Attendance | `j06-attendance.spec.ts` | Code and device-signature unit tests |
 | J7 Review and marking | `j07-review.spec.ts` | Visibility integration tests |
