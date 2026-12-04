@@ -31,6 +31,7 @@ export const t = {
     codeFailed: 'That code is not right. Codes change every 30 seconds.',
     codesPaused: 'Too many wrong codes. Try again in 15 minutes.',
     busy: 'Too many tries from your network just now. Wait a moment, then try again.',
+    again: 'This sign-in timed out. Enter your email and password again.',
     useBackup: 'Lost your phone? Use a backup code',
     backupCode: 'Backup code',
     backupSubmit: 'Use this code',

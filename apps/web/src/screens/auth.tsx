@@ -43,11 +43,40 @@ function signInError(code: string | undefined): string {
 
 /** What to say when a code or backup code is refused. */
 export function codeError(failure: { code?: string | undefined; status?: number }): string {
-  if (failure.code === 'CODES_PAUSED') return t.signIn.codesPaused;
+  if (failure.code === 'CODES_PAUSED' || failure.code === 'ACCOUNT_TEMPORARILY_LOCKED')
+    return t.signIn.codesPaused;
+  if (failure.code && RESTART.has(failure.code)) return t.signIn.again;
   if (failure.code === 'INVALID_BACKUP_CODE') return t.signIn.backupFailed;
   // A 429 with no code of ours: the network as a whole sent too many requests.
   if (failure.status === 429) return t.signIn.busy;
   return t.signIn.codeFailed;
+}
+
+// The sign-in attempt behind the code step has ended: too many wrong codes, or 10 minutes passed.
+const RESTART = new Set(['TOO_MANY_ATTEMPTS_REQUEST_NEW_CODE', 'INVALID_TWO_FACTOR_COOKIE']);
+
+/** A way out of a forced step: sign out, and the sign-in page comes back. */
+export function SignOutButton() {
+  const refresh = useRefreshBootstrap();
+  const { busy, error, run } = useAuthAction();
+  return (
+    <div className="mt-6 flex flex-col items-center gap-2">
+      {error ? <p className="text-sm text-danger">{error}</p> : null}
+      <Button
+        variant="ghost"
+        loading={busy}
+        onClick={() =>
+          void run(async () => {
+            await authClient.signOut();
+            await refresh();
+            return undefined;
+          })
+        }
+      >
+        {t.home.signOut}
+      </Button>
+    </div>
+  );
 }
 
 /** For a lost phone: one of the backup codes shown when the authenticator app was set up. */
@@ -107,6 +136,7 @@ export function SignInScreen({ college }: { college: string }) {
   const onCode = (code: string) =>
     run(async () => {
       const { error: failure } = await authClient.twoFactor.verifyTotp({ code });
+      if (failure?.code && RESTART.has(failure.code)) setStep('password');
       if (failure) return codeError(failure);
       await refresh();
       return undefined;
@@ -115,6 +145,7 @@ export function SignInScreen({ college }: { college: string }) {
   const onBackup = (code: string) =>
     run(async () => {
       const { error: failure } = await authClient.twoFactor.verifyBackupCode({ code });
+      if (failure?.code && RESTART.has(failure.code)) setStep('password');
       if (failure) return codeError(failure);
       await refresh();
       return undefined;
@@ -239,6 +270,7 @@ export function ChangePasswordScreen({ college }: { college: string }) {
           {t.password.submit}
         </Button>
       </form>
+      <SignOutButton />
     </AuthLayout>
   );
 }
@@ -281,6 +313,7 @@ export function StepUpScreen({ college }: { college: string }) {
         <OtpField label={t.security.stepUpCode} onComplete={withCode} disabled={busy} />
       </div>
       <BackupCode busy={busy} onCode={(code) => void withBackup(code)} />
+      <SignOutButton />
     </AuthLayout>
   );
 }

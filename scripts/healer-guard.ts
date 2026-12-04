@@ -9,11 +9,15 @@ const HEALER = /^test\(heal\):/;
 // ").toBe(401);", "})).toBeVisible()", ".not.toBeVisible()", ".resolves.toEqual(…)".
 const ASSERTION = /\bexpect\b|^\s*[)\]}]*\s*\.(?:not\.|resolves\.|rejects\.)*(?:to[A-Z]\w*|poll)\(/;
 const PARKED = /\b(?:test|it|describe)(?:\.describe)?\.(?:skip|fixme|fail|only)\b/;
-// What a healer may change: how an element is found and acted on, and how long to wait. Also
-// blank lines, comments and closing brackets.
+// What a healer may change: locator, action and wait calls (".getByRole(", ".click(",
+// "waitFor…(", "timeout:"), tested with the contents of strings removed, so a changed message
+// such as "… first." never passes as a call. Also blank lines, comments and closing brackets.
 const LOCATOR_OR_WAIT =
-  /\b(?:getBy\w+|locator|frameLocator|waitFor\w*|timeout|goto|click|dblclick|fill|press|pressSequentially|check|uncheck|selectOption|hover|focus|setInputFiles|dragTo|filter|nth|first|last)\b/;
+  /(?:\.|\b)(?:getBy\w+|locator|frameLocator|waitFor\w*|goto|click|dblclick|fill|press|pressSequentially|check|uncheck|selectOption|hover|focus|setInputFiles|dragTo|filter|nth|first|last)\(|\btimeout\s*:/;
+const STRING = /(["'`])(?:\\.|(?!\1).)*\1/g;
 const NEUTRAL = /^(?:$|\/\/|\/\*|\*|[)\]};,\s]+$)/;
+// An added early return skips the rest of a test as surely as test.skip does.
+const EARLY_RETURN = /^return\b/;
 
 /**
  * What a unified diff did to the tests that a healer may not do: an assertion line removed or
@@ -27,10 +31,11 @@ export function weakenings(diff: string): string[] {
     const text = line.slice(1).trim();
     if (line.startsWith('-')) {
       if (ASSERTION.test(text)) found.push(`removed: ${text}`);
-      else if (!NEUTRAL.test(text) && !LOCATOR_OR_WAIT.test(text))
+      else if (!NEUTRAL.test(text) && !LOCATOR_OR_WAIT.test(text.replaceAll(STRING, '""')))
         found.push(`removed, not a locator or wait: ${text}`);
     }
-    if (line.startsWith('+') && PARKED.test(text)) found.push(`added: ${text}`);
+    if (line.startsWith('+') && (PARKED.test(text) || EARLY_RETURN.test(text)))
+      found.push(`added: ${text}`);
   }
   return found;
 }

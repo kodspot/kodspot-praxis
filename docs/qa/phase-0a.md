@@ -22,9 +22,9 @@ The foundation runs end to end on the dev PC with no Docker and no cloud account
 PASS  Type-check
 PASS  Lint
 PASS  Format
-PASS  Unit            25 tests
-PASS  Integration     58 tests
-PASS  Browser         29 tests (phone, laptop, offline)
+PASS  Unit            26 tests
+PASS  Integration     62 tests
+PASS  Browser         31 tests (phone, laptop, offline)
 ```
 
 CI on GitHub runs the same layers plus: security scans (gitleaks, Semgrep, Trivy on the source), the Docker image (build, start, `/healthz`, Trivy on the image, runs as the non-root user), and the measurements on an arm64 runner like the VM.
@@ -111,7 +111,19 @@ Found while fixing: Better Auth allows 3 password changes per 10 seconds per IP 
 | L4 | Authenticator codes were limited to 3 per 10 seconds per IP, which a staff room on the college IP would trip | 200 per 15 minutes per IP; per-person locks do the protecting; "try again in a moment" on the screens |
 | L5 | Test gaps: the healer guard missed changed expected values; the staff factor assertions were lost; no test of can() without a record | The guard refuses any removed line that is not a locator or wait; assertions restored; unit test |
 
-**Third review:** see below.
+**Third review: FAIL.** All seven second-round findings confirmed fixed. One new medium and six low problems, all fixed:
+
+| # | Finding | Fix |
+|---|---|---|
+| N1 | A new staff member who took more than 10 minutes could not finish the forced MFA set-up, and the forced screens had no sign-out | Every forced screen has Sign out; turning on the authenticator app (which asks for the password) no longer depends on the session's age; a stale session gets the "sign in again" message; test |
+| N2 | Passkey-only staff with a forced new password had to pass the check twice | A password change keeps the check the session had passed, not as a recent one; test |
+| N3 | A student could see a passkey someone else added but not remove it | Without the authenticator app, a password sign-in in the last 10 minutes may remove a passkey; test |
+| N4 | Wrong messages when the sign-in code step was locked or had expired | Lock and expiry have their own messages; an expired attempt goes back to the password step |
+| N5 | SECURITY.md said 5 wrong codes lock at sign-in; the library's default was 10 | The library is now set to 5 wrong codes, then 15 minutes |
+| N6 | The healer guard could be fooled by locator words inside strings, and missed an added early return | Strings are removed before the test; locator words count only as calls; added returns are flagged; tests |
+| N7 | Missing tests: backup code at the check, passkey list and removal | Integration tests for both, and a browser test of the passkey list and Remove |
+
+**Fourth review:** see below.
 
 ## Changes from the approved plan
 

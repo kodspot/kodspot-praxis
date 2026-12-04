@@ -61,6 +61,18 @@ it('finds a changed expected value inside a multi-line matcher, and a matcher af
   ]);
 });
 
+it('is not fooled by locator words inside strings, and finds an added early return', () => {
+  const diff = [
+    "-      message: 'Confirm with your passkey or authenticator code first.',",
+    "-  await page.getByRole('button', { name: 'Check the rows' }).click();",
+    '+  return;',
+  ].join('\n');
+  expect(weakenings(diff)).toEqual([
+    "removed, not a locator or wait: message: 'Confirm with your passkey or authenticator code first.',",
+    'added: return;',
+  ]);
+});
+
 it('finds nothing in a diff that only adds assertions', () => {
   expect(weakenings('+++ b/e2e/a.spec.ts\n+  expect(x).toBe(1);')).toEqual([]);
 });
