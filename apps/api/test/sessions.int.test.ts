@@ -221,6 +221,9 @@ describe('J3.1: planning a session', () => {
     await refused({ subjectId: foreignSubjectId }, 'subjectId');
     await refused({ startTime: '25:00' }, 'startTime');
     await refused({ uploadWindowMinutes: 10 }, 'uploadWindowMinutes');
+    // Year 0 would reach the database and fail there.
+    await refused({ scheduledOn: '0000-01-01' }, 'scheduledOn');
+    await refused({ scheduledOn: '2999-01-01' }, 'scheduledOn');
     // Another college's dish is not in this catalogue; another college's batch does not exist.
     await refused({ dishIds: [foreignDish] }, 'dishIds');
     expect((await plan(boss, { batchId: randomUUID() })).response.statusCode).toBe(404);
@@ -276,7 +279,7 @@ describe('J3.2: the student home screen', () => {
 describe('J3.3: copying a session', () => {
   it('copies a past session to another batch and date with its menu', async () => {
     const { id: past } = await plan(teacher, {
-      scheduledOn: day(-7),
+      scheduledOn: day(-360),
       dishIds: [dishes[2], dishes[3], dishes[4]],
       subjectId,
       allowAlternateDish: true,
@@ -370,5 +373,133 @@ describe('syllabus dishes', () => {
     expect((await call('PUT', url, teacher, { dishIds: [] })).statusCode).toBe(403);
     expect((await call('PUT', url, boss, { dishIds: [foreignDish] })).statusCode).toBe(400);
     expect(await auditActions(subjectId)).toEqual(['subject.created', 'syllabus.updated']);
+  });
+});
+
+describe('review fixes', () => {
+  it('pages through more sessions than fit on one page, each once', async () => {
+    // 130 past sessions for a batch, two years back at most, put in directly.
+    const { id: template } = await plan(boss, { batchId: untaught, scheduledOn: day(-1) });
+    const creator = await runWithTenant(a.id, () =>
+      db
+        .selectFrom('activity_sessions')
+        .select('created_by')
+        .where('id', '=', template)
+        .executeTakeFirstOrThrow(),
+    );
+    await runWithTenant(a.id, () =>
+      db
+        .insertInto('activity_sessions')
+        .values(
+          Array.from({ length: 130 }, (_, i) => ({
+            kind: 'outside_activity',
+            batch_id: untaught,
+            scheduled_on: day(-400 - i),
+            starts_at: new Date(`${day(-400 - i)}T04:00:00.000Z`),
+            created_by: creator.created_by,
+          })),
+        )
+        .execute(),
+    );
+    const seen: string[] = [];
+    let cursor = '';
+    for (let pages = 0; pages < 10; pages++) {
+      const page = (
+        await call('GET', `/api/sessions?range=past${cursor ? `&cursor=${cursor}` : ''}`, boss)
+      ).json<{ sessions: Summary[]; nextCursor: string | null }>();
+      seen.push(...page.sessions.map((s) => s.id));
+      if (!page.nextCursor) break;
+      cursor = encodeURIComponent(page.nextCursor);
+    }
+    const expected = await runWithTenant(a.id, () =>
+      db
+        .selectFrom('activity_sessions')
+        .select('id')
+        .where('status', '!=', 'archived')
+        .where('scheduled_on', '<', day(0))
+        .where('scheduled_on', '>=', day(-730))
+        .execute(),
+    );
+    expect(seen.length).toBeGreaterThan(100);
+    expect(new Set(seen).size).toBe(seen.length);
+    expect(seen.toSorted()).toEqual(expected.map((r) => r.id).toSorted());
+  });
+
+  it('audits every field a change touches', async () => {
+    const { id } = await plan(boss, { scheduledOn: day(6) });
+    const change = {
+      scheduledOn: day(6),
+      startTime: '09:30',
+      uploadWindowMinutes: 300,
+      subjectId,
+      allowAlternateDish: true,
+      dishIds: [dishes[0], dishes[1]],
+    };
+    expect((await call('PATCH', `/api/sessions/${id}`, boss, change)).statusCode).toBe(200);
+    const entry = await runWithTenant(a.id, () =>
+      db
+        .selectFrom('audit_log')
+        .select(['before', 'after'])
+        .where('entity_id', '=', id)
+        .where('action', '=', 'session.updated')
+        .executeTakeFirstOrThrow(),
+    );
+    expect(entry.before).toMatchObject({
+      uploadWindowMinutes: 180,
+      subjectId: null,
+      allowAlternateDish: false,
+    });
+    expect(entry.after).toMatchObject({
+      uploadWindowMinutes: 300,
+      subjectId,
+      allowAlternateDish: true,
+    });
+  });
+
+  it('keeps a session’s subject after the subject is archived, but offers no other', async () => {
+    const make = async () =>
+      (
+        await call('POST', '/api/academic/subjects', boss, {
+          programmeId: (
+            await runWithTenant(a.id, () =>
+              db
+                .selectFrom('batches')
+                .select('programme_id')
+                .where('id', '=', taught)
+                .executeTakeFirstOrThrow(),
+            )
+          ).programme_id,
+          semesterNo: 2,
+          code: `K-${tag()}`,
+          name: 'Bakery',
+        })
+      ).json<{ id: string }>().id;
+    const [kept, other] = await Promise.all([make(), make()]);
+    const { id } = await plan(boss, {
+      subjectId: kept,
+      allowAlternateDish: true,
+      scheduledOn: day(8),
+    });
+    await runWithTenant(a.id, () =>
+      db
+        .updateTable('subjects')
+        .set({ status: 'archived' })
+        .where('id', 'in', [kept, other])
+        .execute(),
+    );
+    const change = (subject: string) =>
+      call('PATCH', `/api/sessions/${id}`, boss, {
+        subjectId: subject,
+        allowAlternateDish: true,
+        scheduledOn: day(8),
+        startTime: '11:00',
+        dishIds: [dishes[0], dishes[1]],
+      });
+    expect((await change(kept)).statusCode).toBe(200);
+    expect((await change(other)).statusCode).toBe(400);
+    expect((await call('GET', `/api/sessions/${id}`, boss)).json<Summary>()).toMatchObject({
+      subjectId: kept,
+      startTime: '11:00',
+    });
   });
 });

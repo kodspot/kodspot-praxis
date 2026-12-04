@@ -15,7 +15,7 @@ import {
   Tabs,
   TextField,
 } from '@praxis/ui';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Copy, Plus } from 'lucide-react';
 import { useState, type FormEvent, type ReactNode } from 'react';
 import { Notice, Problem, useAction } from '../action.tsx';
@@ -23,7 +23,7 @@ import { apiJson, can, field, type Bootstrap, type Me } from '../api.ts';
 import { ListStates } from '../list-states.tsx';
 import { s, sessionTitle } from '../messages-sessions.ts';
 import { t } from '../messages.ts';
-import { dayLabel, sessionsQuery, type Range, type Session } from '../sessions-data.ts';
+import { dayLabel, type Range, type Session } from '../sessions-data.ts';
 import { Shell } from '../shell.tsx';
 import { academicQuery, type Structure } from './people.tsx';
 
@@ -108,50 +108,73 @@ function SessionList({
   empty: ReactNode;
   onOpen: (session: Session) => void;
 }) {
-  const query = useQuery(sessionsQuery(range));
+  // A page at a time: a college's year of sessions can run to a thousand.
+  const query = useInfiniteQuery({
+    queryKey: ['sessions', range, 'pages'],
+    queryFn: ({ pageParam }) =>
+      apiJson<{ today: string; sessions: Session[]; nextCursor: string | null }>(
+        `/api/sessions?range=${range}${pageParam ? `&cursor=${encodeURIComponent(pageParam)}` : ''}`,
+      ),
+    initialPageParam: '',
+    getNextPageParam: (last) => last.nextCursor ?? undefined,
+  });
+  const today = query.data?.pages[0]?.today;
   return (
     <ListStates
       labels={s}
       query={{
         isPending: query.isPending,
         error: query.error,
-        data: query.data?.sessions,
+        data: query.data?.pages.flatMap((p) => p.sessions),
         refetch: query.refetch,
       }}
       empty={empty}
     >
       {(rows) => (
-        <Card className="px-4">
-          <ul>
-            {rows.map((x) => (
-              <li key={x.id} className="border-b border-border last:border-b-0">
-                <button
-                  type="button"
-                  onClick={() => onOpen(x)}
-                  className="flex min-h-14 w-full items-center gap-4 py-2.5 text-left"
-                >
-                  <span className="w-24 shrink-0">
-                    <span className="block text-sm font-semibold">
-                      {x.scheduledOn === query.data?.today ? s.today : dayLabel(x.scheduledOn)}
+        <>
+          <Card className="px-4">
+            <ul>
+              {rows.map((x) => (
+                <li key={x.id} className="border-b border-border last:border-b-0">
+                  <button
+                    type="button"
+                    onClick={() => onOpen(x)}
+                    className="flex min-h-14 w-full items-center gap-4 py-2.5 text-left"
+                  >
+                    <span className="w-24 shrink-0">
+                      <span className="block text-sm font-semibold">
+                        {x.scheduledOn === today ? s.today : dayLabel(x.scheduledOn)}
+                      </span>
+                      <span className="block text-sm text-text-muted">{x.startTime}</span>
                     </span>
-                    <span className="block text-sm text-text-muted">{x.startTime}</span>
-                  </span>
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate font-semibold">{sessionTitle(x)}</span>
-                    <span className="block truncate text-sm text-text-muted">
-                      {[x.batchName, x.dishes.map((d) => d.name).join(', ')]
-                        .filter(Boolean)
-                        .join(' · ')}
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate font-semibold">{sessionTitle(x)}</span>
+                      <span className="block truncate text-sm text-text-muted">
+                        {[x.batchName, x.dishes.map((d) => d.name).join(', ')]
+                          .filter(Boolean)
+                          .join(' · ')}
+                      </span>
                     </span>
-                  </span>
-                  {x.kind === 'outside_activity' ? (
-                    <Badge tone="neutral">{s.kinds.outside_activity}</Badge>
-                  ) : null}
-                </button>
-              </li>
-            ))}
-          </ul>
-        </Card>
+                    {x.kind === 'outside_activity' ? (
+                      <Badge tone="neutral">{s.kinds.outside_activity}</Badge>
+                    ) : null}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </Card>
+          {query.hasNextPage ? (
+            <Button
+              variant="secondary"
+              wide
+              className="mt-3"
+              loading={query.isFetchingNextPage}
+              onClick={() => void query.fetchNextPage()}
+            >
+              {s.more}
+            </Button>
+          ) : null}
+        </>
       )}
     </ListStates>
   );
@@ -237,7 +260,20 @@ function SessionForm({
     (source?.dishes ?? []).map((d, key) => ({ key, dishId: d.id })),
   );
   const [nextKey, setNextKey] = useState(menu.length);
-  const subjects = batches.find((b) => b.id === batchId)?.subjects ?? [];
+  // The session's own subject stays choosable even if it has been archived since.
+  const kept =
+    editing?.subjectId && editing.subjectName
+      ? [
+          {
+            id: editing.subjectId,
+            code: '',
+            name: `${editing.subjectName} (${s.form.archived})`,
+            semesterNo: 0,
+          },
+        ]
+      : [];
+  const active = batches.find((b) => b.id === batchId)?.subjects ?? [];
+  const subjects = [...active, ...kept.filter((k) => !active.some((x) => x.id === k.id))];
   // A subject from another programme (after changing the batch) is not offered or sent.
   const subject = subjects.some((x) => x.id === subjectId) ? subjectId : '';
   const lab = kind === 'kitchen_lab';
@@ -332,7 +368,10 @@ function SessionForm({
           onChange={(e) => setSubjectId(e.target.value)}
           options={[
             { value: '', label: s.form.noSubject },
-            ...subjects.map((x) => ({ value: x.id, label: `${x.code} · ${x.name}` })),
+            ...subjects.map((x) => ({
+              value: x.id,
+              label: x.code ? `${x.code} · ${x.name}` : x.name,
+            })),
           ]}
           error={issues.subjectId}
         />

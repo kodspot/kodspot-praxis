@@ -40,14 +40,20 @@ setResourceRule(
 const KINDS = ['kitchen_lab', 'outside_activity'] as const;
 const MAX_DISHES = 6;
 const DAY_MS = 86_400_000;
+const PAGE = 100;
+// Two years back, so last year's session for the same semester can be found and copied.
+const PAST_DAYS = 730;
 
 const DishIds = z
   .array(z.uuid())
   .max(MAX_DISHES, `At most ${MAX_DISHES} dishes`)
   .refine((list) => new Set(list).size === list.length, 'A dish is on the menu twice');
+const LabDay = z.iso
+  .date()
+  .refine((day) => day >= '2000-01-01' && day <= '2100-12-31', 'A day between 2000 and 2100');
 const Changes = z.object({
   subjectId: z.uuid().nullable().default(null),
-  scheduledOn: z.iso.date(),
+  scheduledOn: LabDay,
   startTime: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'A time such as 09:30'),
   uploadWindowMinutes: z.number().int().min(30).max(1440).default(180),
   allowAlternateDish: z.boolean().default(false),
@@ -225,6 +231,7 @@ async function checkChanges(
   batchId: string,
   input: ChangesInput,
   keep: ReadonlySet<string> = new Set(),
+  keepSubject: string | null = null,
 ): Promise<{ termId: string | null }> {
   if (kind === 'outside_activity' && input.dishIds.length > 0)
     throw invalid('dishIds', 'An outside activity has no dishes.');
@@ -238,7 +245,10 @@ async function checkChanges(
       .select(['programme_id', 'status'])
       .where('id', '=', input.subjectId)
       .executeTakeFirst();
-    if (!subject || subject.programme_id !== programmeId || subject.status !== ITEM_STATUS.active)
+    const usable =
+      subject?.programme_id === programmeId &&
+      (subject.status === ITEM_STATUS.active || input.subjectId === keepSubject);
+    if (!usable)
       throw invalid('subjectId', 'This subject is not taught in this batch’s programme.');
   }
   if (input.dishIds.length > 0) {
@@ -283,8 +293,19 @@ export function registerSessions(router: Router, db: Db): void {
     method: 'GET',
     url: '/api/sessions',
     permission: 'sessions.read',
-    query: z.object({ range: z.enum(['today', 'upcoming', 'past']).default('today') }),
-    response: z.object({ today: z.string(), sessions: z.array(Summary) }),
+    query: z.object({
+      range: z.enum(['today', 'upcoming', 'past']).default('today'),
+      /** From the last page's nextCursor. */
+      cursor: z
+        .string()
+        .regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z_[0-9a-f-]{36}$/)
+        .optional(),
+    }),
+    response: z.object({
+      today: z.string(),
+      sessions: z.array(Summary),
+      nextCursor: z.string().nullable(),
+    }),
     handler: async ({ user, query, req }) => {
       const zone = zoneOf(req);
       const today = todayIn(zone);
@@ -293,7 +314,9 @@ export function registerSessions(router: Router, db: Db): void {
           ? [today, today]
           : query.range === 'upcoming'
             ? [today, addDays(today, 60)]
-            : [addDays(today, -365), addDays(today, -1)];
+            : [addDays(today, -PAST_DAYS), addDays(today, -1)];
+      const past = query.range === 'past';
+      const [afterAt, afterId] = query.cursor?.split('_') ?? [];
       const rows = await sessionsQuery(db, zone)
         .where('s.status', '!=', SESSION_STATUS.archived)
         .where('s.scheduled_on', '>=', from)
@@ -308,10 +331,27 @@ export function registerSessions(router: Router, db: Db): void {
               .where('left_on', 'is', null),
           ),
         )
-        .orderBy('s.starts_at', query.range === 'past' ? 'desc' : 'asc')
-        .limit(300)
+        .$if(afterAt !== undefined && afterId !== undefined, (q) =>
+          q.where((eb) =>
+            eb(
+              eb.refTuple('s.starts_at', 's.id'),
+              past ? '<' : '>',
+              eb.tuple(new Date(afterAt ?? ''), afterId ?? ''),
+            ),
+          ),
+        )
+        .orderBy('s.starts_at', past ? 'desc' : 'asc')
+        .orderBy('s.id', past ? 'desc' : 'asc')
+        .limit(PAGE + 1)
         .execute();
-      return { today, sessions: await present(db, user, rows) };
+      const page = rows.slice(0, PAGE);
+      const last = page.at(-1);
+      return {
+        today,
+        sessions: await present(db, user, page),
+        nextCursor:
+          rows.length > PAGE && last ? `${last.starts_at.toISOString()}_${last.id}` : null,
+      };
     },
   });
 
@@ -405,7 +445,13 @@ export function registerSessions(router: Router, db: Db): void {
           session.batchId,
           body,
           new Set(session.dishes.map((d) => d.id)),
+          session.subjectId,
         );
+        const { term_id: termBefore } = await trx
+          .selectFrom('activity_sessions')
+          .select('term_id')
+          .where('id', '=', session.id)
+          .executeTakeFirstOrThrow();
         // Only an open session is changed: one cancelled meanwhile is not brought back.
         const changed = await trx
           .updateTable('activity_sessions')
@@ -429,13 +475,21 @@ export function registerSessions(router: Router, db: Db): void {
           entityType: 'activity_session',
           entityId: session.id,
           before: {
+            subjectId: session.subjectId,
+            termId: termBefore,
             scheduledOn: session.scheduledOn,
             startTime: session.startTime,
+            uploadWindowMinutes: session.uploadWindowMinutes,
+            allowAlternateDish: session.allowAlternateDish,
             dishIds: session.dishes.map((d) => d.id),
           },
           after: {
+            subjectId: body.subjectId,
+            termId,
             scheduledOn: body.scheduledOn,
             startTime: body.startTime,
+            uploadWindowMinutes: body.uploadWindowMinutes,
+            allowAlternateDish: body.allowAlternateDish,
             dishIds: body.dishIds,
           },
           requestId: req.id,

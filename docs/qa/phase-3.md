@@ -10,7 +10,7 @@ A professor plans a lab for a batch they teach: kitchen lab or outside activity,
 |---|---|
 | J3.1 Create a session for a batch: kind, date, 1 to 6 dishes, upload window, another-dish choice | API: the principal plans for any batch, a professor only for a batch they teach (404 for another, 403 for a student); the day falls in the batch's term; 09:30 is stored as 09:30 college time. Refused with the field named: 7 dishes, none, a repeat, another dish without a subject, a subject from another programme, a bad time, a window under 30 minutes, another college's dish or batch. An archived dish is refused for a new menu but stays on a menu that has it. Browser: the planner offers only the professor's batch and stops at six dishes |
 | J3.2 That batch's students see it on the day; other batches do not | API: today's list holds the batch's session for today, not tomorrow's (that is in "coming up") and not another batch's; another batch's session by id is a 404. Browser: the student sees today's lab; a student of the other batch sees "No lab today" |
-| J3.3 Copy a past session to another batch and date with its menu | API: the copy keeps the menu in order and records where it came from; a professor cannot copy a session they cannot see. Browser: a professor copies a six-dish lab to tomorrow |
+| J3.3 Copy a past session to another batch and date with its menu | API: a session from 360 days ago is copied to another batch; the copy keeps the menu in order and records where it came from; a professor cannot copy a session they cannot see. Browser: a professor copies a six-dish lab to tomorrow |
 | J3.4 A professor sees only their batches' sessions; the principal sees all | API: lists, reads, changes and cancels are scoped, and a session of another batch looks the same as one that does not exist |
 | J3.5 An outside activity needs no dishes; attendance only at launch | API: made without dishes, refused with one. Attendance comes in Phase 6 |
 | Syllabus items per subject (PLAN.md deliverable) | API: the principal replaces a subject's list, everyone reads it, a professor is refused, another college's dish is refused, the change is audited. Browser: the principal adds a dish on the academic screen |
@@ -24,7 +24,7 @@ PASS  Type-check
 PASS  Lint
 PASS  Format
 PASS  Unit            32 tests
-PASS  Integration    111 tests
+PASS  Integration    114 tests
 PASS  Browser         43 tests (phone, laptop, offline)
 ```
 
@@ -36,7 +36,7 @@ First-load JavaScript: 165.4 KB compressed (budget 170 KB). The sessions screen 
 |---|---|
 | Create a session with 7 dishes | Browser test: the add button stops at six. API test: seven are refused |
 | Create one for a batch you do not teach | Browser test: not offered. API test: 404 |
-| Copy last year's session | Browser test copies to another day; API test copies a past session to another batch |
+| Copy last year's session | API test copies a session from 360 days ago to another batch; the past list reaches two years back, a page of 100 at a time. Browser test copies to another day |
 | Open student home on a day with no lab | Browser test: "No lab today" |
 
 ## How it works
@@ -44,6 +44,7 @@ First-load JavaScript: 165.4 KB compressed (budget 170 KB). The sessions screen 
 - **Who sees what.** Two new permissions: `sessions.read` (every role) and `sessions.manage` (principal and professor). The record-level rule lets whoever holds `academic.manage` (the principal) reach every batch, a professor the batches they currently teach, and a student their current batch. Lists are narrowed in SQL and every row is still checked with `can()`.
 - **Days and times.** "Today" is the college's day (its time zone, Asia/Kolkata by default) by the server's clock. The planner sends a day and a local time; the server turns them into an instant.
 - **Changes.** The kind and batch of a session never change; to change them, cancel and plan again. The menu is replaced as a whole. A cancelled session is archived and written to the status history; it cannot be brought back. Every change is audited with ids only.
+- **Lists** come a page of 100 at a time, ordered by start, with a "Show more" button: a college's year can run to a thousand sessions. "Past" reaches two years back, so last year's session for the same semester can be found.
 - **Copying** opens the planner with the menu, subject, start time, window and choice filled in; the professor picks the batch and day.
 
 ## Decisions for Kishan
