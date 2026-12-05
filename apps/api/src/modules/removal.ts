@@ -4,7 +4,15 @@
 // cannot sign in, and the principal can undo it until the worker's nightly retention erases them
 // (J12.2, J12.3). More than 5 people in one action needs a fresh passkey or code check and a typed
 // confirmation (J12.4). Every action is audited and in the person's status history (J12.5).
-import { inTransaction, QUEUES, recordStatus, writeAudit, type Db, type Queue } from '@praxis/db';
+import {
+  inTransaction,
+  QUEUES,
+  recordStatus,
+  sql,
+  writeAudit,
+  type Db,
+  type Queue,
+} from '@praxis/db';
 import { USER_STATUS, type RequestUser } from '@praxis/shared';
 import { z } from 'zod';
 import { HttpError, requireRecentCheck, type Router } from '../routes.ts';
@@ -25,6 +33,25 @@ const FROM: Record<Action, readonly string[]> = {
   block: [USER_STATUS.active, USER_STATUS.invited],
   delete: [USER_STATUS.active, USER_STATUS.invited, USER_STATUS.blocked],
 };
+
+/**
+ * J12.4 for every route: more than 5 blocks or deletions by one person in 10 minutes, counted
+ * however they arrive (one at a time, in bulk, at the same moment), need a fresh check. Taken
+ * inside the transaction, under a lock per person, so calls sent together are counted together.
+ */
+async function gate(trx: Db, actor: RequestUser, adding: number): Promise<void> {
+  await sql`select pg_advisory_xact_lock(hashtextextended(${`removal:${actor.tenantId}:${actor.id}`}, 0))`.execute(
+    trx,
+  );
+  const recent = await trx
+    .selectFrom('audit_log')
+    .select((eb) => eb.fn.countAll<string>().as('n'))
+    .where('actor_id', '=', actor.id)
+    .where('action', 'in', ['person.blocked', 'person.deletion_requested'])
+    .where('at', '>', new Date(Date.now() - 10 * 60_000))
+    .executeTakeFirstOrThrow();
+  if (Number(recent.n) + adding > BULK_WITHOUT_CHECK) requireRecentCheck(actor);
+}
 
 /** The status a person had before they were blocked or put up for deletion. */
 async function statusBefore(db: Db, userId: string, current: string): Promise<string> {
@@ -118,18 +145,10 @@ export function registerRemoval(router: Router, db: Db, queue: Queue): void {
       handler: async ({ user, params, body, req }) => {
         if (params.id === user.id)
           throw new HttpError(409, 'self', 'You cannot do this to your own account.');
-        // One at a time counts too (J12.4): from the sixth in 10 minutes, a fresh check.
-        const recent = await db
-          .selectFrom('audit_log')
-          .select((eb) => eb.fn.countAll<string>().as('n'))
-          .where('actor_id', '=', user.id)
-          .where('action', 'in', ['person.blocked', 'person.deletion_requested'])
-          .where('at', '>', new Date(Date.now() - 10 * 60_000))
-          .executeTakeFirstOrThrow();
-        if (Number(recent.n) >= BULK_WITHOUT_CHECK) requireRecentCheck(user);
-        const done = await db
-          .transaction()
-          .execute((trx) => apply(trx, queue, user, params.id, action, body.reason, req.id));
+        const done = await db.transaction().execute(async (trx) => {
+          await gate(trx, user, 1);
+          return apply(trx, queue, user, params.id, action, body.reason, req.id);
+        });
         if (!done) {
           const exists = await db
             .selectFrom('users')
@@ -225,6 +244,7 @@ export function registerRemoval(router: Router, db: Db, queue: Queue): void {
       }
       let done = 0;
       await db.transaction().execute(async (trx) => {
+        await gate(trx, user, ids.length);
         for (const id of ids)
           if (await apply(trx, queue, user, id, body.action, body.reason, req.id)) done += 1;
         await writeAudit(trx, {

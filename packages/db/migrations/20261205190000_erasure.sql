@@ -59,7 +59,11 @@ end $$;
 revoke execute on function erase_consent_entries(uuid) from public;
 grant execute on function erase_consent_entries(uuid) to praxis_app;
 
+-- How many people one person blocked or deleted lately (J12.4), without reading the whole log.
+create index audit_log_actor_recent on audit_log (tenant_id, actor_id, at);
+
 -- migrate:down
+drop index if exists audit_log_actor_recent;
 drop function if exists erase_consent_entries(uuid);
 drop function if exists college_ids();
 drop function if exists active_tenant_ids();

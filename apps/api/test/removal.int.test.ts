@@ -561,6 +561,36 @@ describe('J12: block and delete', () => {
           .statusCode,
       );
     expect(answers).toEqual([200, 200, 200, 200, 200, 403]);
+    // The bulk route counts them too: after five single ones, even a bulk call of one.
+    const one = await newPerson(a, 'student');
+    const bulkOne = await call('POST', '/api/people/bulk', cookie, {
+      action: 'block',
+      ids: [one.id],
+      reason: 'One more',
+    });
+    expect(bulkOne.json<{ error: string }>().error).toBe('recent_check_required');
+  });
+
+  it('counts calls sent at the same moment against each other', async () => {
+    const principal = await newPerson(a, 'principal');
+    const cookie = await strongSession(app, a, principal);
+    await runWithTenant(a.id, () =>
+      db
+        .updateTable('auth_sessions')
+        .set({ last_strong_auth_at: new Date(Date.now() - 11 * 60_000) })
+        .where('user_id', '=', principal.id)
+        .execute(),
+    );
+    const people = await Promise.all(Array.from({ length: 7 }, () => newPerson(a, 'student')));
+    const answers = await Promise.all(
+      people.map((person) =>
+        call('POST', `/api/people/${person.id}/block`, cookie, { reason: 'All at once' }).then(
+          (r) => r.statusCode,
+        ),
+      ),
+    );
+    expect(answers.filter((s) => s === 200)).toHaveLength(5);
+    expect(answers.filter((s) => s === 403)).toHaveLength(2);
   });
 
   it('works through every college, a suspended one too, and sweeps expired verifications', async () => {

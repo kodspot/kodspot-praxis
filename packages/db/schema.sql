@@ -3244,6 +3244,13 @@ CREATE UNIQUE INDEX attendance_windows_one_open ON public.attendance_windows USI
 
 
 --
+-- Name: audit_log_actor_recent; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX audit_log_actor_recent ON public.audit_log USING btree (tenant_id, actor_id, at);
+
+
+--
 -- Name: audit_log_entity; Type: INDEX; Schema: public; Owner: -
 --
 

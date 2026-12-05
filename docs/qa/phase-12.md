@@ -18,14 +18,14 @@ The legal point on keeping data a year (Rule 8(3)) is one setting, `erasure.stat
 
 ## Evidence
 
-`pnpm test:all` on 5 Dec 2026, after review round 1:
+`pnpm test:all` on 5 Dec 2026, after review round 2:
 
 ```
 PASS  Type-check
 PASS  Lint
 PASS  Format
 PASS  Unit            79 tests
-PASS  Integration    241 tests
+PASS  Integration    242 tests
 PASS  Browser         65 tests (phone, laptop, offline, performance)
 ```
 
@@ -85,4 +85,8 @@ The browser test found a real gap before review: when a session ended elsewhere,
 | 6 | Suspended colleges were skipped | `college_ids()` lists every college (the migration is not on `main`, so it was changed in place) | API: a suspended college is listed. Failed first |
 | 7 | (Decision) An erased professor's name stayed on signed reviews | Replaced by "Erased person"; listed under Decisions for Kishan | API: a scan finds no trace of an erased professor. Failed first |
 
-Smaller points, also done: expired verification rows are swept, and a reset token's row goes with its person; export rows go after a year; consent entries are erased before media, and parent-letter scans are held or removed with them; the reason field says not to write the person's name.
+### Round 2: FAIL, finding 5 not closed
+
+The count could still be passed: bulk calls of 5 never met it, and calls sent at the same moment read it before any was written. Fixed with one count for both routes, inside the transaction under a lock per person: more than 5 in 10 minutes, however they arrive, needs the fresh check (the typed phrase stays for a bulk call of more than 5). An index on the audit log by person and time keeps the count quick. API: after five single calls, a bulk call of one needs the check; of seven sent at once, five go through and two are refused. Both failed first.
+
+Smaller points (round 1), also done: expired verification rows are swept, and a reset token's row goes with its person; export rows go after a year; consent entries are erased before media, and parent-letter scans are held or removed with them; the reason field says not to write the person's name.
