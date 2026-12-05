@@ -91,4 +91,7 @@ First-load JavaScript: 168.5 KB compressed (budget 170 KB). The review, inbox an
 
 Also in this round, Kishan's two decisions (ADR-0018 and the ADR-0007 amendment), each with tests: the marking-run check (integration), the placeholders (unit and integration), the marked comparison (unit and browser).
 
-**Round 2:** pending.
+**Round 2** (5 Dec 2026): PASS. All nine fixes hold, and Kishan's two decisions are built as their ADRs say. Notes:
+
+- Accepted risk (ADR-0018): a sign-off on any of the professor's devices keeps the marking run going, so a screen of theirs that passed its check in the last 2 hours stays usable while they mark elsewhere. Tying runs to one session would need a schema change; not done.
+- The check prompt said "you are not asked again" also when changing a signed-off review, which always asks: fixed, the change uses the general text.

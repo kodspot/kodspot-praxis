@@ -277,10 +277,11 @@ function Panel({ id }: { id: string }) {
 function ReviewForm({ record, data }: { record: RecordData; data: ReviewData }) {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const recheck = useRecheck(m.panel.recheck);
-  const action = useAction(recheck);
   const existing = data.review;
   const signedOff = existing?.status === 'signed_off';
+  // Signing off asks once per marking run (ADR-0018); changing a signed-off review asks every time.
+  const recheck = useRecheck(signedOff ? undefined : m.panel.recheck);
+  const action = useAction(recheck);
   const [changing, setChanging] = useState(false);
   const [rating, setRating] = useState(existing?.rating ? String(existing.rating) : '');
   const [marks, setMarks] = useState(
