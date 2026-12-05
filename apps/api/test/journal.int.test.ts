@@ -10,7 +10,7 @@ import { uuidv7 } from '@praxis/shared';
 import { markExportFailed, renderExport } from '../../worker/src/journal.ts';
 import { extractText, getDocumentProxy } from 'unpdf';
 import sharp from 'sharp';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { todayIn } from '../src/modules/sessions.ts';
 import {
   closeDbs,
@@ -21,7 +21,6 @@ import {
   startApp,
   strongSession,
   type College,
-  type Person,
   type TestApp,
 } from './helpers.ts';
 
@@ -31,7 +30,6 @@ let boss: string;
 let teacher: string;
 let pupil: string;
 let classmate: string;
-let student: Person;
 let dish = '';
 let batchId = '';
 let rice = '';
@@ -137,6 +135,7 @@ const setting = (key: string, value: unknown) =>
   );
 
 let first = '';
+const urn = `URN${tag()}`;
 let second = '';
 
 beforeAll(async () => {
@@ -148,13 +147,9 @@ beforeAll(async () => {
     newPerson(a, 'student'),
     newPerson(a, 'student'),
   ]);
-  student = mine;
+
   await runWithTenant(a.id, () =>
-    db
-      .updateTable('users')
-      .set({ urn: `URN${tag()}` })
-      .where('id', '=', mine.id)
-      .execute(),
+    db.updateTable('users').set({ urn }).where('id', '=', mine.id).execute(),
   );
   [boss, teacher] = await Promise.all([
     strongSession(app, a, principal),
@@ -241,7 +236,7 @@ describe('J8: the printed journal', () => {
       'Food Production Journal',
       'Index',
       'Synthetic Person',
-      student.email.length > 0 ? 'URN' : '',
+      urn,
       `Sheet ${record.sheetNo}`,
       record.dishName,
       'Hotel management',
@@ -375,6 +370,79 @@ describe('J8: the printed journal', () => {
     expect((await call('POST', `/api/journal/exports/${exportId}/again`, pupil)).statusCode).toBe(
       409,
     );
+  });
+
+  it('prints only the student’s own submitted records, whatever the export lists', async () => {
+    const theirs = await written(classmate, 'A method from another student.');
+    const draft = (
+      await call('POST', '/api/records', pupil, {
+        sessionId: (
+          await call('POST', '/api/sessions', boss, {
+            kind: 'kitchen_lab',
+            batchId,
+            scheduledOn: todayIn('Asia/Kolkata'),
+            startTime: '08:00',
+            dishIds: [dish],
+          })
+        ).json<{ id: string }>().id,
+        dishId: dish,
+      })
+    ).json<{ id: string }>().id;
+    await call('PATCH', `/api/records/${draft}`, pupil, { method: 'A draft method.' });
+    const created = await call('POST', '/api/journal/exports', pupil, {
+      template: 'mise',
+      recordIds: [second],
+    });
+    const exportId = created.json<{ id: string }>().id;
+    // As if the list had changed after it was checked: a draft and another student's record.
+    await runWithTenant(a.id, () =>
+      db
+        .insertInto('pdf_export_items')
+        .values([
+          { export_id: exportId, record_id: theirs, position: 1 },
+          { export_id: exportId, record_id: draft, position: 2 },
+        ])
+        .execute(),
+    );
+    await runWithTenant(a.id, () =>
+      renderExport({ db, storage: app.storage, typst, tenantId: a.id }, exportId),
+    );
+    const file = await call('GET', `/api/journal/exports/${exportId}/file`, pupil);
+    const { text } = await extractText(await getDocumentProxy(new Uint8Array(file.rawPayload)), {
+      mergePages: true,
+    });
+    expect(text).toContain('Cook on a low flame.');
+    expect(text).not.toContain('A method from another student.');
+    expect(text).not.toContain('A draft method.');
+  });
+
+  it('shows an export that never finished as failed, and makes it again', async () => {
+    const created = await call('POST', '/api/journal/exports', pupil, {
+      template: 'mise',
+      recordIds: [second],
+    });
+    const exportId = created.json<{ id: string }>().id;
+    // The worker never got to it (stopped, killed, out of time): eleven minutes on, it is failed.
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      vi.setSystemTime(Date.now() + 11 * 60_000);
+      const listed = (await call('GET', '/api/journal/exports', pupil)).json<{
+        exports: { id: string; status: string; error: string | null }[];
+      }>().exports;
+      expect(listed.find((e) => e.id === exportId)).toMatchObject({
+        status: 'failed',
+        error: 'The journal took too long to make. Make it again.',
+      });
+      const again = await call('POST', `/api/journal/exports/${exportId}/again`, pupil);
+      expect(again.statusCode).toBe(200);
+    } finally {
+      vi.useRealTimers();
+    }
+    // Back on the real clock: queued again for the worker.
+    const now = (await call('GET', '/api/journal/exports', pupil)).json<{
+      exports: { id: string; status: string }[];
+    }>().exports;
+    expect(now.find((e) => e.id === exportId)?.status).toBe('queued');
   });
 
   it('tells the student when a journal cannot be made', async () => {

@@ -11,7 +11,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { setting, type Db } from '@praxis/db';
-import { formatQuantity, uuidv7 } from '@praxis/shared';
+import { formatQuantity, RECORD_STATUS, uuidv7 } from '@praxis/shared';
 import { keyFor, type Storage } from '@praxis/storage';
 import sharp from 'sharp';
 
@@ -93,7 +93,7 @@ export async function journalData(db: Db, exportId: string) {
         )
         .select(['t.pdf_header_text', 'm.object_key as logo_key'])
         .executeTakeFirst(),
-      // Only the student's own records (J8.5), whatever the export lists.
+      // Only the student's own (J8.5), submitted or reviewed records, whatever the export lists.
       ids.length === 0
         ? []
         : db
@@ -101,6 +101,8 @@ export async function journalData(db: Db, exportId: string) {
             .selectAll()
             .where('id', 'in', ids)
             .where('student_id', '=', exported.user_id)
+            // A record returned for correction since the export was asked for is a draft again.
+            .where('status', 'in', [RECORD_STATUS.submitted, RECORD_STATUS.reviewed])
             .execute(),
       ids.length === 0
         ? []

@@ -21,6 +21,8 @@ import { Shell } from '../shell.tsx';
 
 type Template = 'mise' | 'pass' | 'glasshouse';
 const DESIGNS: Template[] = ['mise', 'pass', 'glasshouse'];
+// The most one journal takes (the API's limit).
+const MAX_RECORDS = 100;
 interface Choice {
   id: string;
   sheetNo: number;
@@ -80,7 +82,11 @@ export default function JournalScreen({ data, me }: { data: Bootstrap; me: Me })
 function Builder({ choices }: { choices: Choice[] }) {
   const queryClient = useQueryClient();
   const action = useAction();
-  const [chosen, setChosen] = useState<Set<string>>(() => new Set(choices.map((c) => c.id)));
+  // All of them when they fit in one journal; otherwise the student chooses.
+  const [chosen, setChosen] = useState<Set<string>>(
+    () => new Set(choices.length <= MAX_RECORDS ? choices.map((c) => c.id) : []),
+  );
+  const tooMany = chosen.size > MAX_RECORDS;
   const [design, setDesign] = useState<Template>('mise');
   const toggle = (id: string) =>
     setChosen((all) => {
@@ -95,7 +101,10 @@ function Builder({ choices }: { choices: Choice[] }) {
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="font-display text-lg font-semibold">{j.records}</h2>
           <div className="flex gap-2">
-            <Button variant="ghost" onClick={() => setChosen(new Set(choices.map((c) => c.id)))}>
+            <Button
+              variant="ghost"
+              onClick={() => setChosen(new Set(choices.slice(0, MAX_RECORDS).map((c) => c.id)))}
+            >
               {j.all}
             </Button>
             <Button variant="ghost" onClick={() => setChosen(new Set())}>
@@ -124,7 +133,9 @@ function Builder({ choices }: { choices: Choice[] }) {
             </li>
           ))}
         </ul>
-        <p className="text-sm text-text-muted">{j.chosen(chosen.size)}</p>
+        <p className={`text-sm ${tooMany ? 'text-danger' : 'text-text-muted'}`}>
+          {j.chosen(chosen.size)} · {j.limit(MAX_RECORDS)}
+        </p>
       </Card>
       <Card className="flex flex-col gap-3 p-5">
         <h2 className="font-display text-lg font-semibold">{j.design}</h2>
@@ -159,6 +170,7 @@ function Builder({ choices }: { choices: Choice[] }) {
       <Button
         size="lg"
         loading={action.busy}
+        disabled={tooMany}
         onClick={() =>
           void action.run(async () => {
             if (chosen.size === 0) {

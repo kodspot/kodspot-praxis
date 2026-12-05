@@ -13,7 +13,7 @@ A student opens "Journal", chooses records (all of their submitted ones are tick
 | J8.3 Ratings and marks only if students may see them | API: with marks hidden, the PDF has the rating and no marks |
 | J8.4 In the background; notified; download; past exports; 30-day expiry; made again | API: the export is queued, rendered by the worker's job and listed as ready with its page count; the inbox has "ready"; after its expiry it is listed as expired, the download answers 410, and "make it again" renders it once more; a ready one is not made again; a failure is listed and told |
 | J8.5 Only the student's own records | API: another student's record and the student's own draft are refused; another student gets 404 for the file, staff 403. The worker checks ownership again |
-| J8.6 A 30-dish journal with photos within the budget | `scripts/journal-samples.ts --budget`: 30 dishes, 90 photo-like photos, each design under 1 s and 16.6 MB on the PC (budget: under 10 s and 25 MB); CI runs it on arm64 and fails above the budget |
+| J8.6 A 30-dish journal with photos within the budget | `scripts/journal-samples.ts --budget`: 30 dishes and 90 photo-like photos. On arm64 in CI each design took 0.4 s and came to 16.6 MB, inside a 768 MB memory limit (budget: under 10 s and 25 MB, inside 768 MB); the job fails above it |
 
 ## Evidence
 
@@ -72,4 +72,15 @@ First-load JavaScript: 168.7 KB compressed (budget 170 KB). The journal screen i
 
 ## Review
 
-Pending.
+**Round 1** (reviewer agent, 5 Dec 2026): FAIL with 6 findings. All fixed:
+
+| # | Finding | Fix |
+|---|---|---|
+| 1 | An export whose worker was killed or ran out of time stayed "being made" for ever, and could not be made again | Waiting or being made for more than 10 minutes counts as failed, with "The journal took too long to make. Make it again." Integration test |
+| 2 | The worker checked whose records they were, not their status: "make it again" could print a record returned for correction since | The worker takes only submitted or reviewed records. Integration test with a draft and another student's record put into the export directly; it fails on the old worker |
+| 3 | Every submitted record was ticked by default, over the limit of 100 for some students | All are ticked only when they fit; the screen shows the limit and holds the button above it |
+| 4 | The export rows had no retention rule | DATA_MODEL: usage data, 1 year or with the account, applied by the retention engine |
+| 5 | The J8.6 check in CI measured time and size, not the 768 MB limit | The designs render inside `systemd-run -p MemoryMax=768M` |
+| 6 | The test checked the "URN" label, not the student's URN | It checks the URN itself |
+
+**Round 2:** pending.

@@ -26,11 +26,26 @@ const ExportView = z.object({
   expiresAt: z.string().nullable(),
 });
 
-/** A ready file past its 30 days counts as expired, whether or not the clean-up has run. */
-const statusOf = (status: string, expiresAt: Date | null) =>
-  status === 'ready' && expiresAt && expiresAt.getTime() <= Date.now()
-    ? 'expired'
-    : (STATUSES.find((s) => s === status) ?? 'failed');
+// A render takes seconds; one still waiting or running after this never finished (the worker was
+// stopped or killed, or the job ran out of time).
+const STUCK_MS = 10 * 60_000;
+const STUCK = 'The journal took too long to make. Make it again.';
+
+/**
+ * What the student sees of an export. A ready file past its 30 days counts as expired, whether or
+ * not the clean-up has run; one stuck waiting or being made counts as failed, so it can be made
+ * again.
+ */
+const statusOf = (row: { status: string; expires_at: Date | null; updated_at: Date }) => {
+  if (row.status === 'ready' && row.expires_at && row.expires_at.getTime() <= Date.now())
+    return 'expired';
+  if (
+    (row.status === 'queued' || row.status === 'rendering') &&
+    Date.now() - row.updated_at.getTime() > STUCK_MS
+  )
+    return 'failed';
+  return STATUSES.find((s) => s === row.status) ?? 'failed';
+};
 
 export function registerJournal(
   router: Router,
@@ -207,12 +222,12 @@ export function registerJournal(
       const row = await db
         .selectFrom('pdf_exports as e')
         .innerJoin('media as m', 'm.id', 'e.media_id')
-        .select(['e.status', 'e.expires_at', 'e.created_at', 'm.object_key'])
+        .select(['e.status', 'e.expires_at', 'e.updated_at', 'e.created_at', 'm.object_key'])
         .where('e.id', '=', params.id)
         .where('e.user_id', '=', user.id)
         .executeTakeFirst();
       if (!row) throw notFound();
-      if (statusOf(row.status, row.expires_at) !== 'ready')
+      if (statusOf(row) !== 'ready')
         throw new HttpError(
           410,
           'expired',
@@ -252,7 +267,7 @@ export function registerJournal(
           .forUpdate()
           .executeTakeFirst();
         if (!row) throw notFound();
-        const status = statusOf(row.status, row.expires_at);
+        const status = statusOf(row);
         if (status !== 'failed' && status !== 'expired')
           throw new HttpError(409, 'not_needed', 'This journal is ready or still being made.');
         const again = await trx
@@ -295,18 +310,20 @@ function view(
     byte_size: string | number | null;
     error: string | null;
     created_at: Date;
+    updated_at: Date;
     expires_at: Date | null;
   },
   records: number,
 ): z.input<typeof ExportView> {
+  const status = statusOf(row);
   return {
     id: row.id,
     template: row.template_key,
-    status: statusOf(row.status, row.expires_at),
+    status,
     records,
     pageCount: row.page_count,
     byteSize: row.byte_size === null ? null : Number(row.byte_size),
-    error: row.error,
+    error: row.error ?? (status === 'failed' ? STUCK : null),
     createdAt: row.created_at.toISOString(),
     expiresAt: row.expires_at?.toISOString() ?? null,
   };

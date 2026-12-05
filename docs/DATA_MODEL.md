@@ -285,6 +285,7 @@ Legal basis codes, all for the lawyer to confirm:
 | `invites.user_id`, `created_by`, `used_at`, `expires_at` | Usage: who invited whom, and when the link was used | 30 days after use or expiry, then deleted by the retention job | SEC |
 | `share_events` | Usage | 1 year | CONSENT |
 | `pdf_exports` file | Academic document | 30 days, then regenerated on request | EDU |
+| `pdf_exports` and `pdf_export_items` rows (who exported which records, when, and why one failed) | Usage | 1 year, or with the account; the retention engine (Phase 12) applies it | EDU |
 | `ai_usage` | Usage | 13 months | EDU |
 | `ai_cache.output` | Student's method text | 30 days | EDU |
 | Application logs: request id, user id, IP | Device and usage | 400 days | SEC |
