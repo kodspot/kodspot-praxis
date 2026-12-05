@@ -10,6 +10,17 @@ export const USER_STATUS = {
 } as const;
 export type UserStatus = (typeof USER_STATUS)[keyof typeof USER_STATUS];
 
+/** A rights request (PRIVACY.md section 6). Resolved and rejected are final. */
+export const RIGHTS_STATUS = {
+  open: 'open',
+  inProgress: 'in_progress',
+  resolved: 'resolved',
+  rejected: 'rejected',
+} as const;
+export type RightsStatus = (typeof RIGHTS_STATUS)[keyof typeof RIGHTS_STATUS];
+export const RIGHTS_TYPES = ['access', 'correction', 'erasure', 'grievance'] as const;
+export type RightsType = (typeof RIGHTS_TYPES)[number];
+
 /** Ingredients, dishes, batches and other items that are archived, never deleted. */
 export const ITEM_STATUS = { active: 'active', archived: 'archived' } as const;
 export type ItemStatus = (typeof ITEM_STATUS)[keyof typeof ITEM_STATUS];

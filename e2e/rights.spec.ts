@@ -1,0 +1,75 @@
+// Rights requests in the browser (PRIVACY.md section 6): a student asks to see their data on the
+// privacy screen; the principal finds it on the requests screen, handles it and answers; the student
+// sees the answer. The principal also raises one for a student, as for a parent. (Warnings at 60 and
+// 80 days, the year's keeping and the audit are proved in apps/api/test/rights.int.test.ts.)
+import { expect, test } from '@playwright/test';
+import {
+  expectAccessible,
+  makePerson,
+  pageApi as api,
+  signIn,
+  staffWithPasskey as staff,
+  tag,
+} from './support.ts';
+
+test.skip(({ browserName }) => browserName !== 'chromium', 'Staff sign in with a virtual passkey');
+
+test('a student asks to see their data; the principal answers; the student reads the answer', async ({
+  browser,
+  request,
+  baseURL,
+}) => {
+  test.slow();
+  const base = String(baseURL);
+  const t = tag();
+  const [principal, student] = await Promise.all([
+    makePerson(request, base, 'principal'),
+    makePerson(request, base, 'student'),
+  ]);
+  const boss = await (await browser.newContext()).newPage();
+  await staff(boss, principal);
+  await api(boss, 'PATCH', `/api/people/${student.id}`, { name: `Rights ${t}` });
+
+  // The student raises it on the privacy screen.
+  const pupil = await (await browser.newContext()).newPage();
+  await signIn(pupil, student);
+  await expect(pupil.getByRole('heading', { name: /Good to see you/ })).toBeVisible();
+  await pupil.goto('/privacy');
+  await pupil.getByLabel('What do you want?').selectOption({ label: 'See my data' });
+  await pupil.getByLabel('Details').fill('Please send me a copy of what you keep about me.');
+  await pupil.getByRole('button', { name: 'Send the request' }).click();
+  await expect(pupil.getByText(/Sent. Your college answers by/)).toBeVisible();
+  await expect(pupil.getByText('See my data · Waiting')).toBeVisible();
+  await expectAccessible(pupil);
+
+  // The principal answers it.
+  await boss.getByRole('link', { name: 'Rights requests' }).first().click();
+  await boss.getByRole('button', { name: new RegExp(`Rights ${t} · See my data`) }).click();
+  const sheet = boss.getByRole('dialog');
+  await expect(sheet.getByText('Please send me a copy of what you keep about me.')).toBeVisible();
+  await sheet.getByRole('button', { name: 'Start handling it' }).click();
+  await expect(sheet.getByText('Marked as being handled. The person is told.')).toBeVisible();
+  await sheet.getByLabel('What was done, or why not').fill('Sent you the copy by email today.');
+  await sheet.getByRole('button', { name: 'Mark answered' }).click();
+  await expect(sheet.getByText('Done. The person is told.')).toBeVisible();
+  await expectAccessible(boss);
+  await boss.keyboard.press('Escape');
+
+  // For a parent: the principal raises one on the student's behalf.
+  await boss.getByRole('button', { name: 'Raise for someone' }).click();
+  const raise = boss.getByRole('dialog');
+  await raise.getByLabel('Find the person by name, email or URN').fill(`Rights ${t}`);
+  await raise
+    .getByLabel('Person', { exact: true })
+    .selectOption({ label: `Rights ${t} · ${student.email}` });
+  await raise.getByLabel('What do you want?').selectOption({ label: 'Correct my data' });
+  await raise.getByLabel('Details').fill('The parent says the date of birth is wrong.');
+  await raise.getByRole('button', { name: 'Send the request' }).click();
+  await expect(raise.getByText(/Sent. Your college answers by/)).toBeVisible();
+
+  // The student reads the answer, and sees the one raised for them.
+  await pupil.reload();
+  await expect(pupil.getByText('See my data · Answered')).toBeVisible();
+  await expect(pupil.getByText('Sent you the copy by email today.')).toBeVisible();
+  await expect(pupil.getByText('Correct my data · Waiting')).toBeVisible();
+});

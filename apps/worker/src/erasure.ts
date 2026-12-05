@@ -8,6 +8,7 @@
 // the file before its row, so a failure leaves something to try again the next night.
 import { recordStatus, setting, sql, writeAudit, type Db } from '@praxis/db';
 import type { Storage } from '@praxis/storage';
+import { rightsNightly } from './rights.ts';
 
 export interface RetentionDeps {
   db: Db;
@@ -199,12 +200,20 @@ export interface RetentionReport {
   archivePurged: number;
   selfies: number;
   exports: number;
+  /** Rights requests nearing their 90 days, the principal warned (PRIVACY.md section 6). */
+  rightsWarned: number;
 }
 
 /** One night's retention for the current college (PRIVACY.md section 7). */
 export async function runRetention(deps: RetentionDeps, now: Date): Promise<RetentionReport> {
   const { db } = deps;
-  const report: RetentionReport = { erased: 0, archivePurged: 0, selfies: 0, exports: 0 };
+  const report: RetentionReport = {
+    erased: 0,
+    archivePurged: 0,
+    selfies: 0,
+    exports: 0,
+    rightsWarned: 0,
+  };
 
   // Deletions whose grace has ended (J12.3).
   const due = await db
@@ -285,6 +294,7 @@ export async function runRetention(deps: RetentionDeps, now: Date): Promise<Rete
     .where('created_at', '<=', ago(365))
     .where('media_id', 'is', null)
     .execute();
+  report.rightsWarned = await rightsNightly(db, now);
   return report;
 }
 

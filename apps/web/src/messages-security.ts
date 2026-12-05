@@ -1,0 +1,34 @@
+// Words for the security screen. Their own file, so they load with that screen only; the step-up
+// words the sign-in screens need stay in messages.ts.
+export const sec = {
+  title: 'Secure your account',
+  staffLead:
+    'Staff accounts need a second step. Choose one: a passkey uses your fingerprint or face, or use an authenticator app.',
+  studentLead:
+    'Add a passkey to sign in with your fingerprint or face instead of typing a password.',
+  addPasskey: 'Add a passkey',
+  passkeyAdded: 'Passkey added. Next time, sign in with your fingerprint or face.',
+  passkeyFailed: 'The passkey was not added. Try again.',
+  reauth: 'For your security, sign out and sign in again before changing these settings.',
+  useApp: 'Use an authenticator app',
+  confirmPassword: 'Your password',
+  showQr: 'Show the code to scan',
+  scan: 'Scan this with Google Authenticator, Microsoft Authenticator or a similar app. Then type the 6-digit code it shows.',
+  manual: 'Cannot scan? Type this key into the app:',
+  backupTitle: 'Save your backup codes',
+  backupLead:
+    'Each code works once if you lose your phone. Keep them somewhere safe, not on this phone only.',
+  copy: 'Copy codes',
+  copied: 'Copied',
+  done: 'Done',
+  passkeys: 'Your passkeys',
+  passkeyName: 'Passkey',
+  addedOn: 'Added',
+  noPasskeys: 'No passkey yet.',
+  remove: 'Remove',
+  removeFailed: 'The passkey was not removed. Try again.',
+  sessions: 'Where you are signed in',
+  thisDevice: 'This device',
+  lastActive: 'Last used',
+  signOutOthers: 'Sign out everywhere else',
+};

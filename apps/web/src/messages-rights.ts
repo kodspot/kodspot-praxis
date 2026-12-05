@@ -1,0 +1,70 @@
+// Words for rights requests (PRIVACY.md section 6). Their own file, so they load with those screens.
+type Kind = 'access' | 'correction' | 'erasure' | 'grievance';
+type State = 'open' | 'in_progress' | 'resolved' | 'rejected';
+
+export const rr = {
+  types: {
+    access: 'See my data',
+    correction: 'Correct my data',
+    erasure: 'Erase my data',
+    grievance: 'A complaint',
+  } satisfies Record<Kind, string>,
+  hints: {
+    access: 'You get a copy of what Praxis keeps about you.',
+    correction: 'Say what is wrong, and what it should be.',
+    erasure: 'Say what you want erased. Your college may need to keep some records for a time.',
+    grievance: 'Tell your college what went wrong.',
+  } satisfies Record<Kind, string>,
+  states: {
+    open: 'Waiting',
+    in_progress: 'Being handled',
+    resolved: 'Answered',
+    rejected: 'Turned down',
+  } satisfies Record<State, string>,
+  own: {
+    title: 'Your rights',
+    lead: 'Ask to see, correct or erase the data Praxis keeps about you, or raise a complaint. Your college answers within 90 days.',
+    type: 'What do you want?',
+    details: 'Details',
+    detailsHint: 'At least 10 characters. Your college reads this; it is not shared further.',
+    send: 'Send the request',
+    sent: (due: string) => `Sent. Your college answers by ${due}; you will hear in your inbox.`,
+    yours: 'Your requests',
+    none: 'You have not raised any.',
+    loading: 'Loading your requests',
+    unreachable: 'Your requests could not be loaded.',
+    noPermission: 'You cannot raise requests here.',
+    dueBy: (due: string) => `Answer due by ${due}`,
+    answered: (on: string) => `Answered on ${on}`,
+  },
+  list: {
+    title: 'Rights requests',
+    lead: 'Answer each within 90 days. You are reminded in your inbox at 60 days and at 80.',
+    raise: 'Raise for someone',
+    emptyTitle: 'No requests yet',
+    empty: 'When someone asks to see, correct or erase their data, or complains, it appears here.',
+    loading: 'Loading requests',
+    unreachable: 'The requests could not be loaded.',
+    noPermission: 'Only the principal answers rights requests.',
+    capped: 'Showing the first 200: open ones first, by date.',
+    onBehalf: 'raised for them',
+    overdue: (days: number) => `Overdue by ${days} ${days === 1 ? 'day' : 'days'}`,
+    dueIn: (days: number) => `Due in ${days} ${days === 1 ? 'day' : 'days'}`,
+  },
+  answer: {
+    start: 'Start handling it',
+    resolution: 'What was done, or why not',
+    resolutionHint: 'The person reads this.',
+    resolve: 'Mark answered',
+    reject: 'Turn it down',
+    started: 'Marked as being handled. The person is told.',
+    closed: 'Done. The person is told.',
+  },
+  raise: {
+    title: 'Raise a request for someone',
+    lead: 'For example, when a parent asks on a student’s behalf.',
+    search: 'Find the person by name, email or URN',
+    pick: 'Person',
+    none: 'No one matches that search.',
+  },
+};

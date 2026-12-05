@@ -110,3 +110,47 @@ First-load JavaScript: 170.0 KB compressed (budget 170 KB), unchanged: the peopl
 ### What this slice did not check
 
 - How a phone feels with a catalogue of several thousand items, or a college of several thousand people: no real phone yet (Phase 0B), and the load test comes later in this phase.
+
+## 13c: rights requests
+
+5 Dec 2026. Branch `phase-13c-rights-requests`. Synthetic data only.
+
+### Result
+
+Anyone can now ask, on their privacy screen, to see, correct or erase the data Praxis keeps about them, or raise a complaint, and follow it there: its status, the date it must be answered by (90 days, Rule 14(3)), and the answer. The principal finds every request on a new "Rights requests" screen, open ones first by date, handles and answers each with a written resolution, and can raise one for a person (for a parent, say). The principal is told in their inbox when a request comes in, and warned at 60 days and again at 80; the person is told when theirs moves. Inbox entries and the audit log hold ids and statuses, never the person's name or words.
+
+An answered request is kept a year as the record that it was answered, also if the person is erased meanwhile, then the nightly job deletes it.
+
+Not yet: the access bundle (13d, next). Until then the principal answers an access request by hand. Correction is done on the people screen and erasure with the delete flow (Phase 12), as PRIVACY.md section 6 says. The grievance contact is the principal until the lawyer names one (PRIVACY.md question 8).
+
+| PRIVACY.md section 6 | Evidence |
+|---|---|
+| Anyone raises a request: access, correction, erasure or grievance | API: a student raises one and sees it with its date 90 days out; too short is refused. Browser (phone, laptop): from the privacy screen |
+| The principal raises one on a person's behalf | API: the person sees it, marked as raised for them; a student cannot raise for someone else (403). Browser: the principal finds the student by search and raises one |
+| Status, due date, handler, resolution | API: open, in progress, resolved; closing needs a resolution; a closed request cannot move again (409); the status history; the person reads the answer. Browser: the principal handles and answers, the student reads it |
+| The principal is warned at 60 and 80 days | API, with the clock moved: nothing at 59 days, one warning at 61, none the same night again, one at 81, none again |
+| Kept a year after the answer | API: kept at 364 days after closing, gone at 366; kept after the person is erased, and the erased person is told nothing |
+| Only the principal answers; each person sees their own; never across colleges | API: a professor and a student refused (403); a professor sees none; another college's principal neither sees nor answers it (404), nor raises one for someone outside their college (404) |
+| Audit without personal data | API: raised and each status change audited with ids and statuses; the person's words and the answer are not in it; the inbox entries carry neither their name nor their words |
+
+The first-load JavaScript went over its budget with the new menu entry (170.2 KB); the security screen's words moved to that screen's own file, which brought it to 169.8 KB.
+
+### Evidence
+
+`pnpm test:all` on 5 Dec 2026, before review:
+
+```
+PASS  Type-check
+PASS  Lint
+PASS  Format
+PASS  Unit            80 tests
+PASS  Integration    258 tests
+PASS  Browser         73 tests (phone, laptop, offline, performance)
+```
+
+The migration applies, rolls back and applies again. First-load JavaScript: 169.8 KB compressed (budget 170 KB).
+
+### What this slice did not check
+
+- The access bundle itself (13d).
+- Push for the new inbox entries: like the other inbox entries apart from announcements, they are not pushed.
