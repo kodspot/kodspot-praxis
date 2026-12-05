@@ -4,6 +4,7 @@ import rateLimit from '@fastify/rate-limit';
 import { signedSessionToken, toHeaders, type Auth } from '@praxis/auth';
 import type { Db, Queue } from '@praxis/db';
 import type { Storage } from '@praxis/storage';
+import type { WritingProvider } from './writing.ts';
 import type { Env, RequestUser } from '@praxis/shared';
 import Fastify, {
   type FastifyReply,
@@ -20,6 +21,7 @@ import { registerInvites } from './modules/invites.ts';
 import { registerPeople } from './modules/people.ts';
 import { registerPhotos } from './modules/photos.ts';
 import { registerPrivacy } from './modules/privacy.ts';
+import { registerWriting } from './modules/writing.ts';
 import { registerRecords } from './modules/records.ts';
 import { registerSessions } from './modules/sessions.ts';
 import { registerTestApi } from './modules/test-api.ts';
@@ -42,6 +44,8 @@ export interface AppOptions {
   webDist?: string;
   /** Where files live. Absent until set up (S3 comes with Phase 0B): photo routes then say so. */
   storage?: Storage;
+  /** "Improve my method". Absent without a provider key: the feature then says it is unavailable. */
+  writing?: WritingProvider;
 }
 
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
@@ -200,6 +204,7 @@ export async function buildApp(
   registerSessions(router, o.db);
   registerRecords(router, o.db);
   registerPhotos(router, o.db, o.storage, o.env.AUTH_SECRET);
+  registerWriting(router, o.db, o.writing);
   registerInvites(router, o.db, o.breachCheck);
   registerPrivacy(router, o.db);
   if (o.env.TEST_API_SECRET && o.env.APP_ENV !== 'prod')

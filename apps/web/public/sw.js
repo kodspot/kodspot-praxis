@@ -4,6 +4,9 @@
 // cached here: offline data lives in IndexedDB, written by the app itself.
 const BUILD = new URL(self.location.href).searchParams.get('v') || 'dev';
 const SHELL = 'shell-' + BUILD;
+// The grammar checker's WebAssembly: fetched the first time a student asks for a check, then kept
+// across releases (its file name changes only with a new checker version).
+const GRAMMAR = 'grammar';
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
@@ -37,6 +40,19 @@ self.addEventListener('fetch', (event) => {
   if (request.method !== 'GET') return;
   const url = new URL(request.url);
   if (url.origin !== self.location.origin || url.pathname.startsWith('/api/')) return;
+  if (url.pathname.endsWith('.wasm')) {
+    event.respondWith(
+      (async () => {
+        const cache = await caches.open(GRAMMAR);
+        const hit = await cache.match(request);
+        if (hit) return hit;
+        const response = await fetch(request);
+        if (response.ok) await cache.put(request, response.clone());
+        return response;
+      })(),
+    );
+    return;
+  }
   if (request.mode === 'navigate') {
     // Network first, so a new release shows at once; the cached shell when offline.
     event.respondWith(

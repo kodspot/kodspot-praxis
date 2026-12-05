@@ -10,9 +10,12 @@ function precacheManifest(): Plugin {
     generateBundle(_options, bundle) {
       const assets = Object.keys(bundle)
         // Fonts: only the Latin files; other subsets load on demand through unicode-range.
+        // The grammar checker's WebAssembly (about 8 MB compressed) loads only when a student asks.
         .filter(
           (file) =>
-            !file.endsWith('.map') && (!file.endsWith('.woff2') || file.includes('-latin-wght')),
+            !file.endsWith('.map') &&
+            !file.endsWith('.wasm') &&
+            (!file.endsWith('.woff2') || file.includes('-latin-wght')),
         )
         .map((file) => `/${file}`);
       this.emitFile({
@@ -36,7 +39,7 @@ export default defineConfig({
     // Each college is its own host: demo.localhost, demo-b.localhost.
     allowedHosts: ['.localhost'],
     // The Host header stays as the browser sent it, so the API finds the college.
-    proxy: { '/api': api, '/manifest.webmanifest': api },
+    proxy: { '/api': api, '/manifest.webmanifest': api, '/healthz': api },
   },
   build: {
     target: 'es2023',

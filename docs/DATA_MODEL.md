@@ -150,7 +150,7 @@ create policy tenant_isolation on work_records to praxis_app
 | `rights_requests` | Access, correction, erasure and grievance requests | `user_id`, `type`, `details`, `status`, `due_at`, `resolved_at`, `handled_by` |
 | `audit_log` | Append-only, hash-chained record of admin, permission, catalogue, marks and attendance changes. A trigger sets `seq`, `at`, `prev_hash` and `hash`; one writer per tenant at a time, so the chain never forks. | `seq`, `at`, `actor_kind` (`user`, `platform` for the super-admin tools, `system` for jobs; `user` entries always carry an `actor_id` and the others never do), `actor_id`, `action`, `entity_type`, `entity_id`, `before jsonb`, `after jsonb`, `request_id`, `prev_hash`, `hash` (SHA-256 over the previous hash and the row as one JSON array) |
 | `status_events` | Every status change of any entity. The one status history. | `entity_type`, `entity_id`, `from_status`, `to_status`, `actor_id`, `reason`, `at` |
-| `ai_usage` | AI budget ledger. No text is stored. | `user_id`, `feature`, `model`, `input_tokens`, `output_tokens`, `cost_paise`, `is_cache_hit`, `input_hash` |
+| `ai_usage` | AI budget ledger, one row per use. No text is stored. A cache hit costs nothing and does not count against the daily limit. | `user_id`, `feature`, `model`, `input_tokens`, `output_tokens`, `cost_paise` (with fractions of a paisa), `is_cache_hit`, `input_hash` |
 | `ai_cache` | Recent AI results by input hash | `input_hash`, `output`, `expires_at` |
 | `import_runs` | Bookkeeping for bulk imports, kept even for a dry run | `kind`, `file_sha256`, `status` (dry_run, done, failed), `stats jsonb`, `errors jsonb` (row numbers and messages), `started_by` (null from the super-admin tools) |
 

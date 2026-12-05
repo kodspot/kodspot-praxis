@@ -53,7 +53,12 @@ function nextIp(): string {
 }
 
 export async function startApp(
-  options: { env?: Partial<AppOptions['env']>; auth?: Partial<AuthOptions>; webDist?: string } = {},
+  options: {
+    env?: Partial<AppOptions['env']>;
+    auth?: Partial<AuthOptions>;
+    webDist?: string;
+    writing?: AppOptions['writing'];
+  } = {},
 ): Promise<TestApp> {
   const waits: number[] = [];
   const resetMails: { to: string; url: string }[] = [];
@@ -83,6 +88,7 @@ export async function startApp(
     authFor,
     queue,
     storage: createDiskStorage(await mkdtemp(join(tmpdir(), 'praxis-files-'))),
+    ...(options.writing ? { writing: options.writing } : {}),
     breachCheck: false,
     logger: false,
     ...(options.webDist ? { webDist: options.webDist } : {}),

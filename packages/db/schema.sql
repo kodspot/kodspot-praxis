@@ -763,6 +763,50 @@ ALTER TABLE ONLY public.activity_sessions FORCE ROW LEVEL SECURITY;
 
 
 --
+-- Name: ai_cache; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.ai_cache (
+    id uuid DEFAULT uuidv7() NOT NULL,
+    tenant_id uuid DEFAULT public.current_tenant_id() NOT NULL,
+    input_hash bytea NOT NULL,
+    output text NOT NULL,
+    expires_at timestamp with time zone NOT NULL,
+    CONSTRAINT ai_cache_input_hash_check CHECK ((length(input_hash) = 32)),
+    CONSTRAINT ai_cache_output_check CHECK ((length(output) <= 20000))
+);
+
+ALTER TABLE ONLY public.ai_cache FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: ai_usage; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.ai_usage (
+    id uuid DEFAULT uuidv7() NOT NULL,
+    tenant_id uuid DEFAULT public.current_tenant_id() NOT NULL,
+    user_id uuid NOT NULL,
+    feature text NOT NULL,
+    model text NOT NULL,
+    input_tokens integer DEFAULT 0 NOT NULL,
+    output_tokens integer DEFAULT 0 NOT NULL,
+    cost_paise numeric(12,4) DEFAULT 0 NOT NULL,
+    is_cache_hit boolean DEFAULT false NOT NULL,
+    input_hash bytea NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT ai_usage_cost_paise_check CHECK ((cost_paise >= (0)::numeric)),
+    CONSTRAINT ai_usage_feature_check CHECK ((feature = 'improve_method'::text)),
+    CONSTRAINT ai_usage_input_hash_check CHECK ((length(input_hash) = 32)),
+    CONSTRAINT ai_usage_input_tokens_check CHECK ((input_tokens >= 0)),
+    CONSTRAINT ai_usage_model_check CHECK (((length(model) >= 1) AND (length(model) <= 100))),
+    CONSTRAINT ai_usage_output_tokens_check CHECK ((output_tokens >= 0))
+);
+
+ALTER TABLE ONLY public.ai_usage FORCE ROW LEVEL SECURITY;
+
+
+--
 -- Name: auth_accounts; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -1735,6 +1779,46 @@ ALTER TABLE ONLY public.activity_sessions
 
 
 --
+-- Name: ai_cache ai_cache_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ai_cache
+    ADD CONSTRAINT ai_cache_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: ai_cache ai_cache_tenant_id_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ai_cache
+    ADD CONSTRAINT ai_cache_tenant_id_id_key UNIQUE (tenant_id, id);
+
+
+--
+-- Name: ai_cache ai_cache_tenant_id_input_hash_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ai_cache
+    ADD CONSTRAINT ai_cache_tenant_id_input_hash_key UNIQUE (tenant_id, input_hash);
+
+
+--
+-- Name: ai_usage ai_usage_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ai_usage
+    ADD CONSTRAINT ai_usage_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: ai_usage ai_usage_tenant_id_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ai_usage
+    ADD CONSTRAINT ai_usage_tenant_id_id_key UNIQUE (tenant_id, id);
+
+
+--
 -- Name: audit_log audit_log_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -2640,6 +2724,20 @@ CREATE INDEX activity_sessions_day ON public.activity_sessions USING btree (tena
 
 
 --
+-- Name: ai_usage_month; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ai_usage_month ON public.ai_usage USING btree (tenant_id, created_at);
+
+
+--
+-- Name: ai_usage_user_day; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ai_usage_user_day ON public.ai_usage USING btree (tenant_id, user_id, created_at);
+
+
+--
 -- Name: audit_log_entity; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -3047,6 +3145,30 @@ ALTER TABLE ONLY public.activity_sessions
 
 ALTER TABLE ONLY public.activity_sessions
     ADD CONSTRAINT activity_sessions_tenant_id_term_id_fkey FOREIGN KEY (tenant_id, term_id) REFERENCES public.terms(tenant_id, id);
+
+
+--
+-- Name: ai_cache ai_cache_tenant_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ai_cache
+    ADD CONSTRAINT ai_cache_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES public.tenants(id);
+
+
+--
+-- Name: ai_usage ai_usage_tenant_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ai_usage
+    ADD CONSTRAINT ai_usage_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES public.tenants(id);
+
+
+--
+-- Name: ai_usage ai_usage_tenant_id_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ai_usage
+    ADD CONSTRAINT ai_usage_tenant_id_user_id_fkey FOREIGN KEY (tenant_id, user_id) REFERENCES public.users(tenant_id, id);
 
 
 --
@@ -3760,6 +3882,18 @@ ALTER TABLE ONLY public.work_records
 ALTER TABLE public.activity_sessions ENABLE ROW LEVEL SECURITY;
 
 --
+-- Name: ai_cache; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.ai_cache ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: ai_usage; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.ai_usage ENABLE ROW LEVEL SECURITY;
+
+--
 -- Name: audit_log; Type: ROW SECURITY; Schema: public; Owner: -
 --
 
@@ -3938,6 +4072,20 @@ ALTER TABLE public.tenant_domains ENABLE ROW LEVEL SECURITY;
 --
 
 CREATE POLICY tenant_isolation ON public.activity_sessions TO praxis_app USING ((tenant_id = public.current_tenant_id())) WITH CHECK ((tenant_id = public.current_tenant_id()));
+
+
+--
+-- Name: ai_cache tenant_isolation; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY tenant_isolation ON public.ai_cache TO praxis_app USING ((tenant_id = public.current_tenant_id())) WITH CHECK ((tenant_id = public.current_tenant_id()));
+
+
+--
+-- Name: ai_usage tenant_isolation; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY tenant_isolation ON public.ai_usage TO praxis_app USING ((tenant_id = public.current_tenant_id())) WITH CHECK ((tenant_id = public.current_tenant_id()));
 
 
 --
@@ -4274,4 +4422,5 @@ INSERT INTO public.schema_migrations (version) VALUES
     ('20261205110000'),
     ('20261205120000'),
     ('20261205120100'),
-    ('20261205120200');
+    ('20261205120200'),
+    ('20261205120300');

@@ -46,6 +46,28 @@ export interface ActivitySessions {
   upload_window_minutes: Generated<number>;
 }
 
+export interface AiCache {
+  expires_at: Timestamp;
+  id: Generated<string>;
+  input_hash: Buffer;
+  output: string;
+  tenant_id: Generated<string>;
+}
+
+export interface AiUsage {
+  cost_paise: Generated<Numeric>;
+  created_at: Generated<Timestamp>;
+  feature: string;
+  id: Generated<string>;
+  input_hash: Buffer;
+  input_tokens: Generated<number>;
+  is_cache_hit: Generated<boolean>;
+  model: string;
+  output_tokens: Generated<number>;
+  tenant_id: Generated<string>;
+  user_id: string;
+}
+
 export interface AuditLog {
   action: string;
   actor_id: string | null;
@@ -525,6 +547,8 @@ export interface WorkRecords {
 
 export interface DB {
   activity_sessions: ActivitySessions;
+  ai_cache: AiCache;
+  ai_usage: AiUsage;
   audit_log: AuditLog;
   auth_accounts: AuthAccounts;
   auth_passkeys: AuthPasskeys;

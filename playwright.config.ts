@@ -49,7 +49,8 @@ export default defineConfig({
         webServer: [
           {
             command: 'pnpm dev',
-            url: 'http://127.0.0.1:5173',
+            // Through the web server to the API: ready only when both answer.
+            url: 'http://127.0.0.1:5173/healthz',
             reuseExistingServer: true,
             timeout: 90_000,
           },

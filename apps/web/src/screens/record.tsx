@@ -19,7 +19,17 @@ import {
 } from '@praxis/ui';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useBlocker } from '@tanstack/react-router';
-import { ArrowDown, ArrowUp, Minus, PencilLine, Plus, Send, Trash2 } from 'lucide-react';
+import {
+  ArrowDown,
+  ArrowUp,
+  Minus,
+  PencilLine,
+  Plus,
+  Send,
+  Trash2,
+  Sparkles,
+  SpellCheck,
+} from 'lucide-react';
 import { memo, startTransition, useEffect, useMemo, useRef, useState } from 'react';
 import { Notice, Problem, useAction } from '../action.tsx';
 import { ApiError, apiJson, type Bootstrap, type Me } from '../api.ts';
@@ -39,6 +49,7 @@ import {
   type Pending,
   type PendingPhoto,
 } from '../offline/sync.ts';
+import { check, type Suggestion } from '../grammar.ts';
 import { compressPhoto, type Photo } from '../photo.ts';
 import { Shell } from '../shell.tsx';
 
@@ -936,6 +947,7 @@ function Editor({
       </Card>
 
       <DishCard
+        recordId={record.id}
         method={waitingPatch.method ?? record.method}
         notes={waitingPatch.notes ?? record.notes}
         yieldPortions={header.yieldPortions}
@@ -1090,6 +1102,7 @@ const HeaderCard = memo(function HeaderCard({
 });
 
 const DishCard = memo(function DishCard({
+  recordId,
   method,
   notes,
   yieldPortions,
@@ -1099,6 +1112,7 @@ const DishCard = memo(function DishCard({
   units,
   actions,
 }: {
+  recordId: string;
   method: string;
   notes: string;
   yieldPortions: number | null;
@@ -1110,11 +1124,9 @@ const DishCard = memo(function DishCard({
 }) {
   return (
     <Card className="flex flex-col gap-4 p-5">
-      <OwnText
-        label={r.method}
-        description={r.methodHint}
+      <MethodField
+        recordId={recordId}
         initial={method}
-        maxLength={20_000}
         onType={(value) => actions.text('method', value)}
       />
       <div className="grid grid-cols-2 gap-3">
@@ -1159,6 +1171,149 @@ const DishCard = memo(function DishCard({
     </Card>
   );
 });
+
+/**
+ * The method (J5.2): its own text while typed, spelling and grammar suggestions from Harper on the
+ * phone, and "Improve my method", which shows a rewrite next to the student's text to take or
+ * leave. When AI help is unavailable the screen says why and the rest keeps working.
+ */
+function MethodField({
+  recordId,
+  initial,
+  onType,
+}: {
+  recordId: string;
+  initial: string;
+  onType: (value: string) => void;
+}) {
+  const [value, setValue] = useState(initial);
+  const [suggestions, setSuggestions] = useState<Suggestion[] | null>(null);
+  const [checking, setChecking] = useState(false);
+  const [grammarProblem, setGrammarProblem] = useState<string>();
+  const [improved, setImproved] = useState<string>();
+  const ai = useAction();
+  const change = (next: string) => {
+    setValue(next);
+    onType(next);
+  };
+  const runCheck = async () => {
+    setChecking(true);
+    setGrammarProblem(undefined);
+    try {
+      setSuggestions(await check(value));
+    } catch {
+      setGrammarProblem(navigator.onLine ? r.grammar.failed : r.grammar.offline);
+    } finally {
+      setChecking(false);
+    }
+  };
+  const apply = (s: Suggestion, replacement: string) => {
+    change(value.slice(0, s.start) + replacement + value.slice(s.end));
+    // Positions after the change have moved: check again for the rest.
+    setSuggestions(null);
+  };
+  return (
+    <div className="flex flex-col gap-3">
+      <TextAreaField
+        label={r.method}
+        description={r.methodHint}
+        value={value}
+        maxLength={20_000}
+        onChange={(e) => {
+          change(e.target.value);
+          setSuggestions(null);
+        }}
+      />
+      <div className="flex flex-wrap gap-2">
+        <Button
+          variant="secondary"
+          loading={checking}
+          disabled={!value.trim()}
+          onClick={() => void runCheck()}
+        >
+          <SpellCheck aria-hidden className="size-4" />
+          {r.grammar.check}
+        </Button>
+        <Button
+          variant="secondary"
+          loading={ai.busy}
+          disabled={!value.trim()}
+          onClick={() =>
+            void ai.run(async () => {
+              if (!navigator.onLine) {
+                ai.setError(r.ai.offline);
+                return;
+              }
+              const answer = await apiJson<{ improved: string }>(
+                `/api/records/${recordId}/improve`,
+                'POST',
+                { text: value.slice(0, 4000) },
+              );
+              setImproved(answer.improved);
+            })
+          }
+        >
+          <Sparkles aria-hidden className="size-4" />
+          {r.ai.improve}
+        </Button>
+      </div>
+      <p className="text-xs text-text-muted">{r.grammar.size}</p>
+      {suggestions?.length === 0 ? (
+        <p className="text-sm text-text-muted">{r.grammar.none}</p>
+      ) : null}
+      {suggestions && suggestions.length > 0 ? (
+        <ul className="flex flex-col gap-2" aria-label={r.grammar.list}>
+          {suggestions.map((s) => (
+            <li key={`${s.start}-${s.end}`} className="rounded-md border border-border p-3 text-sm">
+              <p>
+                <strong>“{value.slice(s.start, s.end)}”</strong> {s.message}
+              </p>
+              <div className="mt-2 flex flex-wrap gap-1">
+                {s.replacements.map((option) => (
+                  <Button key={option || 'remove'} variant="ghost" onClick={() => apply(s, option)}>
+                    {option ? r.grammar.use(option) : r.grammar.remove}
+                  </Button>
+                ))}
+              </div>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+      <Problem>{grammarProblem ?? ai.error}</Problem>
+      <Sheet
+        open={improved !== undefined}
+        onOpenChange={(open) => (open ? undefined : setImproved(undefined))}
+        title={r.ai.title}
+        description={r.ai.lead}
+      >
+        <div className="grid gap-4 sm:grid-cols-2">
+          <section>
+            <h3 className="mb-1 text-sm font-semibold">{r.ai.yours}</h3>
+            <p className="whitespace-pre-wrap text-sm">{value}</p>
+          </section>
+          <section>
+            <h3 className="mb-1 text-sm font-semibold">{r.ai.suggested}</h3>
+            <p className="whitespace-pre-wrap text-sm">{improved}</p>
+          </section>
+        </div>
+        <div className="mt-4 flex flex-col gap-2">
+          <Button
+            wide
+            onClick={() => {
+              if (improved !== undefined) change(improved);
+              setImproved(undefined);
+            }}
+          >
+            {r.ai.use}
+          </Button>
+          <Button variant="ghost" wide onClick={() => setImproved(undefined)}>
+            {r.ai.keep}
+          </Button>
+        </div>
+      </Sheet>
+    </div>
+  );
+}
 
 /** A long text that keeps its own value while typed, so typing redraws only this field. */
 function OwnText({

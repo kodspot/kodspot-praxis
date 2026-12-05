@@ -13,6 +13,8 @@ const shape = {
   TURNSTILE_SITE_KEY: z.string().min(1),
   TURNSTILE_SECRET_KEY: z.string().min(1),
   TEST_API_SECRET: z.string().min(32).optional(),
+  /** "Improve my method" (ADR-0007). Without it the feature says it is unavailable. */
+  ANTHROPIC_API_KEY: z.string().min(1).optional(),
 };
 
 function checkProd(

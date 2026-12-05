@@ -205,6 +205,17 @@ test('a student fills a sheet from the catalogue, rescales it and requests an in
   await peer.goto(url);
   await expect(peer.getByText('There is no such record, or it is not yours to see.')).toBeVisible();
 
+  // Spelling help on the phone, and AI help that says why it is unavailable (J5.2).
+  const method = pupil.getByLabel('Method');
+  await method.fill('Wash the rice and recieve it in a bowl.');
+  await pupil.getByRole('button', { name: 'Check spelling and grammar' }).click();
+  await pupil.getByRole('button', { name: 'Use “receive”' }).click({ timeout: 60_000 });
+  await expect(method).toHaveValue('Wash the rice and receive it in a bowl.');
+  await pupil.getByRole('button', { name: 'Improve my method' }).click();
+  await expect(
+    pupil.getByText('AI help is not available at your college right now.'),
+  ).toBeVisible();
+
   // A photo from the camera, with a GPS position in it: prepared on the phone and stored without
   // EXIF or GPS (J5.3).
   const jpeg = await pupil.evaluate(async () => {
