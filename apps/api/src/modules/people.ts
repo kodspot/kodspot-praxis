@@ -60,13 +60,23 @@ async function rolesOf(db: Db, userId: string): Promise<string[]> {
   return rows.map((r) => r.key);
 }
 
+/**
+ * At most this many people in one answer, and the answer says when there are more: staff lists
+ * are capped against bulk reading (SECURITY.md section 9). The screen searches for the rest.
+ */
+export const PEOPLE_CAP = 200;
+
 export function registerPeople(router: Router, db: Db, queue: Queue): void {
   router.guarded({
     method: 'GET',
     url: '/api/people',
     permission: 'people.read',
-    query: z.object({ q: z.string().trim().max(100).optional(), role: z.string().optional() }),
-    response: z.array(PersonView),
+    query: z.object({
+      q: z.string().trim().max(100).optional(),
+      /** One role key, or several joined by commas. */
+      role: z.string().max(100).optional(),
+    }),
+    response: z.object({ items: z.array(PersonView), capped: z.boolean() }),
     handler: async ({ user, query }) => {
       let rows = visibleTo(db, user).select((eb) => [
         'users.id',
@@ -111,23 +121,40 @@ export function registerPeople(router: Router, db: Db, queue: Queue): void {
           ]),
         );
       }
-      // Everyone visible: a cut at 2,000 lost the rest without a word, before the role filter
-      // below. shortcut: the whole college in one answer, fine to some thousands of people; add
-      // paging, as the inbox has, if a college outgrows that. The screen draws 200 rows at most.
+      // In the query, before the cap: filtered after it, people past the cap were lost without a
+      // word (found 5 Dec 2026).
+      if (query.role) {
+        const keys = query.role.split(',');
+        rows = rows.where((eb) =>
+          eb.exists(
+            eb
+              .selectFrom('user_roles as ur')
+              .innerJoin('roles as r', (join) =>
+                join.onRef('r.id', '=', 'ur.role_id').onRef('r.tenant_id', '=', 'ur.tenant_id'),
+              )
+              .select('ur.user_id')
+              .whereRef('ur.user_id', '=', 'users.id')
+              .where('r.key', 'in', keys),
+          ),
+        );
+      }
       const found = await rows
         .where('users.status', '!=', 'erased')
         .orderBy('users.name')
+        .orderBy('users.id')
+        .limit(PEOPLE_CAP + 1)
         .execute();
       const day = today();
-      return found
+      const items = found
+        .slice(0, PEOPLE_CAP)
         .filter((r) => can(user, 'people.read', { id: r.id, teacherIds: r.teacher_ids }))
-        .filter((r) => !query.role || r.roles.includes(query.role))
         .map(({ teacher_ids: _teachers, ...r }) => ({
           ...r,
           minor: r.minor_until !== null && r.minor_until > day,
           invite: r.invite ?? null,
           deletionScheduledFor: r.deletion_scheduled_for?.toISOString() ?? null,
         }));
+      return { items, capped: found.length > PEOPLE_CAP };
     },
   });
 

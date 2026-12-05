@@ -15,10 +15,10 @@ import {
   Switch,
   TextField,
 } from '@praxis/ui';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
 import { Copy, FileUp, UserPlus } from 'lucide-react';
-import { useState, type FormEvent } from 'react';
+import { useDeferredValue, useState, type FormEvent } from 'react';
 import { Notice, Problem, useAction, useRecheck } from '../action.tsx';
 import { ApiError, apiJson, can, field, type Bootstrap, type Me } from '../api.ts';
 import { p } from '../messages-people.ts';
@@ -26,7 +26,6 @@ import { rm } from '../messages-removal.ts';
 import { BulkSheet, RemovalSection } from './people-removal.tsx';
 import { t } from '../messages.ts';
 import { Shell } from '../shell.tsx';
-import { peopleShown } from './people-list.ts';
 
 export interface Person {
   id: string;
@@ -61,10 +60,14 @@ export interface Structure {
   }[];
 }
 
-export const peopleQuery = {
-  queryKey: ['people'],
-  queryFn: () => apiJson<Person[]>('/api/people'),
-};
+/** The people the list may show: at most 200, by name, and whether there are more (PEOPLE_CAP). */
+export const peopleQuery = (filter: { q?: string; role?: string } = {}) => ({
+  queryKey: ['people', filter.q ?? '', filter.role ?? ''],
+  queryFn: () =>
+    apiJson<{ items: Person[]; capped: boolean }>(
+      `/api/people?${new URLSearchParams(Object.entries(filter).filter(([, v]) => v))}`,
+    ),
+});
 export const academicQuery = {
   queryKey: ['academic'],
   queryFn: () => apiJson<Structure>('/api/academic'),
@@ -112,9 +115,15 @@ export default function PeopleScreen({ data, me }: { data: Bootstrap; me: Me }) 
   const navigate = useNavigate();
   const allowed = can(me, 'people.read');
   const manage = can(me, 'people.manage');
-  const people = useQuery({ ...peopleQuery, enabled: allowed });
-  const academic = useQuery({ ...academicQuery, enabled: can(me, 'academic.read') });
   const [search, setSearch] = useState('');
+  // The server searches everyone; the list shows at most 200 (SECURITY.md: staff lists are capped).
+  const q = useDeferredValue(search.trim());
+  const people = useQuery({
+    ...peopleQuery(q ? { q } : {}),
+    enabled: allowed,
+    placeholderData: keepPreviousData,
+  });
+  const academic = useQuery({ ...academicQuery, enabled: can(me, 'academic.read') });
   const [adding, setAdding] = useState(false);
   const [openId, setOpenId] = useState<string>();
   // Several at once (J12.4).
@@ -127,8 +136,7 @@ export default function PeopleScreen({ data, me }: { data: Bootstrap; me: Me }) 
       else next.add(id);
       return next;
     });
-  const others = (people.data ?? []).filter((x) => x.id !== me.id);
-  const { rows: shown, matched } = peopleShown(others, search);
+  const others = (people.data?.items ?? []).filter((x) => x.id !== me.id);
   const open = others.find((x) => x.id === openId);
 
   let body;
@@ -144,7 +152,7 @@ export default function PeopleScreen({ data, me }: { data: Bootstrap; me: Me }) 
         retryLabel={t.app.retry}
       />
     );
-  } else if (others.length === 0) {
+  } else if (others.length === 0 && !q) {
     body = (
       <EmptyState
         title={p.people.emptyTitle}
@@ -186,17 +194,17 @@ export default function PeopleScreen({ data, me }: { data: Bootstrap; me: Me }) 
             </Button>
           </Card>
         ) : null}
-        {matched > shown.length ? (
+        {people.data?.capped ? (
           <p role="status" className="mb-3 text-sm text-text-muted">
-            {p.people.showing(shown.length, matched)}
+            {q ? p.people.manyMatch : p.people.firstOnly}
           </p>
         ) : null}
-        {shown.length === 0 ? (
+        {others.length === 0 ? (
           <EmptyState title={p.people.noMatch} />
         ) : (
           <Card className="px-4">
             <ul>
-              {shown.map((x) => (
+              {others.map((x) => (
                 <li
                   key={x.id}
                   className="flex items-center gap-3 border-b border-border last:border-b-0"

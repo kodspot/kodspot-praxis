@@ -19,8 +19,8 @@ export const p = {
     empty: 'Add your first student or professor, or import a class from a spreadsheet.',
     emptyProfessor: 'When the principal adds you to a batch, its students appear here.',
     noMatch: 'No one matches that search.',
-    showing: (shown: number, of: number) =>
-      `Showing ${shown} of ${of.toLocaleString('en-IN')}. Search by name, email or URN to find the others.`,
+    firstOnly: 'Showing the first 200 by name. Search by name, email or URN to find anyone else.',
+    manyMatch: 'More than 200 match. Type more of the name, email or URN.',
     noPermission: 'Only the principal and professors can see people.',
     unreachable: 'People could not be loaded.',
     minor: 'Under 18',

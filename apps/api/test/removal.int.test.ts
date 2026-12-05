@@ -290,8 +290,8 @@ describe('J12: block and delete', () => {
     expect(notice).toEqual([{ status: 'queued' }]);
     // The list shows when.
     const listed = (await call('GET', '/api/people', boss))
-      .json<{ id: string; deletionScheduledFor: string | null }[]>()
-      .find((p) => p.id === student.id);
+      .json<{ items: { id: string; deletionScheduledFor: string | null }[] }>()
+      .items.find((p) => p.id === student.id);
     expect(listed?.deletionScheduledFor).toBe(row.deletion_scheduled_for?.toISOString());
     // Undone on day 14 (any time in the grace).
     expect((await call('POST', `/api/people/${student.id}/restore`, boss)).json()).toEqual({
@@ -331,8 +331,8 @@ describe('J12: block and delete', () => {
     // Not in the principal's list either.
     expect(
       (await call('GET', '/api/people', boss))
-        .json<{ id: string }[]>()
-        .some((p) => p.id === person.id),
+        .json<{ items: { id: string }[] }>()
+        .items.some((p) => p.id === person.id),
     ).toBe(false);
   });
 

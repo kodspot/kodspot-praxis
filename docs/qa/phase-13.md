@@ -73,15 +73,16 @@ After the fixes, `pnpm test:int`: 251 passed; unit, type-check, lint and format 
 
 Three lists stopped at 2,000 rows and said nothing: the college's ingredients and dishes (the phone keeps the whole active list of each for offline work) and the people list. With more than 2,000, the rest were simply missing: an ingredient added late in the alphabet could not be picked offline and got no unit, and a principal filtering the people list by role could miss students, because the role filter ran after the cut. Found when the local demo college, after many test runs, reached 2,488 ingredients and 3,565 people, and the offline browser test failed on main.
 
-All three now return every row. The catalogue is written by the college's own staff, and the people list is the college itself, so one answer stays a few thousand rows at most; the code says where to add paging if a college outgrows that. The people screen draws at most 200 rows and says how many more a search reaches ("Showing 200 of 3,565. Search by name, email or URN to find the others."); the search covers everyone.
+The ingredients and dishes now come in full: the phone needs the whole active catalogue offline, it holds no personal data, and the college's own staff write it, so it stays a few thousand rows at most (the code says where to add paging if one outgrows that).
 
-Every other list in the API either pages with a cursor or fetches one more than its cap and tells the screen (`capped`), as before.
+The people list keeps a cap, because SECURITY.md promises that staff lists of student data are capped against bulk reading. It is 200 by name, and the answer now says when there are more (`capped`). The role filter runs in the query, before the cap. The screen searches the server by name, email or URN, so it reaches everyone, and says "Showing the first 200 by name. Search by name, email or URN to find anyone else." (or, for a search with more than 200 matches, "Type more"). The academic screen's teacher picker asks only for professors and the principal.
+
+Every other list in the API pages with a cursor, reports `capped`, or is a person's own short list: a student's latest 50 journal exports, whose files expire after 30 days.
 
 | What | Evidence |
 |---|---|
 | Every active ingredient and dish past 2,000 | API: 2,002 of each in a fresh college, and the one that sorts last is there (failed at 2,000 before the fix). Browser: the offline record test passes against the demo college's 2,488 ingredients |
-| Everyone past 2,000, and the role filter finds the last | API: 2,003 people listed; `?role=student` finds the one student, who sorts after 2,001 others (failed at 2,000 before the fix). About 0.3 s for the whole test |
-| The screen draws at most 200 rows, says so, and searches everyone | Unit: 3,000 people give 200 rows and a count of 3,000; a search finds the 3,000th by name, email and URN |
+| The people list is capped at 200 and says so; the role filter and the search reach past it | API: with 2,003 people, 200 listed and `capped`; `?role=student` finds the one student, who sorts after 2,001 others (the first version of the test failed at 2,000 before the fix); `?q=` with their email finds them; several roles at once, as the teacher picker asks. Browser: the people and removal tests search the server |
 
 ### Evidence
 
@@ -97,6 +98,12 @@ PASS  Browser         69 tests (phone, laptop, offline, performance)
 ```
 
 First-load JavaScript: 170.0 KB compressed (budget 170 KB), unchanged: the people screen loads as its own chunk.
+
+### Review
+
+| Round | Result | Findings and what was done |
+|---|---|---|
+| 1 | FAIL | 1. Returning every person broke a written control: SECURITY.md says staff lists of student data are capped and paged against bulk reading. The people list is capped again (200, with `capped`), the role filter moved into the query before the cap, the screen searches the server, and the teacher picker asks only for professors and the principal. The client-side 200-row helper went. Also noted: the journal exports list stops at a student's latest 50 without saying so; the line above now says what it is |
 
 ### What this slice did not check
 
