@@ -1,5 +1,6 @@
-// The principal's settings (J7.3, J7.4): whether reviews carry ratings and marks, what students see
-// of them, and the marks maximum. Loaded when first opened.
+// The principal's settings (J7.3, J7.4, J9.4): whether reviews carry ratings and marks, what
+// students see of them, the marks maximum, and which work students may share. Loaded when first
+// opened.
 import {
   Button,
   Card,
@@ -15,6 +16,7 @@ import { useState } from 'react';
 import { Notice, Problem, useAction } from '../action.tsx';
 import { ApiError, apiJson, type Bootstrap, type Me } from '../api.ts';
 import { m } from '../messages-marking.ts';
+import { sh } from '../messages-sharing.ts';
 import { t } from '../messages.ts';
 import { Shell } from '../shell.tsx';
 
@@ -42,7 +44,13 @@ export default function SettingsScreen({ data, me }: { data: Bootstrap; me: Me }
       />
     );
   else if (!query.data) body = <LoadingList rows={3} label={m.settings.loading} />;
-  else body = <MarkingForm initial={query.data} />;
+  else
+    body = (
+      <div className="flex flex-col gap-5">
+        <MarkingForm initial={query.data} />
+        <SharingCard />
+      </div>
+    );
   return (
     <Shell data={data} me={me} active="settings">
       <PageHeader title={m.settings.title}>{m.settings.lead}</PageHeader>
@@ -112,6 +120,54 @@ function MarkingForm({ initial }: { initial: Marking }) {
       >
         {m.settings.save}
       </Button>
+    </Card>
+  );
+}
+
+/** Which work students may share (J9.4). */
+function SharingCard() {
+  const queryClient = useQueryClient();
+  const action = useAction();
+  const [notice, setNotice] = useState<string>();
+  const query = useQuery({
+    queryKey: ['settings', 'sharing'],
+    queryFn: () => apiJson<{ reviewedOnly: boolean }>('/api/settings/sharing'),
+  });
+  let body;
+  if (query.error)
+    body = (
+      <ErrorState
+        title={navigator.onLine ? sh.settings.unreachable : t.app.offlineAction}
+        onRetry={() => void query.refetch()}
+        retryLabel={t.app.retry}
+      />
+    );
+  else if (!query.data) body = <LoadingList rows={1} label={sh.settings.loading} />;
+  else {
+    const { reviewedOnly } = query.data;
+    body = (
+      <div>
+        <Switch
+          label={sh.settings.reviewedOnly}
+          checked={reviewedOnly}
+          onCheckedChange={(checked) =>
+            void action.run(async () => {
+              await apiJson('/api/settings/sharing', 'PUT', { reviewedOnly: checked });
+              setNotice(m.settings.saved);
+              await queryClient.invalidateQueries({ queryKey: ['settings', 'sharing'] });
+            })
+          }
+        />
+        <p className="text-sm text-text-muted">{sh.settings.hint}</p>
+      </div>
+    );
+  }
+  return (
+    <Card className="flex max-w-xl flex-col gap-4 p-5">
+      <h2 className="font-display text-lg font-semibold">{sh.settings.title}</h2>
+      <Notice>{notice}</Notice>
+      <Problem>{action.error}</Problem>
+      {body}
     </Card>
   );
 }
