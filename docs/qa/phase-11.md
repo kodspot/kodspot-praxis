@@ -78,3 +78,7 @@ The browser test caught an accessibility problem before review: on a phone the s
 | 7 | A removal and its audit entry were not one transaction, and the entry did not say what was removed | One transaction; the entry keeps the pick and its caption | API: the removal's entry has them. Failed first |
 
 Professors were not given `showcase.read`: SPEC says a professor sees only their own batches, and they pick from those.
+
+### Round 2: PASS
+
+All seven round-1 findings were confirmed fixed, with nothing new. The reviewer noted that existing colleges get `showcase.read` on migrate (`syncSystemRoles`), and that a professor's pages get a 403 for the strip and show nothing, as intended.
