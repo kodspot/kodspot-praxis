@@ -3647,6 +3647,13 @@ CREATE TRIGGER set_updated_at BEFORE UPDATE ON public.programmes FOR EACH ROW EX
 
 
 --
+-- Name: rights_requests set_updated_at; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER set_updated_at BEFORE UPDATE ON public.rights_requests FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
+
+
+--
 -- Name: roles set_updated_at; Type: TRIGGER; Schema: public; Owner: -
 --
 

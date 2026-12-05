@@ -95,10 +95,11 @@ The retention engine is a nightly job. Every rule below is a tenant setting with
 | Logs | 400 days | Deleted |
 | Backups | 35 days | Deleted; erased data leaves the backups within 35 days |
 | Date of birth | Until the 18th birthday | Cleared |
+| Rights requests | A year after the answer; one never answered for a person since erased, 90 days and a year after it was raised | Deleted |
 
-**What "erased" means.** The person's identity fields are wiped and the account becomes an empty tombstone with status `erased`. Their records, lines, photos, assessments, attendance, consent entries, devices and push subscriptions are deleted. Audit rows stay but point at the tombstone, which holds no personal data. Showcase picks built on their records are removed.
+**What "erased" means.** The person's identity fields are wiped and the account becomes an empty tombstone with status `erased`. Their records, lines, photos, assessments, attendance, consent entries, devices and push subscriptions are deleted. Audit rows stay but point at the tombstone, which holds no personal data. Showcase picks built on their records are removed. Their rights requests stay, as the record that they asked and were answered (the kind, the dates, the status), with what was written in them and in the answer replaced by "Erased with the person.", until their time in the table above.
 
-**Account deletion.** A delete starts a 15-day grace period with undo. After it, the person cannot sign in and nothing about them appears anywhere in the app.
+**Account deletion.** A delete starts a 15-day grace period with undo. After it, the person cannot sign in and nothing about them appears anywhere in the app, apart from the bare record of their rights requests above, shown to the principal under "Erased person".
 
 **Open point for the lawyer: Rule 8(3).** The rule says a fiduciary must keep personal data, traffic data and processing logs for at least one year from the date of processing. The kickoff asks for real erasure after the 15-day grace. These can conflict when someone is deleted within a year of their last activity. The engine therefore has one setting, `erasure.statutory_hold_days` (built in Phase 12, ADR-0021; 365 until the lawyer answers):
 

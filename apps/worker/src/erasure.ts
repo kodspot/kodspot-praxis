@@ -17,6 +17,8 @@ export interface RetentionDeps {
 
 const DAY = 86_400_000;
 const ERASED_NAME = 'Erased person';
+/** What stays of the words in an erased person's rights requests. */
+const ERASED_TEXT = 'Erased with the person.';
 /** Kept through the hold: the dish photos and parent-letter scans. Selfies and journal files go at
  * once whatever the hold (they have short lives of their own). */
 const HELD_KINDS = new Set(['dish_photo', 'consent_scan']);
@@ -131,6 +133,16 @@ export async function erasePerson(
       .where('assessor_id', '=', userId)
       .where('signoff_name', 'is not', null)
       .execute();
+    // Their rights requests stay as the record that they asked and were answered (kind, dates,
+    // status); what was written in them, which may name them, goes (review, 5 Dec 2026).
+    await trx
+      .updateTable('rights_requests')
+      .set((eb) => ({
+        details: ERASED_TEXT,
+        resolution: eb.case().when('resolution', 'is', null).then(null).else(ERASED_TEXT).end(),
+      }))
+      .where('user_id', '=', userId)
+      .execute();
     await trx.deleteFrom('attendance_entries').where('student_id', '=', userId).execute();
     await trx.deleteFrom('pdf_exports').where('user_id', '=', userId).execute();
     // The ledger is append-only for the app; erasure goes through its one narrow function. Before
@@ -214,6 +226,8 @@ export async function runRetention(deps: RetentionDeps, now: Date): Promise<Rete
     exports: 0,
     rightsWarned: 0,
   };
+  // First: the 90-day warnings must not wait on a file the night cannot remove (review, 5 Dec 2026).
+  report.rightsWarned = await rightsNightly(db, now);
 
   // Deletions whose grace has ended (J12.3).
   const due = await db
@@ -294,7 +308,6 @@ export async function runRetention(deps: RetentionDeps, now: Date): Promise<Rete
     .where('created_at', '<=', ago(365))
     .where('media_id', 'is', null)
     .execute();
-  report.rightsWarned = await rightsNightly(db, now);
   return report;
 }
 

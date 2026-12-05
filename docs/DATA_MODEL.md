@@ -281,7 +281,8 @@ Legal basis codes, all for the lawyer to confirm:
 | `auth_accounts` password hash, `auth_two_factors` secret, `auth_passkeys` public key | Secret | Until the account is erased | SEC |
 | `auth_sign_in_attempts.email_hash` | Contact, hashed. Kept for unknown emails too. | Until 1 day after the last failure | SEC |
 | `consent_entries` | Legal | With the account | LEGAL |
-| `rights_requests.details`, `resolution` | Legal, may hold personal details | Resolution + 1 year (the nightly job), also after the person is erased: the record that the request was answered | LEGAL |
+| `rights_requests.details`, `resolution` | Legal, may hold personal details | Resolution + 1 year (the nightly job). Erasing the person replaces both with "Erased with the person." | LEGAL |
+| `rights_requests.user_id`, `raised_by`, `handled_by`, `type` (that a person asked for erasure, or complained), `status`, dates | Identity, Usage | Resolution + 1 year; for a person since erased whose request was never answered, 90 days + 1 year after it was raised. Kept after erasure, pointing at the tombstone: the record that the request was answered | LEGAL |
 | `audit_log` actor, entity ids, old and new values | Academic and usage | At least 1 year. On erasure the ids point at an empty tombstone. | SEC, LEGAL |
 | `status_events.actor_id`, `reason` (free text, may name a person) | Usage | With the entity, at least 1 year | SEC, LEGAL |
 | `import_runs.started_by` | Identity (a staff member's id) | With the run: 1 year | EMP |

@@ -32,6 +32,8 @@ create table rights_requests (
 );
 create index rights_requests_person on rights_requests (tenant_id, user_id, created_at);
 create index rights_requests_open on rights_requests (tenant_id, status, due_at);
+create trigger set_updated_at before update on rights_requests
+  for each row execute function set_updated_at();
 call apply_tenant_policy('rights_requests');
 
 -- The person is told when their request moves; the principal when one is raised or nears its date.

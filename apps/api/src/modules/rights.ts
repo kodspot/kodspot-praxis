@@ -54,8 +54,10 @@ export function registerRights(router: Router, db: Db): void {
     method: 'GET',
     url: '/api/rights',
     permission: 'rights.raise',
+    /** `mine`: only one's own, as the privacy screen shows them, the principal's too. */
+    query: z.object({ mine: z.literal('true').optional() }),
     response: z.object({ items: z.array(RightsView), capped: z.boolean() }),
-    handler: async ({ user }) => {
+    handler: async ({ user, query }) => {
       let rows = db
         .selectFrom('rights_requests as rr')
         .innerJoin('users as u', (join) =>
@@ -75,18 +77,19 @@ export function registerRights(router: Router, db: Db): void {
           'u.name',
         ]);
       // The principal answers everyone's, open ones first by date; anyone else sees their own.
-      rows = user.permissions.has('rights.manage')
-        ? rows
-            .orderBy((eb) =>
-              eb
-                .case()
-                .when('rr.status', 'in', [RIGHTS_STATUS.open, RIGHTS_STATUS.inProgress])
-                .then(0)
-                .else(1)
-                .end(),
-            )
-            .orderBy('rr.due_at')
-        : rows.where('rr.user_id', '=', user.id).orderBy('rr.created_at', 'desc');
+      rows =
+        user.permissions.has('rights.manage') && !query.mine
+          ? rows
+              .orderBy((eb) =>
+                eb
+                  .case()
+                  .when('rr.status', 'in', [RIGHTS_STATUS.open, RIGHTS_STATUS.inProgress])
+                  .then(0)
+                  .else(1)
+                  .end(),
+              )
+              .orderBy('rr.due_at')
+          : rows.where('rr.user_id', '=', user.id).orderBy('rr.created_at', 'desc');
       const found = await rows
         .orderBy('rr.id')
         .limit(LIST_CAP + 1)

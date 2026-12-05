@@ -17,6 +17,7 @@ import { Notice, Problem, useAction } from '../action.tsx';
 import { apiJson, can, type Bootstrap, type Me } from '../api.ts';
 import { ListStates } from '../list-states.tsx';
 import { rr } from '../messages-rights.ts';
+import { t } from '../messages.ts';
 import { Shell } from '../shell.tsx';
 import { peopleQuery } from './people.tsx';
 
@@ -36,10 +37,12 @@ interface RightsItem {
 }
 
 const KINDS = Object.keys(rr.types).filter((k): k is Kind => k in rr.types);
-const rightsQuery = {
-  queryKey: ['rights'],
-  queryFn: () => apiJson<{ items: RightsItem[]; capped: boolean }>('/api/rights'),
-};
+/** The college's requests (the principal), or with `mine` one's own: the principal's too. */
+const rightsQuery = (mine = false) => ({
+  queryKey: ['rights', mine ? 'mine' : 'all'],
+  queryFn: () =>
+    apiJson<{ items: RightsItem[]; capped: boolean }>(`/api/rights${mine ? '?mine=true' : ''}`),
+});
 const day = (iso: string) =>
   new Intl.DateTimeFormat('en-IN', { dateStyle: 'long' }).format(new Date(iso));
 const daysUntil = (iso: string) => Math.ceil((Date.parse(iso) - Date.now()) / 86_400_000);
@@ -100,9 +103,8 @@ function RaiseForm({ personId, onDone }: { personId?: string; onDone?: () => voi
 
 /** On the privacy screen: raise one, and follow your own. */
 export function YourRights({ me }: { me: Me }) {
-  const list = useQuery({ ...rightsQuery, enabled: can(me, 'rights.raise') });
+  const list = useQuery({ ...rightsQuery(true), enabled: can(me, 'rights.raise') });
   if (!can(me, 'rights.raise')) return null;
-  const mine = list.data?.items.filter((r) => r.person.id === me.id);
   return (
     <Card className="flex flex-col gap-4 p-6 md:col-span-2">
       <div>
@@ -113,7 +115,12 @@ export function YourRights({ me }: { me: Me }) {
       <h3 className="font-display text-lg font-semibold">{rr.own.yours}</h3>
       <ListStates
         labels={rr.own}
-        query={{ isPending: list.isPending, error: list.error, data: mine, refetch: list.refetch }}
+        query={{
+          isPending: list.isPending,
+          error: list.error,
+          data: list.data?.items,
+          refetch: list.refetch,
+        }}
         empty={<p className="text-sm text-text-muted">{rr.own.none}</p>}
       >
         {(rows) => (
@@ -132,13 +139,14 @@ export function YourRights({ me }: { me: Me }) {
           </ul>
         )}
       </ListStates>
+      {list.data?.capped ? <p className="text-sm text-text-muted">{rr.own.capped}</p> : null}
     </Card>
   );
 }
 
 /** /rights: every request, for the principal to answer. */
 export default function RightsScreen({ data, me }: { data: Bootstrap; me: Me }) {
-  const list = useQuery({ ...rightsQuery, enabled: can(me, 'rights.manage') });
+  const list = useQuery({ ...rightsQuery(), enabled: can(me, 'rights.manage') });
   const [openId, setOpenId] = useState<string>();
   const [raising, setRaising] = useState(false);
   const open = list.data?.items.find((r) => r.id === openId);
@@ -298,8 +306,17 @@ function RaiseFor({ onClose }: { onClose: () => void }) {
             setPersonId('');
           }}
         />
-        {q && people.data && found.length === 0 ? (
+        {q && people.error ? (
+          <p role="alert" className="text-sm text-danger">
+            {navigator.onLine ? rr.raise.unreachable : t.app.offlineAction}
+          </p>
+        ) : q && people.data && found.length === 0 ? (
           <p className="text-sm text-text-muted">{rr.raise.none}</p>
+        ) : null}
+        {q && people.data?.capped ? (
+          <p role="status" className="text-sm text-text-muted">
+            {rr.raise.capped}
+          </p>
         ) : null}
         {found.length > 0 ? (
           <SelectField

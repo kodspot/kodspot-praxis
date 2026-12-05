@@ -2,7 +2,7 @@
 // reaches 60 days, and again at 80, ahead of the 90-day limit; each warning goes once. An answered
 // request is kept a year after it closed, as the record that it was answered, then deleted.
 import { tellRightsManagers, type Db } from '@praxis/db';
-import { RIGHTS_STATUS } from '@praxis/shared';
+import { RIGHTS_STATUS, USER_STATUS } from '@praxis/shared';
 
 const DAY = 86_400_000;
 
@@ -48,6 +48,15 @@ export async function rightsNightly(db: Db, now: Date): Promise<number> {
     .deleteFrom('rights_requests')
     .where('status', 'in', [RIGHTS_STATUS.resolved, RIGHTS_STATUS.rejected])
     .where('resolved_at', '<=', new Date(now.getTime() - 365 * DAY))
+    .execute();
+  // An erased person's request never answered: kept its 90 days and a year, as the record that it
+  // was asked, then gone; no one is left to answer.
+  await db
+    .deleteFrom('rights_requests')
+    .where('created_at', '<=', new Date(now.getTime() - (90 + 365) * DAY))
+    .where('user_id', 'in', (eb) =>
+      eb.selectFrom('users').select('id').where('status', '=', USER_STATUS.erased),
+    )
     .execute();
   return warned;
 }

@@ -4,7 +4,7 @@
 // the person is erased; every step is audited and in the status history, without what was written.
 import { runWithTenant } from '@praxis/db';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { erasePerson } from '../../worker/src/erasure.ts';
+import { erasePerson, runRetention } from '../../worker/src/erasure.ts';
 import { rightsNightly } from '../../worker/src/rights.ts';
 import {
   closeDbs,
@@ -247,7 +247,18 @@ describe('rights requests', () => {
     await age(59);
     expect(await night()).toBe(0);
     await age(61);
+    const stamp = async () =>
+      (
+        await platformDb
+          .selectFrom('rights_requests')
+          .select('updated_at')
+          .where('id', '=', id)
+          .executeTakeFirstOrThrow()
+      ).updated_at.getTime();
+    const touched = await stamp();
     expect(await night()).toBe(1);
+    // The row says when it last changed, the warning too (review, 5 Dec 2026).
+    expect(await stamp()).toBeGreaterThan(touched);
     expect(await night()).toBe(0);
     await age(81);
     expect(await night()).toBe(1);
@@ -300,11 +311,111 @@ describe('rights requests', () => {
     expect(erased).toBe('erased');
     const [kept] = await list(boss).then((items) => items.filter((r) => r.id === id));
     expect(kept).toMatchObject({ type: 'erasure', person: { id: student.id } });
+    // What they wrote goes with them; the record that they asked stays (review, 5 Dec 2026).
+    expect(JSON.stringify(kept)).not.toContain('Please delete my account');
     // They are told nothing more: they are gone.
     await call('POST', `/api/rights/${id}/status`, boss, {
       status: 'resolved',
       resolution: 'Erased on the date asked.',
     });
     expect(await inbox(student.id, 'rights_updated')).toEqual([]);
+    const [answered] = await list(boss).then((items) => items.filter((r) => r.id === id));
+    expect(answered?.resolution).toBe('Erased on the date asked.');
+  });
+
+  it("does not keep an erased person's unanswered request for ever (review, 5 Dec 2026)", async () => {
+    const student = await newPerson(a, 'student');
+    const { id } = (
+      await raise((await signIn(app, a, student)).cookie, {
+        type: 'grievance',
+        details: 'Nobody answered my earlier complaint.',
+      })
+    ).json<{ id: string }>();
+    await runWithTenant(a.id, async () => {
+      await db
+        .updateTable('users')
+        .set({ status: 'deletion_pending', deletion_scheduled_for: new Date() })
+        .where('id', '=', student.id)
+        .execute();
+      await erasePerson({ db, storage: app.storage }, student.id, new Date());
+    });
+    const raisedAgo = (days: number) =>
+      platformDb
+        .updateTable('rights_requests')
+        .set({ created_at: new Date(Date.now() - days * DAY), warned_days: 80 })
+        .where('id', '=', id)
+        .execute();
+    const exists = async () =>
+      (await platformDb.selectFrom('rights_requests').select('id').where('id', '=', id).execute())
+        .length;
+    // Its 90 days and a year: kept until then, as the record it was asked.
+    await raisedAgo(454);
+    await runWithTenant(a.id, () => rightsNightly(db, new Date()));
+    expect(await exists()).toBe(1);
+    await raisedAgo(456);
+    await runWithTenant(a.id, () => rightsNightly(db, new Date()));
+    expect(await exists()).toBe(0);
+  });
+
+  it('warns even when another part of the night fails (review, 5 Dec 2026)', async () => {
+    const student = await newPerson(a, 'student');
+    const { id } = (
+      await raise((await signIn(app, a, student)).cookie, {
+        type: 'access',
+        details: 'Please send me a copy of my data.',
+      })
+    ).json<{ id: string }>();
+    await platformDb
+      .updateTable('rights_requests')
+      .set({ created_at: new Date(Date.now() - 61 * DAY) })
+      .where('id', '=', id)
+      .execute();
+    // An archived file due tonight, and no storage: that part of the night throws.
+    await platformDb
+      .insertInto('erasure_archive')
+      .values({
+        tenant_id: a.id,
+        user_id: student.id,
+        erase_after: new Date(Date.now() - DAY),
+        payload: JSON.stringify({}),
+        object_keys: ['photos/synthetic/missing.jpg'],
+      })
+      .execute();
+    const before = (await due()).length;
+    await expect(
+      runWithTenant(a.id, () => runRetention({ db, storage: undefined }, new Date())),
+    ).rejects.toThrow(/No file storage/);
+    expect((await due()).slice(before)).toEqual(['A rights request is due in 30 days']);
+    await platformDb.deleteFrom('erasure_archive').where('user_id', '=', student.id).execute();
+  });
+
+  it('tells only those who can answer: not a principal whose role has ended (review, 5 Dec 2026)', async () => {
+    const former = await newPerson(a, 'principal');
+    await platformDb
+      .updateTable('user_roles')
+      .set({ valid_until: new Date(Date.now() - DAY) })
+      .where('user_id', '=', former.id)
+      .execute();
+    const student = await newPerson(a, 'student');
+    await raise((await signIn(app, a, student)).cookie, {
+      type: 'grievance',
+      details: 'The canteen menu ignores the lab timings.',
+    });
+    expect(await inbox(former.id, 'rights_raised')).toEqual([]);
+    expect((await inbox(principal.id, 'rights_raised')).length).toBeGreaterThan(0);
+  });
+
+  it("shows the principal their own requests apart from the college's (review, 5 Dec 2026)", async () => {
+    const own = await raise(boss, {
+      type: 'access',
+      details: 'As a member of staff, I want my own data.',
+    });
+    const { id } = own.json<{ id: string }>();
+    const mine = (await call('GET', '/api/rights?mine=true', boss)).json<{
+      items: View[];
+      capped: boolean;
+    }>();
+    expect(mine.items.map((r) => r.id)).toEqual([id]);
+    expect(mine.capped).toBe(false);
   });
 });

@@ -36,6 +36,7 @@ export const rr = {
     noPermission: 'You cannot raise requests here.',
     dueBy: (due: string) => `Answer due by ${due}`,
     answered: (on: string) => `Answered on ${on}`,
+    capped: 'Showing your latest 200 requests.',
   },
   list: {
     title: 'Rights requests',
@@ -66,5 +67,7 @@ export const rr = {
     search: 'Find the person by name, email or URN',
     pick: 'Person',
     none: 'No one matches that search.',
+    capped: 'More than 200 match. Type more of the name, email or URN.',
+    unreachable: 'The search could not be done. Try again.',
   },
 };

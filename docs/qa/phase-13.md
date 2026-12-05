@@ -150,6 +150,12 @@ PASS  Browser         73 tests (phone, laptop, offline, performance)
 
 The migration applies, rolls back and applies again. First-load JavaScript: 169.8 KB compressed (budget 170 KB).
 
+### Review
+
+| Round | Result | Findings and what was done |
+|---|---|---|
+| 1 | FAIL | 6, each with a failing test first where it can have one. (1) An erased person's words stayed readable in their requests, against PRIVACY.md section 7: erasure now replaces them with "Erased with the person." (the kind, dates and status stay as the record); an erased person's unanswered request goes 90 days and a year after it was raised; section 7 says so. (2) The ids, the kind and the status had no PII class: DATA_MODEL has the row. (3) The warnings ran last in the night, so a failure earlier (a file it could not remove) stopped them every night: they run first. (4) The principal's inbox entries went to anyone holding the permission through a role, even one that had ended: they now follow the API's own rule (a live role or an allow grant, no deny grant). (5) The privacy screen took one's own requests out of the college's capped list, and the person picker said nothing when capped or when the search failed: the list has a `mine` filter and says when it is capped; the picker shows both. (6) `updated_at` had no trigger: added in the migration (not yet merged or run anywhere shared) |
+
 ### What this slice did not check
 
 - The access bundle itself (13d).
