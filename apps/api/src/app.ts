@@ -262,7 +262,7 @@ export async function buildApp(
   registerSharing(router, o.db, o.storage, o.typst);
   registerShowcase(router, o.db, o.storage);
   registerRemoval(router, o.db, o.queue);
-  registerRights(router, o.db);
+  registerRights(router, o.db, o.queue, o.storage);
   registerPhotos(router, o.db, o.storage, o.env.AUTH_SECRET);
   registerWriting(router, o.db, o.writing);
   registerInvites(router, o.db, o.breachCheck);

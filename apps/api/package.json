@@ -25,6 +25,7 @@
   },
   "devDependencies": {
     "@types/node": "catalog:",
+    "fflate": "0.8.3",
     "typescript": "catalog:"
   }
 }

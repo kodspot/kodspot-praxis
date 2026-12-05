@@ -1,0 +1,339 @@
+// The answer to an access request (PRIVACY.md section 6): the principal has the worker make a
+// bundle of the person's data, after a fresh check; the person (or the principal) downloads it for
+// 7 days, each download audited; it holds their own data and files, no one else's and no sign-in
+// secrets; it expires, and goes when the person is erased.
+import { randomBytes } from 'node:crypto';
+import { QUEUES, runWithTenant, type BundleJob } from '@praxis/db';
+import { uuidv7 } from '@praxis/shared';
+import { strFromU8, unzipSync } from 'fflate';
+import sharp from 'sharp';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { z } from 'zod';
+import { buildBundle, expireBundles } from '../../worker/src/bundle.ts';
+import { erasePerson } from '../../worker/src/erasure.ts';
+import { todayIn } from '../src/modules/sessions.ts';
+import {
+  closeDbs,
+  db,
+  newCollege,
+  newPerson,
+  platformDb,
+  signIn,
+  startApp,
+  strongSession,
+  type College,
+  type TestApp,
+} from './helpers.ts';
+
+let app: TestApp;
+let a: College;
+let boss: string;
+let teacher: string;
+let dish = '';
+let batchId = '';
+
+type Method = 'GET' | 'POST' | 'PATCH';
+const call = (method: Method, url: string, cookie: string, payload?: object) =>
+  app.inject(a.host, { method, url, cookie, ...(payload ? { payload } : {}) });
+const tag = () => randomBytes(4).toString('hex');
+const DAY = 86_400_000;
+
+/** A student with a name of their own, a reviewed record with a photo, and a consent. */
+async function studentWithWork() {
+  const person = await newPerson(a, 'student');
+  const marks = { name: `Bundled ${tag()}`, urn: `URN${tag()}` };
+  await runWithTenant(a.id, async () => {
+    await db.updateTable('users').set(marks).where('id', '=', person.id).execute();
+    await db
+      .insertInto('batch_members')
+      .values({ batch_id: batchId, user_id: person.id, member_kind: 'student' })
+      .execute();
+  });
+  const cookie = (await signIn(app, a, person)).cookie;
+  const sessionId = (
+    await call('POST', '/api/sessions', boss, {
+      kind: 'kitchen_lab',
+      batchId,
+      scheduledOn: todayIn('Asia/Kolkata'),
+      startTime: '08:00',
+      dishIds: [dish],
+    })
+  ).json<{ id: string }>().id;
+  await call('POST', `/api/sessions/${sessionId}/upload-window`, boss, { minutes: 120 });
+  const recordId = (await call('POST', '/api/records', cookie, { sessionId, dishId: dish })).json<{
+    id: string;
+  }>().id;
+  const bytes = await sharp({
+    create: { width: 600, height: 400, channels: 3, background: '#a64' },
+  })
+    .jpeg()
+    .toBuffer();
+  const asked = (
+    await call('POST', `/api/records/${recordId}/photos`, cookie, {
+      byteSize: bytes.length,
+      clientId: uuidv7(),
+      credit: '',
+    })
+  ).json<{ mediaId: string; upload: { url: string } }>();
+  await app.inject(a.host, {
+    method: 'PUT',
+    url: asked.upload.url,
+    payload: bytes,
+    headers: { 'content-type': 'image/jpeg' },
+  });
+  await call('POST', `/api/media/${asked.mediaId}/uploaded`, cookie);
+  await call('PATCH', `/api/records/${recordId}`, cookie, { method: `Method by ${marks.name}` });
+  await call('POST', `/api/records/${recordId}/submit`, cookie);
+  await call('POST', `/api/records/${recordId}/review/sign-off`, teacher, {
+    rating: 4,
+    marksAwarded: 8,
+    feedback: `Good work, ${marks.name}.`,
+  });
+  await call('POST', '/api/me/privacy/consents', cookie, { purpose: 'social_sharing', on: true });
+  return { person: { ...person, ...marks }, cookie, mediaId: asked.mediaId };
+}
+
+/** The person asks to see their data; returns the request id. */
+const askForData = async (cookie: string) =>
+  (
+    await call('POST', '/api/rights', cookie, {
+      type: 'access',
+      details: 'Please send me a copy of my data.',
+    })
+  ).json<{ id: string }>().id;
+const make = (id: string) =>
+  runWithTenant(a.id, () => buildBundle({ db, storage: app.storage }, a.id, id));
+const bundleState = async (id: string) =>
+  await platformDb
+    .selectFrom('rights_requests')
+    .select(['bundle_status', 'bundle_media_id'])
+    .where('id', '=', id)
+    .executeTakeFirstOrThrow();
+
+beforeAll(async () => {
+  app = await startApp();
+  a = await newCollege();
+  const [principal, prof] = await Promise.all([
+    newPerson(a, 'principal'),
+    newPerson(a, 'professor'),
+  ]);
+  [boss, teacher] = await Promise.all([
+    strongSession(app, a, principal),
+    strongSession(app, a, prof),
+  ]);
+  const grams = (await call('GET', '/api/catalogue/units', boss))
+    .json<{ id: string; code: string }[]>()
+    .find((u) => u.code === 'g')?.id;
+  const ingredient = (
+    await call('POST', '/api/catalogue/ingredients', boss, {
+      name: `Rava ${tag()}`,
+      defaultUnitId: grams,
+    })
+  ).json<{ id: string }>().id;
+  dish = (
+    await call('POST', '/api/catalogue/dishes', boss, {
+      code: `B-${tag()}`,
+      name: `Upma ${tag()}`,
+      basePax: 4,
+      lines: [{ ingredientId: ingredient, quantity: 200, unitId: grams }],
+    })
+  ).json<{ id: string }>().id;
+  const programmeId = (
+    await call('POST', '/api/academic/programmes', boss, {
+      name: 'Hotel management',
+      code: `P-${tag()}`,
+      durationSemesters: 6,
+    })
+  ).json<{ id: string }>().id;
+  batchId = (
+    await call('POST', '/api/academic/batches', boss, {
+      programmeId,
+      name: 'Batch B',
+      startYear: 2026,
+      courseEndsOn: '2029-05-31',
+    })
+  ).json<{ id: string }>().id;
+  await call('POST', `/api/academic/batches/${batchId}/faculty`, boss, { userId: prof.id });
+});
+afterAll(async () => {
+  await app.close();
+  await closeDbs();
+});
+
+describe('the access bundle', () => {
+  it("holds the person's own data and files, no one else's and no sign-in secrets; the person and the principal download it, audited", async () => {
+    const [mine, theirs] = await Promise.all([studentWithWork(), studentWithWork()]);
+    const id = await askForData(mine.cookie);
+    expect((await call('POST', `/api/rights/${id}/bundle`, boss)).statusCode).toBe(200);
+    const jobs = await app.queue.findJobs<BundleJob>(QUEUES.bundle, { data: { requestId: id } });
+    expect(jobs).toHaveLength(1);
+    expect((await bundleState(id)).bundle_status).toBe('pending');
+    expect(await make(id)).toBe('ready');
+
+    const download = await call('GET', `/api/rights/${id}/bundle`, mine.cookie);
+    expect(download.statusCode).toBe(200);
+    expect(download.headers['content-type']).toBe('application/zip');
+    expect(download.headers['cache-control']).toBe('private, no-store');
+    const files = unzipSync(new Uint8Array(download.rawPayload));
+    expect(Object.keys(files).toSorted()).toEqual(['data.json', `photos/${mine.mediaId}.jpg`]);
+    expect(files[`photos/${mine.mediaId}.jpg`]?.length).toBeGreaterThan(1000);
+    const json = strFromU8(files['data.json'] ?? new Uint8Array());
+    const data = z
+      .object({
+        person: z.object({ name: z.string(), urn: z.string() }),
+        records: z.array(
+          z.object({
+            ingredients: z.array(z.unknown()),
+            assessment: z.object({ feedback: z.string() }),
+          }),
+        ),
+        consent: z.array(z.object({ purpose_key: z.string(), action: z.string() })),
+        signIns: z.array(z.record(z.string(), z.unknown())),
+      })
+      .parse(JSON.parse(json));
+    expect(data.person).toMatchObject({ name: mine.person.name, urn: mine.person.urn });
+    expect(data.records).toHaveLength(1);
+    expect(data.records[0]?.ingredients).toHaveLength(1);
+    expect(data.records[0]?.assessment.feedback).toBe(`Good work, ${mine.person.name}.`);
+    expect(data.consent).toContainEqual(
+      expect.objectContaining({ purpose_key: 'social_sharing', action: 'given' }),
+    );
+    // Where they signed in, without the token; nobody else's name, URN or address.
+    expect(data.signIns.length).toBeGreaterThan(0);
+    expect(Object.keys(data.signIns[0] ?? {})).not.toContain('token');
+    for (const other of [theirs.person.name, theirs.person.urn, theirs.person.email])
+      expect(json).not.toContain(other);
+    // No sign-in secret: not their password, not their session's token, no such field at all.
+    const token = /=([^.;]+)/.exec(mine.cookie)?.[1] ?? 'no-token';
+    expect(json).not.toContain(mine.person.password);
+    expect(json).not.toContain(token);
+    expect(json).not.toMatch(/"(password|token|token_hash|secret|backup_codes|public_key)":/i);
+
+    // Told in their inbox; the principal can download it too; no one else can.
+    const told = await runWithTenant(a.id, () =>
+      db
+        .selectFrom('notifications')
+        .select('title')
+        .where('user_id', '=', mine.person.id)
+        .where('type', '=', 'export_ready')
+        .execute(),
+    );
+    expect(told).toEqual([{ title: 'Your data is ready to download' }]);
+    expect((await call('GET', `/api/rights/${id}/bundle`, boss)).statusCode).toBe(200);
+    expect((await call('GET', `/api/rights/${id}/bundle`, theirs.cookie)).statusCode).toBe(404);
+    expect((await call('GET', `/api/rights/${id}/bundle`, teacher)).statusCode).toBe(404);
+    const audited = await runWithTenant(a.id, () =>
+      db
+        .selectFrom('audit_log')
+        .select('action')
+        .where('entity_id', '=', id)
+        .where('action', 'like', 'rights.bundle%')
+        .orderBy('seq')
+        .execute(),
+    );
+    expect(audited.map((e) => e.action)).toEqual([
+      'rights.bundle_requested',
+      'rights.bundle_downloaded',
+      'rights.bundle_downloaded',
+    ]);
+    // The list says it is ready, and until when.
+    const listed = (await call('GET', '/api/rights?mine=true', mine.cookie))
+      .json<{ items: { id: string; bundle: { status: string; expiresAt: string } | null }[] }>()
+      .items.find((r) => r.id === id);
+    expect(listed?.bundle).toEqual({ status: 'ready', expiresAt: expect.any(String) });
+  });
+
+  it('is made for an access request only, one at a time', async () => {
+    const { cookie } = await studentWithWork();
+    const id = await askForData(cookie);
+    const grievance = (
+      await call('POST', '/api/rights', cookie, {
+        type: 'grievance',
+        details: 'The lab was cancelled without notice.',
+      })
+    ).json<{ id: string }>().id;
+    expect((await call('POST', `/api/rights/${grievance}/bundle`, boss)).json().error).toBe(
+      'not_access',
+    );
+    const first = await call('POST', `/api/rights/${id}/bundle`, boss);
+    expect(first.statusCode).toBe(200);
+    expect((await call('POST', `/api/rights/${id}/bundle`, boss)).json().error).toBe(
+      'bundle_exists',
+    );
+  });
+
+  it('asks a principal whose check is old to check again', async () => {
+    const { cookie } = await studentWithWork();
+    const id = await askForData(cookie);
+    const head = await newPerson(a, 'principal');
+    const session = await strongSession(app, a, head);
+    await platformDb
+      .updateTable('auth_sessions')
+      .set({ last_strong_auth_at: new Date(Date.now() - 11 * 60_000) })
+      .where('user_id', '=', head.id)
+      .execute();
+    const refused = await call('POST', `/api/rights/${id}/bundle`, session);
+    expect(refused.statusCode).toBe(403);
+    expect(refused.json().error).toBe('recent_check_required');
+  });
+
+  it('expires after 7 days: the file goes and the request lets go of it', async () => {
+    const { cookie } = await studentWithWork();
+    const id = await askForData(cookie);
+    await call('POST', `/api/rights/${id}/bundle`, boss);
+    await make(id);
+    const { bundle_media_id: mediaId } = await bundleState(id);
+    const key = (
+      await platformDb
+        .selectFrom('media')
+        .select('object_key')
+        .where('id', '=', mediaId ?? '')
+        .executeTakeFirstOrThrow()
+    ).object_key;
+    expect(await app.storage.get(key)).not.toBeNull();
+    const night = (days: number) =>
+      runWithTenant(a.id, () =>
+        expireBundles({ db, storage: app.storage }, new Date(Date.now() + days * DAY)),
+      );
+    // Not yet on day 6.
+    await night(6);
+    expect((await bundleState(id)).bundle_status).toBe('ready');
+    await night(8);
+    expect(await app.storage.get(key)).toBeNull();
+    expect(await bundleState(id)).toEqual({ bundle_status: 'expired', bundle_media_id: null });
+    expect(
+      await platformDb
+        .selectFrom('media')
+        .select('id')
+        .where('id', '=', mediaId ?? '')
+        .execute(),
+    ).toEqual([]);
+    expect((await call('GET', `/api/rights/${id}/bundle`, cookie)).statusCode).toBe(404);
+    // A new one can be asked for now.
+    expect((await call('POST', `/api/rights/${id}/bundle`, boss)).statusCode).toBe(200);
+  });
+
+  it('goes with the person when they are erased', async () => {
+    const { person, cookie } = await studentWithWork();
+    const id = await askForData(cookie);
+    await call('POST', `/api/rights/${id}/bundle`, boss);
+    await make(id);
+    const { bundle_media_id: mediaId } = await bundleState(id);
+    await runWithTenant(a.id, async () => {
+      await db
+        .updateTable('users')
+        .set({ status: 'deletion_pending', deletion_scheduled_for: new Date() })
+        .where('id', '=', person.id)
+        .execute();
+      expect(await erasePerson({ db, storage: app.storage }, person.id, new Date())).toBe('erased');
+    });
+    expect(await bundleState(id)).toEqual({ bundle_status: 'expired', bundle_media_id: null });
+    expect(
+      await platformDb
+        .selectFrom('media')
+        .select('id')
+        .where('id', '=', mediaId ?? '')
+        .execute(),
+    ).toEqual([]);
+  });
+});

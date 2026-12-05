@@ -31,7 +31,8 @@ export function keyFor(
 ): string {
   if (!UUID.test(tenantId) || !UUID.test(mediaId) || !VARIANT.test(variant))
     throw new Error('Bad key part');
-  return `${tenantId}/${MEDIA_PREFIX[kind]}/${mediaId}/${variant}.${kind === 'pdf_export' ? 'pdf' : 'jpg'}`;
+  const extension = kind === 'pdf_export' ? 'pdf' : kind === 'data_export' ? 'zip' : 'jpg';
+  return `${tenantId}/${MEDIA_PREFIX[kind]}/${mediaId}/${variant}.${extension}`;
 }
 
 /** Where an upload lands before it is checked. On S3, objects here expire in 2 days. */

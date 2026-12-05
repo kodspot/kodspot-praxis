@@ -61,6 +61,17 @@ export const rr = {
     started: 'Marked as being handled. The person is told.',
     closed: 'Done. The person is told.',
   },
+  bundle: {
+    make: 'Make the data bundle',
+    making: 'The data bundle is being made. This takes a minute.',
+    ready: (until: string) =>
+      `The data bundle is ready until ${until}. The person can download it under Privacy.`,
+    failed: 'The data bundle could not be made. Try again.',
+    expired: 'The data bundle has expired. Make a new one if it is still needed.',
+    download: 'Download it',
+    own: (until: string) => `Download your data (until ${until})`,
+    ownMaking: 'Your data is being gathered. You will hear in your inbox.',
+  },
   raise: {
     title: 'Raise a request for someone',
     lead: 'For example, when a parent asks on a student’s behalf.',

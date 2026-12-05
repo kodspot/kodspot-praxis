@@ -3,8 +3,9 @@
 // six digits; the professor's roster updates live; a code from 15 seconds ago is refused; a closed
 // window refuses; the professor corrects an entry by hand and reads its history. (The camera path
 // reads the same code; browsers under test have no camera, so the typed digits stand in.)
-import { expect, test } from '@playwright/test';
 import {
+  expect,
+  test,
   expectAccessible,
   idOf,
   makePerson,

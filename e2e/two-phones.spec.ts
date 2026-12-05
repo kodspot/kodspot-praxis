@@ -1,8 +1,10 @@
 // Journey J5.6 with two phones on one record (ADR-0004 rule 5, PLAN.md Phase 5 QA step "edit the
 // same record in two browsers"): a line removed on one stays removed when the other, which still
 // shows it, saves; edits to other lines survive; a line added on one appears on the other.
-import { expect, test, type Page } from '@playwright/test';
+import { type Page } from '@playwright/test';
 import {
+  expect,
+  test,
   idOf,
   makePerson,
   pageApi as api,

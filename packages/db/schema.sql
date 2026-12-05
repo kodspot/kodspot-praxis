@@ -1532,7 +1532,13 @@ CREATE TABLE public.rights_requests (
     resolved_at timestamp with time zone,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    bundle_status text,
+    bundle_media_id uuid,
+    bundle_expires_at timestamp with time zone,
+    CONSTRAINT rights_requests_bundle_status_check CHECK ((bundle_status = ANY (ARRAY['pending'::text, 'ready'::text, 'failed'::text, 'expired'::text]))),
     CONSTRAINT rights_requests_check CHECK (((status = ANY (ARRAY['resolved'::text, 'rejected'::text])) = ((resolved_at IS NOT NULL) AND (resolution IS NOT NULL)))),
+    CONSTRAINT rights_requests_check1 CHECK (((bundle_status = 'ready'::text) = ((bundle_media_id IS NOT NULL) AND (bundle_expires_at IS NOT NULL)))),
+    CONSTRAINT rights_requests_check2 CHECK (((bundle_status IS NULL) OR (type = 'access'::text))),
     CONSTRAINT rights_requests_details_check CHECK (((length(details) >= 10) AND (length(details) <= 2000))),
     CONSTRAINT rights_requests_resolution_check CHECK (((length(resolution) >= 3) AND (length(resolution) <= 2000))),
     CONSTRAINT rights_requests_status_check CHECK ((status = ANY (ARRAY['open'::text, 'in_progress'::text, 'resolved'::text, 'rejected'::text]))),
@@ -4495,6 +4501,14 @@ ALTER TABLE ONLY public.record_revisions
 
 
 --
+-- Name: rights_requests rights_requests_tenant_id_bundle_media_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.rights_requests
+    ADD CONSTRAINT rights_requests_tenant_id_bundle_media_id_fkey FOREIGN KEY (tenant_id, bundle_media_id) REFERENCES public.media(tenant_id, id);
+
+
+--
 -- Name: rights_requests rights_requests_tenant_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -5641,4 +5655,5 @@ INSERT INTO public.schema_migrations (version) VALUES
     ('20261205170000'),
     ('20261205180000'),
     ('20261205190000'),
-    ('20261205200000');
+    ('20261205200000'),
+    ('20261205210000');

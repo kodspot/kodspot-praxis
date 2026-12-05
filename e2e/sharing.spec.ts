@@ -3,8 +3,10 @@
 // platform. Where the browser cannot share files the picture is saved and the caption copied; where
 // it can, the share sheet gets the picture and the caption is on the clipboard. An unreviewed record
 // cannot be shared. (Real Instagram and WhatsApp on real phones: Phase 0B.)
-import { expect, test, type Page } from '@playwright/test';
+import { type Page } from '@playwright/test';
 import {
+  expect,
+  test,
   expectAccessible,
   idOf,
   makePerson,

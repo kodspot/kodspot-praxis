@@ -8,6 +8,7 @@
 // the file before its row, so a failure leaves something to try again the next night.
 import { recordStatus, setting, sql, writeAudit, type Db } from '@praxis/db';
 import type { Storage } from '@praxis/storage';
+import { expireBundles } from './bundle.ts';
 import { rightsNightly } from './rights.ts';
 
 export interface RetentionDeps {
@@ -140,6 +141,10 @@ export async function erasePerson(
       .set((eb) => ({
         details: ERASED_TEXT,
         resolution: eb.case().when('resolution', 'is', null).then(null).else(ERASED_TEXT).end(),
+        // A data bundle goes with their other files (below); the request lets go of it first.
+        bundle_status: eb.case().when('bundle_status', 'is', null).then(null).else('expired').end(),
+        bundle_media_id: null,
+        bundle_expires_at: null,
       }))
       .where('user_id', '=', userId)
       .execute();
@@ -214,6 +219,8 @@ export interface RetentionReport {
   exports: number;
   /** Rights requests nearing their 90 days, the principal warned (PRIVACY.md section 6). */
   rightsWarned: number;
+  /** Access-request bundles past their 7 days, their files removed. */
+  bundles: number;
 }
 
 /** One night's retention for the current college (PRIVACY.md section 7). */
@@ -225,6 +232,7 @@ export async function runRetention(deps: RetentionDeps, now: Date): Promise<Rete
     selfies: 0,
     exports: 0,
     rightsWarned: 0,
+    bundles: 0,
   };
   // First: the 90-day warnings must not wait on a file the night cannot remove (review, 5 Dec 2026).
   report.rightsWarned = await rightsNightly(db, now);
@@ -308,6 +316,8 @@ export async function runRetention(deps: RetentionDeps, now: Date): Promise<Rete
     .where('created_at', '<=', ago(365))
     .where('media_id', 'is', null)
     .execute();
+  // Last: without storage it throws, and nothing above waits on it.
+  report.bundles = await expireBundles(deps, now);
   return report;
 }
 

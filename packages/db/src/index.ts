@@ -156,6 +156,7 @@ export {
   type EmailJob,
   type PdfJob,
   type PushJob,
+  type BundleJob,
   type Queue,
   type TenantJob,
 } from './queue.ts';

@@ -1,8 +1,9 @@
 // Journey J4 in the browser: a student opens today's dish and gets a filled sheet, changes pax after
 // editing one line by hand, requests a missing ingredient that the principal then adds, and the
 // record saves itself; another student cannot open it.
-import { expect, test } from '@playwright/test';
 import {
+  expect,
+  test,
   expectAccessible,
   idOf,
   makePerson,

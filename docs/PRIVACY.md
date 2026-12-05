@@ -73,7 +73,7 @@ No face matching is done anywhere. Selfies are looked at only by the class's pro
 - Anyone can raise a request from their privacy screen: access, correction, erasure or grievance. The principal can raise one on a person's behalf, for example for a parent. (Built in Phase 13.)
 - Each request has a status, a due date 90 days out, a handler and a resolution. The principal is told in their inbox when one is raised, and warned at 60 and at 80 days; the person is told when it moves, and reads the answer on their privacy screen. Neither the inbox entries nor the audit log hold the person's name or what they wrote.
 - A request is kept a year after it is answered, as the record that it was, also if the person is erased in the meantime; then the nightly job deletes it.
-- **Access** produces a data-export bundle (JSON and the person's PDFs and photos) in S3 Mumbai behind a short-lived link. (Next in Phase 13; until then the principal answers an access request by hand.)
+- **Access** produces a data-export bundle, a zip in S3 Mumbai: `data.json` with what Praxis keeps about the person (their profile, roles and batches; their records with ingredients and signed-off marks; attendance; consent entries; shares; journal exports; inbox; rights requests; where they signed in, without tokens; the emails sent to them) and their files (dish photos, journal PDFs, selfies still kept, parent-letter scans). Sign-in secrets, the audit log, a professor's unsigned drafts and anyone else's data are left out. The principal has it made (with a passkey or code check from the last 10 minutes); the person, or the principal, downloads it for 7 days from the privacy screen, each download audited. (Built in Phase 13.)
 - **Correction** is done by the principal for identity fields. The audit log keeps the change.
 - **Erasure** follows section 7: the principal deletes the account from the people screen, which starts the 15 days of grace.
 - **Grievance** goes to the college's named contact, and to KodSpot's contact when it is about the service. Until question 8 below is answered, the principal is the college's contact in the app.
@@ -86,6 +86,7 @@ The retention engine is a nightly job. Every rule below is a tenant setting with
 |---|---|---|
 | Student records, photos, assessments, attendance | Until course end + 1 year | Erased after two warnings (30 days and 48 hours before) |
 | Selfies | 7 days, or at once when consent is withdrawn | File and row deleted |
+| Access-request bundles | 7 days | File deleted by the nightly job; the request says it expired, and a new one can be made |
 | PDF export files, share images | 30 days | File deleted; can be made again. From Phase 7 an export past 30 days is refused for download at once; the retention engine (Phase 12) deletes the file |
 | AI cache, offline command ids | 30 days | Deleted |
 | Email delivery rows | 90 days | Deleted |

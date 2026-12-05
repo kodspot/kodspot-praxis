@@ -1,9 +1,10 @@
 // The college's academic structure (J1): programmes, batches, terms, subjects, and who teaches
 // which batch. Everyone with academic.read sees it; academic.manage changes it.
-import { sql, writeAudit, type Db } from '@praxis/db';
+import { writeAudit, type Db } from '@praxis/db';
 import { can, ITEM_STATUS, setResourceRule, type RequestUser } from '@praxis/shared';
 import { z } from 'zod';
 import { HttpError, type Router } from '../routes.ts';
+import { collegeToday } from '../people.ts';
 
 // A professor sees the batches they teach; academic.manage (the principal) sees every batch.
 setResourceRule(
@@ -318,6 +319,7 @@ export function registerAcademic(router: Router, db: Db): void {
               user_id: body.userId,
               member_kind: 'faculty',
               subject_id: body.subjectId ?? null,
+              joined_on: await collegeToday(trx),
             })
             .execute(),
           'This person already teaches this batch.',
@@ -454,7 +456,7 @@ export function registerAcademic(router: Router, db: Db): void {
       await db.transaction().execute(async (trx) => {
         const closed = await trx
           .updateTable('batch_members')
-          .set({ left_on: sql<string>`current_date` })
+          .set({ left_on: await collegeToday(trx) })
           .where('batch_id', '=', params.id)
           .where('user_id', '=', params.userId)
           .where('member_kind', '=', 'faculty')

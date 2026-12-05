@@ -13,7 +13,7 @@ import {
 } from '@praxis/ui';
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useDeferredValue, useState } from 'react';
-import { Notice, Problem, useAction } from '../action.tsx';
+import { Notice, Problem, useAction, useRecheck } from '../action.tsx';
 import { apiJson, can, type Bootstrap, type Me } from '../api.ts';
 import { ListStates } from '../list-states.tsx';
 import { rr } from '../messages-rights.ts';
@@ -34,6 +34,7 @@ interface RightsItem {
   createdAt: string;
   resolution: string | null;
   resolvedAt: string | null;
+  bundle: { status: 'pending' | 'ready' | 'failed' | 'expired'; expiresAt: string | null } | null;
 }
 
 const KINDS = Object.keys(rr.types).filter((k): k is Kind => k in rr.types);
@@ -42,7 +43,12 @@ const rightsQuery = (mine = false) => ({
   queryKey: ['rights', mine ? 'mine' : 'all'],
   queryFn: () =>
     apiJson<{ items: RightsItem[]; capped: boolean }>(`/api/rights${mine ? '?mine=true' : ''}`),
+  // While a data bundle is being made, look again every few seconds.
+  refetchInterval: (query: { state: { data?: { items: RightsItem[] } } }) =>
+    query.state.data?.items.some((r) => r.bundle?.status === 'pending') ? 4000 : false,
 });
+const bundleUrl = (id: string) => `/api/rights/${id}/bundle`;
+const linkClass = 'font-semibold text-accent-ink underline underline-offset-4';
 const day = (iso: string) =>
   new Intl.DateTimeFormat('en-IN', { dateStyle: 'long' }).format(new Date(iso));
 const daysUntil = (iso: string) => Math.ceil((Date.parse(iso) - Date.now()) / 86_400_000);
@@ -134,6 +140,17 @@ export function YourRights({ me }: { me: Me }) {
                   {r.resolvedAt ? rr.own.answered(day(r.resolvedAt)) : rr.own.dueBy(day(r.dueAt))}
                 </p>
                 {r.resolution ? <p className="mt-2 text-sm">{r.resolution}</p> : null}
+                {r.bundle?.status === 'ready' && r.bundle.expiresAt ? (
+                  <a
+                    href={bundleUrl(r.id)}
+                    download
+                    className={`mt-2 inline-block text-sm ${linkClass}`}
+                  >
+                    {rr.bundle.own(day(r.bundle.expiresAt))}
+                  </a>
+                ) : r.bundle?.status === 'pending' ? (
+                  <p className="mt-2 text-sm text-text-muted">{rr.bundle.ownMaking}</p>
+                ) : null}
               </li>
             ))}
           </ul>
@@ -217,7 +234,9 @@ export default function RightsScreen({ data, me }: { data: Bootstrap; me: Me }) 
 
 function Answer({ item, onClose }: { item: RightsItem; onClose: () => void }) {
   const queryClient = useQueryClient();
-  const action = useAction();
+  // Making a data bundle is a data export: a passkey or code check from the last 10 minutes.
+  const recheck = useRecheck();
+  const action = useAction(recheck);
   const [resolution, setResolution] = useState('');
   const [notice, setNotice] = useState<string>();
   const move = (status: 'in_progress' | 'resolved' | 'rejected') =>
@@ -240,6 +259,38 @@ function Answer({ item, onClose }: { item: RightsItem; onClose: () => void }) {
         <Notice>{notice}</Notice>
         <Problem>{action.error}</Problem>
         <p className="whitespace-pre-wrap rounded-md bg-surface-sunken p-3">{item.details}</p>
+        {item.type === 'access' ? (
+          <div role="status" className="flex flex-col gap-2 text-sm">
+            {item.bundle?.status === 'pending' ? <p>{rr.bundle.making}</p> : null}
+            {item.bundle?.status === 'ready' && item.bundle.expiresAt ? (
+              <p>
+                {rr.bundle.ready(day(item.bundle.expiresAt))}{' '}
+                <a href={bundleUrl(item.id)} download className={linkClass}>
+                  {rr.bundle.download}
+                </a>
+              </p>
+            ) : null}
+            {item.bundle?.status === 'failed' ? <p>{rr.bundle.failed}</p> : null}
+            {item.bundle?.status === 'expired' ? <p>{rr.bundle.expired}</p> : null}
+          </div>
+        ) : null}
+        {item.type === 'access' &&
+        isOpen(item) &&
+        item.bundle?.status !== 'pending' &&
+        item.bundle?.status !== 'ready' ? (
+          <Button
+            variant="secondary"
+            loading={action.busy}
+            onClick={() =>
+              void action.run(async () => {
+                await apiJson(bundleUrl(item.id), 'POST');
+                await queryClient.invalidateQueries({ queryKey: ['rights'] });
+              })
+            }
+          >
+            {rr.bundle.make}
+          </Button>
+        ) : null}
         {isOpen(item) ? (
           <>
             {item.status === 'open' ? (
@@ -278,6 +329,7 @@ function Answer({ item, onClose }: { item: RightsItem; onClose: () => void }) {
           <p className="text-sm">{item.resolution}</p>
         ) : null}
       </div>
+      {recheck.sheet}
     </Sheet>
   );
 }

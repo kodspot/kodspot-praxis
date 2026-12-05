@@ -1,8 +1,9 @@
 // Journey J5.6 and J5.7 in the browser, on the production build (only it has the service worker):
 // a student opens a record, loses the network, reloads, edits, adds an ingredient and a photo and
 // submits; the screen says what waits on the phone; back online, everything reaches the server once.
-import { expect, test } from '@playwright/test';
 import {
+  expect,
+  test,
   idOf,
   makePerson,
   pageApi as api,

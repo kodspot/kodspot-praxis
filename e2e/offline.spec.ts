@@ -1,6 +1,6 @@
 // The app shell opens with the network off (PLAN.md Phase 0A QA script). Runs against the
 // production build served by the API, because only that build has the service worker.
-import { expect, test } from '@playwright/test';
+import { expect, test } from './support.ts';
 
 test('the app opens offline with its own offline screen, not the browser error page', async ({
   page,

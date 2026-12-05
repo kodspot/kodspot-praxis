@@ -23,6 +23,9 @@ describe('keyFor', () => {
     expect(keyFor('pdf_export', TENANT, MEDIA, 'journal')).toBe(
       `${TENANT}/exports/${MEDIA}/journal.pdf`,
     );
+    expect(keyFor('data_export', TENANT, MEDIA, 'bundle')).toBe(
+      `${TENANT}/data-exports/${MEDIA}/bundle.zip`,
+    );
     expect(incomingKey(TENANT, MEDIA)).toBe(`incoming/${TENANT}/${MEDIA}`);
     expect(() => keyFor('dish_photo', '../x', MEDIA, 'screen')).toThrow('Bad key part');
     expect(() => keyFor('dish_photo', TENANT, MEDIA, '../../etc')).toThrow('Bad key part');

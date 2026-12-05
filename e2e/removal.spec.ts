@@ -2,8 +2,9 @@
 // and their next tap finds them signed out; unblocks; deletes and undoes it; and selects six people
 // to delete, which needs the typed phrase. (The 15 days themselves, and the erasure after them,
 // are proved with the clock moved, in apps/api/test/removal.int.test.ts.)
-import { expect, test } from '@playwright/test';
 import {
+  expect,
+  test,
   expectAccessible,
   makePerson,
   pageApi as api,

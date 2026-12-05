@@ -4,7 +4,7 @@
 import { writeAudit, type Db } from '@praxis/db';
 import { NOTICE_VERSION, OPTIONAL_PURPOSES, type RequestUser } from '@praxis/shared';
 import { z } from 'zod';
-import { today, visibleTo } from '../people.ts';
+import { collegeToday, visibleTo } from '../people.ts';
 import { HttpError, type Router } from '../routes.ts';
 
 const Purpose = z.enum(OPTIONAL_PURPOSES);
@@ -47,7 +47,7 @@ async function expireWithdrawn(db: Db, userId: string): Promise<z.input<typeof P
 
 /** Each purpose is on when its newest entry gives consent; for a minor, only once a parent has. */
 export async function privacyState(db: Db, userId: string): Promise<z.input<typeof PrivacyView>> {
-  const [person, entries, accepted] = await Promise.all([
+  const [person, entries, accepted, day] = await Promise.all([
     db.selectFrom('users').select('minor_until').where('id', '=', userId).executeTakeFirstOrThrow(),
     db
       .selectFrom('consent_entries')
@@ -57,8 +57,9 @@ export async function privacyState(db: Db, userId: string): Promise<z.input<type
       .orderBy('id')
       .execute(),
     noticeAccepted(db, userId),
+    collegeToday(db),
   ]);
-  const minor = person.minor_until !== null && person.minor_until > today();
+  const minor = person.minor_until !== null && person.minor_until > day;
   return {
     noticeVersion: NOTICE_VERSION,
     noticeAccepted: accepted,
@@ -174,9 +175,10 @@ export function registerPrivacy(router: Router, db: Db): void {
     response: PrivacyView,
     handler: async ({ user, params, body, req }) => {
       const student = await findStudent(db, user, params.id);
-      if (!student.minor_until || student.minor_until <= today())
+      const day = await collegeToday(db);
+      if (!student.minor_until || student.minor_until <= day)
         throw new HttpError(400, 'not_a_minor', 'Parent letters are only for students under 18.');
-      if (body.letterOn > today())
+      if (body.letterOn > day)
         throw new HttpError(400, 'future_letter', 'The letter date cannot be in the future.');
       // Every purpose the letter names is recorded, with its date and the principal's check: the
       // letter is a fact even where it repeats an earlier one. A student's own switch-off still

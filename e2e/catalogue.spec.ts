@@ -1,8 +1,15 @@
 // Journey J2 in the browser: the principal builds the catalogue; a duplicate under another name
 // and case is refused; a professor without the grant can read but not change it.
 import { randomBytes } from 'node:crypto';
-import { expect, test, type Page } from '@playwright/test';
-import { addVirtualAuthenticator, expectAccessible, makePerson, signIn } from './support.ts';
+import { type Page } from '@playwright/test';
+import {
+  expect,
+  test,
+  addVirtualAuthenticator,
+  expectAccessible,
+  makePerson,
+  signIn,
+} from './support.ts';
 
 test.skip(({ browserName }) => browserName !== 'chromium', 'Staff sign in with a virtual passkey');
 

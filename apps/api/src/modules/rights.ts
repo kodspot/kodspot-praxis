@@ -2,7 +2,16 @@
 // raises a grievance, and follows it; the principal answers within 90 days, or raises one on a
 // person's behalf (say, for a parent). Every step is audited and in the status history. Neither the
 // audit log nor an inbox entry holds what the person wrote, or their name.
-import { recordStatus, tellRightsManagers, writeAudit, type Db } from '@praxis/db';
+import {
+  inTransaction,
+  QUEUES,
+  recordStatus,
+  tellRightsManagers,
+  writeAudit,
+  type Db,
+  type Queue,
+} from '@praxis/db';
+import type { Storage } from '@praxis/storage';
 import { RIGHTS_STATUS, RIGHTS_TYPES, USER_STATUS, type RightsType } from '@praxis/shared';
 import { z } from 'zod';
 import { HttpError, type Router } from '../routes.ts';
@@ -47,9 +56,25 @@ const RightsView = z.object({
   createdAt: z.string(),
   resolution: z.string().nullable(),
   resolvedAt: z.string().nullable(),
+  /** The data bundle answering an access request: being made, ready (until when), or not. */
+  bundle: z
+    .object({
+      status: z.enum(['pending', 'ready', 'failed', 'expired']),
+      expiresAt: z.string().nullable(),
+    })
+    .nullable(),
 });
 
-export function registerRights(router: Router, db: Db): void {
+const BUNDLE_STATES = ['pending', 'ready', 'failed', 'expired'] as const;
+const bundleGone = () =>
+  new HttpError(410, 'expired', 'This bundle has expired. Ask for a new one.');
+
+export function registerRights(
+  router: Router,
+  db: Db,
+  queue: Queue,
+  storage: Storage | undefined,
+): void {
   router.guarded({
     method: 'GET',
     url: '/api/rights',
@@ -74,6 +99,8 @@ export function registerRights(router: Router, db: Db): void {
           'rr.created_at',
           'rr.resolution',
           'rr.resolved_at',
+          'rr.bundle_status',
+          'rr.bundle_expires_at',
           'u.name',
         ]);
       // The principal answers everyone's, open ones first by date; anyone else sees their own.
@@ -113,6 +140,12 @@ export function registerRights(router: Router, db: Db): void {
           createdAt: r.created_at.toISOString(),
           resolution: r.resolution,
           resolvedAt: r.resolved_at?.toISOString() ?? null,
+          bundle: r.bundle_status
+            ? {
+                status: z.enum(BUNDLE_STATES).parse(r.bundle_status),
+                expiresAt: r.bundle_expires_at?.toISOString() ?? null,
+              }
+            : null,
         })),
         capped: found.length > LIST_CAP,
       };
@@ -184,6 +217,104 @@ export function registerRights(router: Router, db: Db): void {
         return made.id;
       });
       return { id, dueAt: dueAt.toISOString() };
+    },
+  });
+
+  // The answer to an access request: the worker makes the bundle (apps/worker/src/bundle.ts). A
+  // data export, so it needs a passkey or code check from the last 10 minutes (SECURITY.md 2).
+  router.guarded({
+    method: 'POST',
+    url: '/api/rights/:id/bundle',
+    permission: 'rights.manage',
+    recentCheck: true,
+    rateLimit: { max: 10, timeWindow: '1 hour', per: 'session' },
+    params: IdParams,
+    response: z.object({ ok: z.literal(true) }),
+    handler: async ({ user, params, req }) => {
+      if (!storage)
+        throw new HttpError(503, 'storage_unavailable', 'Files are not set up on this server yet.');
+      await db.transaction().execute(async (trx) => {
+        const request = await trx
+          .selectFrom('rights_requests')
+          .select(['type', 'status', 'bundle_status'])
+          .where('id', '=', params.id)
+          .forUpdate()
+          .executeTakeFirst();
+        if (!request) throw new HttpError(404, 'not_found', 'There is no such request.');
+        if (request.type !== 'access')
+          throw new HttpError(
+            409,
+            'not_access',
+            'Only an access request is answered with a bundle.',
+          );
+        if (request.status === RIGHTS_STATUS.resolved || request.status === RIGHTS_STATUS.rejected)
+          throw new HttpError(409, 'closed', 'This request is already answered.');
+        if (request.bundle_status === 'pending' || request.bundle_status === 'ready')
+          throw new HttpError(
+            409,
+            'bundle_exists',
+            request.bundle_status === 'ready'
+              ? 'A bundle is ready. A new one can be made when it expires.'
+              : 'The bundle is being made.',
+          );
+        await trx
+          .updateTable('rights_requests')
+          .set({ bundle_status: 'pending' })
+          .where('id', '=', params.id)
+          .execute();
+        await queue.send(
+          QUEUES.bundle,
+          { tenantId: user.tenantId, requestId: params.id },
+          { db: inTransaction(trx) },
+        );
+        await writeAudit(trx, {
+          actorId: user.id,
+          action: 'rights.bundle_requested',
+          entityType: 'rights_request',
+          entityId: params.id,
+          requestId: req.id,
+        });
+      });
+      return { ok: true as const };
+    },
+  });
+
+  // The bundle, to the person it is about or the principal. Each download is audited.
+  router.guarded({
+    method: 'GET',
+    url: '/api/rights/:id/bundle',
+    permission: 'rights.raise',
+    params: IdParams,
+    handler: async ({ user, params, reply, req }) => {
+      if (!storage)
+        throw new HttpError(503, 'storage_unavailable', 'Files are not set up on this server yet.');
+      const row = await db
+        .selectFrom('rights_requests as r')
+        .innerJoin('media as m', (join) =>
+          join.onRef('m.id', '=', 'r.bundle_media_id').onRef('m.tenant_id', '=', 'r.tenant_id'),
+        )
+        .select(['r.user_id', 'r.bundle_expires_at', 'm.object_key'])
+        .where('r.id', '=', params.id)
+        .where('r.bundle_status', '=', 'ready')
+        .executeTakeFirst();
+      // Someone else's: as if it were not there.
+      if (!row || (row.user_id !== user.id && !user.permissions.has('rights.manage')))
+        throw new HttpError(404, 'not_found', 'There is no bundle to download.');
+      if (!row.bundle_expires_at || row.bundle_expires_at <= new Date()) throw bundleGone();
+      const bytes = await storage.get(row.object_key);
+      if (!bytes) throw bundleGone();
+      await writeAudit(db, {
+        actorId: user.id,
+        action: 'rights.bundle_downloaded',
+        entityType: 'rights_request',
+        entityId: params.id,
+        requestId: req.id,
+      });
+      return reply
+        .header('content-type', 'application/zip')
+        .header('content-disposition', 'attachment; filename="praxis-my-data.zip"')
+        .header('cache-control', 'private, no-store')
+        .send(bytes);
     },
   });
 
