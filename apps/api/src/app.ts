@@ -33,7 +33,7 @@ import { registerRemoval } from './modules/removal.ts';
 import { registerRights } from './modules/rights.ts';
 import { registerSessions } from './modules/sessions.ts';
 import { registerTestApi } from './modules/test-api.ts';
-import { registerWeb } from './modules/web.ts';
+import { registerWeb, WEB_ROUTE } from './modules/web.ts';
 import { loadRequestUser } from './request-user.ts';
 import { createRouter, HttpError, type Router } from './routes.ts';
 import { createTenantResolver } from './tenants.ts';
@@ -154,13 +154,16 @@ export async function buildApp(
   // Per session where there is one, else per IP. A whole class shares one IP at college. Only a
   // cookie we signed counts as a session: made-up ones would each get a fresh allowance.
   await app.register(rateLimit, {
-    max: 300,
+    // 300 a minute for a session. Signed out, the whole class shares the college's one IP on its
+    // first day (each phone loads the app and signs in), so an address gets 1,200; signing in has
+    // its own stricter limits (SECURITY.md section 6). Only a key made from a session we signed is a
+    // session (keyGenerator below).
+    max: (_req, key) => (key.startsWith('s:') ? 300 : 1200),
     timeWindow: '1 minute',
-    // Not the hashed build files: each phone's service worker fetches every one as it installs,
-    // a whole class behind the college's one IP at once, and a refused one fails the install. They
-    // are static and cached for a year. Plain names only (a word first, then an extension), so no
-    // other path slips through.
-    allowList: (req) => /^\/assets\/[\w-]+(?:\.[\w-]+)+$/.test(req.url.split('?')[0] ?? ''),
+    // Not the app itself: the page and its files, served by the web route from the build folder,
+    // without the database. Each phone's service worker fetches all of them as it installs, and a
+    // refused one fails the install (found 5 Dec 2026). Everything else counts, the API included.
+    allowList: (req) => req.routeOptions.url === WEB_ROUTE && req.method === 'GET',
     keyGenerator: (req) => {
       const session = signedSessionToken(req.headers.cookie, o.env.AUTH_SECRET);
       return session ? `s:${session}` : `ip:${clientIp(req)}`;

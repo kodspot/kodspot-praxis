@@ -177,30 +177,45 @@ describe('web app', () => {
     }
   });
 
-  it('never refuses the hashed build files for rate: a class on one IP installs the app at once (found 5 Dec 2026)', async () => {
+  it('lets a class on one IP open and install the app at once, and still limits the API (found 5 Dec 2026, review)', async () => {
     const dist = join(mkdtempSync(join(tmpdir(), 'praxis-web-')), 'dist');
     mkdirSync(join(dist, 'assets'), { recursive: true });
     writeFileSync(join(dist, 'index.html'), '<html><head><title>Praxis</title></head></html>');
     writeFileSync(join(dist, 'assets', 'app-1234.js'), 'console.log(1)');
+    writeFileSync(join(dist, 'sw.js'), '// worker');
+    writeFileSync(join(dist, 'theme.js'), '// theme');
+    writeFileSync(join(dist, 'precache.json'), '{"assets":["/assets/app-1234.js"]}');
+    writeFileSync(join(dist, 'manifest.webmanifest'), '{}');
     const web = await startApp({ webDist: dist });
     try {
       await web.server.ready();
-      // One address, as a class behind the college's one public IP: each phone's service worker
-      // fetches every build file when it installs.
+      // One address, as a class behind the college's one public IP, signed out on its first day.
       const get = (url: string) =>
         web.server.inject({
           method: 'GET',
           url,
-          remoteAddress: '10.250.0.1',
+          remoteAddress: '10.250.0.2',
           headers: { host: a.host },
         });
-      const assets = await Promise.all(
-        Array.from({ length: 320 }, () => get('/assets/app-1234.js')),
+      // What one phone asks for as it opens the app and its service worker installs.
+      const phone = [
+        '/',
+        '/theme.js',
+        '/sw.js',
+        '/manifest.webmanifest',
+        '/api/bootstrap',
+        '/precache.json',
+        '/',
+        '/assets/app-1234.js',
+        '/api/bootstrap',
+      ];
+      const sixty = await Promise.all(
+        Array.from({ length: 60 }, () => phone.map((url) => get(url))).flat(),
       );
-      expect(assets.filter((r) => r.statusCode !== 200)).toEqual([]);
-      // Everything else keeps its limit: 300 a minute for an address.
-      const pages = await Promise.all(Array.from({ length: 320 }, () => get('/some/screen')));
-      expect(pages.some((r) => r.statusCode === 429)).toBe(true);
+      expect(sixty.filter((r) => r.statusCode !== 200).map((r) => r.statusCode)).toEqual([]);
+      // The API keeps a limit for an address that is not signed in: 1,200 a minute.
+      const many = await Promise.all(Array.from({ length: 1150 }, () => get('/api/bootstrap')));
+      expect(many.some((r) => r.statusCode === 429)).toBe(true);
     } finally {
       await web.close();
     }
