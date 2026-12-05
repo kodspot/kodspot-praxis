@@ -357,6 +357,44 @@ describe('rights requests', () => {
     expect(await exists()).toBe(0);
   });
 
+  it("keeps an erased person's late-answered request its full year after the answer (review round 2)", async () => {
+    const student = await newPerson(a, 'student');
+    const { id } = (
+      await raise((await signIn(app, a, student)).cookie, {
+        type: 'correction',
+        details: 'My date of birth is wrong on my profile.',
+      })
+    ).json<{ id: string }>();
+    await runWithTenant(a.id, async () => {
+      await db
+        .updateTable('users')
+        .set({ status: 'deletion_pending', deletion_scheduled_for: new Date() })
+        .where('id', '=', student.id)
+        .execute();
+      await erasePerson({ db, storage: app.storage }, student.id, new Date());
+    });
+    await call('POST', `/api/rights/${id}/status`, boss, {
+      status: 'resolved',
+      resolution: 'Corrected before the account went.',
+    });
+    // Raised 456 days ago, answered late on day 300: its year after the answer is not up.
+    await platformDb
+      .updateTable('rights_requests')
+      .set({
+        created_at: new Date(Date.now() - 456 * DAY),
+        resolved_at: new Date(Date.now() - 156 * DAY),
+      })
+      .where('id', '=', id)
+      .execute();
+    await runWithTenant(a.id, () => rightsNightly(db, new Date()));
+    const kept = await platformDb
+      .selectFrom('rights_requests')
+      .select('id')
+      .where('id', '=', id)
+      .execute();
+    expect(kept).toHaveLength(1);
+  });
+
   it('warns even when another part of the night fails (review, 5 Dec 2026)', async () => {
     const student = await newPerson(a, 'student');
     const { id } = (

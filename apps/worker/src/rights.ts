@@ -53,6 +53,7 @@ export async function rightsNightly(db: Db, now: Date): Promise<number> {
   // was asked, then gone; no one is left to answer.
   await db
     .deleteFrom('rights_requests')
+    .where('status', 'in', [RIGHTS_STATUS.open, RIGHTS_STATUS.inProgress])
     .where('created_at', '<=', new Date(now.getTime() - (90 + 365) * DAY))
     .where('user_id', 'in', (eb) =>
       eb.selectFrom('users').select('id').where('status', '=', USER_STATUS.erased),
