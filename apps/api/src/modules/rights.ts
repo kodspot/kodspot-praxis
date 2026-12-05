@@ -14,7 +14,10 @@ import {
 import type { Storage } from '@praxis/storage';
 import { RIGHTS_STATUS, RIGHTS_TYPES, USER_STATUS, type RightsType } from '@praxis/shared';
 import { z } from 'zod';
-import { HttpError, type Router } from '../routes.ts';
+import { HttpError, requireRecentCheck, type Router } from '../routes.ts';
+
+/** Matches STUCK_MS in apps/worker/src/bundle.ts: a bundle job lost after half an hour. */
+const BUNDLE_STUCK_MS = 30 * 60_000;
 
 /** Rule 14(3): a request is answered within 90 days. */
 export const ANSWER_DAYS = 90;
@@ -236,7 +239,7 @@ export function registerRights(
       await db.transaction().execute(async (trx) => {
         const request = await trx
           .selectFrom('rights_requests')
-          .select(['type', 'status', 'bundle_status'])
+          .select(['type', 'status', 'bundle_status', 'updated_at'])
           .where('id', '=', params.id)
           .forUpdate()
           .executeTakeFirst();
@@ -249,7 +252,11 @@ export function registerRights(
           );
         if (request.status === RIGHTS_STATUS.resolved || request.status === RIGHTS_STATUS.rejected)
           throw new HttpError(409, 'closed', 'This request is already answered.');
-        if (request.bundle_status === 'pending' || request.bundle_status === 'ready')
+        // Being made, unless its job was lost (half an hour without an answer): ask again.
+        const making =
+          request.bundle_status === 'pending' &&
+          request.updated_at.getTime() > Date.now() - BUNDLE_STUCK_MS;
+        if (making || request.bundle_status === 'ready')
           throw new HttpError(
             409,
             'bundle_exists',
@@ -300,6 +307,8 @@ export function registerRights(
       // Someone else's: as if it were not there.
       if (!row || (row.user_id !== user.id && !user.permissions.has('rights.manage')))
         throw new HttpError(404, 'not_found', 'There is no bundle to download.');
+      // The principal taking someone else's data out: a data export, so a fresh check.
+      if (row.user_id !== user.id) requireRecentCheck(user);
       if (!row.bundle_expires_at || row.bundle_expires_at <= new Date()) throw bundleGone();
       const bytes = await storage.get(row.object_key);
       if (!bytes) throw bundleGone();

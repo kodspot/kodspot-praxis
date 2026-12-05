@@ -69,6 +69,7 @@ export const rr = {
     failed: 'The data bundle could not be made. Try again.',
     expired: 'The data bundle has expired. Make a new one if it is still needed.',
     download: 'Download it',
+    notSaved: 'The bundle could not be downloaded. Try again.',
     own: (until: string) => `Download your data (until ${until})`,
     ownMaking: 'Your data is being gathered. You will hear in your inbox.',
   },

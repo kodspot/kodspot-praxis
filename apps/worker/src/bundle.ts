@@ -1,15 +1,18 @@
 // The answer to an access request (PRIVACY.md section 6): a zip with data.json, what Praxis keeps
 // about the person, and their files: dish photos, journal PDFs, selfies and parent-letter scans.
-// Their own data only: sign-in secrets (password, passkeys, codes, session tokens), the audit log,
-// a professor's unsigned drafts and other people's data stay out. Made when the principal asks;
+// Their own data only. Left out on purpose: sign-in secrets (password, passkey keys, codes, session
+// tokens, push addresses), the audit log of staff actions, a professor's unsigned drafts, marks the
+// college does not show its students (J7.3), and other people's data. Made when the principal asks;
 // kept 7 days, then the nightly job removes the file (expireBundles).
 import { createHash } from 'node:crypto';
-import { type Db } from '@praxis/db';
+import { setting, type Db } from '@praxis/db';
 import { USER_STATUS, uuidv7 } from '@praxis/shared';
 import { keyFor, type Storage } from '@praxis/storage';
 import { strToU8, zipSync, type Zippable } from 'fflate';
 
 export const BUNDLE_DAYS = 7;
+/** A bundle still being made after this long lost its job: it may be asked for again. */
+export const STUCK_MS = 30 * 60_000;
 const DAY = 86_400_000;
 
 export interface BundleDeps {
@@ -107,6 +110,14 @@ async function collect(db: Db, personId: string, now: Date) {
     requests,
     signIns,
     emails,
+    revisions,
+    ingredientRequests,
+    devices,
+    pushes,
+    passkeys,
+    grants,
+    picks,
+    marking,
   ] = await Promise.all([
     db
       .selectFrom('user_roles as ur')
@@ -189,7 +200,67 @@ async function collect(db: Db, personId: string, now: Date) {
       .select(['template', 'status', 'sent_at', 'created_at'])
       .where('user_id', '=', personId)
       .execute(),
+    // Earlier text of their method and notes, kept after a conflict or a return.
+    recordIds.length
+      ? db
+          .selectFrom('record_revisions')
+          .select(['record_id', 'section', 'content', 'reason', 'created_at'])
+          .where('record_id', 'in', recordIds)
+          .execute()
+      : [],
+    db
+      .selectFrom('ingredient_requests')
+      .select(['name', 'status', 'note', 'created_at', 'resolved_at'])
+      .where('requested_by', '=', personId)
+      .execute(),
+    // The phone they bound for attendance: its key's thumbprint, not the key.
+    db
+      .selectFrom('user_devices')
+      .select(['key_thumbprint', 'bound_at', 'revoked_at'])
+      .where('user_id', '=', personId)
+      .execute(),
+    // That a browser takes their notifications: never its push address or keys.
+    db
+      .selectFrom('push_subscriptions')
+      .select(['created_at', 'last_pushed_at'])
+      .where('user_id', '=', personId)
+      .execute(),
+    db
+      .selectFrom('auth_passkeys')
+      .select(['name', 'device_type', 'backed_up', 'created_at'])
+      .where('user_id', '=', personId)
+      .execute(),
+    db
+      .selectFrom('user_permission_grants')
+      .select(['permission_key', 'effect', 'valid_until', 'revoked_at', 'created_at'])
+      .where('user_id', '=', personId)
+      .execute(),
+    recordIds.length
+      ? db
+          .selectFrom('showcase_picks')
+          .select(['record_id', 'caption', 'created_at'])
+          .where('record_id', 'in', recordIds)
+          .execute()
+      : [],
+    // What the college shows its students of a review (J7.3, J7.4): the bundle shows no more.
+    Promise.all([
+      setting(db, 'marking.enabled'),
+      setting(db, 'marking.show_rating'),
+      setting(db, 'marking.show_marks'),
+    ]),
   ]);
+  const [marksOn, showRating, showMarks] = marking;
+  const shown = ({
+    record_id: _record,
+    rating,
+    marks_awarded: awarded,
+    marks_max: max,
+    ...review
+  }: (typeof assessments)[number]) => ({
+    ...review,
+    ...(marksOn && showRating ? { rating } : {}),
+    ...(marksOn && showMarks ? { marks_awarded: awarded, marks_max: max } : {}),
+  });
   // Their files: what they made, and the letters about them (a scan the principal uploaded).
   const scans = (
     await db
@@ -217,14 +288,18 @@ async function collect(db: Db, personId: string, now: Date) {
   const data = {
     madeAt: now.toISOString(),
     about:
-      'Everything Praxis keeps about you in this college, and your files. Sign-in secrets are not included.',
+      'What Praxis keeps about you in this college, and your files. Left out on purpose: sign-in secrets (password, passkey keys, codes, session tokens, push addresses), the log of staff actions, reviews not yet signed off, marks your college does not show students, and other people’s data.',
     person,
     roles,
     batches,
     records: records.map((r) => ({
       ...r,
       ingredients: lines.filter((l) => l.record_id === r.id).map(({ record_id: _id, ...l }) => l),
-      assessment: assessments.find((a) => a.record_id === r.id) ?? null,
+      assessment: (() => {
+        const review = assessments.find((a) => a.record_id === r.id);
+        return review ? shown(review) : null;
+      })(),
+      showcase: picks.filter((p) => p.record_id === r.id).map(({ record_id: _id, ...p }) => p),
     })),
     attendance,
     consent,
@@ -234,6 +309,12 @@ async function collect(db: Db, personId: string, now: Date) {
     rightsRequests: requests,
     signIns,
     emails,
+    revisions,
+    ingredientRequests,
+    devices,
+    notificationBrowsers: pushes,
+    passkeys,
+    grants,
   };
   return { data, files };
 }
@@ -342,6 +423,14 @@ export async function markBundleFailed(db: Db, requestId: string): Promise<void>
 /** Bundles past their 7 days: the file first, then the request lets go of it, then its row. */
 export async function expireBundles(deps: BundleDeps, now: Date): Promise<number> {
   const { db, storage } = deps;
+  // A bundle still being made after half an hour lost its job (a worker that stopped, a job that
+  // timed out): failed, so no screen waits for ever and the principal can ask again.
+  await db
+    .updateTable('rights_requests')
+    .set({ bundle_status: 'failed' })
+    .where('bundle_status', '=', 'pending')
+    .where('updated_at', '<=', new Date(now.getTime() - STUCK_MS))
+    .execute();
   const due = await db
     .selectFrom('rights_requests as r')
     .innerJoin('media as m', (join) =>

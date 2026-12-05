@@ -106,6 +106,12 @@ test('the principal answers an access request with a bundle; the student downloa
   await sheet.getByRole('button', { name: 'Make the data bundle' }).click();
   // The worker makes it; the sheet looks again until it is ready.
   await expect(sheet.getByText(/The data bundle is ready until/)).toBeVisible({ timeout: 30_000 });
+  // The principal can download it too: their passkey sign-in is the fresh check it needs.
+  const [saved] = await Promise.all([
+    boss.waitForEvent('download'),
+    sheet.getByRole('button', { name: 'Download it' }).click(),
+  ]);
+  expect(saved.suggestedFilename()).toBe('praxis-data.zip');
   await expectAccessible(boss);
 
   await pupil.reload();

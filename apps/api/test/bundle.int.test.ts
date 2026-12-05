@@ -336,4 +336,134 @@ describe('the access bundle', () => {
         .execute(),
     ).toEqual([]);
   });
+
+  it("keeps the college's marking settings, and holds the rest of what is stored about the person (review, 6 Dec 2026)", async () => {
+    const mine = await studentWithWork();
+    const recordId = (
+      await runWithTenant(a.id, () =>
+        db
+          .selectFrom('work_records')
+          .select('id')
+          .where('student_id', '=', mine.person.id)
+          .executeTakeFirstOrThrow(),
+      )
+    ).id;
+    await runWithTenant(a.id, async () => {
+      await db
+        .insertInto('record_revisions')
+        .values({
+          record_id: recordId,
+          section: 'method',
+          content: 'My earlier method',
+          reason: 'conflict',
+        })
+        .execute();
+      await db
+        .insertInto('user_devices')
+        .values({
+          user_id: mine.person.id,
+          public_key: JSON.stringify({ kty: 'EC' }),
+          key_thumbprint: 'T'.repeat(43),
+        })
+        .execute();
+    });
+    const marking = (value: boolean) =>
+      runWithTenant(a.id, () =>
+        db
+          .insertInto('tenant_settings')
+          .values({ key: 'marking.show_marks', value: JSON.stringify(value) })
+          .onConflict((oc) =>
+            oc.columns(['tenant_id', 'key']).doUpdateSet({ value: JSON.stringify(value) }),
+          )
+          .execute(),
+      );
+    await marking(false);
+    try {
+      const id = await askForData(mine.cookie);
+      await call('POST', `/api/rights/${id}/bundle`, boss);
+      await make(id);
+      const zip = await call('GET', `/api/rights/${id}/bundle`, mine.cookie);
+      const data = z
+        .object({
+          records: z.array(z.object({ assessment: z.record(z.string(), z.unknown()) })),
+          revisions: z.array(z.object({ content: z.string() })),
+          devices: z.array(z.object({ key_thumbprint: z.string() })),
+          passkeys: z.array(z.unknown()),
+          about: z.string(),
+        })
+        .parse(
+          JSON.parse(
+            strFromU8(unzipSync(new Uint8Array(zip.rawPayload))['data.json'] ?? new Uint8Array()),
+          ),
+        );
+      // The college hides marks from students: the bundle does too (J7.3).
+      expect(Object.keys(data.records[0]?.assessment ?? {})).not.toContain('marks_awarded');
+      expect(data.records[0]?.assessment).toMatchObject({ rating: 4 });
+      expect(data.revisions.map((r) => r.content)).toEqual(['My earlier method']);
+      expect(data.devices.map((d) => d.key_thumbprint)).toEqual(['T'.repeat(43)]);
+      expect(data.about).toMatch(/Left out/);
+    } finally {
+      await marking(true);
+    }
+  });
+
+  it('lets a request stuck being made be asked again, and the night marks it failed (review, 6 Dec 2026)', async () => {
+    const { person, cookie } = await studentWithWork();
+    const id = await askForData(cookie);
+    // As if its job was lost an hour ago: still "pending".
+    await platformDb
+      .updateTable('rights_requests')
+      .set({ bundle_status: 'pending' })
+      .where('id', '=', id)
+      .execute();
+    const stuck = (
+      await platformDb
+        .insertInto('rights_requests')
+        .values({
+          tenant_id: a.id,
+          user_id: person.id,
+          raised_by: person.id,
+          type: 'access',
+          details: 'Please send me a copy of my data.',
+          due_at: new Date(Date.now() + 80 * DAY),
+          bundle_status: 'pending',
+          created_at: new Date(Date.now() - 60 * 60_000),
+          updated_at: new Date(Date.now() - 60 * 60_000),
+        })
+        .returning('id')
+        .executeTakeFirstOrThrow()
+    ).id;
+    // Just asked: still being made.
+    expect((await call('POST', `/api/rights/${id}/bundle`, boss)).json().error).toBe(
+      'bundle_exists',
+    );
+    // An hour without an answer: it can be asked again.
+    expect((await call('POST', `/api/rights/${stuck}/bundle`, boss)).statusCode).toBe(200);
+    // The night marks a lost one failed, so no screen waits for ever.
+    await runWithTenant(a.id, () =>
+      expireBundles({ db, storage: app.storage }, new Date(Date.now() + 31 * 60_000)),
+    );
+    expect((await bundleState(id)).bundle_status).toBe('failed');
+  });
+
+  it("asks the principal for a fresh check to download someone else's bundle (review, 6 Dec 2026)", async () => {
+    const { cookie } = await studentWithWork();
+    const id = await askForData(cookie);
+    // Made by another principal: one session asks for at most 10 bundles an hour.
+    const maker = await strongSession(app, a, await newPerson(a, 'principal'));
+    expect((await call('POST', `/api/rights/${id}/bundle`, maker)).statusCode).toBe(200);
+    await make(id);
+    const head = await newPerson(a, 'principal');
+    const session = await strongSession(app, a, head);
+    await platformDb
+      .updateTable('auth_sessions')
+      .set({ last_strong_auth_at: new Date(Date.now() - 11 * 60_000) })
+      .where('user_id', '=', head.id)
+      .execute();
+    const refused = await call('GET', `/api/rights/${id}/bundle`, session);
+    expect(refused.statusCode).toBe(403);
+    expect(refused.json().error).toBe('recent_check_required');
+    // The person's own needs none.
+    expect((await call('GET', `/api/rights/${id}/bundle`, cookie)).statusCode).toBe(200);
+  });
 });
