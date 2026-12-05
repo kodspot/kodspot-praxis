@@ -114,17 +114,35 @@ export function registerPhotos(
       byteSize: z.number().int().min(1).max(MAX_BYTES),
       capturedAt: z.iso.datetime().optional(),
       credit: z.string().trim().max(200).optional(),
+      /** Made on the device, so a photo sent again after a lost answer is the same photo. */
+      clientId: z.uuid().optional(),
     }),
     response: z.object({
       mediaId: z.string(),
       upload: z.object({ url: z.string(), method: z.literal('PUT'), contentType: z.string() }),
+      /** Already checked and kept: nothing more to send. */
+      ready: z.boolean(),
     }),
     handler: async ({ user, params, body, req }) => {
       if (!storage) throw unavailable();
       const { record, canWrite } = await recordFor(db, user, params.id);
       if (!canWrite)
         throw new HttpError(403, 'forbidden', 'Only the student who owns a record changes it.');
-      const id = randomUUID();
+      const id = body.clientId ?? randomUUID();
+      const expires = Date.now() + UPLOAD_MS;
+      const address = {
+        url: `/api/media/${id}/content?expires=${expires}&token=${sign(secret, id, expires)}`,
+        method: 'PUT' as const,
+        contentType: 'image/jpeg',
+      };
+      // The same photo again (ADR-0004 rules 1 and 6): answered as before, never a second one.
+      const again = await mediaFor(db, id);
+      if (again) {
+        if (again.owner_user_id !== user.id || again.entity_id !== record.id) throw notFound();
+        if (again.status === 'pending') return { mediaId: id, upload: address, ready: false };
+        if (again.status === 'ready') return { mediaId: id, upload: address, ready: true };
+        throw new HttpError(409, 'gone', 'This photo was removed or refused.');
+      }
       await db.transaction().execute(async (trx) => {
         const locked = await trx
           .selectFrom('work_records')
@@ -189,15 +207,7 @@ export function registerPhotos(
           requestId: req.id,
         });
       });
-      const expires = Date.now() + UPLOAD_MS;
-      return {
-        mediaId: id,
-        upload: {
-          url: `/api/media/${id}/content?expires=${expires}&token=${sign(secret, id, expires)}`,
-          method: 'PUT' as const,
-          contentType: 'image/jpeg',
-        },
-      };
+      return { mediaId: id, upload: address, ready: false };
     },
   });
 
@@ -240,8 +250,12 @@ export function registerPhotos(
       if (!storage) throw unavailable();
       const media = await mediaFor(db, params.id);
       if (!media || media.owner_user_id !== user.id || !media.entity_id) throw notFound();
+      if (media.status === 'ready') {
+        const [kept] = (await photosOf(db, media.entity_id)).filter((p) => p.id === media.id);
+        if (kept) return kept;
+      }
       if (media.status !== 'pending')
-        throw new HttpError(409, 'done', 'This photo is already saved.');
+        throw new HttpError(409, 'gone', 'This photo was removed or refused.');
       const incoming = incomingKey(media.tenant_id, media.id);
       const bytes = await storage.get(incoming);
       if (!bytes) throw new HttpError(400, 'not_uploaded', 'The photo has not arrived yet.');

@@ -326,6 +326,16 @@ export interface RecordIngredientLines {
   version: Generated<number>;
 }
 
+export interface RecordRevisions {
+  content: string;
+  created_at: Generated<Timestamp>;
+  id: Generated<string>;
+  reason: string;
+  record_id: string;
+  section: string;
+  tenant_id: Generated<string>;
+}
+
 export interface RolePermissions {
   permission_key: string;
   role_id: string;
@@ -536,6 +546,7 @@ export interface DB {
   permissions: Permissions;
   programmes: Programmes;
   record_ingredient_lines: RecordIngredientLines;
+  record_revisions: RecordRevisions;
   role_permissions: RolePermissions;
   roles: Roles;
   session_items: SessionItems;

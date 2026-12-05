@@ -1,0 +1,265 @@
+// The sync rules of ADR-0004 (J5.6), on the server: a retry is never applied twice, the newest text
+// wins and the other is kept, lines merge by id, a removal is a tombstone. Two "devices" here are
+// two copies of the same record taken at different times, saved by the same student.
+import { randomBytes, randomUUID } from 'node:crypto';
+import { runWithTenant } from '@praxis/db';
+import { syntheticJpeg } from '@praxis/storage/fixtures';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { todayIn } from '../src/modules/sessions.ts';
+import {
+  closeDbs,
+  db,
+  newCollege,
+  newPerson,
+  signIn,
+  startApp,
+  strongSession,
+  type College,
+  type TestApp,
+} from './helpers.ts';
+
+let app: TestApp;
+let a: College;
+let boss: string;
+let pupil: string;
+let units: Record<string, string> = {};
+let dish = '';
+let sessionId = '';
+
+type Method = 'GET' | 'POST' | 'PATCH' | 'PUT';
+const call = (method: Method, url: string, cookie: string, payload?: object) =>
+  app.inject(a.host, { method, url, cookie, ...(payload ? { payload } : {}) });
+const tag = () => randomBytes(3).toString('hex');
+
+interface Line {
+  id: string;
+  ingredientId: string | null;
+  ingredientName: string;
+  quantity: number | null;
+  unitId: string | null;
+  miseEnPlace: string | null;
+  isManual: boolean;
+  version: number;
+}
+interface RecordCopy {
+  method: string;
+  methodVersion: number;
+  notesVersion: number;
+  lines: Line[];
+  photos: { id: string }[];
+  conflicts?: string[];
+}
+
+const read = async (id: string) =>
+  (await call('GET', `/api/records/${id}`, pupil)).json<RecordCopy>();
+const send = (l: Line, change: Partial<Line> = {}, edited = false) => ({
+  id: l.id,
+  ingredientId: l.ingredientId,
+  ingredientName: l.ingredientName,
+  quantity: l.quantity,
+  unitId: l.unitId,
+  miseEnPlace: l.miseEnPlace,
+  isManual: l.isManual,
+  version: l.version,
+  ...change,
+  edited,
+});
+
+/** A fresh draft record with the dish's three lines. */
+async function freshRecord(): Promise<string> {
+  const session = (
+    await call('POST', '/api/sessions', boss, {
+      kind: 'kitchen_lab',
+      batchId: batchOf,
+      scheduledOn: todayIn('Asia/Kolkata'),
+      startTime: '08:00',
+      dishIds: [dish],
+    })
+  ).json<{ id: string }>().id;
+  return (await call('POST', '/api/records', pupil, { sessionId: session, dishId: dish })).json<{
+    id: string;
+  }>().id;
+}
+let batchOf = '';
+
+beforeAll(async () => {
+  app = await startApp();
+  a = await newCollege();
+  const [principal, student] = await Promise.all([
+    newPerson(a, 'principal'),
+    newPerson(a, 'student'),
+  ]);
+  boss = await strongSession(app, a, principal);
+  pupil = (await signIn(app, a, student)).cookie;
+  const listed = (await call('GET', '/api/catalogue/units', boss)).json<
+    { id: string; code: string }[]
+  >();
+  units = Object.fromEntries(listed.map((u) => [u.code, u.id]));
+  const ingredient = async (name: string) =>
+    (
+      await call('POST', '/api/catalogue/ingredients', boss, { name, defaultUnitId: units.g })
+    ).json<{ id: string }>().id;
+  const [rice, ghee, salt] = await Promise.all([
+    ingredient(`Rice ${tag()}`),
+    ingredient(`Ghee ${tag()}`),
+    ingredient(`Salt ${tag()}`),
+  ]);
+  dish = (
+    await call('POST', '/api/catalogue/dishes', boss, {
+      code: `D-${tag()}`,
+      name: `Pulao ${tag()}`,
+      basePax: 4,
+      lines: [
+        { ingredientId: rice, quantity: 250, unitId: units.g },
+        { ingredientId: ghee, quantity: 30, unitId: units.g },
+        { ingredientId: salt, quantity: 5, unitId: units.g },
+      ],
+    })
+  ).json<{ id: string }>().id;
+  const programmeId = (
+    await call('POST', '/api/academic/programmes', boss, {
+      name: 'Hotel management',
+      code: `P-${tag()}`,
+      durationSemesters: 6,
+    })
+  ).json<{ id: string }>().id;
+  const batch = (
+    await call('POST', '/api/academic/batches', boss, {
+      programmeId,
+      name: 'A',
+      startYear: 2026,
+      courseEndsOn: '2029-05-31',
+    })
+  ).json<{ id: string }>().id;
+  batchOf = batch;
+  await runWithTenant(a.id, () =>
+    db
+      .insertInto('batch_members')
+      .values({ batch_id: batch, user_id: student.id, member_kind: 'student' })
+      .execute(),
+  );
+  sessionId = (
+    await call('POST', '/api/sessions', boss, {
+      kind: 'kitchen_lab',
+      batchId: batch,
+      scheduledOn: todayIn('Asia/Kolkata'),
+      startTime: '08:00',
+      dishIds: [dish],
+    })
+  ).json<{ id: string }>().id;
+  await call('POST', `/api/sessions/${sessionId}/upload-window`, boss, { minutes: 120 });
+});
+afterAll(async () => {
+  await app.close();
+  await closeDbs();
+});
+
+describe('rules 1 and 6: a retry is never applied twice; photos only add', () => {
+  it('makes one photo however often the same one is sent', async () => {
+    const id = (await call('POST', '/api/records', pupil, { sessionId, dishId: dish })).json<{
+      id: string;
+    }>().id;
+    const bytes = syntheticJpeg(400, 300);
+    const clientId = randomUUID();
+    const ask = () =>
+      call('POST', `/api/records/${id}/photos`, pupil, { byteSize: bytes.length, clientId });
+    const first = await ask();
+    const { upload } = first.json<{ upload: { url: string } }>();
+    await app.inject(a.host, {
+      method: 'PUT',
+      url: upload.url,
+      payload: bytes,
+      headers: { 'content-type': 'image/jpeg' },
+    });
+    expect((await call('POST', `/api/media/${clientId}/uploaded`, pupil)).statusCode).toBe(200);
+    // The answer was lost; the device sends everything again.
+    const second = await ask();
+    expect(second.json<{ mediaId: string; ready: boolean }>()).toMatchObject({
+      mediaId: clientId,
+      ready: true,
+    });
+    expect((await call('POST', `/api/media/${clientId}/uploaded`, pupil)).statusCode).toBe(200);
+    expect((await read(id)).photos.map((p) => p.id)).toEqual([clientId]);
+  });
+});
+
+describe('rule 4: the newest text wins and the other is kept', () => {
+  it('keeps the replaced method as a revision and says so', async () => {
+    const id = await freshRecord();
+    const start = await read(id);
+    // Device B saves first, from the same starting version.
+    await call('PATCH', `/api/records/${id}`, pupil, {
+      method: 'From the tablet.',
+      baseVersions: { method: start.methodVersion },
+    });
+    // Device A saves later, still from the old version: its text wins, the tablet's is kept.
+    const later = (
+      await call('PATCH', `/api/records/${id}`, pupil, {
+        method: 'From the phone.',
+        baseVersions: { method: start.methodVersion },
+      })
+    ).json<RecordCopy>();
+    expect(later).toMatchObject({ method: 'From the phone.', conflicts: ['method'] });
+    const kept = await runWithTenant(a.id, () =>
+      db
+        .selectFrom('record_revisions')
+        .select(['section', 'content', 'reason'])
+        .where('record_id', '=', id)
+        .execute(),
+    );
+    expect(kept).toEqual([{ section: 'method', content: 'From the tablet.', reason: 'conflict' }]);
+    // A save from the version it has just seen is no conflict.
+    const next = (
+      await call('PATCH', `/api/records/${id}`, pupil, {
+        method: 'From the phone, again.',
+        baseVersions: { method: later.methodVersion },
+      })
+    ).json<RecordCopy>();
+    expect(next.conflicts).toBeUndefined();
+  });
+});
+
+describe('rule 5: lines merge by id; a removal is a tombstone', () => {
+  it('keeps edits to different lines from two devices, and lines one device never saw', async () => {
+    const id = await freshRecord();
+    const copy = (await read(id)).lines; // both devices start here
+    const [l1, l2, l3] = copy;
+    if (!l1 || !l2 || !l3) throw new Error('lines missing');
+    const knownIds = copy.map((l) => l.id);
+    // Device A changes line 1 and adds a fourth line.
+    const a1 = await call('PUT', `/api/records/${id}/lines`, pupil, {
+      knownIds,
+      lines: [
+        send(l1, { miseEnPlace: 'soaked 30 min' }, true),
+        send(l2),
+        send(l3),
+        {
+          ingredientId: null,
+          ingredientName: `Saffron ${tag()}`,
+          quantity: 1,
+          unitId: units.g,
+          miseEnPlace: null,
+          isManual: true,
+        },
+      ],
+    });
+    expect(a1.statusCode).toBe(200);
+    // Device B, from the old copy, changes line 2 and removes line 3.
+    const b1 = await call('PUT', `/api/records/${id}/lines`, pupil, {
+      knownIds,
+      lines: [send(l1), send(l2, { miseEnPlace: 'clarified' }, true)],
+    });
+    expect(b1.statusCode).toBe(200);
+    const merged = (await read(id)).lines;
+    expect(merged.map((l) => l.miseEnPlace)).toEqual(['soaked 30 min', 'clarified', null]);
+    expect(merged.map((l) => l.id)).not.toContain(l3.id);
+    expect(merged).toHaveLength(3);
+    // Device A, still showing line 3, edits it: it stays removed and the save still works.
+    const a2 = await call('PUT', `/api/records/${id}/lines`, pupil, {
+      knownIds: [...knownIds],
+      lines: [send(l3, { quantity: 9 }, true)],
+    });
+    expect(a2.statusCode).toBe(200);
+    expect((await read(id)).lines.map((l) => l.id)).not.toContain(l3.id);
+  });
+});

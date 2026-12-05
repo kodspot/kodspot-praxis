@@ -1219,6 +1219,26 @@ ALTER TABLE ONLY public.record_ingredient_lines FORCE ROW LEVEL SECURITY;
 
 
 --
+-- Name: record_revisions; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.record_revisions (
+    id uuid DEFAULT uuidv7() NOT NULL,
+    tenant_id uuid DEFAULT public.current_tenant_id() NOT NULL,
+    record_id uuid NOT NULL,
+    section text NOT NULL,
+    content text NOT NULL,
+    reason text NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT record_revisions_content_check CHECK ((length(content) <= 20000)),
+    CONSTRAINT record_revisions_reason_check CHECK ((reason = 'conflict'::text)),
+    CONSTRAINT record_revisions_section_check CHECK ((section = ANY (ARRAY['method'::text, 'notes'::text])))
+);
+
+ALTER TABLE ONLY public.record_revisions FORCE ROW LEVEL SECURITY;
+
+
+--
 -- Name: role_permissions; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -2115,6 +2135,22 @@ ALTER TABLE ONLY public.record_ingredient_lines
 
 
 --
+-- Name: record_revisions record_revisions_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.record_revisions
+    ADD CONSTRAINT record_revisions_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: record_revisions record_revisions_tenant_id_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.record_revisions
+    ADD CONSTRAINT record_revisions_tenant_id_id_key UNIQUE (tenant_id, id);
+
+
+--
 -- Name: role_permissions role_permissions_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -2727,6 +2763,13 @@ CREATE INDEX record_lines_record ON public.record_ingredient_lines USING btree (
 --
 
 CREATE INDEX record_lines_request ON public.record_ingredient_lines USING btree (tenant_id, request_id) WHERE (request_id IS NOT NULL);
+
+
+--
+-- Name: record_revisions_record; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX record_revisions_record ON public.record_revisions USING btree (tenant_id, record_id, created_at);
 
 
 --
@@ -3407,6 +3450,22 @@ ALTER TABLE ONLY public.record_ingredient_lines
 
 
 --
+-- Name: record_revisions record_revisions_tenant_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.record_revisions
+    ADD CONSTRAINT record_revisions_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES public.tenants(id);
+
+
+--
+-- Name: record_revisions record_revisions_tenant_id_record_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.record_revisions
+    ADD CONSTRAINT record_revisions_tenant_id_record_id_fkey FOREIGN KEY (tenant_id, record_id) REFERENCES public.work_records(tenant_id, id) ON DELETE CASCADE;
+
+
+--
 -- Name: role_permissions role_permissions_permission_key_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -3821,6 +3880,12 @@ ALTER TABLE public.programmes ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.record_ingredient_lines ENABLE ROW LEVEL SECURITY;
 
 --
+-- Name: record_revisions; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.record_revisions ENABLE ROW LEVEL SECURITY;
+
+--
 -- Name: role_permissions; Type: ROW SECURITY; Schema: public; Owner: -
 --
 
@@ -4016,6 +4081,13 @@ CREATE POLICY tenant_isolation ON public.record_ingredient_lines TO praxis_app U
 
 
 --
+-- Name: record_revisions tenant_isolation; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY tenant_isolation ON public.record_revisions TO praxis_app USING ((tenant_id = public.current_tenant_id())) WITH CHECK ((tenant_id = public.current_tenant_id()));
+
+
+--
 -- Name: role_permissions tenant_isolation; Type: POLICY; Schema: public; Owner: -
 --
 
@@ -4201,4 +4273,5 @@ INSERT INTO public.schema_migrations (version) VALUES
     ('20261205100000'),
     ('20261205110000'),
     ('20261205120000'),
-    ('20261205120100');
+    ('20261205120100'),
+    ('20261205120200');
