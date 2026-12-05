@@ -113,7 +113,7 @@ The value is not decided. Both are tested. Retention at course end + 1 year sati
 | Logs, error reports | The VM | India (Mumbai) |
 | Email | Amazon SES Mumbai | India |
 | Web traffic | Cloudflare's network | Passes through Cloudflare; TLS ends there |
-| "Improve my method" text | Anthropic | Outside India. Method text only, never personal data. |
+| "Improve my method" text | Anthropic | Outside India. Method text only, with emails, phone numbers, the student's name and URN and the college's names taken out first (a first name that is also a catalogue word stays, ADR-0007 amendment). |
 | Push messages | Google, Apple and Mozilla push services | Outside India. Encrypted title and link only. |
 | Password breach check | Have I Been Pwned | Outside India. First 5 characters of a hash only. |
 | Code and test runs | GitHub | Outside India. Synthetic data only. |
