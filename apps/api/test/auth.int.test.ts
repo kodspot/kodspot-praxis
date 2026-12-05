@@ -1,7 +1,7 @@
 // Every rule in SECURITY.md sections 2 and 3 that the API can prove without a browser.
 import { createServer, type Server } from 'node:http';
 import { signedSessionToken } from '@praxis/auth';
-import { runWithTenant } from '@praxis/db';
+import { QUEUES, runWithTenant, type EmailJob } from '@praxis/db';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import {
   closeDbs,
@@ -756,6 +756,8 @@ describe('auth endpoints', () => {
       ['GET', '/get-session'],
       ['POST', '/revoke-sessions'],
       ['POST', '/sign-out/../update-user'],
+      // The library's own reset link carries the token in the query string; ours uses the fragment.
+      ['GET', '/reset-password/some-token?callbackURL=%2F'],
     ] as const) {
       expect((await call(method, path, cookie)).statusCode, `${method} ${path}`).toBe(404);
     }
@@ -892,6 +894,147 @@ describe('host spelling', () => {
   });
 });
 
+const requestReset = (college: College, email: string) =>
+  app.inject(college.host, {
+    method: 'POST',
+    url: '/api/auth/request-password-reset',
+    payload: { email },
+  });
+const reset = (college: College, token: string, newPassword: string) =>
+  app.inject(college.host, {
+    method: 'POST',
+    url: '/api/auth/reset-password',
+    payload: { token, newPassword },
+  });
+/** The reset token the library asked us to email to this person, last first. */
+async function tokenFor(person: Person): Promise<string> {
+  await app.noticesQueued();
+  const notice = app.notices.findLast((n) => n.kind === 'password_reset' && n.userId === person.id);
+  if (notice?.kind !== 'password_reset') throw new Error('no reset notice');
+  return notice.token;
+}
+const emails = (person: Person, template: string) =>
+  runWithTenant(a.id, () =>
+    db
+      .selectFrom('email_messages')
+      .select(['id', 'status', 'requested_by'])
+      .where('user_id', '=', person.id)
+      .where('template', '=', template)
+      .execute(),
+  );
+
+/** The audit entries about this person's own sign-in factors. */
+const audited = async (person: Person) =>
+  (
+    await runWithTenant(a.id, () =>
+      db
+        .selectFrom('audit_log')
+        .select('action')
+        .where('entity_id', '=', person.id)
+        .where('action', 'like', 'pass%')
+        .orderBy('at')
+        .execute(),
+    )
+  ).map((row) => row.action);
+
+describe('password reset by email (J1.10)', () => {
+  it('emails a link that sets a new password once, ends every session, and says so', async () => {
+    const student = await newPerson(a, 'student');
+    const { cookie } = await signIn(app, a, student);
+    expect((await requestReset(a, student.email)).statusCode).toBe(200);
+    const token = await tokenFor(student);
+    const [queued] = await emails(student, 'password_reset');
+    expect(queued).toMatchObject({ status: 'queued', requested_by: student.id });
+
+    // Neither the database nor the job holds the token: the row has its hash, the job a sealed copy.
+    const stored = await runWithTenant(a.id, () =>
+      db
+        .selectFrom('auth_verifications')
+        .select('identifier')
+        .where('value', '=', student.id)
+        .execute(),
+    );
+    expect(stored.map((v) => v.identifier).join()).not.toContain(token);
+    const [job] = await app.queue.findJobs<EmailJob>(QUEUES.email, {
+      data: { emailId: queued?.id ?? 'none' },
+    });
+    expect(job?.data.token).toMatch(/^[\w-]{40,}$/);
+    expect(JSON.stringify(job?.data)).not.toContain(token);
+
+    const newPassword = `new-${student.password}`;
+    expect((await reset(a, token, newPassword)).statusCode).toBe(200);
+    expect((await me(a, cookie)).statusCode).toBe(401);
+    expect((await signIn(app, a, student)).response.statusCode).toBe(401);
+    expect((await signIn(app, a, { ...student, password: newPassword })).response.statusCode).toBe(
+      200,
+    );
+    // Once only.
+    expect((await reset(a, token, `again-${newPassword}`)).statusCode).toBe(400);
+    await app.noticesQueued();
+    expect(await emails(student, 'password_changed')).toHaveLength(1);
+    expect(await audited(student)).toEqual(['password.reset']);
+  });
+
+  it('answers an unknown address exactly as a known one, and emails no one', async () => {
+    const student = await newPerson(a, 'student');
+    const before = app.notices.length;
+    const unknown = await requestReset(a, 'nobody-synthetic@example.com');
+    const known = await requestReset(a, student.email);
+    expect(unknown.statusCode).toBe(known.statusCode);
+    expect(unknown.json()).toEqual(known.json());
+    await app.noticesQueued();
+    expect(app.notices.slice(before).map((n) => n.userId)).toEqual([student.id]);
+  });
+
+  it('sends no link to a blocked or invited person, and at most 3 an hour to anyone', async () => {
+    const blocked = await newPerson(a, 'student');
+    const invited = await newPerson(a, 'student');
+    await runWithTenant(a.id, async () => {
+      await db
+        .updateTable('users')
+        .set({ status: 'blocked' })
+        .where('id', '=', blocked.id)
+        .execute();
+      await db
+        .updateTable('users')
+        .set({ status: 'invited' })
+        .where('id', '=', invited.id)
+        .execute();
+    });
+    await requestReset(a, blocked.email);
+    await requestReset(a, invited.email);
+    const student = await newPerson(a, 'student');
+    for (let i = 0; i < 4; i += 1) await requestReset(a, student.email);
+    await app.noticesQueued();
+    expect(await emails(blocked, 'password_reset')).toEqual([]);
+    expect(await emails(invited, 'password_reset')).toEqual([]);
+    expect(await emails(student, 'password_reset')).toHaveLength(3);
+  });
+
+  it("works only at the person's own college", async () => {
+    const student = await newPerson(a, 'student');
+    await requestReset(a, student.email);
+    const token = await tokenFor(student);
+    expect((await reset(b, token, `new-${student.password}`)).statusCode).toBe(400);
+    expect((await signIn(app, a, student)).response.statusCode).toBe(200);
+  });
+
+  it('tells a person when their password is changed', async () => {
+    const student = await newPerson(a, 'student');
+    const { cookie } = await signIn(app, a, student);
+    const changed = await app.inject(a.host, {
+      method: 'POST',
+      url: '/api/auth/change-password',
+      cookie,
+      payload: { currentPassword: student.password, newPassword: `new-${student.password}` },
+    });
+    expect(changed.statusCode).toBe(200);
+    await app.noticesQueued();
+    expect(await emails(student, 'password_changed')).toHaveLength(1);
+    expect(await audited(student)).toEqual(['password.changed']);
+  });
+});
+
 describe('breach check', () => {
   it('refuses a new password found in known breaches, sending only 5 hash characters', async () => {
     const checked = await startApp({ auth: { breachCheck: true } });
@@ -949,6 +1092,41 @@ describe('Turnstile', () => {
     verifyUrl = `http://127.0.0.1:${address.port}/verify`;
   });
   afterAll(() => new Promise<void>((done) => stub.close(() => done())));
+
+  it('gives the page the site key outside the PC, so it shows the widget', async () => {
+    const siteKey = '0x4AAAAAAAsynthetic';
+    const dev = await startApp({
+      env: { APP_ENV: 'dev', TEST_API_SECRET: undefined, TURNSTILE_SITE_KEY: siteKey },
+    });
+    try {
+      const boot = await dev.inject(a.host, { method: 'GET', url: '/api/bootstrap' });
+      expect(boot.json()).toMatchObject({ captchaSiteKey: siteKey });
+      const local = await app.inject(a.host, { method: 'GET', url: '/api/bootstrap' });
+      expect(local.json()).toMatchObject({ captchaSiteKey: null });
+    } finally {
+      await dev.close();
+    }
+  });
+
+  it('checks the widget token on asking for a reset link', async () => {
+    const guarded = await startApp({
+      auth: { turnstile: { secretKey: 'test-secret', verifyUrl } },
+    });
+    try {
+      const student = await newPerson(a, 'student');
+      const ask = (token?: string) =>
+        guarded.inject(a.host, {
+          method: 'POST',
+          url: '/api/auth/request-password-reset',
+          payload: { email: student.email },
+          headers: token ? { 'x-captcha-response': token } : {},
+        });
+      expect((await ask()).statusCode).toBe(400);
+      expect((await ask('pass')).statusCode).toBe(200);
+    } finally {
+      await guarded.close();
+    }
+  });
 
   it('checks the widget token on sign-in', async () => {
     const guarded = await startApp({

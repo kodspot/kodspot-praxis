@@ -40,7 +40,14 @@ import { createTenantResolver } from './tenants.ts';
 export interface AppOptions {
   env: Pick<Env, 'APP_ENV' | 'LOG_LEVEL' | 'TEST_API_SECRET' | 'AUTH_SECRET'> &
     Partial<
-      Pick<Env, 'DATA_ENCRYPTION_KEY' | 'VAPID_PUBLIC_KEY' | 'VAPID_PRIVATE_KEY' | 'VAPID_SUBJECT'>
+      Pick<
+        Env,
+        | 'DATA_ENCRYPTION_KEY'
+        | 'VAPID_PUBLIC_KEY'
+        | 'VAPID_PRIVATE_KEY'
+        | 'VAPID_SUBJECT'
+        | 'TURNSTILE_SITE_KEY'
+      >
     >;
   db: Db;
   authFor: (origin: string, appName: string) => Auth;
@@ -224,7 +231,14 @@ export async function buildApp(
   };
 
   const router = createRouter(app, getUser);
-  registerCore(router, o.db, o.version ?? 'local', o.env.APP_ENV !== 'prod');
+  // Turnstile is off on the PC (server.ts), so the page shows no widget there.
+  registerCore(
+    router,
+    o.db,
+    o.version ?? 'local',
+    o.env.APP_ENV !== 'prod',
+    o.env.APP_ENV === 'local' ? null : (o.env.TURNSTILE_SITE_KEY ?? null),
+  );
   registerAuth(router, { authFor, originOf, clientIp });
   registerBranding(router);
   registerPeople(router, o.db, o.queue);

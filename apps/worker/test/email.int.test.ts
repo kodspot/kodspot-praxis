@@ -1,7 +1,8 @@
 // The email job: sends a queued row once, stores only the invite token's hash, keeps the newest
-// invite link only, records failures without the address, and never crosses colleges.
+// invite link only, records failures without the address, and never crosses colleges. The auth
+// emails: the reset link only with the token sealed for that email, and the change notices.
 import { randomUUID } from 'node:crypto';
-import { createDb, hashToken, runWithTenant, type Db } from '@praxis/db';
+import { createDb, hashToken, resetTokenKey, runWithTenant, seal, type Db } from '@praxis/db';
 import { createTransport, type SentMessageInfo } from 'nodemailer';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { INVITE_DAYS, sendEmail, type Mailer } from '../src/email.ts';
@@ -59,6 +60,8 @@ const queueInvite = (c: College) =>
       .executeTakeFirstOrThrow(),
   );
 
+const resetKey = resetTokenKey({ AUTH_SECRET: 'w'.repeat(32) });
+
 /** A mailer whose transport writes JSON instead of sending, and remembers every message. */
 function capture(): { mailer: Mailer; sent: { to: string; subject: string; text: string }[] } {
   const json = createTransport({ jsonTransport: true });
@@ -67,6 +70,7 @@ function capture(): { mailer: Mailer; sent: { to: string; subject: string; text:
     db,
     from: 'Praxis <praxis@mail.localhost>',
     origin: (host) => `https://${host}`,
+    resetKey,
     transport: {
       sendMail: async (message) => {
         const info: SentMessageInfo = await json.sendMail(message);
@@ -226,5 +230,75 @@ describe('invite email', () => {
     const { id } = await queueInvite(b);
     await runWithTenant(a.id, () => sendEmail(mailer, id));
     expect(sent).toEqual([]);
+  });
+});
+
+/** A person of college a with the given status, and an email of theirs queued. */
+async function queued(template: string, status = 'active') {
+  return runWithTenant(a.id, async () => {
+    const person = await db
+      .insertInto('users')
+      .values({ email: `${randomUUID()}@example.com`, name: 'Ravi Synthetic', status })
+      .returning(['id', 'email'])
+      .executeTakeFirstOrThrow();
+    const email = await db
+      .insertInto('email_messages')
+      .values({ user_id: person.id, requested_by: person.id, template })
+      .returning('id')
+      .executeTakeFirstOrThrow();
+    return { id: email.id, to: person.email };
+  });
+}
+const sealedFor = (emailId: string, token: string) =>
+  seal(resetKey, emailId, Buffer.from(token)).toString('base64url');
+const statusOf = (id: string) =>
+  runWithTenant(a.id, () =>
+    db.selectFrom('email_messages').select('status').where('id', '=', id).executeTakeFirstOrThrow(),
+  );
+
+describe('auth emails (J1.10)', () => {
+  it('sends the reset link with the token the API sealed for this email', async () => {
+    const { mailer, sent } = capture();
+    const { id, to } = await queued('password_reset');
+    await runWithTenant(a.id, () => sendEmail(mailer, id, sealedFor(id, 'synthetic-reset-token')));
+    expect(sent).toHaveLength(1);
+    expect(sent[0]?.to).toBe(to);
+    expect(sent[0]?.subject).toMatch(/Reset your .* password/);
+    // In the fragment, like the invite link: never in a server log or a Referer.
+    expect(sent[0]?.text).toContain(`https://${a.host}/reset#synthetic-reset-token`);
+    expect(sent[0]?.text).toMatch(/works once, for 1 hour/);
+    expect((await statusOf(id)).status).toBe('sent');
+  });
+
+  it('sends no reset link without the token sealed for this very email, or to an inactive person', async () => {
+    const { mailer, sent } = capture();
+    const one = await queued('password_reset');
+    const other = await queued('password_reset');
+    // Sealed for another email: it does not open here.
+    await runWithTenant(a.id, () => sendEmail(mailer, one.id, sealedFor(other.id, 'stolen-token')));
+    await runWithTenant(a.id, () => sendEmail(mailer, other.id));
+    const blocked = await queued('password_reset', 'blocked');
+    await runWithTenant(a.id, () =>
+      sendEmail(mailer, blocked.id, sealedFor(blocked.id, 'x-token')),
+    );
+    expect(sent).toEqual([]);
+  });
+
+  it('tells the person when their password changed or a passkey was added', async () => {
+    const { mailer, sent } = capture();
+    const changed = await queued('password_changed');
+    const passkey = await queued('passkey_added');
+    await runWithTenant(a.id, () => sendEmail(mailer, changed.id));
+    await runWithTenant(a.id, () => sendEmail(mailer, passkey.id));
+    expect(sent.map((m) => m.subject)).toEqual([
+      expect.stringMatching(/password was changed/),
+      expect.stringMatching(/passkey was added/),
+    ]);
+    for (const message of sent) {
+      // When, in India's time, and what to do if it was not them.
+      expect(message.text).toMatch(/\d{4} at \d{1,2}:\d{2}/);
+      expect(message.text).toContain(`https://${a.host}/forgot`);
+      expect(message.text).toMatch(/tell your college/);
+    }
   });
 });

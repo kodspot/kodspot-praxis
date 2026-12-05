@@ -1,6 +1,6 @@
 // People and permissions (J1): list, add, edit, batch changes, invites, grants and CSV import.
 import { setPassword } from '@praxis/auth';
-import { sql, writeAudit, type Db, type Queue } from '@praxis/db';
+import { inTransaction, QUEUES, sql, writeAudit, type Db, type Queue } from '@praxis/db';
 import { can, GRANTABLE, type RequestUser } from '@praxis/shared';
 import { z } from 'zod';
 import { parseCsv } from '../csv.ts';
@@ -313,6 +313,19 @@ export function registerPeople(router: Router, db: Db, queue: Queue): void {
         await endInvites(trx, params.id);
         await setPassword(trx, params.id, password);
         await trx.deleteFrom('auth_sessions').where('user_id', '=', params.id).execute();
+        if (person.status === 'active') {
+          // Their own password is replaced: they are told, as for any password change.
+          const email = await trx
+            .insertInto('email_messages')
+            .values({ user_id: params.id, requested_by: user.id, template: 'password_changed' })
+            .returning('id')
+            .executeTakeFirstOrThrow();
+          await queue.send(
+            QUEUES.email,
+            { tenantId: user.tenantId, emailId: email.id },
+            { db: inTransaction(trx) },
+          );
+        }
         await writeAudit(trx, {
           actorId: user.id,
           action: 'password.one_time_set',

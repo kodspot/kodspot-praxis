@@ -12,6 +12,10 @@ const ALLOWED = new Set([
   'POST /api/auth/sign-in/email',
   'POST /api/auth/sign-out',
   'POST /api/auth/change-password',
+  // Reset by email (J1.10). Not the library's GET /reset-password/:token: our link carries the
+  // token in the fragment (/reset#token), and the page posts it.
+  'POST /api/auth/request-password-reset',
+  'POST /api/auth/reset-password',
   'POST /api/auth/two-factor/enable',
   'POST /api/auth/two-factor/verify-totp',
   'POST /api/auth/two-factor/verify-backup-code',

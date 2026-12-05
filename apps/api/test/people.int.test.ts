@@ -515,6 +515,25 @@ describe('review fixes', () => {
     }
   });
 
+  it('tells an active person that a one-time password replaced theirs', async () => {
+    const pupil = await newPerson(a, 'student');
+    expect((await call('POST', `/api/people/${pupil.id}/one-time-password`, boss)).statusCode).toBe(
+      200,
+    );
+    const emails = await runWithTenant(a.id, () =>
+      db
+        .selectFrom('email_messages')
+        .select(['id', 'template', 'requested_by'])
+        .where('user_id', '=', pupil.id)
+        .execute(),
+    );
+    expect(emails).toMatchObject([{ template: 'password_changed', requested_by: principal.id }]);
+    const jobs = await app.queue.findJobs<EmailJob>(QUEUES.email, {
+      data: { emailId: emails[0]?.id ?? '' },
+    });
+    expect(jobs).toHaveLength(1);
+  });
+
   it('ends a working link with a one-time password, and records each change to active', async () => {
     const statusEvents = (userId: string) =>
       runWithTenant(a.id, () =>

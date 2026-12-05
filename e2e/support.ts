@@ -85,6 +85,40 @@ export async function addVirtualAuthenticator(page: Page): Promise<void> {
 
 export const tag = () => randomBytes(3).toString('hex');
 
+const MAILPIT = 'http://127.0.0.1:18025';
+
+/**
+ * The first match of `pattern` in the emails to this address that Mailpit caught, newest first.
+ * Waits up to 30 seconds for the worker to send it.
+ */
+export async function mailMatching(
+  request: APIRequestContext,
+  to: string,
+  pattern: RegExp,
+): Promise<string> {
+  let found = '';
+  await expect
+    .poll(
+      async () => {
+        const search = await request.get(
+          `${MAILPIT}/api/v1/search?query=${encodeURIComponent(`to:"${to}"`)}`,
+        );
+        const list: { messages?: { ID: string }[] } = await search.json();
+        for (const { ID } of list.messages ?? []) {
+          const message: { Text?: string } = await (
+            await request.get(`${MAILPIT}/api/v1/message/${ID}`)
+          ).json();
+          found = pattern.exec(message.Text ?? '')?.[0] ?? '';
+          if (found) break;
+        }
+        return found;
+      },
+      { timeout: 30_000, message: `an email matching ${pattern} reaches Mailpit` },
+    )
+    .not.toBe('');
+  return found;
+}
+
 /** Today in the test college, which keeps the default time zone. */
 export const todayInCollege = () =>
   new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date());

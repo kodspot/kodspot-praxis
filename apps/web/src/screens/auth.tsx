@@ -2,11 +2,13 @@
 import { authClient } from '@praxis/auth/client';
 import { Button, Heading, OtpField, PasswordField, TextField } from '@praxis/ui';
 import { useQueryClient } from '@tanstack/react-query';
+import { Link } from '@tanstack/react-router';
 import { Fingerprint, KeyRound } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import { field } from '../api.ts';
 import { codeError, RESTART } from '../auth-errors.ts';
 import { AuthLayout } from '../brand.tsx';
+import { CAPTCHA_CODES, useCaptcha } from '../captcha.tsx';
 import { t } from '../messages.ts';
 import { SignOut } from '../sign-out.tsx';
 
@@ -38,6 +40,7 @@ export function useAuthAction() {
 }
 
 function signInError(code: string | undefined): string {
+  if (code && CAPTCHA_CODES.has(code)) return t.signIn.captcha;
   if (code === 'SIGN_IN_PAUSED') return t.signIn.paused;
   if (code === 'ACCOUNT_INACTIVE') return t.signIn.inactive;
   return t.signIn.failed;
@@ -80,7 +83,7 @@ function BackupCode({ busy, onCode }: { busy: boolean; onCode: (code: string) =>
   );
 }
 
-function ErrorText({ error }: { error: string | undefined }) {
+export function ErrorText({ error }: { error: string | undefined }) {
   return error ? (
     <p role="alert" className="rounded-md bg-danger-soft px-4 py-3 text-sm font-medium text-danger">
       {error}
@@ -92,6 +95,7 @@ export function SignInScreen({ college }: { college: string }) {
   const refresh = useRefreshBootstrap();
   const [step, setStep] = useState<'password' | 'code'>('password');
   const { busy, error, run } = useAuthAction();
+  const captcha = useCaptcha();
 
   function onPassword(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -100,7 +104,9 @@ export function SignInScreen({ college }: { college: string }) {
       const { data, error: failure } = await authClient.signIn.email({
         email: field(form, 'email'),
         password: field(form, 'password'),
+        fetchOptions: { headers: captcha.headers() },
       });
+      captcha.renew();
       if (failure) return signInError(failure.code);
       if (data && 'twoFactorRedirect' in data && data.twoFactorRedirect) return setStep('code');
       await refresh();
@@ -163,10 +169,17 @@ export function SignInScreen({ college }: { college: string }) {
           autoComplete="current-password"
           required
         />
-        <ErrorText error={error} />
-        <Button type="submit" size="lg" wide loading={busy}>
+        {captcha.element}
+        <ErrorText error={error ?? (captcha.failed ? t.signIn.captchaFailed : undefined)} />
+        <Button type="submit" size="lg" wide loading={busy} disabled={!captcha.ready}>
           {t.signIn.submit}
         </Button>
+        <Link
+          to="/forgot"
+          className="self-center rounded text-sm font-semibold text-accent-ink underline underline-offset-4"
+        >
+          {t.signIn.forgot}
+        </Link>
       </form>
       <div className="my-5 flex items-center gap-3 text-sm text-text-muted">
         <span className="h-px flex-1 bg-border" />

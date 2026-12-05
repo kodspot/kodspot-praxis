@@ -41,7 +41,11 @@ const shape = {
 };
 
 function checkProd(
-  env: { APP_ENV: string; TEST_API_SECRET?: string | undefined } & Record<string, unknown>,
+  env: {
+    APP_ENV: string;
+    TEST_API_SECRET?: string | undefined;
+    DATA_ENCRYPTION_KEY?: string | undefined;
+  } & Record<string, unknown>,
   ctx: z.RefinementCtx,
 ): void {
   const vapid = [env.VAPID_PUBLIC_KEY, env.VAPID_PRIVATE_KEY, env.VAPID_SUBJECT];
@@ -50,6 +54,14 @@ function checkProd(
       code: 'custom',
       path: ['VAPID_PUBLIC_KEY'],
       message: 'needs all three VAPID_ variables',
+    });
+  // It seals attendance window secrets at rest (ADR-0008) and reset tokens on their way from the
+  // API to the worker, so both need the same one. The PC falls back to AUTH_SECRET.
+  if (env.APP_ENV !== 'local' && env.DATA_ENCRYPTION_KEY === undefined)
+    ctx.addIssue({
+      code: 'custom',
+      path: ['DATA_ENCRYPTION_KEY'],
+      message: 'is required outside local',
     });
   if (env.APP_ENV !== 'prod') return;
   if (env.TEST_API_SECRET !== undefined) {
@@ -63,16 +75,7 @@ function checkProd(
   }
 }
 
-const schema = z.object(shape).superRefine((env, ctx) => {
-  checkProd(env, ctx);
-  // The API encrypts attendance window secrets with it (ADR-0008); the PC falls back to AUTH_SECRET.
-  if (env.APP_ENV !== 'local' && env.DATA_ENCRYPTION_KEY === undefined)
-    ctx.addIssue({
-      code: 'custom',
-      path: ['DATA_ENCRYPTION_KEY'],
-      message: 'is required outside local',
-    });
-});
+const schema = z.object(shape).superRefine(checkProd);
 
 // The worker also sends mail: Amazon SES over SMTP in dev and prod (ADR-0012); on the PC and in CI,
 // Mailpit, which the defaults point at.

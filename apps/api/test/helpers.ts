@@ -4,11 +4,12 @@ import { join } from 'node:path';
 import { createDiskStorage, type Storage } from '@praxis/storage';
 // Builds the real app on the test database and talks to it through Fastify's inject (no network).
 import { createHmac, randomBytes, randomUUID } from 'node:crypto';
-import { createAuthFactory, createPerson, type AuthOptions } from '@praxis/auth';
+import { createAuthFactory, createPerson, type AuthNotice, type AuthOptions } from '@praxis/auth';
 import {
   createDb,
   createQueue,
   ensureQueues,
+  resetTokenKey,
   runWithTenant,
   type Db,
   type Queue,
@@ -16,6 +17,7 @@ import {
 import type { RoleKey } from '@praxis/shared';
 import type { InjectOptions, LightMyRequestResponse } from 'fastify';
 import { buildApp, type AppOptions } from '../src/app.ts';
+import { authNotices } from '../src/auth-notices.ts';
 import { assignRole, createCollege } from '../src/colleges.ts';
 
 function testUrl(name: string): string {
@@ -38,7 +40,10 @@ export interface TestApp {
   server: Awaited<ReturnType<typeof buildApp>>['app'];
   close: () => Promise<void>;
   waits: number[];
-  resetMails: { to: string; url: string }[];
+  /** What the auth library asked to email, in order. */
+  notices: AuthNotice[];
+  /** Resolves once every notice so far is queued (they are queued in the background). */
+  noticesQueued: () => Promise<void>;
   /** The auth secret this app signs cookies with. */
   secret: string;
   /** The job sender: tests find the jobs a request queued. */
@@ -63,7 +68,8 @@ export async function startApp(
   } = {},
 ): Promise<TestApp> {
   const waits: number[] = [];
-  const resetMails: { to: string; url: string }[] = [];
+  const notices: AuthNotice[] = [];
+  const queuing: Promise<void>[] = [];
   const secret = randomBytes(32).toString('hex');
   const env = {
     APP_ENV: 'local' as const,
@@ -72,18 +78,22 @@ export async function startApp(
     AUTH_SECRET: secret,
     ...options.env,
   };
+  const queue = createQueue(db, 'sender');
+  await queue.start();
+  await ensureQueues(queue);
+  const queueNotice = authNotices(db, queue, resetTokenKey(env));
   const authFor = createAuthFactory({
     db,
     secret,
     breachCheck: false,
     clientIpHeader: 'x-praxis-client-ip',
-    sendResetPassword: (mail) => void resetMails.push(mail),
+    notify: (notice) => {
+      notices.push(notice);
+      queuing.push(queueNotice(notice));
+    },
     sleep: async (ms) => void waits.push(ms),
     ...options.auth,
   });
-  const queue = createQueue(db, 'sender');
-  await queue.start();
-  await ensureQueues(queue);
   const storage = createDiskStorage(await mkdtemp(join(tmpdir(), 'praxis-files-')));
   const { app, router } = await buildApp({
     env,
@@ -102,7 +112,8 @@ export async function startApp(
     router,
     server: app,
     waits,
-    resetMails,
+    notices,
+    noticesQueued: async () => void (await Promise.all(queuing)),
     secret,
     queue,
     storage,

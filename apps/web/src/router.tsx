@@ -30,6 +30,12 @@ const NoticeScreen = lazy(() =>
   import('./screens/privacy.tsx').then((m) => ({ default: m.NoticeScreen })),
 );
 const WelcomeScreen = lazy(() => import('./screens/welcome.tsx'));
+const ForgotScreen = lazy(() =>
+  import('./screens/reset.tsx').then((m) => ({ default: m.ForgotScreen })),
+);
+const ResetScreen = lazy(() =>
+  import('./screens/reset.tsx').then((m) => ({ default: m.ResetScreen })),
+);
 // Phase 6: review and marking, the inbox, the principal's settings.
 const ReviewsScreen = lazy(() => import('./screens/reviews.tsx'));
 const InboxScreen = lazy(() => import('./screens/inbox.tsx'));
@@ -91,6 +97,19 @@ function Gate({ data, path }: { data: Bootstrap; path: string }) {
     return (
       <Lazy>
         <WelcomeScreen college={college} />
+      </Lazy>
+    );
+  // So is a forgotten password (J1.10).
+  if (path.startsWith('/forgot'))
+    return (
+      <Lazy>
+        <ForgotScreen college={college} />
+      </Lazy>
+    );
+  if (path.startsWith('/reset'))
+    return (
+      <Lazy>
+        <ResetScreen college={college} />
       </Lazy>
     );
   if (!me) return <SignInScreen college={college} />;
@@ -207,6 +226,8 @@ const routeTree = rootRoute.addChildren(
     '/announcements',
     '/announcements/$id',
     '/welcome',
+    '/forgot',
+    '/reset',
   ].map((path) => createRoute({ getParentRoute: () => rootRoute, path })),
 );
 

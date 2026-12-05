@@ -1,4 +1,10 @@
-export { createAuthFactory, STRONG_AUTH_WINDOW_MS, type Auth, type AuthOptions } from './auth.ts';
+export {
+  createAuthFactory,
+  STRONG_AUTH_WINDOW_MS,
+  type Auth,
+  type AuthNotice,
+  type AuthOptions,
+} from './auth.ts';
 export {
   hashPassword,
   isBreached,

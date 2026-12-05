@@ -2,11 +2,10 @@
 // options: a recent fingerprint or face check, the location check that keeps only inside or outside,
 // and the selfie for students who consent.
 import { createHash, randomBytes } from 'node:crypto';
-import { runWithTenant } from '@praxis/db';
+import { runWithTenant, seal } from '@praxis/db';
 import { attendanceCode, fromBase64url, stepAt } from '@praxis/shared';
 import sharp from 'sharp';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { sealSecret } from '../src/modules/attendance.ts';
 import { todayIn } from '../src/modules/sessions.ts';
 import {
   closeDbs,
@@ -579,7 +578,7 @@ describe('J6: attendance', () => {
     await runWithTenant(a.id, () =>
       db
         .updateTable('attendance_windows')
-        .set({ secret_encrypted: sealSecret(randomBytes(32), stuck.id, randomBytes(32)) })
+        .set({ secret_encrypted: seal(randomBytes(32), stuck.id, randomBytes(32)) })
         .where('id', '=', stuck.id)
         .execute(),
     );
