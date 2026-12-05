@@ -18,6 +18,8 @@ export interface Bootstrap {
   tenant: { name: string; shortName: string; appName: string; accentColor: string | null };
   user: Me | null;
   devTools: boolean;
+  /** Absent from a copy saved before it existed. */
+  captchaSiteKey?: string | null;
 }
 
 import { claimDevice, clearAll } from './offline/store.ts';

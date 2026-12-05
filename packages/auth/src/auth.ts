@@ -4,12 +4,13 @@
 // passkey relying-party id and the cookies all come from that exact host (SECURITY.md 2 and 3).
 // All instances share the tenant-aware database, so every auth query is row-level secured.
 import { passkey } from '@better-auth/passkey';
-import { recordStatus, type Db } from '@praxis/db';
+import { recordStatus, writeAudit, type Db } from '@praxis/db';
 import { USER_STATUS } from '@praxis/shared';
 import { betterAuth } from 'better-auth';
 import { APIError, createAuthMiddleware, getSessionFromCtx, isAPIError } from 'better-auth/api';
 import { captcha, haveIBeenPwned, twoFactor } from 'better-auth/plugins';
 import { hashPassword, PASSWORD_MAX, PASSWORD_MIN, verifyPassword } from './password.ts';
+import { resetIdentifier } from './people.ts';
 import {
   clearAttempts,
   clearCodeChecks,
@@ -17,6 +18,14 @@ import {
   reserveAttempt,
   reserveCodeCheck,
 } from './sign-in-guard.ts';
+
+/**
+ * An email the library asks for (SECURITY.md section 3): a reset link, or a notice that the
+ * person's password changed or a passkey was added to their account.
+ */
+export type AuthNotice =
+  | { kind: 'password_reset'; userId: string; token: string }
+  | { kind: 'password_changed' | 'passkey_added'; userId: string };
 
 export interface AuthOptions {
   db: Db;
@@ -27,8 +36,11 @@ export interface AuthOptions {
   turnstile?: { secretKey: string; verifyUrl?: string | undefined } | undefined;
   /** The request header in which the API passes the client IP it trusts. */
   clientIpHeader: string;
-  /** Must not throw or wait on delivery: enqueue the mail and return. */
-  sendResetPassword: (message: { to: string; url: string }) => void;
+  /**
+   * Must return at once and never throw: the email is queued in the background. Waiting would let
+   * a reset request for a known address take longer than one for an unknown address.
+   */
+  notify: (notice: AuthNotice) => void;
   /** Replaces the wait between failed sign-ins in tests. */
   sleep?: (ms: number) => Promise<void>;
 }
@@ -118,6 +130,46 @@ export function createAuthFactory(options: AuthOptions): (origin: string, appNam
   };
 }
 
+/**
+ * A password the person chose (a change or a reset): it ends the forced first change, an invited
+ * account becomes active, and the person is told, so a change they did not make is noticed.
+ */
+async function passwordChosen(
+  o: AuthOptions,
+  userId: string,
+  how: 'changed' | 'reset',
+): Promise<void> {
+  const activated = await o.db
+    .updateTable('users')
+    .set({ status: USER_STATUS.active })
+    .where('id', '=', userId)
+    .where('status', '=', USER_STATUS.invited)
+    .returning('id')
+    .executeTakeFirst();
+  if (activated) {
+    await recordStatus(o.db, {
+      entityType: 'user',
+      entityId: userId,
+      from: USER_STATUS.invited,
+      to: USER_STATUS.active,
+      actorId: userId,
+      reason: 'password set',
+    });
+  }
+  await o.db
+    .updateTable('users')
+    .set({ must_change_password: false })
+    .where('id', '=', userId)
+    .execute();
+  await writeAudit(o.db, {
+    actorId: userId,
+    action: how === 'reset' ? 'password.reset' : 'password.changed',
+    entityType: 'user',
+    entityId: userId,
+  });
+  o.notify({ kind: 'password_changed', userId });
+}
+
 /** Ends a person's sessions that never checked a passkey or code, except the one kept. */
 async function endUnprovenSessions(db: Db, userId: string, keepToken: string): Promise<void> {
   await db
@@ -162,7 +214,10 @@ function buildAuth(o: AuthOptions, origin: string, appName: string) {
       password: { hash: hashPassword, verify: verifyPassword },
       revokeSessionsOnPasswordReset: true,
       resetPasswordTokenExpiresIn: 3600,
-      sendResetPassword: async ({ user, url }) => o.sendResetPassword({ to: user.email, url }),
+      // The link is ours (/reset#token, see the web app), so the library's own URL is not used.
+      sendResetPassword: async ({ user, token }) =>
+        o.notify({ kind: 'password_reset', userId: user.id, token }),
+      onPasswordReset: async ({ user }) => passwordChosen(o, user.id, 'reset'),
     },
     user: {
       modelName: 'users',
@@ -202,6 +257,12 @@ function buildAuth(o: AuthOptions, origin: string, appName: string) {
     },
     verification: {
       modelName: 'auth_verifications',
+      // A reset token is stored as its SHA-256 only, like an invite link: a copy of the database
+      // cannot reset anyone's password.
+      storeIdentifier: {
+        default: 'plain',
+        overrides: { [resetIdentifier.prefix]: { hash: resetIdentifier.hash } },
+      },
       fields: { expiresAt: 'expires_at', createdAt: 'created_at', updatedAt: 'updated_at' },
     },
     rateLimit: {
@@ -331,6 +392,18 @@ function buildAuth(o: AuthOptions, origin: string, appName: string) {
         const returned = ctx.context.returned;
         // A passkey (with fingerprint or face) or a second factor was just checked: record it on the
         // session, for staff MFA and the re-check before sensitive actions.
+        if (ctx.path === '/passkey/verify-registration' && !isAPIError(returned)) {
+          const current = await getSessionFromCtx(ctx);
+          if (current) {
+            await writeAudit(o.db, {
+              actorId: current.user.id,
+              action: 'passkey.added',
+              entityType: 'user',
+              entityId: current.user.id,
+            });
+            o.notify({ kind: 'passkey_added', userId: current.user.id });
+          }
+        }
         if (STRONG_AUTH_PATHS.has(ctx.path) && !isAPIError(returned)) {
           const fresh = ctx.context.newSession?.session;
           const current = fresh ?? (await getSessionFromCtx(ctx))?.session;
@@ -375,32 +448,12 @@ function buildAuth(o: AuthOptions, origin: string, appName: string) {
       },
       account: {
         update: {
-          // A password the person chose (change or reset) ends the forced first change, and an
-          // invited account becomes active.
+          // A changed password. A reset updates "many" rows and passes only their count here:
+          // onPasswordReset above takes that one.
           after: async (account) => {
-            if (!('password' in account) || !account.password) return;
-            const activated = await o.db
-              .updateTable('users')
-              .set({ status: USER_STATUS.active })
-              .where('id', '=', account.userId)
-              .where('status', '=', USER_STATUS.invited)
-              .returning('id')
-              .executeTakeFirst();
-            if (activated) {
-              await recordStatus(o.db, {
-                entityType: 'user',
-                entityId: account.userId,
-                from: USER_STATUS.invited,
-                to: USER_STATUS.active,
-                actorId: account.userId,
-                reason: 'password set',
-              });
-            }
-            await o.db
-              .updateTable('users')
-              .set({ must_change_password: false })
-              .where('id', '=', account.userId)
-              .execute();
+            if (typeof account !== 'object' || !('password' in account) || !account.password)
+              return;
+            await passwordChosen(o, account.userId, 'changed');
           },
         },
       },

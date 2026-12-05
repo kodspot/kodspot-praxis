@@ -98,7 +98,21 @@ describe('parseWorkerEnv', () => {
       SMTP_USER: 'synthetic-user',
       SMTP_PASSWORD: 'synthetic-password',
       MAIL_FROM: 'Praxis <praxis@mail.example.com>',
+      DATA_ENCRYPTION_KEY: 'k'.repeat(32),
     }).mail;
     expect(mail).toMatchObject({ port: 587, auth: { user: 'synthetic-user' } });
+  });
+
+  it('needs the data key outside local: it opens the reset links the API sealed with it', () => {
+    const dev = {
+      ...local,
+      APP_ENV: 'dev',
+      SMTP_HOST: 'email-smtp.ap-south-1.amazonaws.com',
+      SMTP_USER: 'synthetic-user',
+      SMTP_PASSWORD: 'synthetic-password',
+      MAIL_FROM: 'Praxis <praxis@mail.example.com>',
+    };
+    expect(() => parseWorkerEnv(dev)).toThrow(/DATA_ENCRYPTION_KEY/);
+    expect(parseWorkerEnv({ ...dev, DATA_ENCRYPTION_KEY: 'k'.repeat(32) }).APP_ENV).toBe('dev');
   });
 });

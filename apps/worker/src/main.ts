@@ -4,6 +4,7 @@ import {
   createQueue,
   ensureQueues,
   QUEUES,
+  resetTokenKey,
   runWithTenant,
   vapidKeys,
   type EmailJob,
@@ -20,7 +21,11 @@ import { pushAnnouncement, sendWithFetch } from './push.ts';
 import { collegeIds, runRetention } from './erasure.ts';
 
 // Job payloads are input like any other: checked before use (SECURITY.md section 6).
-const EmailJobData = z.object({ tenantId: z.uuid(), emailId: z.uuid() });
+const EmailJobData = z.object({
+  tenantId: z.uuid(),
+  emailId: z.uuid(),
+  token: z.base64url().max(200).optional(),
+});
 const PdfJobData = z.object({ tenantId: z.uuid(), exportId: z.uuid() });
 const PushJobData = z.object({ tenantId: z.uuid(), announcementId: z.uuid() });
 
@@ -40,6 +45,7 @@ const mailer: Mailer = {
   from: env.mail.from,
   origin: (host) =>
     env.APP_ENV === 'local' ? `http://${host}:${env.APP_PUBLIC_PORT ?? 5173}` : `https://${host}`,
+  resetKey: resetTokenKey(env),
 };
 
 // shortcut: plain console lines with ids only; moves to the API's JSON logger in Phase 0B.
@@ -58,10 +64,10 @@ await queue.work<EmailJob, unknown, { includeMetadata: true }>(
       console.error(`Email job ${job.id} has a bad payload; dropped.`);
       return;
     }
-    const { tenantId, emailId } = parsed.data;
+    const { tenantId, emailId, token } = parsed.data;
     await runWithTenant(tenantId, async () => {
       try {
-        await sendEmail(mailer, emailId);
+        await sendEmail(mailer, emailId, token);
       } catch (error) {
         console.error(`Email ${emailId} not sent (try ${job.retryCount + 1}).`);
         if (job.retryCount >= job.retryLimit) await markFailed(db, emailId);

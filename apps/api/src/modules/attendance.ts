@@ -5,17 +5,9 @@
 // marks them present. The professor's roster updates live. Options (the college's settings): a recent
 // fingerprint, face or screen-lock check, a location check that keeps only inside or outside, and a
 // selfie for students who consent. A professor corrects an entry by hand with a reason.
-import {
-  createCipheriv,
-  createDecipheriv,
-  createHash,
-  createPublicKey,
-  hkdfSync,
-  randomBytes,
-  verify,
-} from 'node:crypto';
+import { createHash, createPublicKey, randomBytes, verify } from 'node:crypto';
 import { STRONG_AUTH_WINDOW_MS } from '@praxis/auth';
-import { recordStatus, setting, writeAudit, type Db } from '@praxis/db';
+import { recordStatus, seal, sealingKey, setting, unseal, writeAudit, type Db } from '@praxis/db';
 import {
   ATTENDANCE_STATUS,
   can,
@@ -66,34 +58,8 @@ const thumbprint = (key: z.infer<typeof PublicKey>) =>
   );
 
 /** The key that seals window secrets at rest (ADR-0008). The PC falls back to AUTH_SECRET. */
-export function windowKey(env: { AUTH_SECRET: string; DATA_ENCRYPTION_KEY?: string | undefined }) {
-  return Buffer.from(
-    hkdfSync(
-      'sha256',
-      env.DATA_ENCRYPTION_KEY ?? env.AUTH_SECRET,
-      'praxis',
-      'attendance-window-secret',
-      32,
-    ),
-  );
-}
-
-/** AES-256-GCM, bound to the window: iv (12) | tag (16) | secret (32). */
-export function sealSecret(key: Buffer, windowId: string, secret: Buffer): Buffer {
-  const iv = randomBytes(12);
-  const cipher = createCipheriv('aes-256-gcm', key, iv).setAAD(Buffer.from(windowId));
-  const body = Buffer.concat([cipher.update(secret), cipher.final()]);
-  return Buffer.concat([iv, cipher.getAuthTag(), body]);
-}
-
-export function openSecret(key: Buffer, windowId: string, sealed: Buffer): Buffer {
-  const decipher = createDecipheriv('aes-256-gcm', key, sealed.subarray(0, 12), {
-    authTagLength: 16,
-  })
-    .setAAD(Buffer.from(windowId))
-    .setAuthTag(sealed.subarray(12, 28));
-  return Buffer.concat([decipher.update(sealed.subarray(28)), decipher.final()]);
-}
+export const windowKey = (env: { AUTH_SECRET: string; DATA_ENCRYPTION_KEY?: string | undefined }) =>
+  sealingKey(env, 'attendance-window-secret');
 
 /** The window's secret, or null. One sealed under an earlier key (a rotated DATA_ENCRYPTION_KEY)
  * cannot be opened: the window is closed, so it can be opened again and blocks nothing else. */
@@ -104,7 +70,7 @@ async function secretOf(
 ): Promise<Buffer | null> {
   if (!w.secret_encrypted) return null;
   try {
-    return openSecret(key, w.id, w.secret_encrypted);
+    return unseal(key, w.id, w.secret_encrypted);
   } catch {
     await db
       .updateTable('attendance_windows')
@@ -429,7 +395,7 @@ export function registerAttendance(
             session_id: session.id,
             opened_by: user.id,
             closes_at: new Date(Date.now() + Math.max(1, minutes) * 60_000),
-            secret_encrypted: sealSecret(key, id, secret),
+            secret_encrypted: seal(key, id, secret),
             step_seconds: STEP_SECONDS,
             options: JSON.stringify({ userVerification, location, selfie }),
           })

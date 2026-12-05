@@ -1,6 +1,6 @@
 // People and permissions (J1): list, add, edit, batch changes, invites, grants and CSV import.
-import { setPassword } from '@praxis/auth';
-import { sql, writeAudit, type Db, type Queue } from '@praxis/db';
+import { endResetLinks, setPassword } from '@praxis/auth';
+import { inTransaction, QUEUES, sql, writeAudit, type Db, type Queue } from '@praxis/db';
 import { can, GRANTABLE, type RequestUser } from '@praxis/shared';
 import { z } from 'zod';
 import { parseCsv } from '../csv.ts';
@@ -189,8 +189,11 @@ export function registerPeople(router: Router, db: Db, queue: Queue): void {
         await uniqueOr409(
           trx.updateTable('users').set(changes).where('id', '=', params.id).execute(),
         );
-        // Links mailed to the old address stop working.
-        if (emailChanges) await endInvites(trx, params.id);
+        // Links mailed to the old address stop working: invites, and reset links (review, 5 Dec 2026).
+        if (emailChanges) {
+          await endInvites(trx, params.id);
+          await endResetLinks(trx, params.id);
+        }
         // Field names only: the audit log holds no personal data.
         await writeAudit(trx, {
           actorId: user.id,
@@ -311,8 +314,22 @@ export function registerPeople(router: Router, db: Db, queue: Queue): void {
           .where('status', '=', 'queued')
           .execute();
         await endInvites(trx, params.id);
+        await endResetLinks(trx, params.id);
         await setPassword(trx, params.id, password);
         await trx.deleteFrom('auth_sessions').where('user_id', '=', params.id).execute();
+        if (person.status === 'active') {
+          // Their own password is replaced: they are told, as for any password change.
+          const email = await trx
+            .insertInto('email_messages')
+            .values({ user_id: params.id, requested_by: user.id, template: 'password_changed' })
+            .returning('id')
+            .executeTakeFirstOrThrow();
+          await queue.send(
+            QUEUES.email,
+            { tenantId: user.tenantId, emailId: email.id },
+            { db: inTransaction(trx) },
+          );
+        }
         await writeAudit(trx, {
           actorId: user.id,
           action: 'password.one_time_set',

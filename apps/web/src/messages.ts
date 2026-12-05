@@ -44,6 +44,10 @@ export const t = {
     backupCode: 'Backup code',
     backupSubmit: 'Use this code',
     backupFailed: 'That backup code is not right, or it was already used.',
+    forgot: 'Forgot your password?',
+    captcha: 'The security check did not pass. Wait for it to finish, then try again.',
+    captchaFailed:
+      'The security check could not load. Check your connection, then reload the page.',
   },
   password: {
     title: 'Choose your password',

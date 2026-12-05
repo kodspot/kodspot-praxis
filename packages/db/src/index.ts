@@ -195,3 +195,4 @@ export async function syncSystemRoles(
 }
 export { SETTING_DEFAULTS, setSettings, setting, type SettingKey } from './settings.ts';
 export { isP256Point, vapidKeys, type VapidKeys } from './push.ts';
+export { resetTokenKey, seal, sealingKey, unseal } from './sealing.ts';

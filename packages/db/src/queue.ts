@@ -6,7 +6,7 @@ import { fromKysely, PgBoss } from 'pg-boss';
 import type { Db } from './index.ts';
 
 export const QUEUES = {
-  /** Sends one email_messages row. Payload: { tenantId, emailId }. */
+  /** Sends one email_messages row. Payload: { tenantId, emailId, token? }. */
   email: 'email-send',
   /** Renders one pdf_exports row (J8). Payload: { tenantId, exportId }. */
   pdf: 'pdf-render',
@@ -24,6 +24,11 @@ export interface TenantJob {
 
 export interface EmailJob extends TenantJob {
   emailId: string;
+  /**
+   * A password-reset email only: the token, sealed for this email (sealing.ts). The one exception
+   * to ids-only payloads: the database keeps just the token's hash, so the link travels here.
+   */
+  token?: string;
 }
 
 export interface PdfJob extends TenantJob {

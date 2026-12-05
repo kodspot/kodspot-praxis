@@ -1,13 +1,17 @@
 // Starts the API. Configuration comes only from the environment and is validated first.
 import { createAuthFactory } from '@praxis/auth';
-import { createDb, createQueue, ensureQueues } from '@praxis/db';
+import { createDb, createQueue, ensureQueues, resetTokenKey } from '@praxis/db';
 import { parseEnv } from '@praxis/shared';
 import { createDiskStorage } from '@praxis/storage';
 import { buildApp } from './app.ts';
+import { authNotices } from './auth-notices.ts';
 import { anthropicProvider } from './writing.ts';
 
 const env = parseEnv(process.env);
 const db = createDb(env.DATABASE_URL_APP);
+const queue = createQueue(db, 'sender');
+queue.on('error', (error) => console.error(`Queue error: ${error.message}`));
+const notices = authNotices(db, queue, resetTokenKey(env));
 const authFor = createAuthFactory({
   db,
   secret: env.AUTH_SECRET,
@@ -15,12 +19,8 @@ const authFor = createAuthFactory({
   // Off on the PC: Cloudflare's test keys still call Cloudflare on every sign-in. On in dev and prod.
   turnstile: env.APP_ENV === 'local' ? undefined : { secretKey: env.TURNSTILE_SECRET_KEY },
   clientIpHeader: 'x-praxis-client-ip',
-  // shortcut: password reset by email comes in Phase 13 (PLAN.md); until then the reset endpoints
-  // are not in the auth allow-list (modules/auth.ts) and the principal gives one-time passwords.
-  sendResetPassword: () => undefined,
+  notify: (notice) => void notices(notice),
 });
-const queue = createQueue(db, 'sender');
-queue.on('error', (error) => console.error(`Queue error: ${error.message}`));
 // Started in the background, retrying: if the database is down when the API starts, the API still
 // answers health checks (and /readyz says the database is down) instead of crashing in a loop.
 // Until it is up, a request that queues an email fails, as any database write would.

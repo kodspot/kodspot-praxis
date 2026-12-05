@@ -130,7 +130,7 @@ create policy tenant_isolation on work_records to praxis_app
 |---|---|---|
 | `announcements` | What the principal publishes (J10). Publishing copies it into each recipient's `notifications` in the same transaction; those copies are the record of who got it and who read it. The audience is everyone (invited or active, not the author), one role, or one batch (its students and professors) | `author_id`, `title` (120), `body` (2,000), `audience_type` (`everyone`, `role`, `batch`), `audience_role_id`, `audience_batch_id`, `published_at` |
 | `notifications` | Each person's inbox. A read receipt is `read_at` on the row. `type` is `record_reviewed`, `record_returned`, `export_ready`, `export_failed` or `announcement`; an announcement's copy has `source_announcement_id`, one per person. `pushed_at` is set once one of the person's browsers took the push, or none was left to try. | `user_id`, `type`, `title`, `body`, `link`, `source_announcement_id`, `pushed_at`, `read_at` |
-| `email_messages` | Delivery state of sent mail. No body is stored. | `user_id`, `requested_by`, `template`, `status`, `provider_message_id`, `error`, `sent_at`, `bounced_at` |
+| `email_messages` | Delivery state of sent mail. No body is stored. `template` is `invite`, `deletion_notice`, `password_reset`, `password_changed` or `passkey_added` | `user_id`, `requested_by`, `template`, `status`, `provider_message_id`, `error`, `sent_at`, `bounced_at` |
 | `invites` | A single-use invite link for a new person (J1.2). Only a SHA-256 hash of the token is stored; the link lives 7 days. | `user_id`, `token_hash`, `expires_at`, `used_at`, `created_by` |
 
 ### Showcase, exports, sharing
@@ -155,7 +155,7 @@ create policy tenant_isolation on work_records to praxis_app
 | `ai_cache` | Recent AI results by input hash | `input_hash`, `output`, `expires_at` |
 | `import_runs` | Bookkeeping for bulk imports, kept even for a dry run | `kind`, `file_sha256`, `status` (dry_run, done, failed), `stats jsonb`, `errors jsonb` (row numbers and messages), `started_by` (null from the super-admin tools) |
 
-`audit_log` has no update or delete grant, and a trigger refuses both. The job queue (pg-boss) keeps its own `pgboss` schema, installed by a migration so the app role needs no schema rights; pg-boss reaches it through the tenant-aware pool. Its tables are global, not tenant tables, so the catalog test does not cover them. Job payloads carry ids only, with the tenant id, and the worker runs each job inside `runWithTenant()`.
+`audit_log` has no update or delete grant, and a trigger refuses both. The job queue (pg-boss) keeps its own `pgboss` schema, installed by a migration so the app role needs no schema rights; pg-boss reaches it through the tenant-aware pool. Its tables are global, not tenant tables, so the catalog test does not cover them. Job payloads carry ids only, with the tenant id, and the worker runs each job inside `runWithTenant()`. One exception: a password-reset email job also carries its token, sealed (AES-256-GCM under `DATA_ENCRYPTION_KEY`, bound to its `email_messages` id), because the database keeps only the token's hash (ADR-0014, amended in Phase 13).
 
 ## 5. Main relationships
 
@@ -274,7 +274,7 @@ Legal basis codes, all for the lawyer to confirm:
 | `auth_sessions` IP address, user agent | Device | Session expiry + 30 days | SEC |
 | `auth_sessions.token` | Secret. Never in an API answer: the session list shows ids only. | Until sign-out, expiry or the per-role limit | SEC |
 | `auth_sessions.last_seen_at`, `last_strong_auth_at` | Usage | With the session | SEC |
-| `auth_verifications`: reset tokens, two-factor sign-in challenges, trusted-device records, passkey challenges | Secret | Until used or expired (a reset token lasts 1 hour, challenges minutes). Expired rows are deleted by the retention job. | SEC |
+| `auth_verifications`: reset tokens (stored as their SHA-256 only, behind a `reset-password:` prefix so a person's open links can be ended), two-factor sign-in challenges, trusted-device records, passkey challenges | Secret | Until used or expired (a reset token lasts 1 hour, challenges minutes). Expired rows are deleted by the retention job. | SEC |
 | `auth_two_factors.backup_codes` (encrypted), `failed_verification_count`, `locked_until` | Secret | Until the authenticator is removed or the account is erased | SEC |
 | `auth_passkeys.name`, `credential_id`, `aaguid`, `transports`, `device_type`, `backed_up` | Device | Until the passkey is removed or the account is erased | SEC |
 | `user_roles`, `user_permission_grants` (who has which role or grant, who granted it, why) | Identity | With the account; revoked grants stay with it for the audit trail | EDU, EMP, SEC |
@@ -290,6 +290,7 @@ Legal basis codes, all for the lawyer to confirm:
 | `users.image` | Image | Never stored: the auth library's update-user endpoint, which would set it, is not served | none |
 | `notifications` | Usage | 1 year | EDU |
 | `email_messages` (`error` may quote an address) | Contact-related | 90 days | SEC |
+| Password-reset token, sealed, in its `email-send` job payload (`pgboss.job.data.token`) | Secret | Usable for 1 hour, and only with `DATA_ENCRYPTION_KEY`; the job row goes when pg-boss deletes finished jobs (7 days) | SEC |
 | `invites.token_hash` | Secret, hashed | Until used, or 7 days | EDU |
 | `invites.user_id`, `created_by`, `used_at`, `expires_at` | Usage: who invited whom, and when the link was used | 30 days after use or expiry, then deleted by the retention job | SEC |
 | `share_events` | Usage | 1 year | CONSENT |

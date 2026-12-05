@@ -78,6 +78,7 @@ Criteria are numbered `J<journey>.<n>` and referenced from tests.
 - J1.7 Principal, professors and super-admin must enrol MFA at first sign-in before reaching any other screen.
 - J1.8 A student whose date of birth makes them under 18 is marked as a minor, and optional features are locked for them.
 - J1.9 There is no public sign-up route. Every action in this journey writes an audit entry.
+- J1.10 A person who forgot their password asks for a link on the sign-in page and sets a new one; every session ends. The answer is the same whether or not the address has an account. A person is emailed whenever their password changes or a passkey is added to their account. (Added in Phase 13.)
 
 ### J2. Catalogue
 

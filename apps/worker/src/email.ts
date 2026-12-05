@@ -1,7 +1,7 @@
 // Sends one queued email_messages row (DATA_MODEL.md section 4). Runs inside runWithTenant() for
 // the row's college. The body is built here and never stored; only the delivery state is.
 import { randomBytes } from 'node:crypto';
-import { hashToken, type Db } from '@praxis/db';
+import { hashToken, unseal, type Db } from '@praxis/db';
 import type { Transporter } from 'nodemailer';
 
 /** An invite link works once, for this long. */
@@ -13,7 +13,17 @@ export interface Mailer {
   from: string;
   /** The web app's address for a college host, such as https://praxis.kodspot.online. */
   origin: (host: string) => string;
+  /** Opens the reset tokens the API sealed (resetTokenKey in packages/db). */
+  resetKey: Buffer;
 }
+
+/** A moment in India's time, as the notices give it: "5 December 2026 at 6:30 pm". */
+const atIst = (date: Date) =>
+  new Intl.DateTimeFormat('en-IN', {
+    dateStyle: 'long',
+    timeStyle: 'short',
+    timeZone: 'Asia/Kolkata',
+  }).format(date);
 
 interface Composed {
   subject: string;
@@ -32,6 +42,7 @@ interface Row {
   requestedBy: string | null;
   to: string | null;
   name: string | null;
+  createdAt: Date;
 }
 
 /** A new single-use invite. Only its hash is stored. Earlier links end once this one is sent. */
@@ -68,7 +79,11 @@ async function endOtherInvites(db: Db, userId: string, keepId: string): Promise<
 }
 
 /** The email to send, or null if it was called off while this job waited. */
-async function compose(mailer: Mailer, row: Row): Promise<Composed | null> {
+async function compose(
+  mailer: Mailer,
+  row: Row,
+  sealedToken: string | undefined,
+): Promise<Composed | null> {
   const college = await mailer.db
     .selectFrom('tenants')
     .innerJoin('tenant_domains', 'tenant_domains.tenant_id', 'tenants.id')
@@ -146,6 +161,55 @@ async function compose(mailer: Mailer, row: Row): Promise<Composed | null> {
       ].join('\n'),
     };
   }
+  const forgot = `${mailer.origin(college.host)}/forgot`;
+  if (row.template === 'password_reset') {
+    // Only to an active account, and only with the token sealed for this very email.
+    const person = await mailer.db
+      .selectFrom('users')
+      .select('status')
+      .where('id', '=', row.userId ?? '')
+      .executeTakeFirst();
+    if (person?.status !== 'active' || !sealedToken) return null;
+    let token: string;
+    try {
+      token = unseal(mailer.resetKey, row.id, Buffer.from(sealedToken, 'base64url')).toString();
+    } catch {
+      // Sealed for another email, or under a key since rotated: the person asks again.
+      return null;
+    }
+    // The token travels in the fragment, as in the invite link.
+    const link = `${mailer.origin(college.host)}/reset#${token}`;
+    return {
+      subject: `Reset your ${app} password`,
+      text: [
+        greeting,
+        '',
+        `Someone asked to reset the password for your account on ${app}. If it was you, choose a new password here. The link works once, for 1 hour:`,
+        link,
+        '',
+        'If it was not you, ignore this email: your password stays as it is.',
+        '',
+        'Powered by KodSpot',
+      ].join('\n'),
+    };
+  }
+  if (row.template === 'password_changed' || row.template === 'passkey_added') {
+    const what =
+      row.template === 'password_changed'
+        ? `The password for your account on ${app} was changed on ${atIst(row.createdAt)}.`
+        : `A passkey (a fingerprint, face or screen lock on a device) was added to your account on ${app} on ${atIst(row.createdAt)}.`;
+    const ifNot =
+      row.template === 'password_changed'
+        ? `If you did not do this, choose a new password at ${forgot} and tell your college at once.`
+        : `If you did not add it, sign in, remove it under Security, and tell your college at once. If you cannot sign in, choose a new password at ${forgot}.`;
+    return {
+      subject:
+        row.template === 'password_changed'
+          ? `Your ${app} password was changed`
+          : `A passkey was added to your ${app} account`,
+      text: [greeting, '', what, '', ifNot, '', 'Powered by KodSpot'].join('\n'),
+    };
+  }
   throw new Error(`unknown email template ${row.template}`);
 }
 
@@ -160,7 +224,11 @@ function errorCode(error: Error): string {
  * the error's class and code only: the queue keeps it, and the provider's own message can quote
  * the address.
  */
-export async function sendEmail(mailer: Mailer, emailId: string): Promise<void> {
+export async function sendEmail(
+  mailer: Mailer,
+  emailId: string,
+  sealedToken?: string,
+): Promise<void> {
   const row = await mailer.db
     .selectFrom('email_messages')
     .leftJoin('users', 'users.id', 'email_messages.user_id')
@@ -172,6 +240,7 @@ export async function sendEmail(mailer: Mailer, emailId: string): Promise<void> 
       'email_messages.requested_by as requestedBy',
       'users.email as to',
       'users.name',
+      'email_messages.created_at as createdAt',
     ])
     .where('email_messages.id', '=', emailId)
     .executeTakeFirst();
@@ -180,7 +249,7 @@ export async function sendEmail(mailer: Mailer, emailId: string): Promise<void> 
   let messageId: unknown;
   try {
     if (!row.to) throw new Error('the email has no recipient');
-    message = await compose(mailer, row);
+    message = await compose(mailer, row, sealedToken);
     if (!message) return;
     const info = await mailer.transport.sendMail({
       from: mailer.from,

@@ -1,0 +1,66 @@
+# Phase 13 report: hardening
+
+Phase 13 lands in slices, one pull request each. This file grows with each slice; the phase is done when every deliverable in PLAN.md is here with its evidence, and the reviewer has passed the whole diff since Phase 0.
+
+## 13a: password reset by email, and the change notices
+
+5 Dec 2026. Branch `phase-13a-reset-and-notices`. Synthetic data only.
+
+### Result
+
+The sign-in page has "Forgot your password?". A person types their email and gets a link that works once, for 1 hour; it opens a page where they choose a new password, and every session of theirs ends. The answer is the same whether or not the address has an account. Only an active account gets a link, at most 3 an hour. Whenever a password changes (by the person, by a reset, or by the principal's one-time password) or a passkey is added, the person gets an email saying when, and what to do if it was not them. Each of these is audited.
+
+The token is never stored or queued in a usable form: the database keeps its SHA-256 (Better Auth's `storeIdentifier` option), and the email job carries it sealed with AES-256-GCM under `DATA_ENCRYPTION_KEY`, bound to its email. It travels in the URL fragment (`/reset#<token>`), like the invite link, and the page wipes it from the address bar.
+
+| J1.10 criterion (SPEC.md, added in this slice) | Evidence |
+|---|---|
+| A person who forgot their password asks for a link and sets a new one; every session ends | API: request, email queued, reset with the token, the old session answers 401, the old password fails and the new one works, the token works once. Browser (phone, laptop): the whole journey through Mailpit, the link refused the second time |
+| The same answer whether or not the address has an account | API: same status and body for an unknown and a known address; nothing queued for the unknown one. The email is queued after the answer, so the time does not tell either |
+| Emailed when the password changes or a passkey is added | API: a change and a reset each queue `password_changed`; the principal's one-time password does for an active person. Worker: the three templates, with the time in IST and what to do. Browser: the change email after a reset, the passkey email after a professor adds one |
+| Only an active account gets a link; at most 3 an hour | API: none for a blocked or an invited person; 4 requests give 3 emails (counted under a lock per person) |
+| The token is never stored or queued in a usable form | API: the verification row does not contain it; the job holds only a sealed copy. Worker: a token sealed for another email does not open |
+| A link works only at its own college | API: a token from college A is refused at college B |
+| Turnstile on both | API: the reset request without a widget token is refused, with one it passes; the bootstrap gives the page the site key outside the PC |
+
+### Found and fixed on the way
+
+- **The sign-in page sent no Turnstile token.** The server has checked it outside the PC since Phase 0, but the page never showed the widget, so sign-in would have failed on dev and prod. The page now shows the widget wherever the bootstrap carries a site key, and both sign-in and the reset request send its token. Proved against the real widget only on dev (Phase 0B).
+- **A reset would have crashed with a 500.** Better Auth hands our account hook a row count on the reset path, not the account. The hook now ignores that, and the reset goes through the library's `onPasswordReset` instead. Caught by the new integration test before it ever ran for real.
+- **The 3-an-hour cap raced.** Four requests at once got four emails; it is now counted under a lock per person, as the Phase 12 gate is.
+- **The worker could not open what the API sealed** outside the PC if only the API had `DATA_ENCRYPTION_KEY`: the worker now refuses to start without it (unit test).
+
+### Evidence
+
+`pnpm test:all` on 5 Dec 2026, before review:
+
+```
+PASS  Type-check
+PASS  Lint
+PASS  Format
+PASS  Unit            80 tests
+PASS  Integration    248 tests
+PASS  Browser         69 tests (phone, laptop, offline, performance)
+```
+
+Then the audit entries were added (`pnpm test:int` on the auth and people suites: 62 passed) and the reset screens' words moved to their own file (`e2e/reset.spec.ts` again: 4 passed).
+
+First-load JavaScript: 170.0 KB compressed (budget 170 KB; main was 168.9 KB). The sign-in page now carries the Turnstile hook and the "Forgot your password?" link; the reset screens and their words load as their own chunk. The budget has no room left: the performance slice of this phase looks for savings before anything else is added to the first load.
+
+### Review
+
+| Round | Result | Findings and what was done |
+|---|---|---|
+| 1 | FAIL | 2. A reset link sent to an old address kept working for up to an hour after the principal changed the email (the library ties a token to the person, not the address): an email change, a one-time password, a block and a deletion now end the person's unused reset links, with failing-first tests for each. The sealed token in the job payload was not documented: DATA_MODEL (the rule and a retention row), ADR-0014 (amended) and ARCHITECTURE now say so |
+| 2 | PASS | None. The fix holds: the delete stays inside the college (row-level security), and no other route changes an email |
+
+After the fixes, `pnpm test:int`: 251 passed; unit, type-check, lint and format pass. In the local browser run, 67 passed and 2 failed in a slow run: `sessions.spec` passed when run again; `offline-records.spec` fails on main as well, for a cause outside this slice (below). CI, from a fresh database, is green.
+
+### Found, not part of this slice
+
+- **The phone's copy of the catalogue is cut at 2,000 ingredients, without saying so.** The record screen keeps the college's active ingredients for offline use from `GET /api/catalogue/ingredients`, which stops at 2,000 by name. The local demo college has 2,488 from many test runs, so an ingredient added late in the alphabet is missing on the phone and gets no unit. A real college is unlikely to reach 2,000, but the cut is silent. Fixed next, with a failing test first.
+
+### What this slice did not check
+
+- The real Turnstile widget, and a real reset email to a real inbox: dev (Phase 0B).
+- `passkey.added` in the audit log: no integration test can register a passkey without a browser; the email it sends is proved in the browser test.
+- The reset flow on WebKit: the browser tests run it on the phone and laptop projects (Chromium).

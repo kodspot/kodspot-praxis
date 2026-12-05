@@ -191,6 +191,39 @@ afterAll(async () => {
 });
 
 describe('J12: block and delete', () => {
+  it.each(['block', 'delete'] as const)(
+    'ends reset links already sent on a %s, so an undo hands no one the account (review, 5 Dec 2026)',
+    async (action) => {
+      const student = await newPerson(a, 'student');
+      await app.inject(a.host, {
+        method: 'POST',
+        url: '/api/auth/request-password-reset',
+        payload: { email: student.email },
+      });
+      await app.noticesQueued();
+      const notice = app.notices.findLast(
+        (n) => n.kind === 'password_reset' && n.userId === student.id,
+      );
+      if (notice?.kind !== 'password_reset') throw new Error('no reset link');
+      expect(
+        (await call('POST', `/api/people/${student.id}/${action}`, boss, { reason: 'Testing' }))
+          .statusCode,
+      ).toBe(200);
+      const undo = action === 'block' ? 'unblock' : 'restore';
+      expect((await call('POST', `/api/people/${student.id}/${undo}`, boss)).statusCode).toBe(200);
+      const reset = await app.inject(a.host, {
+        method: 'POST',
+        url: '/api/auth/reset-password',
+        payload: {
+          token: notice.token,
+          newPassword: `taken-over-${randomBytes(6).toString('hex')}`,
+        },
+      });
+      expect(reset.statusCode).toBe(400);
+      expect((await signIn(app, a, student)).response.statusCode).toBe(200);
+    },
+  );
+
   it('ends every session at once on a block and refuses sign-in; an unblock restores it (J12.1)', async () => {
     const student = await newPerson(a, 'student');
     const cookie = (await signIn(app, a, student)).cookie;

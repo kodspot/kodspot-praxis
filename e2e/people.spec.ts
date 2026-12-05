@@ -2,9 +2,13 @@
 // Mailpit) lets a new student set their password; a professor cannot manage people.
 import { randomBytes } from 'node:crypto';
 import { expect, test, type Page } from '@playwright/test';
-import { addVirtualAuthenticator, expectAccessible, makePerson, signIn } from './support.ts';
-
-const MAILPIT = 'http://127.0.0.1:18025';
+import {
+  addVirtualAuthenticator,
+  expectAccessible,
+  mailMatching,
+  makePerson,
+  signIn,
+} from './support.ts';
 
 test.skip(({ browserName }) => browserName !== 'chromium', 'Staff sign in with a virtual passkey');
 
@@ -24,28 +28,8 @@ async function staff(
 }
 
 /** The invite link from the newest email to this address, as Mailpit caught it. */
-async function inviteLink(request: Parameters<typeof makePerson>[0], to: string): Promise<string> {
-  let link = '';
-  await expect
-    .poll(
-      async () => {
-        const search = await request.get(
-          `${MAILPIT}/api/v1/search?query=${encodeURIComponent(`to:"${to}"`)}`,
-        );
-        const found: { messages?: { ID: string }[] } = await search.json();
-        const id = found.messages?.[0]?.ID;
-        if (!id) return '';
-        const message: { Text?: string } = await (
-          await request.get(`${MAILPIT}/api/v1/message/${id}`)
-        ).json();
-        link = /https?:\/\/\S+\/welcome#[\w-]+/.exec(message.Text ?? '')?.[0] ?? '';
-        return link;
-      },
-      { timeout: 30_000, message: 'the invite email reaches Mailpit' },
-    )
-    .not.toBe('');
-  return link;
-}
+const inviteLink = (request: Parameters<typeof makePerson>[0], to: string) =>
+  mailMatching(request, to, /https?:\/\/\S+\/welcome#[\w-]+/);
 
 const someEmail = () => `student-${randomBytes(5).toString('hex')}@example.com`;
 const nineteenYearsAgo = () => {
