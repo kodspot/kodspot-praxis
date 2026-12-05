@@ -115,6 +115,21 @@ test('the sign-in page is accessible', async ({ page }) => {
   await expectAccessible(page);
 });
 
+test('the accessibility check waits for a button to finish fading back in (found 6 Dec 2026)', async ({
+  page,
+}) => {
+  await page.goto('/');
+  const button = page.getByRole('button', { name: 'Sign in', exact: true });
+  await button.evaluate((b) => b.setAttribute('disabled', ''));
+  await expect(button).toHaveCSS('opacity', '0.5');
+  // Slowed down, the fade back to full strength is surely under way when the check starts.
+  const devtools = await page.context().newCDPSession(page);
+  await devtools.send('Animation.enable');
+  await devtools.send('Animation.setPlaybackRate', { playbackRate: 0.1 });
+  await button.evaluate((b) => b.removeAttribute('disabled'));
+  await expectAccessible(page);
+});
+
 for (const [direction, mode] of ['Mise', 'Pass', 'Glasshouse'].flatMap(
   (d) =>
     [

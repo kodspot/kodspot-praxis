@@ -75,6 +75,20 @@ export async function signIn(
 
 /** No serious or critical WCAG 2.2 AA violations on the page as it is now. */
 export async function expectAccessible(page: Page): Promise<void> {
+  // Once fades and moves are over (a re-enabled button fades back in): axe measures what it sees.
+  await page.evaluate(() =>
+    Promise.all(
+      document
+        .getAnimations()
+        .filter((a) => a.effect?.getComputedTiming().endTime !== Infinity)
+        .map((a) =>
+          a.finished.then(
+            () => undefined,
+            () => undefined,
+          ),
+        ),
+    ),
+  );
   const results = await new AxeBuilder({ page })
     .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
     .analyze();
