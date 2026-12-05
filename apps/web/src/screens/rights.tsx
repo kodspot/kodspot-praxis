@@ -14,7 +14,7 @@ import {
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useDeferredValue, useState } from 'react';
 import { Notice, Problem, useAction, useRecheck } from '../action.tsx';
-import { ApiError, apiJson, can, type Bootstrap, type Me } from '../api.ts';
+import { ApiError, apiJson, can, SIGNED_OUT, type Bootstrap, type Me } from '../api.ts';
 import { ListStates } from '../list-states.tsx';
 import { rr } from '../messages-rights.ts';
 import { t } from '../messages.ts';
@@ -55,6 +55,8 @@ const bundleUrl = (id: string) => `/api/rights/${id}/bundle`;
  */
 async function saveFile(url: string, name: string): Promise<void> {
   const response = await fetch(url);
+  // Signed out meanwhile: the app shows the sign-in screen, as for any other call (api.ts).
+  if (response.status === 401) window.dispatchEvent(new Event(SIGNED_OUT));
   if (!response.ok) {
     const body: unknown = await response.json().catch(() => ({}));
     const field = (key: string) => {
@@ -72,7 +74,9 @@ async function saveFile(url: string, name: string): Promise<void> {
   link.href = href;
   link.download = name;
   link.click();
-  URL.revokeObjectURL(href);
+  // Not at once: Safari and every iOS browser may start the download after the click returns
+  // (as on the share screen).
+  setTimeout(() => URL.revokeObjectURL(href), 10_000);
 }
 const linkClass = 'font-semibold text-accent-ink underline underline-offset-4';
 const day = (iso: string) =>
