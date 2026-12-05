@@ -88,6 +88,8 @@ jobs:
           pnpm db:migrate
           git diff --exit-code -I '^-- Dumped' packages/db/schema.sql packages/db/src/types.ts
       - run: pnpm test:int
+      # PLAN.md Phase 8: a whole class scanning within 30 seconds.
+      - run: pnpm load:attendance
 
   image:
     name: Docker image
@@ -103,6 +105,7 @@ jobs:
             -e APP_ENV=dev -e APP_BASE_DOMAIN=example.com \
             -e DATABASE_URL_APP=postgres://ci:ci@127.0.0.1:1/ci \
             -e AUTH_SECRET=ci-only-secret-that-is-at-least-32-chars \
+            -e DATA_ENCRYPTION_KEY=ci-only-encryption-key-at-least-32-chars \
             -e TURNSTILE_SITE_KEY=1x00000000000000000000AA -e TURNSTILE_SECRET_KEY=1x0000000000000000000000000000000AA \
             praxis:ci
           for i in $(seq 1 30); do curl -fsS http://127.0.0.1:3000/healthz && break; sleep 1; done

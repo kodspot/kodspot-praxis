@@ -11,9 +11,13 @@ export interface Photo {
 }
 
 /** Decoding and encoding run off the main thread in the browser; only the drawing is here. */
-export async function compressPhoto(file: Blob): Promise<Blob> {
+export async function compressPhoto(
+  file: Blob,
+  longSide = LONG_SIDE,
+  quality = QUALITY,
+): Promise<Blob> {
   const bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' });
-  const scale = Math.min(1, LONG_SIDE / Math.max(bitmap.width, bitmap.height));
+  const scale = Math.min(1, longSide / Math.max(bitmap.width, bitmap.height));
   const canvas = document.createElement('canvas');
   canvas.width = Math.max(1, Math.round(bitmap.width * scale));
   canvas.height = Math.max(1, Math.round(bitmap.height * scale));
@@ -23,7 +27,7 @@ export async function compressPhoto(file: Blob): Promise<Blob> {
     canvas.toBlob(
       (blob) => (blob ? resolve(blob) : reject(new Error('The photo could not be prepared.'))),
       'image/jpeg',
-      QUALITY,
+      quality,
     ),
   );
 }

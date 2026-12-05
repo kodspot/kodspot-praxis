@@ -97,6 +97,39 @@ export interface Assessments {
   version: Generated<number>;
 }
 
+export interface AttendanceEntries {
+  corrected_by: string | null;
+  correction_reason: string | null;
+  created_at: Generated<Timestamp>;
+  device_id: string | null;
+  flags: Generated<string[]>;
+  id: Generated<string>;
+  is_user_verified: Generated<boolean>;
+  location_result: string | null;
+  marked_at: Generated<Timestamp>;
+  method: string;
+  selfie_media_id: string | null;
+  session_id: string;
+  status: string;
+  student_id: string;
+  tenant_id: Generated<string>;
+  updated_at: Generated<Timestamp>;
+  window_id: string | null;
+}
+
+export interface AttendanceWindows {
+  closed_at: Timestamp | null;
+  closes_at: Timestamp;
+  id: Generated<string>;
+  opened_at: Generated<Timestamp>;
+  opened_by: string;
+  options: Generated<Json>;
+  secret_encrypted: Buffer | null;
+  session_id: string;
+  step_seconds: Generated<number>;
+  tenant_id: Generated<string>;
+}
+
 export interface AuditLog {
   action: string;
   actor_id: string | null;
@@ -538,6 +571,17 @@ export interface Units {
   to_base_factor: Numeric;
 }
 
+export interface UserDevices {
+  bound_at: Generated<Timestamp>;
+  id: Generated<string>;
+  key_thumbprint: string;
+  public_key: Json;
+  revoked_at: Timestamp | null;
+  revoked_by: string | null;
+  tenant_id: Generated<string>;
+  user_id: string;
+}
+
 export interface UserPermissionGrants {
   created_at: Generated<Timestamp>;
   effect: string;
@@ -620,6 +664,8 @@ export interface DB {
   ai_usage: AiUsage;
   assessment_components: AssessmentComponents;
   assessments: Assessments;
+  attendance_entries: AttendanceEntries;
+  attendance_windows: AttendanceWindows;
   audit_log: AuditLog;
   auth_accounts: AuthAccounts;
   auth_passkeys: AuthPasskeys;
@@ -657,6 +703,7 @@ export interface DB {
   tenants: Tenants;
   terms: Terms;
   units: Units;
+  user_devices: UserDevices;
   user_permission_grants: UserPermissionGrants;
   user_roles: UserRoles;
   users: Users;

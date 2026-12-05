@@ -51,6 +51,7 @@ The field-by-field inventory with class, retention and basis is in `docs/DATA_MO
 ## 4. Consent ledger
 
 - `consent_entries` is append-only. For an adult, a purpose is on when their own newest entry gives consent. For a minor, it is on only when the newest parent entry gives consent and the student has not switched it off themselves: a later parent letter never overrides the student's own choice to say no.
+- Attendance (Phase 8): `selfie_attendance` and `location_check` apply only when the college switches the option on. Without consent the student is marked without a selfie, or with an unknown location, and flagged (J6.7, J6.8). The phone sends its position once per scan; only inside, outside or unknown is kept.
 - Purpose keys: `privacy_notice` (acknowledged), `social_sharing`, `showcase_name`, `selfie_attendance`, `location_check`, and `core_use_minor` (used only if the tenant requires a parent letter for core use).
 - Each entry records who gave it (self or parent), how (in app or paper letter), which notice version was shown, and who recorded it.
 - Every gated feature asks one function, `hasConsent(user, purpose)`. That function is called from `can()`.
@@ -64,7 +65,7 @@ The field-by-field inventory with class, retention and basis is in `docs/DATA_MO
 5. The matching features unlock at once. The parent can withdraw through the college; the principal records the withdrawal.
 6. On the 18th birthday a nightly job clears the date of birth and asks the student to confirm each optional purpose personally. Built so far: parent consent stops counting at once on the 18th birthday, so each optional purpose is off until the student switches it on. The proposed 30-day grace (keep the parent's consent until the student confirms) waits for the lawyer's answer to question 4.
 
-No face matching is done anywhere. Selfies are looked at by the professor only and deleted after 7 days.
+No face matching is done anywhere. Selfies are looked at only by the class's professors and the principal, each view is audited and never cached, and they are deleted after 7 days. Withdrawing selfie consent (the student, or a parent's letter) hides them at once and makes them due for deletion.
 
 ## 6. Rights requests
 
@@ -82,7 +83,7 @@ The retention engine is a nightly job. Every rule below is a tenant setting with
 | Data | Kept | Then |
 |---|---|---|
 | Student records, photos, assessments, attendance | Until course end + 1 year | Erased after two warnings (30 days and 48 hours before) |
-| Selfies | 7 days | File and row deleted |
+| Selfies | 7 days, or at once when consent is withdrawn | File and row deleted |
 | PDF export files, share images | 30 days | File deleted; can be made again. From Phase 7 an export past 30 days is refused for download at once; the retention engine (Phase 12) deletes the file |
 | AI cache, offline command ids | 30 days | Deleted |
 | Email delivery rows | 90 days | Deleted |

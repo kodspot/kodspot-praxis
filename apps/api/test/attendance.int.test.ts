@@ -1,0 +1,630 @@
+// Attendance (J6): the rotating code, the student's one phone, the live roster, corrections, and the
+// options: a recent fingerprint or face check, the location check that keeps only inside or outside,
+// and the selfie for students who consent.
+import { createHash, randomBytes } from 'node:crypto';
+import { runWithTenant } from '@praxis/db';
+import { attendanceCode, fromBase64url, stepAt } from '@praxis/shared';
+import sharp from 'sharp';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { sealSecret } from '../src/modules/attendance.ts';
+import { todayIn } from '../src/modules/sessions.ts';
+import {
+  closeDbs,
+  db,
+  newCollege,
+  newPerson,
+  signIn,
+  startApp,
+  strongSession,
+  type College,
+  type Person,
+  type TestApp,
+} from './helpers.ts';
+
+let app: TestApp;
+let a: College;
+let boss: string;
+let teacher: string;
+let otherTeacher: string;
+let pupil: string;
+let classmate: string;
+let outsider: string;
+let student: Person;
+let peer: Person;
+let batchId = '';
+let dish = '';
+
+type Method = 'GET' | 'POST' | 'PATCH' | 'PUT';
+const call = (method: Method, url: string, cookie: string, payload?: object) =>
+  app.inject(a.host, { method, url, cookie, ...(payload ? { payload } : {}) });
+const tag = () => randomBytes(3).toString('hex');
+
+/** A phone: an ECDSA P-256 key, as the app makes it with Web Crypto. */
+async function phone() {
+  const keys = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, [
+    'sign',
+    'verify',
+  ]);
+  const jwk = await crypto.subtle.exportKey('jwk', keys.publicKey);
+  const publicKey = { kty: 'EC', crv: 'P-256', x: jwk.x, y: jwk.y };
+  const thumbprint = createHash('sha256')
+    .update(JSON.stringify({ crv: 'P-256', kty: 'EC', x: jwk.x, y: jwk.y }))
+    .digest('base64url');
+  const sign = async (text: string) =>
+    Buffer.from(
+      await crypto.subtle.sign(
+        { name: 'ECDSA', hash: 'SHA-256' },
+        keys.privateKey,
+        new TextEncoder().encode(text),
+      ),
+    ).toString('base64url');
+  return { publicKey, thumbprint, sign };
+}
+type Phone = Awaited<ReturnType<typeof phone>>;
+
+async function session(kind = 'kitchen_lab', batch = batchId): Promise<string> {
+  return (
+    await call('POST', '/api/sessions', boss, {
+      kind,
+      batchId: batch,
+      scheduledOn: todayIn('Asia/Kolkata'),
+      startTime: '08:00',
+      dishIds: kind === 'kitchen_lab' ? [dish] : [],
+    })
+  ).json<{ id: string }>().id;
+}
+
+async function open(sessionId: string, cookie = teacher) {
+  const response = await call('POST', `/api/sessions/${sessionId}/attendance/window`, cookie);
+  return { response, window: response.json<{ id: string; secret: string; stepSeconds: number }>() };
+}
+
+async function codeNow(window: { id: string; secret: string }, stepsBack = 0) {
+  return attendanceCode(fromBase64url(window.secret), window.id, stepAt(Date.now()) - stepsBack);
+}
+
+async function scan(cookie: string, device: Phone, code: string, extra: object = {}) {
+  const signedAt = Date.now();
+  return call('POST', '/api/attendance/scan', cookie, {
+    code,
+    thumbprint: device.thumbprint,
+    signature: await device.sign(`${code}|${signedAt}`),
+    signedAt,
+    ...extra,
+  });
+}
+
+const setting = (key: string, value: unknown) =>
+  runWithTenant(a.id, () =>
+    db
+      .insertInto('tenant_settings')
+      .values({ key, value: JSON.stringify(value) })
+      .onConflict((oc) =>
+        oc.columns(['tenant_id', 'key']).doUpdateSet({ value: JSON.stringify(value) }),
+      )
+      .execute(),
+  );
+const clear = (...keys: string[]) =>
+  runWithTenant(a.id, () => db.deleteFrom('tenant_settings').where('key', 'in', keys).execute());
+
+let mine: Phone;
+let theirs: Phone;
+
+/** A new student of the class, signed in, with a phone set up. */
+async function freshStudent() {
+  const person = await newPerson(a, 'student');
+  await runWithTenant(a.id, () =>
+    db
+      .insertInto('batch_members')
+      .values({ batch_id: batchId, user_id: person.id, member_kind: 'student' })
+      .execute(),
+  );
+  const cookie = (await signIn(app, a, person)).cookie;
+  const device = await phone();
+  await call('POST', '/api/attendance/device', cookie, { publicKey: device.publicKey });
+  return { person, cookie, device };
+}
+
+beforeAll(async () => {
+  app = await startApp();
+  a = await newCollege();
+  const [principal, prof, other, me, them, stranger] = await Promise.all([
+    newPerson(a, 'principal'),
+    newPerson(a, 'professor'),
+    newPerson(a, 'professor'),
+    newPerson(a, 'student'),
+    newPerson(a, 'student'),
+    newPerson(a, 'student'),
+  ]);
+  student = me;
+  peer = them;
+  [boss, teacher, otherTeacher] = await Promise.all([
+    strongSession(app, a, principal),
+    strongSession(app, a, prof),
+    strongSession(app, a, other),
+  ]);
+  [pupil, classmate, outsider] = await Promise.all([
+    signIn(app, a, me).then((s) => s.cookie),
+    signIn(app, a, them).then((s) => s.cookie),
+    signIn(app, a, stranger).then((s) => s.cookie),
+  ]);
+  dish = (
+    await call('POST', '/api/catalogue/dishes', boss, {
+      code: `A-${tag()}`,
+      name: `Upma ${tag()}`,
+      basePax: 4,
+      lines: [],
+    })
+  ).json<{ id: string }>().id;
+  const programmeId = (
+    await call('POST', '/api/academic/programmes', boss, {
+      name: 'Hotel management',
+      code: `P-${tag()}`,
+      durationSemesters: 6,
+    })
+  ).json<{ id: string }>().id;
+  const batch = async (name: string) =>
+    (
+      await call('POST', '/api/academic/batches', boss, {
+        programmeId,
+        name,
+        startYear: 2026,
+        courseEndsOn: '2029-05-31',
+      })
+    ).json<{ id: string }>().id;
+  batchId = await batch('A');
+  const otherBatch = await batch('B');
+  await call('POST', `/api/academic/batches/${batchId}/faculty`, boss, { userId: prof.id });
+  await call('POST', `/api/academic/batches/${otherBatch}/faculty`, boss, { userId: other.id });
+  await runWithTenant(a.id, () =>
+    db
+      .insertInto('batch_members')
+      .values([
+        { batch_id: batchId, user_id: me.id, member_kind: 'student' },
+        { batch_id: batchId, user_id: them.id, member_kind: 'student' },
+        { batch_id: otherBatch, user_id: stranger.id, member_kind: 'student' },
+      ])
+      .execute(),
+  );
+  mine = await phone();
+  theirs = await phone();
+  for (const [cookie, device] of [
+    [pupil, mine],
+    [classmate, theirs],
+  ] as const) {
+    const bound = await call('POST', '/api/attendance/device', cookie, {
+      publicKey: device.publicKey,
+    });
+    if (bound.statusCode !== 200) throw new Error(`phone not set up: ${bound.body}`);
+  }
+});
+afterAll(async () => {
+  await app.close();
+  await closeDbs();
+});
+
+describe('J6: attendance', () => {
+  it('opens one window per session with a code that changes every 5 seconds (J6.1)', async () => {
+    const sessionId = await session();
+    const first = await open(sessionId);
+    expect(first.response.statusCode).toBe(200);
+    expect(first.window.stepSeconds).toBe(5);
+    // Opening again gives the same window back.
+    expect((await open(sessionId)).window.id).toBe(first.window.id);
+    // Only the batch's professors and the principal.
+    expect((await open(sessionId, otherTeacher)).response.statusCode).toBe(404);
+    expect((await open(sessionId, pupil)).response.statusCode).toBe(403);
+    expect((await open(sessionId, boss)).response.statusCode).toBe(200);
+  });
+
+  it('marks a student present from their phone; the roster shows it live (J6.2)', async () => {
+    const sessionId = await session();
+    const { window } = await open(sessionId);
+    // The live roster runs until the window closes.
+    const stream = call('GET', `/api/attendance/windows/${window.id}/stream`, teacher);
+    const scanned = await scan(pupil, mine, (await codeNow(window)).qr);
+    expect(scanned.statusCode).toBe(200);
+    expect(scanned.json()).toMatchObject({ status: 'present', already: false });
+    // The typed digits work as well as the QR code.
+    expect((await scan(classmate, theirs, (await codeNow(window)).typed)).statusCode).toBe(200);
+    await new Promise((done) => setTimeout(done, 2500));
+    await call('POST', `/api/attendance/windows/${window.id}/close`, teacher);
+    const events = (await stream).body;
+    expect(events).toContain('event: roster');
+    expect(events).toContain(student.id);
+    expect(events).toContain(peer.id);
+    expect(events).toContain('event: closed');
+    const roster = (await call('GET', `/api/sessions/${sessionId}/attendance`, teacher)).json<{
+      students: { id: string }[];
+      entries: { studentId: string; status: string; method: string }[];
+    }>();
+    expect(roster.students.map((s) => s.id)).toEqual(expect.arrayContaining([student.id, peer.id]));
+    expect(roster.entries.find((e) => e.studentId === student.id)).toMatchObject({
+      status: 'present',
+      method: 'scan',
+    });
+  });
+
+  it('refuses a code over 10 seconds old or from another window; a second scan changes nothing (J6.3)', async () => {
+    const sessionId = await session();
+    const { window } = await open(sessionId);
+    const other = (await open(await session())).window;
+    const old = await scan(pupil, mine, (await codeNow(window, 3)).qr);
+    expect(old.json<{ error: string }>().error).toBe('bad_code');
+    const wrongWindow = await codeNow(other);
+    const swapped = `${window.id}.${wrongWindow.qr.split('.').slice(1).join('.')}`;
+    expect((await scan(pupil, mine, swapped)).json<{ error: string }>().error).toBe('bad_code');
+    const first = (await scan(pupil, mine, (await codeNow(window)).qr)).json<{
+      markedAt: string;
+    }>();
+    const again = (await scan(pupil, mine, (await codeNow(window)).qr)).json<{
+      markedAt: string;
+      already: boolean;
+    }>();
+    expect(again).toMatchObject({ already: true, markedAt: first.markedAt });
+  });
+
+  it('refuses an unset phone, a second phone, and a phone set up for another student (J6.4)', async () => {
+    const sessionId = await session();
+    const { window } = await open(sessionId);
+    const second = await phone();
+    // The classmate's phone, used for this student: refused by name.
+    expect(
+      (await scan(pupil, theirs, (await codeNow(window)).qr)).json<{ error: string }>().error,
+    ).toBe('device_taken');
+    // A second phone of the student's own: refused, and it cannot be set up while the first is.
+    expect(
+      (await scan(pupil, second, (await codeNow(window)).qr)).json<{ error: string }>().error,
+    ).toBe('wrong_device');
+    expect(
+      (await call('POST', '/api/attendance/device', pupil, { publicKey: second.publicKey })).json<{
+        error: string;
+      }>().error,
+    ).toBe('already_bound');
+    // Someone else's phone cannot be set up for this student either.
+    expect(
+      (await call('POST', '/api/attendance/device', pupil, { publicKey: theirs.publicKey })).json<{
+        error: string;
+      }>().error,
+    ).toBe('already_bound');
+    // A student who never set up a phone.
+    const stranger = await phone();
+    const lateSession = await session('kitchen_lab');
+    const lateWindow = (await open(lateSession)).window;
+    await call('POST', `/api/people/${peer.id}/device/release`, teacher, { reason: 'Lost phone' });
+    expect(
+      (await scan(classmate, stranger, (await codeNow(lateWindow)).qr)).json<{ error: string }>()
+        .error,
+    ).toBe('no_device');
+    // Set up again after the release: marked, with the recent change flagged.
+    await call('POST', '/api/attendance/device', classmate, { publicKey: stranger.publicKey });
+    const marked = await scan(classmate, stranger, (await codeNow(lateWindow)).qr);
+    expect(marked.json<{ flags: string[] }>().flags).toContain('device_rebound');
+    theirs = stranger;
+    // A student of another class: refused.
+    const outsiderPhone = await phone();
+    await call('POST', '/api/attendance/device', outsider, { publicKey: outsiderPhone.publicKey });
+    expect(
+      (await scan(outsider, outsiderPhone, (await codeNow(window)).qr)).json<{ error: string }>()
+        .error,
+    ).toBe('not_in_class');
+  });
+
+  it('refuses scans once the professor closes the window (J6.5)', async () => {
+    const { window } = await open(await session());
+    const code = (await codeNow(window)).qr;
+    await call('POST', `/api/attendance/windows/${window.id}/close`, teacher);
+    expect((await scan(pupil, mine, code)).json<{ error: string }>().error).toBe('closed');
+  });
+
+  it('takes a correction by hand with a reason, audited and in the history (J6.6)', async () => {
+    const sessionId = await session();
+    const { window } = await open(sessionId);
+    await scan(pupil, mine, (await codeNow(window)).qr);
+    expect(
+      (
+        await call('PUT', `/api/sessions/${sessionId}/attendance/${student.id}`, teacher, {
+          status: 'absent',
+        })
+      ).statusCode,
+    ).toBe(400);
+    const corrected = await call(
+      'PUT',
+      `/api/sessions/${sessionId}/attendance/${student.id}`,
+      teacher,
+      {
+        status: 'absent',
+        reason: 'Left before the lab began',
+      },
+    );
+    expect(corrected.json()).toMatchObject({
+      status: 'absent',
+      correctionReason: 'Left before the lab began',
+    });
+    const entryId = corrected.json<{ id: string }>().id;
+    const history = (
+      await call('GET', `/api/attendance/entries/${entryId}/history`, teacher)
+    ).json<{
+      history: { from: string | null; to: string; reason: string | null }[];
+    }>().history;
+    expect(history).toEqual([
+      expect.objectContaining({ from: null, to: 'present', reason: null }),
+      expect.objectContaining({
+        from: 'present',
+        to: 'absent',
+        reason: 'Left before the lab began',
+      }),
+    ]);
+    const audit = await runWithTenant(a.id, () =>
+      db
+        .selectFrom('audit_log')
+        .select(['before', 'after'])
+        .where('action', '=', 'attendance.corrected')
+        .where('entity_id', '=', entryId)
+        .executeTakeFirstOrThrow(),
+    );
+    expect(audit).toMatchObject({ before: { status: 'present' }, after: { status: 'absent' } });
+    // A student marked by hand who never scanned.
+    const manual = await call('PUT', `/api/sessions/${sessionId}/attendance/${peer.id}`, teacher, {
+      status: 'excused',
+      reason: 'Medical note',
+    });
+    expect(manual.json()).toMatchObject({ status: 'excused', method: 'manual' });
+    // Only for the class's students, and only by its professors.
+    expect(
+      (
+        await call('PUT', `/api/sessions/${sessionId}/attendance/${student.id}`, otherTeacher, {
+          status: 'present',
+          reason: 'x y z',
+        })
+      ).statusCode,
+    ).toBe(404);
+  });
+
+  it('takes a selfie only from a student who consents; others are marked and flagged (J6.7)', async () => {
+    await setting('attendance.selfie', true);
+    try {
+      const sessionId = await session();
+      const { window } = await open(sessionId);
+      const selfie = (
+        await sharp({ create: { width: 480, height: 640, channels: 3, background: '#a76' } })
+          .jpeg()
+          .toBuffer()
+      ).toString('base64');
+      // No consent: marked without a selfie, flagged, and nothing kept.
+      const without = await scan(pupil, mine, (await codeNow(window)).qr, { selfie });
+      expect(without.json<{ flags: string[] }>().flags).toContain('no_selfie_consent');
+      // With consent: the selfie is kept, for 7 days.
+      await call('POST', '/api/me/privacy/consents', classmate, {
+        purpose: 'selfie_attendance',
+        on: true,
+      });
+      const withConsent = await scan(classmate, theirs, (await codeNow(window)).qr, { selfie });
+      expect(withConsent.json<{ flags: string[] }>().flags).not.toContain('no_selfie_consent');
+      const entries = (await call('GET', `/api/sessions/${sessionId}/attendance`, teacher)).json<{
+        entries: { studentId: string; hasSelfie: boolean }[];
+      }>().entries;
+      expect(entries.find((e) => e.studentId === student.id)?.hasSelfie).toBe(false);
+      expect(entries.find((e) => e.studentId === peer.id)?.hasSelfie).toBe(true);
+      const kept = await runWithTenant(a.id, () =>
+        db
+          .selectFrom('media')
+          .select(['kind', 'delete_after'])
+          .where('kind', '=', 'selfie')
+          .where('owner_user_id', '=', peer.id)
+          .executeTakeFirstOrThrow(),
+      );
+      expect(kept.delete_after?.getTime()).toBeLessThanOrEqual(Date.now() + 7 * 86_400_000);
+      // The class's professor sees it, never cached, and the view is audited; no one else does.
+      const entryId = (await call('GET', `/api/sessions/${sessionId}/attendance`, teacher))
+        .json<{ entries: { id: string; studentId: string }[] }>()
+        .entries.find((e) => e.studentId === peer.id)?.id;
+      const seen = await call('GET', `/api/attendance/entries/${entryId}/selfie`, teacher);
+      expect(seen.statusCode).toBe(200);
+      expect(seen.headers['content-type']).toBe('image/jpeg');
+      expect(seen.headers['cache-control']).toBe('private, no-store');
+      expect(
+        (await call('GET', `/api/attendance/entries/${entryId}/selfie`, otherTeacher)).statusCode,
+      ).toBe(404);
+      expect(
+        (await call('GET', `/api/attendance/entries/${entryId}/selfie`, classmate)).statusCode,
+      ).toBe(403);
+      const viewed = await runWithTenant(a.id, () =>
+        db
+          .selectFrom('audit_log')
+          .select('action')
+          .where('action', '=', 'attendance.selfie_viewed')
+          .where('entity_id', '=', entryId ?? '')
+          .execute(),
+      );
+      expect(viewed).toHaveLength(1);
+      // Consent withdrawn: the photo is hidden at once and due for deletion (PRIVACY.md section 2).
+      await call('POST', '/api/me/privacy/consents', classmate, {
+        purpose: 'selfie_attendance',
+        on: false,
+      });
+      expect(
+        (await call('GET', `/api/attendance/entries/${entryId}/selfie`, teacher)).statusCode,
+      ).toBe(404);
+      const expired = await runWithTenant(a.id, () =>
+        db
+          .selectFrom('media')
+          .select('delete_after')
+          .where('kind', '=', 'selfie')
+          .where('owner_user_id', '=', peer.id)
+          .executeTakeFirstOrThrow(),
+      );
+      expect(expired.delete_after?.getTime()).toBeLessThanOrEqual(Date.now());
+      // A photo that cannot be read: still marked, flagged for the professor.
+      const broken = await freshStudent();
+      await call('POST', '/api/me/privacy/consents', broken.cookie, {
+        purpose: 'selfie_attendance',
+        on: true,
+      });
+      const unreadable = await scan(broken.cookie, broken.device, (await codeNow(window)).qr, {
+        selfie: Buffer.from('not a photo').toString('base64'),
+      });
+      expect(unreadable.json()).toMatchObject({
+        status: 'present',
+        flags: ['not_verified', 'no_selfie'],
+      });
+    } finally {
+      await clear('attendance.selfie');
+      await call('POST', '/api/me/privacy/consents', classmate, {
+        purpose: 'selfie_attendance',
+        on: false,
+      });
+    }
+  });
+
+  it('keeps only inside, outside or unknown for the location, never coordinates (J6.8)', async () => {
+    await setting('attendance.location', true);
+    await setting('attendance.latitude', 15.8497);
+    await setting('attendance.longitude', 74.4977);
+    await setting('attendance.radius_m', 200);
+    try {
+      // Fresh students: each has their own scan limit (10 a minute).
+      const [without, consenting] = await Promise.all([freshStudent(), freshStudent()]);
+      const sessionId = await session();
+      const { window } = await open(sessionId);
+      // No consent: unknown, whatever the phone sent.
+      const near = { latitude: 15.8498, longitude: 74.4978, accuracy: 20 };
+      const unknown = await scan(without.cookie, without.device, (await codeNow(window)).qr, {
+        location: near,
+      });
+      expect(unknown.json<{ flags: string[] }>().flags).toContain('location_unknown');
+      // With consent: inside, or outside 2 km away.
+      await call('POST', '/api/me/privacy/consents', consenting.cookie, {
+        purpose: 'location_check',
+        on: true,
+      });
+      const inside = await scan(consenting.cookie, consenting.device, (await codeNow(window)).qr, {
+        location: near,
+      });
+      expect(inside.json<{ flags: string[] }>().flags).not.toContain('location_outside');
+      const other = await session();
+      const otherWindow = (await open(other)).window;
+      const far = await scan(
+        consenting.cookie,
+        consenting.device,
+        (await codeNow(otherWindow)).qr,
+        { location: { latitude: 15.8677, longitude: 74.4977, accuracy: 20 } },
+      );
+      expect(far.json<{ flags: string[] }>().flags).toContain('location_outside');
+      const rows = await runWithTenant(a.id, () =>
+        db
+          .selectFrom('attendance_entries')
+          .selectAll()
+          .where('session_id', 'in', [sessionId, other])
+          .execute(),
+      );
+      expect(
+        rows.map((r) => r.location_result ?? '').toSorted((x, y) => x.localeCompare(y)),
+      ).toEqual(['inside', 'outside', 'unknown']);
+      expect(JSON.stringify(rows)).not.toMatch(/15\.84|74\.49|15\.86/);
+    } finally {
+      await clear(
+        'attendance.location',
+        'attendance.latitude',
+        'attendance.longitude',
+        'attendance.radius_m',
+      );
+    }
+  });
+
+  it('works for an outside-activity session (J6.9)', async () => {
+    const someone = await freshStudent();
+    const sessionId = await session('outside_activity');
+    const { window } = await open(sessionId);
+    expect(
+      (await scan(someone.cookie, someone.device, (await codeNow(window)).qr)).json(),
+    ).toMatchObject({ status: 'present' });
+  });
+
+  it('keeps the window secret encrypted, and clears it once the window runs out', async () => {
+    const sessionId = await session();
+    const { window } = await open(sessionId);
+    const row = () =>
+      runWithTenant(a.id, () =>
+        db
+          .selectFrom('attendance_windows')
+          .select(['secret_encrypted', 'closed_at'])
+          .where('id', '=', window.id)
+          .executeTakeFirstOrThrow(),
+      );
+    const stored = (await row()).secret_encrypted;
+    expect(stored).toHaveLength(60);
+    expect(stored?.includes(Buffer.from(window.secret, 'base64url'))).toBe(false);
+    // Past its time: the next look at attendance closes it and drops the secret.
+    await runWithTenant(a.id, () =>
+      db
+        .updateTable('attendance_windows')
+        .set({
+          opened_at: new Date(Date.now() - 120_000),
+          closes_at: new Date(Date.now() - 60_000),
+        })
+        .where('id', '=', window.id)
+        .execute(),
+    );
+    const roster = await call('GET', `/api/sessions/${sessionId}/attendance`, teacher);
+    expect(roster.json<{ window: unknown }>().window).toBeNull();
+    expect(await row()).toMatchObject({ secret_encrypted: null, closed_at: expect.any(Date) });
+  });
+
+  it('closes a window whose secret no longer opens (a rotated key), and carries on', async () => {
+    const sessionId = await session();
+    const stuck = (await open(sessionId)).window;
+    const other = (await open(await session())).window;
+    // As if DATA_ENCRYPTION_KEY changed while the window was open.
+    await runWithTenant(a.id, () =>
+      db
+        .updateTable('attendance_windows')
+        .set({ secret_encrypted: sealSecret(randomBytes(32), stuck.id, randomBytes(32)) })
+        .where('id', '=', stuck.id)
+        .execute(),
+    );
+    // Typed digits for another window of the class still work.
+    const someone = await freshStudent();
+    const typed = await scan(someone.cookie, someone.device, (await codeNow(other)).typed);
+    expect(typed.json()).toMatchObject({ status: 'present' });
+    // The roster loads, without the window; opening again makes a new one.
+    const roster = await call('GET', `/api/sessions/${sessionId}/attendance`, teacher);
+    expect(roster.statusCode).toBe(200);
+    expect(roster.json<{ window: unknown }>().window).toBeNull();
+    const reopened = await open(sessionId);
+    expect(reopened.response.statusCode).toBe(200);
+    expect(reopened.window.id).not.toBe(stuck.id);
+  });
+
+  it('trusts the server clock, not the phone’s', async () => {
+    const someone = await freshStudent();
+    const { window } = await open(await session());
+    const code = (await codeNow(window)).qr;
+    const signedAt = Date.now() - 3_600_000;
+    const scanned = await call('POST', '/api/attendance/scan', someone.cookie, {
+      code,
+      thumbprint: someone.device.thumbprint,
+      signature: await someone.device.sign(`${code}|${signedAt}`),
+      signedAt,
+    });
+    expect(scanned.json()).toMatchObject({ status: 'present' });
+  });
+
+  it('limits scans to 10 a minute per student, however many times they sign in', async () => {
+    const someone = await freshStudent();
+    const again = (await signIn(app, a, someone.person)).cookie;
+    for (let i = 0; i < 10; i += 1)
+      expect((await scan(someone.cookie, someone.device, '000000')).statusCode).toBe(400);
+    const eleventh = await scan(again, someone.device, '000000');
+    expect(eleventh.statusCode).toBe(429);
+    expect(eleventh.json<{ error: string }>().error).toBe('too_many');
+  });
+
+  it('flags a scan without a recent fingerprint or face check', async () => {
+    const someone = await freshStudent();
+    const { window } = await open(await session());
+    // Signed in with a password only: marked, flagged.
+    const flagged = await scan(someone.cookie, someone.device, (await codeNow(window)).qr);
+    expect(flagged.json<{ flags: string[] }>().flags).toContain('not_verified');
+  });
+});

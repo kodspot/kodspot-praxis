@@ -35,6 +35,14 @@ export const PERMISSIONS = {
     description: 'See lab records: all, the batches you teach, or your own',
   },
   'records.write': { module: 'records', description: 'Fill in your own lab records' },
+  'attendance.manage': {
+    module: 'attendance',
+    description: 'Take and correct attendance: all batches, or the batches you teach',
+  },
+  'attendance.scan': {
+    module: 'attendance',
+    description: 'Mark your own attendance by scanning the code in class',
+  },
   'journal.export': {
     module: 'journal',
     description: 'Export your own records as a printed journal (PDF)',
@@ -76,6 +84,7 @@ export const DEFAULT_ROLES: Record<RoleKey, { name: string; permissions: Permiss
       'sessions.manage',
       'records.read',
       'settings.manage',
+      'attendance.manage',
     ],
   },
   professor: {
@@ -89,6 +98,7 @@ export const DEFAULT_ROLES: Record<RoleKey, { name: string; permissions: Permiss
       'sessions.manage',
       'records.read',
       'records.review',
+      'attendance.manage',
     ],
   },
   student: {
@@ -100,6 +110,7 @@ export const DEFAULT_ROLES: Record<RoleKey, { name: string; permissions: Permiss
       'records.read',
       'records.write',
       'journal.export',
+      'attendance.scan',
     ],
   },
   super_admin: { name: 'Super-admin', permissions: ['profile.read'] },

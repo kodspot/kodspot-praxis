@@ -16,6 +16,7 @@ import {
   TextField,
 } from '@praxis/ui';
 import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useNavigate } from '@tanstack/react-router';
 import { Copy, Plus } from 'lucide-react';
 import { useState, type FormEvent, type ReactNode } from 'react';
 import { Notice, Problem, useAction } from '../action.tsx';
@@ -248,6 +249,7 @@ function SessionForm({
   const editing = open.mode === 'edit' ? open.session : undefined;
   const queryClient = useQueryClient();
   const action = useAction();
+  const navigate = useNavigate();
   const [notice, setNotice] = useState<string>();
   const batches = structure.programmes.flatMap((pr) =>
     pr.batches.map((b) => ({ id: b.id, label: `${pr.code} · ${b.name}`, subjects: pr.subjects })),
@@ -402,6 +404,15 @@ function SessionForm({
           error={issues.uploadWindowMinutes}
         />
         {editing && manage ? <UploadWindow session={editing} /> : null}
+        {editing && manage ? (
+          <Button
+            type="button"
+            variant="secondary"
+            onClick={() => void navigate({ to: `/sessions/${editing.id}/attendance` })}
+          >
+            {s.attendance}
+          </Button>
+        ) : null}
         {lab ? (
           <>
             <Switch label={s.form.alternate} checked={alternate} onCheckedChange={setAlternate} />

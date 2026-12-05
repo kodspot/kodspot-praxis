@@ -32,6 +32,8 @@ const lines = [
   `TEST_DATABASE_URL_PLATFORM=${url('platform', 'praxis_test')}`,
   '',
   `AUTH_SECRET=${secret()}`,
+  '# Encrypts attendance window secrets (ADR-0008).',
+  `DATA_ENCRYPTION_KEY=${secret()}`,
   '# Cloudflare test keys that always pass. The app refuses them when APP_ENV=prod.',
   'TURNSTILE_SITE_KEY=1x00000000000000000000AA',
   'TURNSTILE_SECRET_KEY=1x0000000000000000000000000000000AA',

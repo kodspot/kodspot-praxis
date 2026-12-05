@@ -109,7 +109,7 @@ Never restore prod data into dev. Dev holds synthetic data only.
 
 - Live only in `/opt/praxis/<env>/.env` on the VM (root-readable) and in Kishan's password manager.
 - Never in the repo, CI logs, chat or screenshots. Claude Code cannot read env files.
-- Rotate on any suspicion, when a person with access leaves, and yearly: database passwords, `AUTH_SECRET` (signs everyone out), storage keys, SMTP credentials, VAPID keys (re-subscribes push), Anthropic key, Access service token.
+- Rotate on any suspicion, when a person with access leaves, and yearly: database passwords, `AUTH_SECRET` (signs everyone out), storage keys, `DATA_ENCRYPTION_KEY` (between classes: a window open at that moment is closed the next time it is used, and the professor opens it again), SMTP credentials, VAPID keys (re-subscribes push), Anthropic key, Access service token.
 - The pgBackRest cipher pass must exist in two places. Without it the backups cannot be read.
 
 ## 9. Colleges and data

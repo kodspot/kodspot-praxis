@@ -25,6 +25,7 @@ import { registerWriting } from './modules/writing.ts';
 import { registerRecords } from './modules/records.ts';
 import { registerMarking } from './modules/marking.ts';
 import { registerJournal } from './modules/journal.ts';
+import { registerAttendance, windowKey } from './modules/attendance.ts';
 import { registerSessions } from './modules/sessions.ts';
 import { registerTestApi } from './modules/test-api.ts';
 import { registerWeb } from './modules/web.ts';
@@ -33,7 +34,8 @@ import { createRouter, HttpError, type Router } from './routes.ts';
 import { createTenantResolver } from './tenants.ts';
 
 export interface AppOptions {
-  env: Pick<Env, 'APP_ENV' | 'LOG_LEVEL' | 'TEST_API_SECRET' | 'AUTH_SECRET'>;
+  env: Pick<Env, 'APP_ENV' | 'LOG_LEVEL' | 'TEST_API_SECRET' | 'AUTH_SECRET'> &
+    Partial<Pick<Env, 'DATA_ENCRYPTION_KEY'>>;
   db: Db;
   authFor: (origin: string, appName: string) => Auth;
   /** Sends background jobs (email); the worker runs them. */
@@ -224,6 +226,7 @@ export async function buildApp(
   registerRecords(router, o.db);
   registerMarking(router, o.db);
   registerJournal(router, o.db, o.queue, o.storage);
+  registerAttendance(router, o.db, o.storage, windowKey(o.env));
   registerPhotos(router, o.db, o.storage, o.env.AUTH_SECRET);
   registerWriting(router, o.db, o.writing);
   registerInvites(router, o.db, o.breachCheck);

@@ -15,6 +15,8 @@ const shape = {
   TEST_API_SECRET: z.string().min(32).optional(),
   /** "Improve my method" (ADR-0007). Without it the feature says it is unavailable. */
   ANTHROPIC_API_KEY: z.string().min(1).optional(),
+  /** Encrypts attendance window secrets at rest (ADR-0008). Required outside local. */
+  DATA_ENCRYPTION_KEY: z.string().min(32).optional(),
 };
 
 function checkProd(
@@ -33,7 +35,16 @@ function checkProd(
   }
 }
 
-const schema = z.object(shape).superRefine(checkProd);
+const schema = z.object(shape).superRefine((env, ctx) => {
+  checkProd(env, ctx);
+  // The API encrypts attendance window secrets with it (ADR-0008); the PC falls back to AUTH_SECRET.
+  if (env.APP_ENV !== 'local' && env.DATA_ENCRYPTION_KEY === undefined)
+    ctx.addIssue({
+      code: 'custom',
+      path: ['DATA_ENCRYPTION_KEY'],
+      message: 'is required outside local',
+    });
+});
 
 // The worker also sends mail: Amazon SES over SMTP in dev and prod (ADR-0012); on the PC and in CI,
 // Mailpit, which the defaults point at.

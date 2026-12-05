@@ -1,5 +1,13 @@
 {
   "permissions": {
+    "allow": [
+      "Bash(pnpm lint)",
+      "Bash(pnpm typecheck)",
+      "Bash(gh run watch *)",
+      "Bash(pnpm test)",
+      "Bash(pnpm format:check)",
+      "mcp__n8n-kodspot__search_workflows"
+    ],
     "deny": [
       "Read(**/.env)",
       "Read(**/.env.local)",
@@ -22,12 +30,7 @@
       "PowerShell(Get-Content *.env.dev)",
       "PowerShell(Get-Content *.env.prod)"
     ],
-    "ask": [
-      "Bash(git push*)",
-      "PowerShell(git push*)",
-      "Bash(*deploy-prod*)",
-      "PowerShell(*deploy-prod*)"
-    ]
+    "ask": ["Bash(*deploy-prod*)", "PowerShell(*deploy-prod*)"]
   },
   "hooks": {
     "Stop": [

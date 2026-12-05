@@ -28,6 +28,23 @@ export async function noticeAccepted(db: Db, userId: string): Promise<boolean> {
   return !!row;
 }
 
+/** The person's choices after a change. Without selfie consent their selfies are due for deletion
+ * now, for the retention job (PRIVACY.md section 2: withdrawal takes effect at once). */
+async function expireWithdrawn(db: Db, userId: string): Promise<z.input<typeof PrivacyView>> {
+  const state = await privacyState(db, userId);
+  if (!state.purposes.find((p) => p.key === 'selfie_attendance')?.on) {
+    const now = new Date();
+    await db
+      .updateTable('media')
+      .set({ delete_after: now })
+      .where('kind', '=', 'selfie')
+      .where('owner_user_id', '=', userId)
+      .where((eb) => eb.or([eb('delete_after', 'is', null), eb('delete_after', '>', now)]))
+      .execute();
+  }
+  return state;
+}
+
 /** Each purpose is on when its newest entry gives consent; for a minor, only once a parent has. */
 export async function privacyState(db: Db, userId: string): Promise<z.input<typeof PrivacyView>> {
   const [person, entries, accepted] = await Promise.all([
@@ -127,7 +144,7 @@ export function registerPrivacy(router: Router, db: Db): void {
           notice_version: NOTICE_VERSION,
         })
         .execute();
-      return privacyState(db, user.id);
+      return expireWithdrawn(db, user.id);
     },
   });
 
@@ -190,7 +207,7 @@ export function registerPrivacy(router: Router, db: Db): void {
           requestId: req.id,
         });
       });
-      return privacyState(db, params.id);
+      return expireWithdrawn(db, params.id);
     },
   });
 }
