@@ -47,16 +47,21 @@ describe('share card designs (J9.1)', () => {
     for (const size of ['feed', 'story'] as const)
       for (const template of SHARE_TEMPLATES) {
         const height = size === 'feed' ? 1350 : 1920;
-        const card = await renderCard(typst, {
-          template,
-          size,
-          dish: 'Masala dosa with coconut chutney',
-          kind: 'Food production',
-          date: '5 Dec 2026',
-          college: 'Synthetic College of Hotel Management',
-          student: 'Asha Synthetic',
-          photo,
-        });
+        const card = await renderCard(
+          typst,
+          {
+            template,
+            size,
+            dish: 'Masala dosa with coconut chutney',
+            kind: 'Food production',
+            date: '5 Dec 2026',
+            college: 'Synthetic College of Hotel Management',
+            student: 'Asha Synthetic',
+          },
+          () => Promise.resolve(photo),
+          () => false,
+        );
+        if (!card) throw new Error('no card');
         const file = join(BASELINES, `${template}-${size}.png`);
         if (update) {
           await writeFile(

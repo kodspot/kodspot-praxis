@@ -28,30 +28,60 @@ export interface CardInput {
   college: string | null;
   /** Only when the student chooses. */
   student: string | null;
-  photo: Buffer;
 }
 
-// shortcut: at most two cards at once in this process (Typst takes a core and ~60 MB each); a
-// shared limit when there is a second API instance.
-const AT_ONCE = 2;
-let running = 0;
-const queue: (() => void)[] = [];
-async function slot<T>(work: () => Promise<T>): Promise<T> {
-  if (running >= AT_ONCE) await new Promise<void>((go) => queue.push(go));
-  running += 1;
-  try {
-    return await work();
-  } finally {
-    running -= 1;
-    queue.shift()?.();
+/** The line for cards is full: the student is asked to try again in a moment. */
+export class CardsBusy extends Error {
+  constructor() {
+    super('Too many pictures are being made right now.');
   }
 }
 
-export function renderCard(typst: string, input: CardInput): Promise<Buffer> {
-  return slot(async () => {
+/**
+ * At most `atOnce` at a time and `maxWaiting` in line; more are turned away (CardsBusy). A freed
+ * place goes straight to the next in line, so none can slip in between. One whose requester has
+ * gone by its turn is skipped (null).
+ */
+export function createLimiter(atOnce: number, maxWaiting: number) {
+  let running = 0;
+  const line: (() => void)[] = [];
+  const release = () => {
+    const next = line.shift();
+    if (next) next();
+    else running -= 1;
+  };
+  return async function limit<T>(work: () => Promise<T>, gone: () => boolean): Promise<T | null> {
+    if (running < atOnce) running += 1;
+    else {
+      if (line.length >= maxWaiting) throw new CardsBusy();
+      await new Promise<void>((turn) => line.push(turn));
+    }
+    try {
+      return gone() ? null : await work();
+    } finally {
+      release();
+    }
+  };
+}
+
+// shortcut: two cards at once in this process (Typst takes a core and ~60 MB each) and 20 in line;
+// a shared limit when there is a second API instance.
+const cards = createLimiter(2, 20);
+
+/**
+ * Makes one card, or null when the student has gone before its turn. The photo is read only when
+ * its turn comes, so the line holds no pictures.
+ */
+export function renderCard(
+  typst: string,
+  input: CardInput,
+  loadPhoto: () => Promise<Buffer>,
+  gone: () => boolean,
+): Promise<Buffer | null> {
+  return cards(async () => {
     const work = await mkdtemp(join(tmpdir(), 'praxis-card-'));
     try {
-      const photo = await sharp(input.photo)
+      const photo = await sharp(await loadPhoto())
         .rotate()
         .resize({ width: PHOTO_PX, height: PHOTO_PX, fit: 'inside', withoutEnlargement: true })
         .jpeg({ quality: 85 })
@@ -96,5 +126,5 @@ export function renderCard(typst: string, input: CardInput): Promise<Buffer> {
     } finally {
       await rm(work, { recursive: true, force: true });
     }
-  });
+  }, gone);
 }

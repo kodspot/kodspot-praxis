@@ -39,6 +39,7 @@ const tag = () => randomBytes(3).toString('hex');
 
 interface Share {
   block: string | null;
+  nameAllowed: boolean;
   message: string | null;
   photos: { id: string }[];
   collegeShown: boolean;
@@ -220,6 +221,36 @@ describe('J9: sharing a dish', () => {
     });
     expect(letter.statusCode).toBe(200);
     expect((await share(record, cookie)).block).toBeNull();
+    // The letter agrees to the dish and the college on the picture, not the student's name.
+    expect(await share(record, cookie)).toMatchObject({ nameAllowed: false });
+    const photoId = (await share(record, cookie)).photos[0]?.id;
+    const named = await call('POST', `/api/records/${record}/share/card`, cookie, {
+      photoId,
+      template: 'mise',
+      platform: 'instagram_feed',
+      withName: true,
+    });
+    expect(named.statusCode).toBe(403);
+    expect(named.json<{ error: string }>().error).toBe('share_name_minor');
+    const unnamed = await call('POST', `/api/records/${record}/share/card`, cookie, {
+      photoId,
+      template: 'mise',
+      platform: 'instagram_feed',
+      withName: false,
+    });
+    expect(unnamed.statusCode).toBe(200);
+    expect(
+      (
+        await call('POST', `/api/records/${record}/share/log`, cookie, {
+          platform: 'x',
+          template: 'mise',
+          method: 'native',
+          withName: true,
+        })
+      ).statusCode,
+    ).toBe(403);
+    // An adult may choose.
+    expect((await share(reviewed)).nameAllowed).toBe(true);
   });
 
   it('shares only reviewed work by default; when allowed, unreviewed work never names the college (J9.4)', async () => {

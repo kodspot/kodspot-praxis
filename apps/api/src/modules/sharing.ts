@@ -5,7 +5,9 @@
 // share is logged with its platform and design; the caption never reaches the server (J9.5).
 import { setSettings, setting, writeAudit, type Db } from '@praxis/db';
 import {
+  can,
   RECORD_STATUS,
+  setResourceRule,
   SHARE_PLATFORM_KEYS,
   SHARE_PLATFORMS,
   SHARE_TEMPLATES,
@@ -15,10 +17,16 @@ import {
 import type { Storage } from '@praxis/storage';
 import { z } from 'zod';
 import { HttpError, type Router } from '../routes.ts';
-import { renderCard } from '../share-card.ts';
+import { CardsBusy, renderCard } from '../share-card.ts';
 import { privacyState } from './privacy.ts';
 
 const IdParams = z.object({ id: z.uuid() });
+
+// A student shares their own records only.
+setResourceRule('records.share', (user, record) => record.studentId === user.id);
+
+const NAME_MINOR =
+  'Your name stays off the picture: the letter from your parent does not cover it.';
 
 /** Why a record cannot be shared, or null when it can. The screen explains each. */
 const BLOCKS = ['consent', 'parent_letter', 'not_submitted', 'not_reviewed', 'no_photo'] as const;
@@ -40,11 +48,11 @@ const dateOf = (day: string) =>
 async function shareable(db: Db, user: RequestUser, id: string) {
   const record = await db
     .selectFrom('work_records')
-    .select(['id', 'dish_name', 'record_on', 'status'])
+    .select(['id', 'student_id', 'dish_name', 'record_on', 'status'])
     .where('id', '=', id)
-    .where('student_id', '=', user.id)
     .executeTakeFirst();
-  if (!record) throw new HttpError(404, 'not_found', 'There is no such record.');
+  if (!record || !can(user, 'records.share', { studentId: record.student_id }))
+    throw new HttpError(404, 'not_found', 'There is no such record.');
   const [privacy, reviewedOnly, photos] = await Promise.all([
     privacyState(db, user.id),
     setting(db, 'sharing.reviewed_only'),
@@ -66,7 +74,8 @@ async function shareable(db: Db, user: RequestUser, id: string) {
   else if (record.status === RECORD_STATUS.draft) block = 'not_submitted';
   else if (reviewedOnly && !reviewed) block = 'not_reviewed';
   else if (photos.length === 0) block = 'no_photo';
-  return { record, reviewed, photos, block };
+  // A parent's letter agrees to the dish and the college on the picture, not the student's name.
+  return { record, reviewed, photos, block, nameAllowed: !privacy.minor };
 }
 
 function refuse(block: Block): HttpError {
@@ -125,11 +134,13 @@ export function registerSharing(
       photos: z.array(z.object({ id: z.string() })),
       /** Whether the card and the hashtags may name the college. */
       collegeShown: z.boolean(),
+      /** Whether the student may put their name on it: not under 18 (the letter does not cover it). */
+      nameAllowed: z.boolean(),
       hashtags: z.array(z.string()),
       available: z.boolean(),
     }),
     handler: async ({ user, params, req }) => {
-      const { record, reviewed, photos, block } = await shareable(db, user, params.id);
+      const { record, reviewed, photos, block, nameAllowed } = await shareable(db, user, params.id);
       const college = reviewed ? (req.tenant?.name ?? null) : null;
       return {
         record: { id: record.id, dish: record.dish_name, date: dateOf(record.record_on) },
@@ -137,6 +148,7 @@ export function registerSharing(
         message: block ? MESSAGES[block] : null,
         photos: photos.map((p) => ({ id: p.id })),
         collegeShown: college !== null,
+        nameAllowed,
         hashtags: shareHashtags(record.dish_name, college),
         available: !!storage && !!typst,
       };
@@ -160,22 +172,43 @@ export function registerSharing(
     handler: async ({ user, params, body, req, reply }) => {
       if (!storage || !typst)
         throw new HttpError(503, 'unavailable', 'Sharing is not set up on this server yet.');
-      const { record, reviewed, photos, block } = await shareable(db, user, params.id);
+      // The connection closed before an answer: a newer choice in the composer cancelled this one.
+      // (Not req.raw.destroyed: a request is destroyed as soon as its body has been read.)
+      let left = false;
+      reply.raw.on('close', () => {
+        if (!reply.raw.writableFinished) left = true;
+      });
+      const { record, reviewed, photos, block, nameAllowed } = await shareable(db, user, params.id);
       if (block) throw refuse(block);
+      if (body.withName && !nameAllowed) throw new HttpError(403, 'share_name_minor', NAME_MINOR);
       const photo = photos.find((p) => p.id === body.photoId);
       if (!photo) throw new HttpError(400, 'invalid_request', 'This photo is not on this record.');
-      const bytes = await storage.get(photo.object_key);
-      if (!bytes) throw new HttpError(409, 'gone', 'This photo is no longer here.');
-      const card = await renderCard(typst, {
-        template: body.template,
-        size: SHARE_PLATFORMS[body.platform].size,
-        dish: record.dish_name,
-        kind: 'Food production',
-        date: dateOf(record.record_on),
-        college: reviewed ? (req.tenant?.name ?? null) : null,
-        student: body.withName ? user.name : null,
-        photo: bytes,
-      });
+      let card: Buffer | null;
+      try {
+        card = await renderCard(
+          typst,
+          {
+            template: body.template,
+            size: SHARE_PLATFORMS[body.platform].size,
+            dish: record.dish_name,
+            kind: 'Food production',
+            date: dateOf(record.record_on),
+            college: reviewed ? (req.tenant?.name ?? null) : null,
+            student: body.withName ? user.name : null,
+          },
+          async () => {
+            const bytes = await storage.get(photo.object_key);
+            if (!bytes) throw new HttpError(409, 'gone', 'This photo is no longer here.');
+            return bytes;
+          },
+          () => left,
+        );
+      } catch (error) {
+        if (error instanceof CardsBusy)
+          throw new HttpError(503, 'busy', 'Many pictures are being made. Try again in a moment.');
+        throw error;
+      }
+      if (!card) return reply.code(204).send();
       return reply
         .header('cache-control', 'private, no-store')
         .header('content-type', 'image/jpeg')
@@ -198,8 +231,9 @@ export function registerSharing(
     }),
     response: z.object({ ok: z.literal(true) }),
     handler: async ({ user, params, body }) => {
-      const { record, block } = await shareable(db, user, params.id);
+      const { record, block, nameAllowed } = await shareable(db, user, params.id);
       if (block) throw refuse(block);
+      if (body.withName && !nameAllowed) throw new HttpError(403, 'share_name_minor', NAME_MINOR);
       await db
         .insertInto('share_events')
         .values({

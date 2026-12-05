@@ -30,6 +30,24 @@ describe('hashtags (J9.1)', () => {
   });
 });
 
+describe('counting as the strictest platform does (J9.1)', () => {
+  it('counts a character above U+10FF as 2, as X does', () => {
+    expect(captionLength('a')).toBe(1);
+    expect(captionLength('क्ष')).toBe(3);
+    expect(captionLength('…')).toBe(2);
+    expect(captionLength('✨')).toBe(2);
+    expect(captionLength('🍛')).toBe(2);
+  });
+
+  it('keeps a shortened X caption within 280 as X counts it', () => {
+    for (const fill of ['Crisp and golden. ', '✨', '☕ ', 'ok… ']) {
+      const built = buildCaption('x', fill.repeat(400), tags);
+      expect(built.trimmed).toBe(true);
+      expect(captionLength(built.caption)).toBeLessThanOrEqual(280);
+    }
+  });
+});
+
 describe('captions per platform (J9.1)', () => {
   it('never passes any platform’s length or hashtag limit', () => {
     const long = 'Crisp, golden and served with coconut chutney. '.repeat(2000);
@@ -67,7 +85,7 @@ describe('captions per platform (J9.1)', () => {
   it('counts an emoji as two, as X does, never cuts one in half, and keeps hashtags with no text', () => {
     expect(buildCaption('x', '🍛'.repeat(140), [])).toMatchObject({ length: 280, trimmed: false });
     const cut = buildCaption('x', '🍛'.repeat(200), []);
-    expect(cut).toMatchObject({ length: 279, trimmed: true });
+    expect(cut).toMatchObject({ length: 280, trimmed: true });
     expect(cut.caption).toBe(`${'🍛'.repeat(139)}…`);
     expect(buildCaption('x', '', tags).caption).toBe(
       '#MasalaDosa #SyntheticCollegeOfHotelManagement',

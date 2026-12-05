@@ -17,6 +17,7 @@ export const sh = {
   designs: { mise: 'Mise', pass: 'Pass', glasshouse: 'Glasshouse' } as Record<string, string>,
   platform: 'Where',
   withName: 'Show my name on the picture',
+  nameNotAllowed: 'Your name is not shown: under 18, you share without it.',
   collegeNamed: 'Your college’s name is on the picture: a professor reviewed this dish.',
   collegeNotNamed: 'Your college’s name appears only on reviewed work.',
   text: 'Your words',

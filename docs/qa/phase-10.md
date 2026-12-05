@@ -18,13 +18,13 @@ Sharing is locked, with the reason, until the student turns it on in their priva
 
 ## Evidence
 
-`pnpm test:all` on 5 Dec 2026:
+`pnpm test:all` on 5 Dec 2026, after review round 1:
 
 ```
 PASS  Type-check
 PASS  Lint
 PASS  Format
-PASS  Unit            75 tests
+PASS  Unit            79 tests
 PASS  Integration    224 tests
 PASS  Browser         61 tests (phone, laptop, offline, performance)
 ```
@@ -44,7 +44,7 @@ A card takes 0.2 to 0.35 s to make on this PC (Typst, then a JPEG).
 
 ## How it works
 
-- **Platform rules** (`packages/shared/src/sharing.ts`): size, caption length and hashtag limit per platform, as data, with the date they were checked. Hard limits where the platform publishes one (X 280, Threads 500 and one tag, Instagram 2,200 and 5); the usual advice where it does not. WhatsApp's 700 for a status caption is reported, not published: marked as unconfirmed. Lengths are counted in UTF-16 units, so an emoji counts 2 as on X and no script is counted shorter than a platform counts it.
+- **Platform rules** (`packages/shared/src/sharing.ts`): size, caption length and hashtag limit per platform, as data, with the date they were checked. Hard limits where the platform publishes one (X 280, Threads 500 and one tag, Instagram 2,200 and 5); the usual advice where it does not. WhatsApp's 700 for a status caption is reported, not published: marked as unconfirmed. Lengths are counted as X counts them: one for a character up to U+10FF (Latin and the Indian scripts), two above it (an emoji, "…", ✨). That is never less than the UTF-16 units or code points other platforms count. Threads counts an emoji as its UTF-8 bytes (4); a caption of many emoji may still pass its limit there.
 - **Cards** (`packages/render-templates/share`, `apps/api/src/share-card.ts`): Typst, made by the API on request and not kept (ADR-0020).
 - **Data** (migration `20261205170000_sharing`): `share_events`; permission `records.share` for students; setting `sharing.reviewed_only` (on).
 
@@ -54,7 +54,7 @@ A card takes 0.2 to 0.35 s to make on this PC (Typst, then a JPEG).
 |---|---|---|
 | The three designs | Mise, Pass and Glasshouse, matching the app and the journal; samples in `packages/render-templates/share/baselines` | Others, after a look on real phones |
 | The caption's own words | The student writes them; the composer adds hashtags | A suggested first line ("Today in the kitchen: …") |
-| The student's name on the picture | Off unless they turn it on | On by default |
+| The student's name on the picture | Off unless they turn it on; never for a student under 18, since the parent's letter does not cover it (PRIVACY.md question 11, a legal point) | A tick box for the name in the parent's letter |
 | WhatsApp status caption length | 700, unconfirmed | Check on a real phone in Phase 0B |
 
 ## Deferred, and where it went
@@ -63,6 +63,7 @@ A card takes 0.2 to 0.35 s to make on this PC (Typst, then a JPEG).
 |---|---|---|
 | One real share from each of Android and iOS in a private test account (PLAN exit criterion) | Needs real phones and apps | Phase 0B |
 | The platform limits on the phones themselves | Third-party sources disagree on some | Phase 0B, with the real shares |
+| `can()` with a resource in the journal module (PDF exports) | Found by this phase's review: it limits a student to their own records by its SQL alone, as sharing did before round 1 | Phase 13, hardening |
 
 ## Not checked
 
@@ -71,4 +72,13 @@ A card takes 0.2 to 0.35 s to make on this PC (Typst, then a JPEG).
 
 ## Review
 
-Pending.
+### Round 1: FAIL, 4 findings, all fixed
+
+| # | Finding | Fix | Evidence |
+|---|---|---|---|
+| 1 | A student under 18 could put their name on the picture, which the parent's letter does not cover | The name is refused for a minor (403) and the composer offers no switch; listed for the lawyer (PRIVACY.md question 11) | API: a minor with the letter can share without the name, not with it; an adult may choose. Failed first |
+| 2 | A shortened X caption could be 281 as X counts it ("…", ✨ and similar count 2 there) | Lengths counted as X counts them, and the ellipsis's own size kept free | Unit: X's weights for Latin, Devanagari, "…", ✨ and emoji; long captions of each kind stay within 280. Failed first |
+| 3 | The card queue had no limit, held each photo while waiting, and made pictures nobody was waiting for | Two at once and 20 in line, then 503 "busy"; the photo read only at its turn; a card for a student who has gone is skipped | Unit: the queue's limit, its order, and a skipped card. Failed first |
+| 4 | The handlers did not call `can()` | A resource rule for `records.share` (own records), checked for every route | API: another student's record is still 404 |
+
+While fixing 3, the first way of telling that a student had gone (`req.raw.destroyed`) was true for every request once its body was read, so every card came back empty; the browser test caught it (the shared picture had no bytes), and the check now uses the response closing before it was answered. While fixing 2, the length counting briefly went quadratic (6 seconds for Facebook's 63,206 characters); it now keeps a running count (11 ms).

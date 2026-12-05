@@ -8,7 +8,7 @@ J9 asks for a composer that shows the exact picture before sharing, and for the 
 
 ## Decision
 
-- **Made by the API, while the student waits.** One card is one Typst compile of a JSON file and the record's photo, then a JPEG: about 0.3 s. The API runs it (the one image carries Typst for both the API and the worker), at most two at a time in a process, with a 20-second limit. The composer asks again for each choice of photo, design and platform; the picture it shows is the one shared.
+- **Made by the API, while the student waits.** One card is one Typst compile of a JSON file and the record's photo, then a JPEG: about 0.3 s. The API runs it (the one image carries Typst for both the API and the worker), at most two at a time in a process with 20 in line (more are told to try again), with a 20-second limit. A card whose student has gone by its turn (a newer choice cancelled it) is not made. The composer asks again for each choice of photo, design and platform; the picture it shows is the one shared.
 - **Not kept.** The card goes to the student's phone and nowhere else: no `media` row, no file in S3. A share log row records the platform, the design and whether the name was on it (J9.5).
 - **The caption stays on the phone.** It is built in the browser from the platform rules (`packages/shared/src/sharing.ts`), copied to the clipboard inside the tap (many apps drop text that comes with a picture), and never sent to the server.
 - **Three designs in two sizes**, matching the app's directions: Mise, Pass and Glasshouse, at 1080 × 1350 (feed) and 1080 × 1920 (story). The words are placed and clipped, so a long dish name never adds a page.

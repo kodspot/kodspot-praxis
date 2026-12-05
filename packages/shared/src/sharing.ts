@@ -96,19 +96,27 @@ export const SHARE_PLATFORMS: Record<SharePlatform, PlatformRules> = {
 // Marks (\p{M}) too: Indian scripts write vowels as combining marks.
 const TAG_IN_TEXT = /#[\p{L}\p{M}\p{N}_]+/gu;
 /**
- * Characters as platforms count them, on the safe side: UTF-16 units, so an emoji counts 2 (as on
- * X) and no script is counted shorter than a platform would count it.
+ * Characters as the strictest platform counts them (X): one up to U+10FF (Latin, Greek, Cyrillic,
+ * the Indian scripts), two above it (an emoji, "…", ✨, CJK). Never less than UTF-16 units or code
+ * points, so it is safe for the platforms that count those.
  */
-export const captionLength = (text: string): number => text.length;
+export function captionLength(text: string): number {
+  let length = 0;
+  for (const character of text) length += (character.codePointAt(0) ?? 0) <= 0x10ff ? 1 : 2;
+  return length;
+}
 
 /** The longest start of the text that fits, cut only between whole characters (an emoji, a
  * Devanagari conjunct). */
 function fitting(text: string, max: number): string {
   let kept = '';
+  let used = 0;
   // Made here, not on import: a module that does work when loaded stays in every bundle.
   for (const { segment } of new Intl.Segmenter('en', { granularity: 'grapheme' }).segment(text)) {
-    if (kept.length + segment.length > max) break;
+    const size = captionLength(segment);
+    if (used + size > max) break;
     kept += segment;
+    used += size;
   }
   return kept;
 }
@@ -169,7 +177,8 @@ export function buildCaption(platform: SharePlatform, text: string, suggested: s
   let kept = body;
   let trimmed = false;
   if (captionLength(body) > space) {
-    kept = `${fitting(body, Math.max(0, space - 1)).trimEnd()}…`;
+    // Room for the ellipsis, which counts 2 on X.
+    kept = `${fitting(body, Math.max(0, space - captionLength('…'))).trimEnd()}…`;
     trimmed = true;
   }
   const caption = `${kept}${tail}`;

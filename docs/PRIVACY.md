@@ -40,7 +40,7 @@ Rule text marked ✔ was checked on 3 Dec 2026 against a published copy of the D
 |---|---|---|---|
 | Teaching and assessment: records, attendance, marks | Identity, academic, dish photos, device key | Education | College |
 | Running accounts securely | Contact, secrets, device, logs | Security | College and KodSpot |
-| Social sharing | A picture of the student's dish, made on request and not kept; their name on it only if they choose; the caption never reaches the server; a log of each share (platform, design) | Consent; for a student under 18, a parent's letter too | Each student |
+| Social sharing | A picture of the student's dish, made on request and not kept; their name on it only if they choose and are 18 or over (the parent's letter does not cover a name); the caption never reaches the server; a log of each share (platform, design) | Consent; for a student under 18, a parent's letter too | Each student |
 | Showcase with name | Name on a showcased dish | Consent | Each student |
 | Selfie at attendance | A face photo, 7 days | Consent | Each student, if the college turns it on |
 | Location check at attendance | Inside, outside or unknown | Consent | Each student, if the college turns it on |
@@ -158,3 +158,4 @@ The value is not decided. Both are tested. Retention at course end + 1 year sati
 8. Who is named as the grievance contact for the college and for KodSpot?
 9. Are the five drafts in `docs/legal/` fit to sign and publish?
 10. Push notifications carry only the college's announcement titles, to a browser the person turned them on for, and the full text is in the inbox either way. Is the education basis right, with the browser's own prompt as the opt-in, or should push be a consent purpose with a parent's letter for students under 18?
+11. The parent's letter agrees to a picture of the dish with the college's name. A student under 18 shares without their own name on the picture. Should the letter offer the child's name on shared pictures as a tick box of its own (like the showcase name), or should it stay off for every minor?

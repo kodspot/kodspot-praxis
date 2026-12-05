@@ -38,6 +38,7 @@ interface ShareFacts {
   message: string | null;
   photos: { id: string }[];
   collegeShown: boolean;
+  nameAllowed: boolean;
   hashtags: string[];
   available: boolean;
 }
@@ -229,11 +230,15 @@ function Composer({ facts }: { facts: ShareFacts }) {
             label: SHARE_PLATFORMS[key].name,
           }))}
         />
-        <Switch
-          label={sh.withName}
-          checked={choice.withName}
-          onCheckedChange={(withName) => set({ withName })}
-        />
+        {facts.nameAllowed ? (
+          <Switch
+            label={sh.withName}
+            checked={choice.withName}
+            onCheckedChange={(withName) => set({ withName })}
+          />
+        ) : (
+          <p className="text-sm text-text-muted">{sh.nameNotAllowed}</p>
+        )}
         <p className="text-sm text-text-muted">
           {facts.collegeShown ? sh.collegeNamed : sh.collegeNotNamed}
         </p>
