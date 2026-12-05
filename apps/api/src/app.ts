@@ -156,6 +156,11 @@ export async function buildApp(
   await app.register(rateLimit, {
     max: 300,
     timeWindow: '1 minute',
+    // Not the hashed build files: each phone's service worker fetches every one as it installs,
+    // a whole class behind the college's one IP at once, and a refused one fails the install. They
+    // are static and cached for a year. Plain names only (a word first, then an extension), so no
+    // other path slips through.
+    allowList: (req) => /^\/assets\/[\w-]+(?:\.[\w-]+)+$/.test(req.url.split('?')[0] ?? ''),
     keyGenerator: (req) => {
       const session = signedSessionToken(req.headers.cookie, o.env.AUTH_SECRET);
       return session ? `s:${session}` : `ip:${clientIp(req)}`;

@@ -160,6 +160,8 @@ The migration applies, rolls back and applies again. First-load JavaScript: 169.
 | 2 | FAIL | 1. The new clean-up of an erased person's requests also took answered ones 455 days after they were raised, so a request answered late lost its year after the answer: it now takes only requests never answered (a failing test first: answered on day 300, still there at day 456) |
 | 3 | PASS | None |
 
+**Found by CI, fixed before merge: the app could fail to install for a class on one IP.** On CI the offline browser test failed twice: the service worker never became ready. Its trace showed one build file refused with 429. The API's rate limit (300 a minute per IP when signed out) covered the hashed build files too, and the service worker fetches every one of them as it installs. This slice's new screens added files and pushed CI's single IP over the limit. At a college, a class installing the app together behind one public IP would hit the same wall, and their phones would not work offline. The hashed build files under `/assets/` are no longer counted; every other path is. A failing integration test came first: 320 fetches of a build file from one address all succeed, while pages from that address still meet the limit.
+
 ### What this slice did not check
 
 - The access bundle itself (13d).
