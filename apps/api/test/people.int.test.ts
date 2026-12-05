@@ -554,6 +554,31 @@ describe('review fixes', () => {
     expect((await use(earlier)).statusCode).toBe(400);
   });
 
+  it('lists everyone past 2,000, and a role filter still finds the last (found 5 Dec 2026)', async () => {
+    const c = await newCollege();
+    const head = await strongSession(app, c, await newPerson(c, 'principal'));
+    const t = randomBytes(3).toString('hex');
+    // 2,001 people whose names sort first, then a student whose name sorts after them.
+    await runWithTenant(c.id, () =>
+      db
+        .insertInto('users')
+        .values(
+          Array.from({ length: 2001 }, (_, i) => ({
+            email: `aaa-${i}-${t}@example.com`,
+            name: `Aaa Synthetic ${String(i).padStart(4, '0')}`,
+          })),
+        )
+        .execute(),
+    );
+    const last = await newPerson(c, 'student');
+    const list = (url: string) =>
+      app
+        .inject(c.host, { method: 'GET', url, cookie: head })
+        .then((r) => r.json<{ id: string }[]>().map((person) => person.id));
+    expect(await list('/api/people')).toHaveLength(2003);
+    expect(await list('/api/people?role=student')).toEqual([last.id]);
+  });
+
   it('tells an active person that a one-time password replaced theirs', async () => {
     const pupil = await newPerson(a, 'student');
     expect((await call('POST', `/api/people/${pupil.id}/one-time-password`, boss)).statusCode).toBe(

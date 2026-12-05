@@ -57,10 +57,47 @@ After the fixes, `pnpm test:int`: 251 passed; unit, type-check, lint and format 
 
 ### Found, not part of this slice
 
-- **The phone's copy of the catalogue is cut at 2,000 ingredients, without saying so.** The record screen keeps the college's active ingredients for offline use from `GET /api/catalogue/ingredients`, which stops at 2,000 by name. The local demo college has 2,488 from many test runs, so an ingredient added late in the alphabet is missing on the phone and gets no unit. A real college is unlikely to reach 2,000, but the cut is silent. Fixed next, with a failing test first.
+- **The phone's copy of the catalogue is cut at 2,000 ingredients, without saying so.** The record screen keeps the college's active ingredients for offline use from `GET /api/catalogue/ingredients`, which stops at 2,000 by name. The local demo college has 2,488 from many test runs, so an ingredient added late in the alphabet is missing on the phone and gets no unit. A real college is unlikely to reach 2,000, but the cut is silent. Fixed in 13b, below.
 
 ### What this slice did not check
 
 - The real Turnstile widget, and a real reset email to a real inbox: dev (Phase 0B).
 - `passkey.added` in the audit log: no integration test can register a passkey without a browser; the email it sends is proved in the browser test.
 - The reset flow on WebKit: the browser tests run it on the phone and laptop projects (Chromium).
+
+## 13b: no list cut off without a word
+
+5 Dec 2026. Branch `phase-13b-no-silent-caps`. Synthetic data only.
+
+### Result
+
+Three lists stopped at 2,000 rows and said nothing: the college's ingredients and dishes (the phone keeps the whole active list of each for offline work) and the people list. With more than 2,000, the rest were simply missing: an ingredient added late in the alphabet could not be picked offline and got no unit, and a principal filtering the people list by role could miss students, because the role filter ran after the cut. Found when the local demo college, after many test runs, reached 2,488 ingredients and 3,565 people, and the offline browser test failed on main.
+
+All three now return every row. The catalogue is written by the college's own staff, and the people list is the college itself, so one answer stays a few thousand rows at most; the code says where to add paging if a college outgrows that. The people screen draws at most 200 rows and says how many more a search reaches ("Showing 200 of 3,565. Search by name, email or URN to find the others."); the search covers everyone.
+
+Every other list in the API either pages with a cursor or fetches one more than its cap and tells the screen (`capped`), as before.
+
+| What | Evidence |
+|---|---|
+| Every active ingredient and dish past 2,000 | API: 2,002 of each in a fresh college, and the one that sorts last is there (failed at 2,000 before the fix). Browser: the offline record test passes against the demo college's 2,488 ingredients |
+| Everyone past 2,000, and the role filter finds the last | API: 2,003 people listed; `?role=student` finds the one student, who sorts after 2,001 others (failed at 2,000 before the fix). About 0.3 s for the whole test |
+| The screen draws at most 200 rows, says so, and searches everyone | Unit: 3,000 people give 200 rows and a count of 3,000; a search finds the 3,000th by name, email and URN |
+
+### Evidence
+
+`pnpm test:all` on 5 Dec 2026, before review:
+
+```
+PASS  Type-check
+PASS  Lint
+PASS  Format
+PASS  Unit            82 tests
+PASS  Integration    253 tests
+PASS  Browser         69 tests (phone, laptop, offline, performance)
+```
+
+First-load JavaScript: 170.0 KB compressed (budget 170 KB), unchanged: the people screen loads as its own chunk.
+
+### What this slice did not check
+
+- How a phone feels with a catalogue of several thousand items, or a college of several thousand people: no real phone yet (Phase 0B), and the load test comes later in this phase.

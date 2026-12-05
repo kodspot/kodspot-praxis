@@ -26,6 +26,7 @@ import { rm } from '../messages-removal.ts';
 import { BulkSheet, RemovalSection } from './people-removal.tsx';
 import { t } from '../messages.ts';
 import { Shell } from '../shell.tsx';
+import { peopleShown } from './people-list.ts';
 
 export interface Person {
   id: string;
@@ -127,12 +128,7 @@ export default function PeopleScreen({ data, me }: { data: Bootstrap; me: Me }) 
       return next;
     });
   const others = (people.data ?? []).filter((x) => x.id !== me.id);
-  const needle = search.trim().toLowerCase();
-  const shown = needle
-    ? others.filter((x) =>
-        [x.name, x.email, x.urn ?? ''].some((v) => v.toLowerCase().includes(needle)),
-      )
-    : others;
+  const { rows: shown, matched } = peopleShown(others, search);
   const open = others.find((x) => x.id === openId);
 
   let body;
@@ -189,6 +185,11 @@ export default function PeopleScreen({ data, me }: { data: Bootstrap; me: Me }) 
               {rm.bulk.clear}
             </Button>
           </Card>
+        ) : null}
+        {matched > shown.length ? (
+          <p role="status" className="mb-3 text-sm text-text-muted">
+            {p.people.showing(shown.length, matched)}
+          </p>
         ) : null}
         {shown.length === 0 ? (
           <EmptyState title={p.people.noMatch} />

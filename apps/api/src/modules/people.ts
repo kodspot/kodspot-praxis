@@ -111,10 +111,12 @@ export function registerPeople(router: Router, db: Db, queue: Queue): void {
           ]),
         );
       }
+      // Everyone visible: a cut at 2,000 lost the rest without a word, before the role filter
+      // below. shortcut: the whole college in one answer, fine to some thousands of people; add
+      // paging, as the inbox has, if a college outgrows that. The screen draws 200 rows at most.
       const found = await rows
         .where('users.status', '!=', 'erased')
         .orderBy('users.name')
-        .limit(2000)
         .execute();
       const day = today();
       return found

@@ -128,7 +128,10 @@ export function registerCatalogue(router: Router, db: Db): void {
           ]),
         );
       }
-      const found = await rows.orderBy('ingredients.normalized_name').limit(2000).execute();
+      // Every one: the phone keeps the whole active list for offline work (a cut at 2,000 lost
+      // the rest without a word). shortcut: one answer for the whole catalogue, fine to some
+      // thousands; page it if a college's catalogue outgrows that.
+      const found = await rows.orderBy('ingredients.normalized_name').execute();
       return found.map((r) => ({
         id: r.id,
         name: r.name,
@@ -236,7 +239,8 @@ export function registerCatalogue(router: Router, db: Db): void {
           eb.or([eb('dishes.name', 'ilike', pattern), eb('dishes.code', 'ilike', pattern)]),
         );
       }
-      const found = await rows.orderBy('dishes.name').limit(2000).execute();
+      // Every one, as for ingredients.
+      const found = await rows.orderBy('dishes.name').execute();
       return found.map((r) => ({
         id: r.id,
         code: r.code,
