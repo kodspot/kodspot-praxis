@@ -1,0 +1,859 @@
+// Attendance by a rotating QR code (J6, SPEC D15). A student sets up one phone: a key made on the
+// phone that cannot leave it. The professor opens a window for a session; their screen shows a code
+// that changes every 5 seconds. The student's app scans it and signs the scan with the phone's key;
+// the server checks the code by its own clock, the phone, and that the student is in the class, and
+// marks them present. The professor's roster updates live. Options (the college's settings): a recent
+// fingerprint, face or screen-lock check, a location check that keeps only inside or outside, and a
+// selfie for students who consent. A professor corrects an entry by hand with a reason.
+import { createHash, createPublicKey, randomBytes, verify } from 'node:crypto';
+import { STRONG_AUTH_WINDOW_MS } from '@praxis/auth';
+import { recordStatus, setting, writeAudit, type Db } from '@praxis/db';
+import {
+  ATTENDANCE_STATUS,
+  can,
+  codeMatches,
+  parseQr,
+  setResourceRule,
+  STEP_SECONDS,
+  uuidv7,
+  type RequestUser,
+} from '@praxis/shared';
+import { cleanJpeg, keyFor, type Storage } from '@praxis/storage';
+import { z } from 'zod';
+import { HttpError, type Router } from '../routes.ts';
+import { privacyState } from './privacy.ts';
+import { batchMembers } from './sessions.ts';
+
+setResourceRule(
+  'attendance.manage',
+  (user, batch) =>
+    user.permissions.has('academic.manage') ||
+    (Array.isArray(batch.facultyIds) && batch.facultyIds.includes(user.id)),
+);
+
+const IdParams = z.object({ id: z.uuid() });
+const ROSTER_EVERY_MS = 2000;
+// A scan is signed on the phone; its time may differ from the server's by this much.
+const SIGNED_WITHIN_MS = 60_000;
+const SELFIE_PIXELS = 4_000_000;
+const SELFIE_DAYS = 7;
+const REBOUND_DAYS = 7;
+const notFound = () => new HttpError(404, 'not_found', 'There is no such session.');
+const refuse = (status: number, code: string, message: string) =>
+  new HttpError(status, code, message);
+
+const PublicKey = z.object({
+  kty: z.literal('EC'),
+  crv: z.literal('P-256'),
+  x: z.string().regex(/^[A-Za-z0-9_-]{43}$/),
+  y: z.string().regex(/^[A-Za-z0-9_-]{43}$/),
+});
+const base64url = (bytes: Buffer) => bytes.toString('base64url');
+/** RFC 7638: the key's thumbprint, the same on the phone and here. */
+const thumbprint = (key: z.infer<typeof PublicKey>) =>
+  base64url(
+    createHash('sha256')
+      .update(JSON.stringify({ crv: key.crv, kty: key.kty, x: key.x, y: key.y }))
+      .digest(),
+  );
+
+const rad = (d: number) => (d * Math.PI) / 180;
+
+/** Metres between two points on the Earth. */
+function distance(a: { latitude: number; longitude: number }, b: typeof a): number {
+  const dLat = rad(b.latitude - a.latitude);
+  const dLon = rad(b.longitude - a.longitude);
+  const h =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos(rad(a.latitude)) * Math.cos(rad(b.latitude)) * Math.sin(dLon / 2) ** 2;
+  return 2 * 6_371_000 * Math.asin(Math.sqrt(h));
+}
+
+const Options = z.object({
+  userVerification: z.boolean().default(false),
+  location: z.boolean().default(false),
+  selfie: z.boolean().default(false),
+});
+
+/** A session as attendance needs it, and the right to manage it (J6, batch scope). */
+async function sessionFor(db: Db, user: RequestUser, id: string) {
+  const session = await db
+    .selectFrom('activity_sessions as s')
+    .innerJoin('batches as b', 'b.id', 's.batch_id')
+    .select([
+      's.id',
+      's.kind',
+      's.batch_id',
+      's.scheduled_on',
+      's.starts_at',
+      'b.name as batch_name',
+    ])
+    .where('s.id', '=', id)
+    .executeTakeFirst();
+  if (!session) throw notFound();
+  const members = await batchMembers(db, session.batch_id);
+  if (!can(user, 'attendance.manage', { facultyIds: members.facultyIds })) throw notFound();
+  return { ...session, members };
+}
+
+const WindowView = z.object({
+  id: z.string(),
+  sessionId: z.string(),
+  /** For the professor's screen to make the codes; base64url. */
+  secret: z.string(),
+  stepSeconds: z.number(),
+  serverTime: z.number(),
+  closesAt: z.string(),
+  options: Options,
+});
+
+function windowView(w: {
+  id: string;
+  session_id: string;
+  secret: Buffer | null;
+  step_seconds: number;
+  closes_at: Date;
+  options: unknown;
+}): z.input<typeof WindowView> {
+  return {
+    id: w.id,
+    sessionId: w.session_id,
+    secret: w.secret ? base64url(w.secret) : '',
+    stepSeconds: w.step_seconds,
+    serverTime: Date.now(),
+    closesAt: w.closes_at.toISOString(),
+    options: Options.parse(w.options ?? {}),
+  };
+}
+
+const EntryView = z.object({
+  id: z.string(),
+  studentId: z.string(),
+  status: z.string(),
+  method: z.string(),
+  markedAt: z.string(),
+  flags: z.array(z.string()),
+  isUserVerified: z.boolean(),
+  locationResult: z.string().nullable(),
+  hasSelfie: z.boolean(),
+  correctionReason: z.string().nullable(),
+});
+
+async function entriesOf(db: Db, sessionId: string): Promise<z.input<typeof EntryView>[]> {
+  const rows = await db
+    .selectFrom('attendance_entries')
+    .selectAll()
+    .where('session_id', '=', sessionId)
+    .execute();
+  return rows.map((e) => ({
+    id: e.id,
+    studentId: e.student_id,
+    status: e.status,
+    method: e.method,
+    markedAt: e.marked_at.toISOString(),
+    flags: e.flags,
+    isUserVerified: e.is_user_verified,
+    locationResult: e.location_result,
+    hasSelfie: e.selfie_media_id !== null,
+    correctionReason: e.correction_reason,
+  }));
+}
+
+export function registerAttendance(router: Router, db: Db, storage: Storage | undefined): void {
+  // The student's phone (J6.4): whether this account has one set up, and whether it is this one.
+  router.guarded({
+    method: 'GET',
+    url: '/api/attendance/device',
+    permission: 'attendance.scan',
+    response: z.object({
+      bound: z.boolean(),
+      thumbprint: z.string().nullable(),
+      boundAt: z.string().nullable(),
+      userVerification: z.boolean(),
+      verifiedRecently: z.boolean(),
+    }),
+    handler: async ({ user }) => {
+      const device = await db
+        .selectFrom('user_devices')
+        .select(['key_thumbprint', 'bound_at'])
+        .where('user_id', '=', user.id)
+        .where('revoked_at', 'is', null)
+        .executeTakeFirst();
+      return {
+        bound: !!device,
+        thumbprint: device?.key_thumbprint ?? null,
+        boundAt: device?.bound_at.toISOString() ?? null,
+        userVerification: await setting(db, 'attendance.user_verification'),
+        verifiedRecently:
+          !!user.strongAuthAt && Date.now() - user.strongAuthAt.getTime() < STRONG_AUTH_WINDOW_MS,
+      };
+    },
+  });
+
+  // Sets up this phone for the student. One phone per student and one student per phone; a second
+  // phone needs the first released by a professor or the principal.
+  router.guarded({
+    method: 'POST',
+    url: '/api/attendance/device',
+    permission: 'attendance.scan',
+    rateLimit: { max: 10, timeWindow: '1 hour', per: 'session' },
+    body: z.object({ publicKey: PublicKey, label: z.string().trim().max(120).optional() }),
+    response: z.object({ thumbprint: z.string(), boundAt: z.string() }),
+    handler: async ({ user, body, req }) => {
+      try {
+        createPublicKey({ key: body.publicKey, format: 'jwk' });
+      } catch {
+        throw new HttpError(400, 'invalid_request', 'This is not a usable key.');
+      }
+      const print = thumbprint(body.publicKey);
+      return db.transaction().execute(async (trx) => {
+        const mine = await trx
+          .selectFrom('user_devices')
+          .select(['key_thumbprint', 'bound_at'])
+          .where('user_id', '=', user.id)
+          .where('revoked_at', 'is', null)
+          .forUpdate()
+          .executeTakeFirst();
+        if (mine?.key_thumbprint === print)
+          return { thumbprint: print, boundAt: mine.bound_at.toISOString() };
+        if (mine)
+          throw refuse(
+            409,
+            'already_bound',
+            'Your account is set up on another phone. Ask your professor to release it first.',
+          );
+        const taken = await trx
+          .selectFrom('user_devices')
+          .select('id')
+          .where('key_thumbprint', '=', print)
+          .where('revoked_at', 'is', null)
+          .executeTakeFirst();
+        if (taken) throw refuse(409, 'device_taken', 'This phone is set up for another student.');
+        const row = await trx
+          .insertInto('user_devices')
+          .values({
+            user_id: user.id,
+            public_key: JSON.stringify(body.publicKey),
+            key_thumbprint: print,
+            label: body.label ?? null,
+          })
+          .returning(['id', 'bound_at'])
+          .executeTakeFirstOrThrow();
+        await writeAudit(trx, {
+          actorId: user.id,
+          action: 'device.bound',
+          entityType: 'user_device',
+          entityId: row.id,
+          requestId: req.id,
+        });
+        return { thumbprint: print, boundAt: row.bound_at.toISOString() };
+      });
+    },
+  });
+
+  // Releases a student's phone (a lost or new one), so they can set up another. Audited.
+  router.guarded({
+    method: 'POST',
+    url: '/api/people/:id/device/release',
+    permission: 'attendance.manage',
+    params: IdParams,
+    body: z.object({ reason: z.string().trim().min(3).max(500) }),
+    response: z.object({ released: z.boolean() }),
+    handler: async ({ user, params, body, req }) => {
+      // Only a professor of one of the student's batches, or the principal.
+      const batches = await db
+        .selectFrom('batch_members')
+        .select('batch_id')
+        .where('user_id', '=', params.id)
+        .where('member_kind', '=', 'student')
+        .where('left_on', 'is', null)
+        .execute();
+      let allowed = user.permissions.has('academic.manage');
+      for (const b of batches)
+        if (
+          !allowed &&
+          can(user, 'attendance.manage', {
+            facultyIds: (await batchMembers(db, b.batch_id)).facultyIds,
+          })
+        )
+          allowed = true;
+      if (!allowed) throw new HttpError(404, 'not_found', 'There is no such student.');
+      return db.transaction().execute(async (trx) => {
+        const released = await trx
+          .updateTable('user_devices')
+          .set({ revoked_at: new Date(), revoked_by: user.id })
+          .where('user_id', '=', params.id)
+          .where('revoked_at', 'is', null)
+          .returning('id')
+          .executeTakeFirst();
+        if (released)
+          await writeAudit(trx, {
+            actorId: user.id,
+            action: 'device.released',
+            entityType: 'user_device',
+            entityId: released.id,
+            after: { reason: body.reason },
+            requestId: req.id,
+          });
+        return { released: !!released };
+      });
+    },
+  });
+
+  // Opens the session's window (J6.1), or gives back the one already open.
+  router.guarded({
+    method: 'POST',
+    url: '/api/sessions/:id/attendance/window',
+    permission: 'attendance.manage',
+    params: IdParams,
+    response: WindowView,
+    handler: async ({ user, params, req }) => {
+      const session = await sessionFor(db, user, params.id);
+      const open = await db
+        .selectFrom('attendance_windows')
+        .selectAll()
+        .where('session_id', '=', session.id)
+        .where('closed_at', 'is', null)
+        .executeTakeFirst();
+      if (open && open.closes_at.getTime() > Date.now()) return windowView(open);
+      const [minutes, userVerification, location, selfie] = await Promise.all([
+        setting(db, 'attendance.window_minutes'),
+        setting(db, 'attendance.user_verification'),
+        setting(db, 'attendance.location'),
+        setting(db, 'attendance.selfie'),
+      ]);
+      const created = await db.transaction().execute(async (trx) => {
+        // A window past its time is closed before a new one opens.
+        if (open)
+          await trx
+            .updateTable('attendance_windows')
+            .set({ closed_at: new Date(), secret: null })
+            .where('id', '=', open.id)
+            .execute();
+        const row = await trx
+          .insertInto('attendance_windows')
+          .values({
+            session_id: session.id,
+            opened_by: user.id,
+            closes_at: new Date(Date.now() + Math.max(1, minutes) * 60_000),
+            secret: randomBytes(32),
+            step_seconds: STEP_SECONDS,
+            options: JSON.stringify({ userVerification, location, selfie }),
+          })
+          .returningAll()
+          .executeTakeFirstOrThrow();
+        await writeAudit(trx, {
+          actorId: user.id,
+          action: 'attendance.window_opened',
+          entityType: 'activity_session',
+          entityId: session.id,
+          after: { windowId: row.id, minutes },
+          requestId: req.id,
+        });
+        return row;
+      });
+      return windowView(created);
+    },
+  });
+
+  // Closes a window: scans are refused from now on (J6.5), and its secret is gone.
+  router.guarded({
+    method: 'POST',
+    url: '/api/attendance/windows/:id/close',
+    permission: 'attendance.manage',
+    params: IdParams,
+    response: z.object({ closed: z.boolean() }),
+    handler: async ({ user, params, req }) => {
+      const w = await db
+        .selectFrom('attendance_windows')
+        .select(['id', 'session_id'])
+        .where('id', '=', params.id)
+        .executeTakeFirst();
+      if (!w) throw new HttpError(404, 'not_found', 'There is no such window.');
+      await sessionFor(db, user, w.session_id);
+      const closed = await db
+        .updateTable('attendance_windows')
+        .set({ closed_at: new Date(), secret: null })
+        .where('id', '=', w.id)
+        .where('closed_at', 'is', null)
+        .returning('id')
+        .executeTakeFirst();
+      if (closed)
+        await writeAudit(db, {
+          actorId: user.id,
+          action: 'attendance.window_closed',
+          entityType: 'activity_session',
+          entityId: w.session_id,
+          after: { windowId: w.id },
+          requestId: req.id,
+        });
+      return { closed: !!closed };
+    },
+  });
+
+  // The session's roster: every student of the batch, with their entry, and the open window.
+  router.guarded({
+    method: 'GET',
+    url: '/api/sessions/:id/attendance',
+    permission: 'attendance.manage',
+    params: IdParams,
+    response: z.object({
+      session: z.object({
+        id: z.string(),
+        kind: z.string(),
+        scheduledOn: z.string(),
+        batchName: z.string(),
+      }),
+      window: WindowView.nullable(),
+      students: z.array(z.object({ id: z.string(), name: z.string(), urn: z.string().nullable() })),
+      entries: z.array(EntryView),
+    }),
+    handler: async ({ user, params }) => {
+      const session = await sessionFor(db, user, params.id);
+      const [open, students, entries] = await Promise.all([
+        db
+          .selectFrom('attendance_windows')
+          .selectAll()
+          .where('session_id', '=', session.id)
+          .where('closed_at', 'is', null)
+          .where('closes_at', '>', new Date())
+          .executeTakeFirst(),
+        session.members.studentIds.length === 0
+          ? []
+          : db
+              .selectFrom('users')
+              .select(['id', 'name', 'urn'])
+              .where('id', 'in', session.members.studentIds)
+              .orderBy('name')
+              .execute(),
+        entriesOf(db, session.id),
+      ]);
+      return {
+        session: {
+          id: session.id,
+          kind: session.kind,
+          scheduledOn: session.scheduled_on,
+          batchName: session.batch_name,
+        },
+        window: open ? windowView(open) : null,
+        students,
+        entries,
+      };
+    },
+  });
+
+  // The live roster (J6.2): the session's entries as server-sent events while the window is open.
+  router.guarded({
+    method: 'GET',
+    url: '/api/attendance/windows/:id/stream',
+    permission: 'attendance.manage',
+    params: IdParams,
+    handler: async ({ user, params, reply, req }) => {
+      const w = await db
+        .selectFrom('attendance_windows')
+        .select(['id', 'session_id'])
+        .where('id', '=', params.id)
+        .executeTakeFirst();
+      if (!w) throw new HttpError(404, 'not_found', 'There is no such window.');
+      await sessionFor(db, user, w.session_id);
+      reply.hijack();
+      reply.raw.writeHead(200, {
+        'content-type': 'text/event-stream',
+        'cache-control': 'no-store',
+        connection: 'keep-alive',
+        // Cloudflare and other proxies pass events through at once.
+        'x-accel-buffering': 'no',
+      });
+      // The professor closed the screen or lost the connection.
+      const ended = new AbortController();
+      req.raw.on('close', () => ended.abort());
+      let last = '';
+      while (!ended.signal.aborted) {
+        const [entries, state] = await Promise.all([
+          entriesOf(db, w.session_id),
+          db
+            .selectFrom('attendance_windows')
+            .select(['closed_at', 'closes_at'])
+            .where('id', '=', w.id)
+            .executeTakeFirstOrThrow(),
+        ]);
+        const payload = JSON.stringify(entries);
+        if (payload !== last) {
+          reply.raw.write(`event: roster\ndata: ${payload}\n\n`);
+          last = payload;
+        } else reply.raw.write(': still here\n\n');
+        if (state.closed_at || state.closes_at.getTime() <= Date.now()) {
+          reply.raw.write('event: closed\ndata: {}\n\n');
+          break;
+        }
+        await new Promise((done) => setTimeout(done, ROSTER_EVERY_MS));
+      }
+      reply.raw.end();
+      return reply;
+    },
+  });
+
+  // A scan (J6.2 to J6.5, J6.7, J6.8). The answer says plainly what to do when it is refused.
+  router.guarded({
+    method: 'POST',
+    url: '/api/attendance/scan',
+    permission: 'attendance.scan',
+    // SECURITY.md section 6: 10 a minute per student.
+    rateLimit: { max: 10, timeWindow: '1 minute', per: 'session' },
+    body: z.object({
+      /** The QR code's text, or the six digits under it. */
+      code: z.string().trim().min(6).max(120),
+      thumbprint: z.string().regex(/^[A-Za-z0-9_-]{43}$/),
+      /** ECDSA P-256 over "<code>|<signedAt>", raw r and s, base64url. */
+      signature: z.string().regex(/^[A-Za-z0-9_-]{86}$/),
+      signedAt: z.number().int(),
+      /** Used once to decide inside or outside, never kept (J6.8). */
+      location: z
+        .object({
+          latitude: z.number().min(-90).max(90),
+          longitude: z.number().min(-180).max(180),
+          accuracy: z.number().min(0).max(100_000),
+        })
+        .optional(),
+      /** A JPEG, base64, when the college asks for a selfie (J6.7). */
+      selfie: z.string().max(700_000).optional(),
+    }),
+    response: z.object({
+      status: z.string(),
+      markedAt: z.string(),
+      flags: z.array(z.string()),
+      already: z.boolean(),
+    }),
+    handler: async ({ user, body }) => {
+      const now = Date.now();
+      // The window the code belongs to: named in the QR code, or for typed digits, one open for a
+      // class of this student's.
+      const parsed = parseQr(body.code);
+      const candidates = await db
+        .selectFrom('attendance_windows as w')
+        .innerJoin('activity_sessions as s', 's.id', 'w.session_id')
+        .select([
+          'w.id',
+          'w.session_id',
+          'w.secret',
+          'w.step_seconds',
+          'w.closed_at',
+          'w.closes_at',
+          'w.options',
+          's.batch_id',
+        ])
+        .$if(parsed !== null, (q) => q.where('w.id', '=', parsed?.windowId ?? ''))
+        .$if(parsed === null, (q) =>
+          q
+            .where('w.closed_at', 'is', null)
+            .where((eb) =>
+              eb.exists(
+                eb
+                  .selectFrom('batch_members as m')
+                  .select('m.user_id')
+                  .whereRef('m.batch_id', '=', 's.batch_id')
+                  .where('m.user_id', '=', user.id)
+                  .where('m.member_kind', '=', 'student')
+                  .where('m.left_on', 'is', null),
+              ),
+            ),
+        )
+        .execute();
+      if (
+        parsed &&
+        candidates[0] &&
+        (candidates[0].closed_at || candidates[0].closes_at.getTime() <= now)
+      )
+        throw refuse(409, 'closed', 'Attendance for this class is closed.');
+      let found: (typeof candidates)[number] | undefined;
+      for (const w of candidates) {
+        if (!w.secret || w.closed_at || w.closes_at.getTime() <= now) continue;
+        if (await codeMatches(body.code, new Uint8Array(w.secret), w.id, now, w.step_seconds)) {
+          found = w;
+          break;
+        }
+      }
+      if (!found)
+        throw refuse(
+          400,
+          'bad_code',
+          'This code has expired or is not your class’s. Scan the code on the screen now.',
+        );
+      const members = await batchMembers(db, found.batch_id);
+      if (!members.studentIds.includes(user.id))
+        throw refuse(403, 'not_in_class', 'This attendance is for another class.');
+
+      // The phone (J6.4): the one this student set up, proving it with its key.
+      const [mine, owner] = await Promise.all([
+        db
+          .selectFrom('user_devices')
+          .select(['id', 'public_key', 'key_thumbprint', 'bound_at'])
+          .where('user_id', '=', user.id)
+          .where('revoked_at', 'is', null)
+          .executeTakeFirst(),
+        db
+          .selectFrom('user_devices')
+          .select('user_id')
+          .where('key_thumbprint', '=', body.thumbprint)
+          .where('revoked_at', 'is', null)
+          .executeTakeFirst(),
+      ]);
+      if (owner && owner.user_id !== user.id)
+        throw refuse(409, 'device_taken', 'This phone is set up for another student.');
+      if (!mine) throw refuse(409, 'no_device', 'Set up this phone for attendance first.');
+      if (mine.key_thumbprint !== body.thumbprint)
+        throw refuse(409, 'wrong_device', 'Scan from the phone you set up for attendance.');
+      const signed =
+        Math.abs(now - body.signedAt) <= SIGNED_WITHIN_MS &&
+        verify(
+          'sha256',
+          Buffer.from(`${body.code}|${body.signedAt}`),
+          {
+            key: createPublicKey({ key: PublicKey.parse(mine.public_key), format: 'jwk' }),
+            dsaEncoding: 'ieee-p1363',
+          },
+          Buffer.from(body.signature, 'base64url'),
+        );
+      if (!signed)
+        throw refuse(400, 'bad_signature', 'This phone could not prove it is the one set up.');
+
+      // The college's options for this window, each a flag when it is not met.
+      const options = Options.parse(found.options ?? {});
+      const flags: string[] = [];
+      const verified =
+        !!user.strongAuthAt && now - user.strongAuthAt.getTime() < STRONG_AUTH_WINDOW_MS;
+      if (options.userVerification && !verified) flags.push('not_verified');
+      const consent =
+        options.location || options.selfie
+          ? new Map((await privacyState(db, user.id)).purposes.map((p) => [p.key, p.on]))
+          : new Map<string, boolean>();
+      let locationResult: 'inside' | 'outside' | 'unknown' | null = null;
+      if (options.location) {
+        const [latitude, longitude, radius] = await Promise.all([
+          setting(db, 'attendance.latitude'),
+          setting(db, 'attendance.longitude'),
+          setting(db, 'attendance.radius_m'),
+        ]);
+        locationResult =
+          consent.get('location_check') && body.location && radius > 0
+            ? distance(body.location, { latitude, longitude }) <=
+              radius + Math.min(body.location.accuracy, 100)
+              ? 'inside'
+              : 'outside'
+            : 'unknown';
+        if (locationResult !== 'inside') flags.push(`location_${locationResult}`);
+      }
+      const wantsSelfie = options.selfie && consent.get('selfie_attendance') === true;
+      if (options.selfie && !wantsSelfie) flags.push('no_selfie_consent');
+      if (wantsSelfie && !body.selfie) flags.push('no_selfie');
+      const released = await db
+        .selectFrom('user_devices')
+        .select('id')
+        .where('user_id', '=', user.id)
+        .where('revoked_at', 'is not', null)
+        .executeTakeFirst();
+      if (released && now - mine.bound_at.getTime() < REBOUND_DAYS * 86_400_000)
+        flags.push('device_rebound');
+
+      // Once per student and session: a second scan changes nothing (J6.3).
+      const entry = await db.transaction().execute(async (trx) => {
+        const inserted = await trx
+          .insertInto('attendance_entries')
+          .values({
+            session_id: found.session_id,
+            window_id: found.id,
+            student_id: user.id,
+            status: ATTENDANCE_STATUS.present,
+            method: 'scan',
+            device_id: mine.id,
+            is_user_verified: verified,
+            location_result: locationResult,
+            flags,
+          })
+          .onConflict((oc) => oc.columns(['tenant_id', 'session_id', 'student_id']).doNothing())
+          .returning(['id', 'status', 'marked_at', 'flags'])
+          .executeTakeFirst();
+        if (!inserted) return null;
+        await recordStatus(trx, {
+          entityType: 'attendance_entry',
+          entityId: inserted.id,
+          from: null,
+          to: ATTENDANCE_STATUS.present,
+          actorId: user.id,
+        });
+        return inserted;
+      });
+      if (!entry) {
+        const existing = await db
+          .selectFrom('attendance_entries')
+          .select(['status', 'marked_at', 'flags'])
+          .where('session_id', '=', found.session_id)
+          .where('student_id', '=', user.id)
+          .executeTakeFirstOrThrow();
+        return {
+          status: existing.status,
+          markedAt: existing.marked_at.toISOString(),
+          flags: existing.flags,
+          already: true,
+        };
+      }
+      // The selfie, kept 7 days (PRIVACY.md section 7), only for a new entry and with consent.
+      if (wantsSelfie && body.selfie && storage) {
+        const clean = cleanJpeg(Buffer.from(body.selfie, 'base64'), SELFIE_PIXELS);
+        if (clean.ok) {
+          const mediaId = uuidv7();
+          const key = keyFor('selfie', user.tenantId, mediaId, 'screen');
+          await storage.put(key, clean.bytes);
+          await db.transaction().execute(async (trx) => {
+            await trx
+              .insertInto('media')
+              .values({
+                id: mediaId,
+                kind: 'selfie',
+                owner_user_id: user.id,
+                entity_type: 'attendance_entry',
+                entity_id: entry.id,
+                object_key: key,
+                content_type: 'image/jpeg',
+                byte_size: clean.bytes.length,
+                sha256: createHash('sha256').update(clean.bytes).digest(),
+                status: 'ready',
+                delete_after: new Date(now + SELFIE_DAYS * 86_400_000),
+              })
+              .execute();
+            await trx
+              .updateTable('attendance_entries')
+              .set({ selfie_media_id: mediaId })
+              .where('id', '=', entry.id)
+              .execute();
+          });
+        }
+      }
+      return {
+        status: entry.status,
+        markedAt: entry.marked_at.toISOString(),
+        flags: entry.flags,
+        already: false,
+      };
+    },
+  });
+
+  // A professor's correction by hand, with a reason (J6.6): audited, and in the entry's history.
+  router.guarded({
+    method: 'PUT',
+    url: '/api/sessions/:id/attendance/:studentId',
+    permission: 'attendance.manage',
+    params: z.object({ id: z.uuid(), studentId: z.uuid() }),
+    body: z.object({
+      status: z.enum([
+        ATTENDANCE_STATUS.present,
+        ATTENDANCE_STATUS.absent,
+        ATTENDANCE_STATUS.late,
+        ATTENDANCE_STATUS.excused,
+      ]),
+      reason: z.string().trim().min(3).max(500),
+    }),
+    response: EntryView,
+    handler: async ({ user, params, body, req }) => {
+      const session = await sessionFor(db, user, params.id);
+      if (!session.members.studentIds.includes(params.studentId))
+        throw new HttpError(404, 'not_found', 'This student is not in the class.');
+      await db.transaction().execute(async (trx) => {
+        const old = await trx
+          .selectFrom('attendance_entries')
+          .select(['id', 'status'])
+          .where('session_id', '=', session.id)
+          .where('student_id', '=', params.studentId)
+          .forUpdate()
+          .executeTakeFirst();
+        const changes = {
+          status: body.status,
+          corrected_by: user.id,
+          correction_reason: body.reason,
+        };
+        const row = old
+          ? await trx
+              .updateTable('attendance_entries')
+              .set(changes)
+              .where('id', '=', old.id)
+              .returning('id')
+              .executeTakeFirstOrThrow()
+          : await trx
+              .insertInto('attendance_entries')
+              .values({
+                ...changes,
+                session_id: session.id,
+                student_id: params.studentId,
+                method: 'manual',
+              })
+              .returning('id')
+              .executeTakeFirstOrThrow();
+        await recordStatus(trx, {
+          entityType: 'attendance_entry',
+          entityId: row.id,
+          from: old?.status ?? null,
+          to: body.status,
+          actorId: user.id,
+          reason: body.reason,
+        });
+        await writeAudit(trx, {
+          actorId: user.id,
+          action: 'attendance.corrected',
+          entityType: 'attendance_entry',
+          entityId: row.id,
+          ...(old ? { before: { status: old.status } } : {}),
+          after: { status: body.status, reason: body.reason },
+          requestId: req.id,
+        });
+      });
+      const entry = (await entriesOf(db, session.id)).find((e) => e.studentId === params.studentId);
+      if (!entry) throw notFound();
+      return entry;
+    },
+  });
+
+  // An entry's history (J6.6): every change, who made it and why.
+  router.guarded({
+    method: 'GET',
+    url: '/api/attendance/entries/:id/history',
+    permission: 'attendance.manage',
+    params: IdParams,
+    response: z.object({
+      history: z.array(
+        z.object({
+          from: z.string().nullable(),
+          to: z.string(),
+          by: z.string().nullable(),
+          reason: z.string().nullable(),
+          at: z.string(),
+        }),
+      ),
+    }),
+    handler: async ({ user, params }) => {
+      const entry = await db
+        .selectFrom('attendance_entries')
+        .select(['id', 'session_id'])
+        .where('id', '=', params.id)
+        .executeTakeFirst();
+      if (!entry) throw new HttpError(404, 'not_found', 'There is no such entry.');
+      await sessionFor(db, user, entry.session_id);
+      const rows = await db
+        .selectFrom('status_events as e')
+        .leftJoin('users as u', 'u.id', 'e.actor_id')
+        .select(['e.from_status', 'e.to_status', 'u.name', 'e.reason', 'e.at'])
+        .where('e.entity_type', '=', 'attendance_entry')
+        .where('e.entity_id', '=', entry.id)
+        .orderBy('e.at')
+        .execute();
+      return {
+        history: rows.map((r) => ({
+          from: r.from_status,
+          to: r.to_status,
+          by: r.name,
+          reason: r.reason,
+          at: r.at.toISOString(),
+        })),
+      };
+    },
+  });
+}

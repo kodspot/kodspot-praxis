@@ -15,12 +15,14 @@ export { parseEnv, parseWorkerEnv, type Env, type WorkerEnv } from './env.ts';
 export { NOTICE_VERSION, OPTIONAL_PURPOSES, type OptionalPurpose } from './privacy.ts';
 export {
   ASSESSMENT_STATUS,
+  ATTENDANCE_STATUS,
   ITEM_STATUS,
   RECORD_STATUS,
   REQUEST_STATUS,
   SESSION_STATUS,
   USER_STATUS,
   type AssessmentStatus,
+  type AttendanceStatus,
   type RecordStatus,
   type RequestStatus,
   type ItemStatus,
@@ -30,3 +32,13 @@ export {
 export { DEFAULT_UNITS, normalizeName } from './catalogue.ts';
 export { formatQuantity, QUANTITY_MAX, QUANTITY_STEP, scaleQuantity } from './scaling.ts';
 export { uuidv7 } from './uuid.ts';
+export {
+  attendanceCode,
+  codeMatches,
+  fromBase64url,
+  parseQr,
+  STEP_SECONDS,
+  STEPS_ACCEPTED,
+  stepAt,
+  type AttendanceCode,
+} from './attendance.ts';

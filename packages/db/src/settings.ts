@@ -13,6 +13,18 @@ export const SETTING_DEFAULTS = {
   'marking.show_rating': true,
   'marking.show_marks': true,
   'marking.marks_max': 10,
+  // Attendance (J6, SPEC D15). A window stays open this long unless closed sooner.
+  'attendance.window_minutes': 10,
+  // A recent fingerprint, face or screen-lock check (the student's passkey) at the scan; without
+  // one the student is still marked, with a flag. D15 suggests on: it stops shared logins.
+  'attendance.user_verification': true,
+  // Inside or outside the college, from the phone's position (J6.8); off by default.
+  'attendance.location': false,
+  'attendance.latitude': 0,
+  'attendance.longitude': 0,
+  'attendance.radius_m': 0,
+  // A selfie at the scan, for students who consent (J6.7); off by default.
+  'attendance.selfie': false,
 } as const;
 export type SettingKey = keyof typeof SETTING_DEFAULTS;
 type Value<K extends SettingKey> = (typeof SETTING_DEFAULTS)[K] extends boolean ? boolean : number;

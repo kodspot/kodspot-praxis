@@ -812,6 +812,62 @@ ALTER TABLE ONLY public.assessments FORCE ROW LEVEL SECURITY;
 
 
 --
+-- Name: attendance_entries; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.attendance_entries (
+    id uuid DEFAULT uuidv7() NOT NULL,
+    tenant_id uuid DEFAULT public.current_tenant_id() NOT NULL,
+    session_id uuid NOT NULL,
+    window_id uuid,
+    student_id uuid NOT NULL,
+    status text NOT NULL,
+    method text NOT NULL,
+    marked_at timestamp with time zone DEFAULT now() NOT NULL,
+    device_id uuid,
+    is_user_verified boolean DEFAULT false NOT NULL,
+    location_result text,
+    selfie_media_id uuid,
+    flags text[] DEFAULT '{}'::text[] NOT NULL,
+    corrected_by uuid,
+    correction_reason text,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT attendance_entries_check CHECK (((corrected_by IS NULL) = (correction_reason IS NULL))),
+    CONSTRAINT attendance_entries_correction_reason_check CHECK (((length(correction_reason) >= 3) AND (length(correction_reason) <= 500))),
+    CONSTRAINT attendance_entries_location_result_check CHECK ((location_result = ANY (ARRAY['inside'::text, 'outside'::text, 'unknown'::text]))),
+    CONSTRAINT attendance_entries_method_check CHECK ((method = ANY (ARRAY['scan'::text, 'manual'::text]))),
+    CONSTRAINT attendance_entries_status_check CHECK ((status = ANY (ARRAY['present'::text, 'absent'::text, 'late'::text, 'excused'::text])))
+);
+
+ALTER TABLE ONLY public.attendance_entries FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: attendance_windows; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.attendance_windows (
+    id uuid DEFAULT uuidv7() NOT NULL,
+    tenant_id uuid DEFAULT public.current_tenant_id() NOT NULL,
+    session_id uuid NOT NULL,
+    opened_by uuid NOT NULL,
+    opened_at timestamp with time zone DEFAULT now() NOT NULL,
+    closes_at timestamp with time zone NOT NULL,
+    closed_at timestamp with time zone,
+    secret bytea,
+    step_seconds smallint DEFAULT 5 NOT NULL,
+    options jsonb DEFAULT '{}'::jsonb NOT NULL,
+    CONSTRAINT attendance_windows_check CHECK ((closes_at > opened_at)),
+    CONSTRAINT attendance_windows_check1 CHECK (((closed_at IS NULL) = (secret IS NOT NULL))),
+    CONSTRAINT attendance_windows_secret_check CHECK ((length(secret) = 32)),
+    CONSTRAINT attendance_windows_step_seconds_check CHECK (((step_seconds >= 2) AND (step_seconds <= 30)))
+);
+
+ALTER TABLE ONLY public.attendance_windows FORCE ROW LEVEL SECURITY;
+
+
+--
 -- Name: auth_accounts; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -1590,6 +1646,27 @@ ALTER TABLE ONLY public.units FORCE ROW LEVEL SECURITY;
 
 
 --
+-- Name: user_devices; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.user_devices (
+    id uuid DEFAULT uuidv7() NOT NULL,
+    tenant_id uuid DEFAULT public.current_tenant_id() NOT NULL,
+    user_id uuid NOT NULL,
+    public_key jsonb NOT NULL,
+    key_thumbprint text NOT NULL,
+    label text,
+    bound_at timestamp with time zone DEFAULT now() NOT NULL,
+    revoked_at timestamp with time zone,
+    revoked_by uuid,
+    CONSTRAINT user_devices_key_thumbprint_check CHECK ((key_thumbprint ~ '^[A-Za-z0-9_-]{43}$'::text)),
+    CONSTRAINT user_devices_label_check CHECK ((length(label) <= 120))
+);
+
+ALTER TABLE ONLY public.user_devices FORCE ROW LEVEL SECURITY;
+
+
+--
 -- Name: user_permission_grants; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -1905,6 +1982,46 @@ ALTER TABLE ONLY public.assessments
 
 ALTER TABLE ONLY public.assessments
     ADD CONSTRAINT assessments_tenant_id_record_id_key UNIQUE (tenant_id, record_id);
+
+
+--
+-- Name: attendance_entries attendance_entries_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.attendance_entries
+    ADD CONSTRAINT attendance_entries_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: attendance_entries attendance_entries_tenant_id_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.attendance_entries
+    ADD CONSTRAINT attendance_entries_tenant_id_id_key UNIQUE (tenant_id, id);
+
+
+--
+-- Name: attendance_entries attendance_entries_tenant_id_session_id_student_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.attendance_entries
+    ADD CONSTRAINT attendance_entries_tenant_id_session_id_student_id_key UNIQUE (tenant_id, session_id, student_id);
+
+
+--
+-- Name: attendance_windows attendance_windows_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.attendance_windows
+    ADD CONSTRAINT attendance_windows_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: attendance_windows attendance_windows_tenant_id_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.attendance_windows
+    ADD CONSTRAINT attendance_windows_tenant_id_id_key UNIQUE (tenant_id, id);
 
 
 --
@@ -2612,6 +2729,22 @@ ALTER TABLE ONLY public.units
 
 
 --
+-- Name: user_devices user_devices_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.user_devices
+    ADD CONSTRAINT user_devices_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: user_devices user_devices_tenant_id_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.user_devices
+    ADD CONSTRAINT user_devices_tenant_id_id_key UNIQUE (tenant_id, id);
+
+
+--
 -- Name: user_permission_grants user_permission_grants_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -2861,6 +2994,13 @@ CREATE INDEX ai_usage_user_day ON public.ai_usage USING btree (tenant_id, user_i
 
 
 --
+-- Name: attendance_windows_one_open; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX attendance_windows_one_open ON public.attendance_windows USING btree (tenant_id, session_id) WHERE (closed_at IS NULL);
+
+
+--
 -- Name: audit_log_entity; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -3022,6 +3162,20 @@ CREATE UNIQUE INDEX tenant_domains_one_primary ON public.tenant_domains USING bt
 
 
 --
+-- Name: user_devices_one_per_student; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX user_devices_one_per_student ON public.user_devices USING btree (tenant_id, user_id) WHERE (revoked_at IS NULL);
+
+
+--
+-- Name: user_devices_one_student_per_key; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX user_devices_one_student_per_key ON public.user_devices USING btree (tenant_id, key_thumbprint) WHERE (revoked_at IS NULL);
+
+
+--
 -- Name: user_permission_grants_user; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -3082,6 +3236,13 @@ CREATE TRIGGER set_updated_at BEFORE UPDATE ON public.activity_sessions FOR EACH
 --
 
 CREATE TRIGGER set_updated_at BEFORE UPDATE ON public.assessments FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
+
+
+--
+-- Name: attendance_entries set_updated_at; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER set_updated_at BEFORE UPDATE ON public.attendance_entries FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
 
 
 --
@@ -3332,6 +3493,86 @@ ALTER TABLE ONLY public.assessments
 
 ALTER TABLE ONLY public.assessments
     ADD CONSTRAINT assessments_tenant_id_record_id_fkey FOREIGN KEY (tenant_id, record_id) REFERENCES public.work_records(tenant_id, id);
+
+
+--
+-- Name: attendance_entries attendance_entries_tenant_id_corrected_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.attendance_entries
+    ADD CONSTRAINT attendance_entries_tenant_id_corrected_by_fkey FOREIGN KEY (tenant_id, corrected_by) REFERENCES public.users(tenant_id, id);
+
+
+--
+-- Name: attendance_entries attendance_entries_tenant_id_device_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.attendance_entries
+    ADD CONSTRAINT attendance_entries_tenant_id_device_id_fkey FOREIGN KEY (tenant_id, device_id) REFERENCES public.user_devices(tenant_id, id);
+
+
+--
+-- Name: attendance_entries attendance_entries_tenant_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.attendance_entries
+    ADD CONSTRAINT attendance_entries_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES public.tenants(id);
+
+
+--
+-- Name: attendance_entries attendance_entries_tenant_id_selfie_media_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.attendance_entries
+    ADD CONSTRAINT attendance_entries_tenant_id_selfie_media_id_fkey FOREIGN KEY (tenant_id, selfie_media_id) REFERENCES public.media(tenant_id, id);
+
+
+--
+-- Name: attendance_entries attendance_entries_tenant_id_session_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.attendance_entries
+    ADD CONSTRAINT attendance_entries_tenant_id_session_id_fkey FOREIGN KEY (tenant_id, session_id) REFERENCES public.activity_sessions(tenant_id, id);
+
+
+--
+-- Name: attendance_entries attendance_entries_tenant_id_student_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.attendance_entries
+    ADD CONSTRAINT attendance_entries_tenant_id_student_id_fkey FOREIGN KEY (tenant_id, student_id) REFERENCES public.users(tenant_id, id);
+
+
+--
+-- Name: attendance_entries attendance_entries_tenant_id_window_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.attendance_entries
+    ADD CONSTRAINT attendance_entries_tenant_id_window_id_fkey FOREIGN KEY (tenant_id, window_id) REFERENCES public.attendance_windows(tenant_id, id);
+
+
+--
+-- Name: attendance_windows attendance_windows_tenant_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.attendance_windows
+    ADD CONSTRAINT attendance_windows_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES public.tenants(id);
+
+
+--
+-- Name: attendance_windows attendance_windows_tenant_id_opened_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.attendance_windows
+    ADD CONSTRAINT attendance_windows_tenant_id_opened_by_fkey FOREIGN KEY (tenant_id, opened_by) REFERENCES public.users(tenant_id, id);
+
+
+--
+-- Name: attendance_windows attendance_windows_tenant_id_session_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.attendance_windows
+    ADD CONSTRAINT attendance_windows_tenant_id_session_id_fkey FOREIGN KEY (tenant_id, session_id) REFERENCES public.activity_sessions(tenant_id, id);
 
 
 --
@@ -3999,6 +4240,30 @@ ALTER TABLE ONLY public.units
 
 
 --
+-- Name: user_devices user_devices_tenant_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.user_devices
+    ADD CONSTRAINT user_devices_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES public.tenants(id);
+
+
+--
+-- Name: user_devices user_devices_tenant_id_revoked_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.user_devices
+    ADD CONSTRAINT user_devices_tenant_id_revoked_by_fkey FOREIGN KEY (tenant_id, revoked_by) REFERENCES public.users(tenant_id, id);
+
+
+--
+-- Name: user_devices user_devices_tenant_id_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.user_devices
+    ADD CONSTRAINT user_devices_tenant_id_user_id_fkey FOREIGN KEY (tenant_id, user_id) REFERENCES public.users(tenant_id, id);
+
+
+--
 -- Name: user_permission_grants user_permission_grants_permission_key_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -4131,6 +4396,18 @@ ALTER TABLE public.assessment_components ENABLE ROW LEVEL SECURITY;
 --
 
 ALTER TABLE public.assessments ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: attendance_entries; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.attendance_entries ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: attendance_windows; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.attendance_windows ENABLE ROW LEVEL SECURITY;
 
 --
 -- Name: audit_log; Type: ROW SECURITY; Schema: public; Owner: -
@@ -4357,6 +4634,20 @@ CREATE POLICY tenant_isolation ON public.assessment_components TO praxis_app USI
 --
 
 CREATE POLICY tenant_isolation ON public.assessments TO praxis_app USING ((tenant_id = public.current_tenant_id())) WITH CHECK ((tenant_id = public.current_tenant_id()));
+
+
+--
+-- Name: attendance_entries tenant_isolation; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY tenant_isolation ON public.attendance_entries TO praxis_app USING ((tenant_id = public.current_tenant_id())) WITH CHECK ((tenant_id = public.current_tenant_id()));
+
+
+--
+-- Name: attendance_windows tenant_isolation; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY tenant_isolation ON public.attendance_windows TO praxis_app USING ((tenant_id = public.current_tenant_id())) WITH CHECK ((tenant_id = public.current_tenant_id()));
 
 
 --
@@ -4612,6 +4903,13 @@ CREATE POLICY tenant_isolation ON public.units TO praxis_app USING ((tenant_id =
 
 
 --
+-- Name: user_devices tenant_isolation; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY tenant_isolation ON public.user_devices TO praxis_app USING ((tenant_id = public.current_tenant_id())) WITH CHECK ((tenant_id = public.current_tenant_id()));
+
+
+--
 -- Name: user_permission_grants tenant_isolation; Type: POLICY; Schema: public; Owner: -
 --
 
@@ -4662,6 +4960,12 @@ ALTER TABLE public.terms ENABLE ROW LEVEL SECURITY;
 --
 
 ALTER TABLE public.units ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: user_devices; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.user_devices ENABLE ROW LEVEL SECURITY;
 
 --
 -- Name: user_permission_grants; Type: ROW SECURITY; Schema: public; Owner: -
@@ -4718,4 +5022,5 @@ INSERT INTO public.schema_migrations (version) VALUES
     ('20261205120300'),
     ('20261205130000'),
     ('20261205130100'),
-    ('20261205140000');
+    ('20261205140000'),
+    ('20261205150000');

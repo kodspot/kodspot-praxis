@@ -35,6 +35,15 @@ export type RecordStatus = (typeof RECORD_STATUS)[keyof typeof RECORD_STATUS];
 export const ASSESSMENT_STATUS = { draft: 'draft', signedOff: 'signed_off' } as const;
 export type AssessmentStatus = (typeof ASSESSMENT_STATUS)[keyof typeof ASSESSMENT_STATUS];
 
+/** One student's attendance for a session (J6). */
+export const ATTENDANCE_STATUS = {
+  present: 'present',
+  absent: 'absent',
+  late: 'late',
+  excused: 'excused',
+} as const;
+export type AttendanceStatus = (typeof ATTENDANCE_STATUS)[keyof typeof ATTENDANCE_STATUS];
+
 /** A request for an ingredient the catalogue lacks. */
 export const REQUEST_STATUS = {
   open: 'open',

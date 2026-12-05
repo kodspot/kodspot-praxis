@@ -25,6 +25,7 @@ import { registerWriting } from './modules/writing.ts';
 import { registerRecords } from './modules/records.ts';
 import { registerMarking } from './modules/marking.ts';
 import { registerJournal } from './modules/journal.ts';
+import { registerAttendance } from './modules/attendance.ts';
 import { registerSessions } from './modules/sessions.ts';
 import { registerTestApi } from './modules/test-api.ts';
 import { registerWeb } from './modules/web.ts';
@@ -224,6 +225,7 @@ export async function buildApp(
   registerRecords(router, o.db);
   registerMarking(router, o.db);
   registerJournal(router, o.db, o.queue, o.storage);
+  registerAttendance(router, o.db, o.storage);
   registerPhotos(router, o.db, o.storage, o.env.AUTH_SECRET);
   registerWriting(router, o.db, o.writing);
   registerInvites(router, o.db, o.breachCheck);
