@@ -8,7 +8,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { RouterProvider } from '@tanstack/react-router';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
-import { ApiError } from './api.ts';
+import { ApiError, SIGNED_OUT } from './api.ts';
 import { router } from './router.tsx';
 
 // Set by Vite at build time (vite.config.ts), so each release gets a new service-worker cache.
@@ -23,6 +23,12 @@ const queryClient = new QueryClient({
     },
   },
 });
+
+// A call answered 401: the session is gone, so ask again who is signed in (J12.1).
+window.addEventListener(
+  SIGNED_OUT,
+  () => void queryClient.invalidateQueries({ queryKey: ['bootstrap'] }),
+);
 
 const root = document.getElementById('root');
 if (!root) throw new Error('No #root element');

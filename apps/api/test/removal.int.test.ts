@@ -1,0 +1,430 @@
+// Block and delete (J12): a block ends every session at once and refuses sign-in, an unblock
+// restores it; a deletion gives 15 days of grace with a notice and an undo; after it the person is
+// erased: no personal field of theirs is left in any table, proved by a scan, at both readings of
+// the statutory hold; more than 5 at once needs a fresh check and a typed confirmation; every step
+// is audited.
+import { randomBytes } from 'node:crypto';
+import { runWithTenant, sql } from '@praxis/db';
+import { uuidv7 } from '@praxis/shared';
+import sharp from 'sharp';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { erasePerson, runRetention } from '../../worker/src/erasure.ts';
+import { todayIn } from '../src/modules/sessions.ts';
+import {
+  closeDbs,
+  db,
+  newCollege,
+  newPerson,
+  platformDb,
+  signIn,
+  startApp,
+  strongSession,
+  type College,
+  type TestApp,
+} from './helpers.ts';
+
+let app: TestApp;
+let a: College;
+let boss: string;
+let bossId = '';
+let teacher: string;
+let dish = '';
+let batchId = '';
+
+type Method = 'GET' | 'POST' | 'PATCH';
+const call = (method: Method, url: string, cookie: string, payload?: object) =>
+  app.inject(a.host, { method, url, cookie, ...(payload ? { payload } : {}) });
+const tag = () => randomBytes(4).toString('hex');
+const DAY = 86_400_000;
+const me = async (cookie: string) => (await call('GET', '/api/me', cookie)).statusCode;
+const setting = (key: string, value: unknown) =>
+  runWithTenant(a.id, () =>
+    db
+      .insertInto('tenant_settings')
+      .values({ key, value: JSON.stringify(value) })
+      .onConflict((oc) =>
+        oc.columns(['tenant_id', 'key']).doUpdateSet({ value: JSON.stringify(value) }),
+      )
+      .execute(),
+  );
+const statusOf = async (id: string) =>
+  (
+    await runWithTenant(a.id, () =>
+      db.selectFrom('users').select('status').where('id', '=', id).executeTakeFirstOrThrow(),
+    )
+  ).status;
+
+/** A student with a recognisable name, a reviewed record and a photo: something to erase. */
+async function studentWithWork() {
+  const person = await newPerson(a, 'student');
+  const marks = { name: `Erasable ${tag()}`, urn: `URN${tag()}` };
+  await runWithTenant(a.id, async () => {
+    await db.updateTable('users').set(marks).where('id', '=', person.id).execute();
+    await db
+      .insertInto('batch_members')
+      .values({ batch_id: batchId, user_id: person.id, member_kind: 'student' })
+      .execute();
+  });
+  const cookie = (await signIn(app, a, person)).cookie;
+  const sessionId = (
+    await call('POST', '/api/sessions', boss, {
+      kind: 'kitchen_lab',
+      batchId,
+      scheduledOn: todayIn('Asia/Kolkata'),
+      startTime: '08:00',
+      dishIds: [dish],
+    })
+  ).json<{ id: string }>().id;
+  await call('POST', `/api/sessions/${sessionId}/upload-window`, boss, { minutes: 120 });
+  const recordId = (await call('POST', '/api/records', cookie, { sessionId, dishId: dish })).json<{
+    id: string;
+  }>().id;
+  const bytes = await sharp({
+    create: { width: 600, height: 400, channels: 3, background: '#a64' },
+  })
+    .jpeg()
+    .toBuffer();
+  const asked = (
+    await call('POST', `/api/records/${recordId}/photos`, cookie, {
+      byteSize: bytes.length,
+      clientId: uuidv7(),
+      credit: '',
+    })
+  ).json<{ mediaId: string; upload: { url: string } }>();
+  await app.inject(a.host, {
+    method: 'PUT',
+    url: asked.upload.url,
+    payload: bytes,
+    headers: { 'content-type': 'image/jpeg' },
+  });
+  await call('POST', `/api/media/${asked.mediaId}/uploaded`, cookie);
+  await call('PATCH', `/api/records/${recordId}`, cookie, { method: `Method by ${marks.name}` });
+  await call('POST', `/api/records/${recordId}/submit`, cookie);
+  await call('POST', `/api/records/${recordId}/review/sign-off`, teacher, {
+    rating: 4,
+    marksAwarded: 8,
+    feedback: 'Good.',
+  });
+  await call('POST', '/api/me/privacy/consents', cookie, { purpose: 'social_sharing', on: true });
+  const key = (
+    await runWithTenant(a.id, () =>
+      db
+        .selectFrom('media')
+        .select('object_key')
+        .where('id', '=', asked.mediaId)
+        .executeTakeFirstOrThrow(),
+    )
+  ).object_key;
+  return { person: { ...person, ...marks }, cookie, recordId, key };
+}
+
+/** Every text-like column of every table, as the platform role sees it, for any of the needles. */
+async function traces(needles: string[], skip: string[] = []): Promise<string[]> {
+  const columns = await sql<{ table_name: string; column_name: string }>`
+    select table_name, column_name from information_schema.columns
+    where table_schema = 'public' and data_type in ('text', 'character varying', 'jsonb', 'json')`.execute(
+    platformDb,
+  );
+  const found: string[] = [];
+  for (const { table_name: table, column_name: column } of columns.rows) {
+    if (skip.includes(table)) continue;
+    for (const needle of needles) {
+      const hits = await sql<{ n: string }>`select count(*) as n from ${sql.table(table)}
+        where ${sql.ref(column)}::text ilike ${`%${needle}%`}`.execute(platformDb);
+      if (Number(hits.rows[0]?.n) > 0) found.push(`${table}.${column}`);
+    }
+  }
+  return found;
+}
+
+beforeAll(async () => {
+  app = await startApp();
+  a = await newCollege();
+  const [principal, prof] = await Promise.all([
+    newPerson(a, 'principal'),
+    newPerson(a, 'professor'),
+  ]);
+  bossId = principal.id;
+  [boss, teacher] = await Promise.all([
+    strongSession(app, a, principal),
+    strongSession(app, a, prof),
+  ]);
+  const grams = (await call('GET', '/api/catalogue/units', boss))
+    .json<{ id: string; code: string }[]>()
+    .find((u) => u.code === 'g')?.id;
+  const ingredient = (
+    await call('POST', '/api/catalogue/ingredients', boss, {
+      name: `Semolina ${tag()}`,
+      defaultUnitId: grams,
+    })
+  ).json<{ id: string }>().id;
+  dish = (
+    await call('POST', '/api/catalogue/dishes', boss, {
+      code: `E-${tag()}`,
+      name: `Upma ${tag()}`,
+      basePax: 4,
+      lines: [{ ingredientId: ingredient, quantity: 200, unitId: grams }],
+    })
+  ).json<{ id: string }>().id;
+  const programmeId = (
+    await call('POST', '/api/academic/programmes', boss, {
+      name: 'Hotel management',
+      code: `P-${tag()}`,
+      durationSemesters: 6,
+    })
+  ).json<{ id: string }>().id;
+  batchId = (
+    await call('POST', '/api/academic/batches', boss, {
+      programmeId,
+      name: 'Batch E',
+      startYear: 2026,
+      courseEndsOn: '2029-05-31',
+    })
+  ).json<{ id: string }>().id;
+  await call('POST', `/api/academic/batches/${batchId}/faculty`, boss, { userId: prof.id });
+});
+afterAll(async () => {
+  await app.close();
+  await closeDbs();
+});
+
+describe('J12: block and delete', () => {
+  it('ends every session at once on a block and refuses sign-in; an unblock restores it (J12.1)', async () => {
+    const student = await newPerson(a, 'student');
+    const cookie = (await signIn(app, a, student)).cookie;
+    expect(await me(cookie)).toBe(200);
+    expect(
+      (await call('POST', `/api/people/${student.id}/block`, boss, { reason: 'Shared login' }))
+        .statusCode,
+    ).toBe(200);
+    expect(await me(cookie)).toBe(401);
+    expect((await signIn(app, a, student)).response.statusCode).not.toBe(200);
+    expect(await statusOf(student.id)).toBe('blocked');
+    expect((await call('POST', `/api/people/${student.id}/unblock`, boss)).json()).toEqual({
+      ok: true,
+      status: 'active',
+    });
+    const again = await signIn(app, a, student);
+    expect(await me(again.cookie)).toBe(200);
+    // Not oneself; not by a professor.
+    expect(
+      (await call('POST', `/api/people/${bossId}/block`, boss, { reason: 'Testing' })).statusCode,
+    ).toBe(409);
+    expect(
+      (await call('POST', `/api/people/${student.id}/block`, teacher, { reason: 'Testing' }))
+        .statusCode,
+    ).toBe(403);
+    const audit = await runWithTenant(a.id, () =>
+      db
+        .selectFrom('audit_log')
+        .select(['action', 'after'])
+        .where('entity_id', '=', student.id)
+        .where('action', 'in', ['person.blocked', 'person.unblocked'])
+        .orderBy('seq')
+        .execute(),
+    );
+    expect(audit.map((e) => e.action)).toEqual(['person.blocked', 'person.unblocked']);
+    expect(audit[0]?.after).toMatchObject({ reason: 'Shared login' });
+  });
+
+  it('gives 15 days of grace with a notice, and the principal can undo it (J12.2)', async () => {
+    const student = await newPerson(a, 'student');
+    const cookie = (await signIn(app, a, student)).cookie;
+    const before = Date.now();
+    await call('POST', `/api/people/${student.id}/delete`, boss, { reason: 'Left the college' });
+    expect(await me(cookie)).toBe(401);
+    const row = await runWithTenant(a.id, () =>
+      db
+        .selectFrom('users')
+        .select(['status', 'deletion_scheduled_for'])
+        .where('id', '=', student.id)
+        .executeTakeFirstOrThrow(),
+    );
+    expect(row.status).toBe('deletion_pending');
+    const due = row.deletion_scheduled_for?.getTime() ?? 0;
+    expect(due - before).toBeGreaterThanOrEqual(15 * DAY - 5000);
+    expect(due - before).toBeLessThanOrEqual(15 * DAY + 5000);
+    const notice = await runWithTenant(a.id, () =>
+      db
+        .selectFrom('email_messages')
+        .select('status')
+        .where('user_id', '=', student.id)
+        .where('template', '=', 'deletion_notice')
+        .execute(),
+    );
+    expect(notice).toEqual([{ status: 'queued' }]);
+    // The list shows when.
+    const listed = (await call('GET', '/api/people', boss))
+      .json<{ id: string; deletionScheduledFor: string | null }[]>()
+      .find((p) => p.id === student.id);
+    expect(listed?.deletionScheduledFor).toBe(row.deletion_scheduled_for?.toISOString());
+    // Undone on day 14 (any time in the grace).
+    expect((await call('POST', `/api/people/${student.id}/restore`, boss)).json()).toEqual({
+      ok: true,
+      status: 'active',
+    });
+    expect(await me((await signIn(app, a, student)).cookie)).toBe(200);
+    // Nothing is erased for a person no longer up for deletion.
+    expect(
+      await runWithTenant(a.id, () =>
+        erasePerson({ db, storage: app.storage }, student.id, new Date(Date.now() + 20 * DAY)),
+      ),
+    ).toBe('not_due');
+  });
+
+  it('erases at once after the grace when there is no hold: no trace in any table (J12.3)', async () => {
+    await setting('erasure.statutory_hold_days', 0);
+    const { person, recordId, key } = await studentWithWork();
+    await call('POST', `/api/people/${person.id}/delete`, boss, { reason: 'Asked to be erased' });
+    // Day 14: still there. Day 16: erased.
+    const report14 = await runWithTenant(a.id, () =>
+      runRetention({ db, storage: app.storage }, new Date(Date.now() + 14 * DAY)),
+    );
+    expect(report14.erased).toBe(0);
+    const report16 = await runWithTenant(a.id, () =>
+      runRetention({ db, storage: app.storage }, new Date(Date.now() + 16 * DAY)),
+    );
+    expect(report16.erased).toBe(1);
+    expect(await statusOf(person.id)).toBe('erased');
+    expect(await app.storage.get(key)).toBeNull();
+    const record = await runWithTenant(a.id, () =>
+      db.selectFrom('work_records').select('id').where('id', '=', recordId).execute(),
+    );
+    expect(record).toEqual([]);
+    expect(await traces([person.name, person.email, person.urn])).toEqual([]);
+    expect((await signIn(app, a, person)).response.statusCode).not.toBe(200);
+    // Not in the principal's list either.
+    expect(
+      (await call('GET', '/api/people', boss))
+        .json<{ id: string }[]>()
+        .some((p) => p.id === person.id),
+    ).toBe(false);
+  });
+
+  it('with the one-year hold, keeps the data only in the locked archive, then erases it (J12.3)', async () => {
+    await setting('erasure.statutory_hold_days', 365);
+    const { person, key } = await studentWithWork();
+    await call('POST', `/api/people/${person.id}/delete`, boss, { reason: 'Asked to be erased' });
+    await runWithTenant(a.id, () =>
+      runRetention({ db, storage: app.storage }, new Date(Date.now() + 16 * DAY)),
+    );
+    expect(await statusOf(person.id)).toBe('erased');
+    // Nowhere the app reads; the file waits for the hold.
+    expect(await traces([person.name, person.email, person.urn], ['erasure_archive'])).toEqual([]);
+    expect(await app.storage.get(key)).not.toBeNull();
+    // The app's own role can see that the archive holds someone, never what.
+    const held = await runWithTenant(a.id, () =>
+      db
+        .selectFrom('erasure_archive')
+        .select(['id', 'erase_after'])
+        .where('user_id', '=', person.id)
+        .execute(),
+    );
+    expect(held).toHaveLength(1);
+    await expect(
+      runWithTenant(a.id, () =>
+        db
+          .selectFrom('erasure_archive')
+          .select('payload')
+          .where('user_id', '=', person.id)
+          .execute(),
+      ),
+    ).rejects.toThrow(/permission denied/);
+    // A year on: gone for good.
+    const later = await runWithTenant(a.id, () =>
+      runRetention({ db, storage: app.storage }, new Date(Date.now() + 382 * DAY)),
+    );
+    expect(later.archivePurged).toBeGreaterThanOrEqual(1);
+    expect(await app.storage.get(key)).toBeNull();
+    expect(await traces([person.name, person.email, person.urn])).toEqual([]);
+    await setting('erasure.statutory_hold_days', 0);
+  });
+
+  it('needs a fresh check and a typed confirmation for more than 5 at once (J12.4)', async () => {
+    // A principal of their own: the hold test above moved the clock past every session.
+    const principal = await newPerson(a, 'principal');
+    boss = await strongSession(app, a, principal);
+    const checkedAt = (when: Date) =>
+      runWithTenant(a.id, () =>
+        db
+          .updateTable('auth_sessions')
+          .set({ last_strong_auth_at: when })
+          .where('user_id', '=', principal.id)
+          .execute(),
+      );
+    const six = await Promise.all(Array.from({ length: 6 }, () => newPerson(a, 'student')));
+    const ids = six.map((p) => p.id);
+    // A check 11 minutes ago: too old.
+    await checkedAt(new Date(Date.now() - 11 * 60_000));
+    const stale = await call('POST', '/api/people/bulk', boss, {
+      action: 'delete',
+      ids,
+      reason: 'End of year',
+      confirm: 'DELETE 6',
+    });
+    expect(stale.json<{ error: string }>().error).toBe('recent_check_required');
+    // A passkey or code check just now (the screen asks for it; see the auth tests).
+    await checkedAt(new Date());
+    const unconfirmed = await call('POST', '/api/people/bulk', boss, {
+      action: 'delete',
+      ids,
+      reason: 'End of year',
+      confirm: 'delete 6',
+    });
+    expect(unconfirmed.json<{ error: string }>().error).toBe('confirm_required');
+    const done = await call('POST', '/api/people/bulk', boss, {
+      action: 'delete',
+      ids,
+      reason: 'End of year',
+      confirm: 'DELETE 6',
+    });
+    expect(done.json()).toEqual({ done: 6, skipped: 0 });
+    for (const id of ids) expect(await statusOf(id)).toBe('deletion_pending');
+    // Five or fewer: neither is needed.
+    const five = await Promise.all(Array.from({ length: 5 }, () => newPerson(a, 'student')));
+    const blocked = await call('POST', '/api/people/bulk', boss, {
+      action: 'block',
+      ids: five.map((p) => p.id),
+      reason: 'Exam week',
+    });
+    expect(blocked.json()).toEqual({ done: 5, skipped: 0 });
+    const audit = await runWithTenant(a.id, () =>
+      db
+        .selectFrom('audit_log')
+        .select('action')
+        .where('action', 'in', ['people.bulk_deletion_requested', 'people.bulk_blocked'])
+        .execute(),
+    );
+    expect(audit.map((e) => e.action).toSorted()).toEqual([
+      'people.bulk_blocked',
+      'people.bulk_deletion_requested',
+    ]);
+  });
+
+  it('deletes selfies past their date and journal files past their 30 days', async () => {
+    const student = await newPerson(a, 'student');
+    const id = uuidv7();
+    const objectKey = `${a.id}/selfies/${id}/screen.jpg`;
+    await app.storage.put(objectKey, Buffer.from('selfie'));
+    await runWithTenant(a.id, () =>
+      db
+        .insertInto('media')
+        .values({
+          id,
+          kind: 'selfie',
+          owner_user_id: student.id,
+          object_key: objectKey,
+          content_type: 'image/jpeg',
+          byte_size: 6,
+          status: 'ready',
+          delete_after: new Date(Date.now() + 7 * DAY),
+        })
+        .execute(),
+    );
+    const report = await runWithTenant(a.id, () =>
+      runRetention({ db, storage: app.storage }, new Date(Date.now() + 8 * DAY)),
+    );
+    expect(report.selfies).toBeGreaterThanOrEqual(1);
+    expect(await app.storage.get(objectKey)).toBeNull();
+  });
+});

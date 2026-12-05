@@ -28,6 +28,8 @@ const PersonView = z.object({
   batch: z.object({ id: z.string(), name: z.string() }).nullable(),
   /** The newest invite email's delivery state, if one was sent. */
   invite: z.string().nullable(),
+  /** When a deletion in its grace becomes erasure (J12.2). */
+  deletionScheduledFor: z.string().nullable(),
 });
 
 const IdParams = z.object({ id: z.uuid() });
@@ -73,6 +75,7 @@ export function registerPeople(router: Router, db: Db, queue: Queue): void {
         'users.urn',
         'users.status',
         'users.minor_until',
+        'users.deletion_scheduled_for',
         sql<string[]>`coalesce((select array_agg(r.key order by r.key) from user_roles ur
           join roles r on r.id = ur.role_id and r.tenant_id = ur.tenant_id
           where ur.user_id = users.id), '{}')`.as('roles'),
@@ -121,6 +124,7 @@ export function registerPeople(router: Router, db: Db, queue: Queue): void {
           ...r,
           minor: r.minor_until !== null && r.minor_until > day,
           invite: r.invite ?? null,
+          deletionScheduledFor: r.deletion_scheduled_for?.toISOString() ?? null,
         }));
     },
   });

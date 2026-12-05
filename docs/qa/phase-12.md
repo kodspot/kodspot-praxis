@@ -1,0 +1,74 @@
+# Phase 12 report: block and delete (J12)
+
+5 Dec 2026. Branch `phase-12-block-and-delete`. Synthetic data only.
+
+## Result
+
+In a person's sheet the principal can block the account with a reason: every session of it ends at once, their next tap shows the sign-in screen, and sign-in is refused; unblocking restores it, with nothing lost. Deleting an account, with a reason, signs them out, emails them that the account will be erased in 15 days, and shows the date in the list; the principal can undo it until then. When the 15 days pass, the nightly job erases the person: their identity becomes an empty "Erased person" tombstone and their records, photos, attendance, consents, devices and sign-ins are deleted, so nothing of theirs appears anywhere. Several people can be blocked or deleted at once from the list; more than 5 needs the typed phrase ("DELETE 6") and a passkey or code check in the last 10 minutes. Every step is audited.
+
+The legal point on keeping data a year (Rule 8(3)) is one setting, `erasure.statutory_hold_days`: with 365 (the default until the lawyer answers) the erased data waits a year in a locked archive that no screen or role of the app can read, then goes; with 0 it goes at once. Both are tested.
+
+| J12 criterion (SPEC.md) | Evidence |
+|---|---|
+| J12.1 A block ends every session at once and refuses sign-in; an unblock restores access; data untouched | API: the student's session answers 401 right after the block, sign-in is refused, unblocking brings it back; not one's own account, not by a professor. Browser: the student's next tap shows the sign-in screen |
+| J12.2 Deleting starts 15 days of grace; the person is told; the principal can undo it in that time | API: the date 15 days on, the notice email queued, the list showing the date, the undo; nothing erased once undone. Browser: deleted and undone from the sheet |
+| J12.3 After the grace the person cannot sign in and none of their personal data appears anywhere | API, with the clock moved: nothing on day 14, erased on day 16; their record and file gone; a scan of every text column of every table finds no trace of their name, address or URN; sign-in refused; not in the list. With the one-year hold: no trace outside the locked archive, which the app's role cannot read; a year on, the archive and the file are gone too |
+| J12.4 More than 5 in one action needs a passkey re-check and a typed confirmation | API: an 11-minute-old check refused, a wrong phrase refused, then done for 6; 5 needs neither. Browser: six selected, the button stays off until the phrase is typed |
+| J12.5 Every action writes an audit entry | API: blocked, unblocked, deletion requested, undone, and the bulk actions, with their reasons |
+
+## Evidence
+
+`pnpm test:all` on 5 Dec 2026:
+
+```
+PASS  Type-check
+PASS  Lint
+PASS  Format
+PASS  Unit            79 tests
+PASS  Integration    235 tests
+PASS  Browser         65 tests (phone, laptop, offline, performance)
+```
+
+First-load JavaScript: 168.8 KB compressed (budget 170 KB).
+
+The browser test found a real gap before review: when a session ended elsewhere, the app kept showing screens with errors instead of the sign-in screen. Any 401 from the API now makes the app ask again who is signed in.
+
+### Browser QA script (PLAN.md Phase 12)
+
+| Step | Result |
+|---|---|
+| Block a signed-in student and watch their next tap | Browser test: the sign-in screen |
+| Delete, undo on day 14, delete again and pass day 15 | Browser test (delete, undo); API test with the clock moved (nothing on day 14, erased on day 16) |
+| Select six people and try to delete them | Browser and API tests (the phrase, and the recent check in the API test) |
+
+## How it works
+
+- **API** (`apps/api/src/modules/removal.ts`): block, unblock, delete, undo, bulk. Undo returns the status from before, read from the status history.
+- **Worker** (`apps/worker/src/erasure.ts`, queue `retention-nightly`): erasure and the nightly retention, college by college (ADR-0021).
+- **Data** (migration `20261205190000_erasure`): `erasure_archive` with a column grant, `erase_consent_entries()` and `active_tenant_ids()`; setting `erasure.statutory_hold_days` (365).
+- **Retention built here** (PRIVACY.md section 7): selfies past their date (the Phase 8 deferral), journal files past 30 days (the Phase 7 deferral), the AI cache, emails after 90 days, sessions 30 days after expiry, invites 30 days after use or expiry.
+
+## Decisions for Kishan
+
+| Point | What is built | Alternative |
+|---|---|---|
+| `erasure.statutory_hold_days` (a legal point, PRIVACY.md question 2) | 365: the cautious reading until the lawyer answers | 0: erased at once after the grace |
+| The deletion notice | An email to the person | Also a notice in the app's inbox (they can no longer sign in to see it) |
+| Undo | Returns the person to how they were (active, invited or blocked) | Always to active |
+
+## Deferred, and where it went
+
+| Item | Why | Where |
+|---|---|---|
+| Erasure at course end + 1 year, with its two warnings (PRIVACY.md section 7) | A separate flow with its own warnings and screens | Phase 13 |
+| Logs after 400 days, backups after 35 days | Those live on the VM and in S3 | Phase 0B |
+| Import runs and ingredient requests after a year | Low volume | Phase 13 |
+
+## Not checked
+
+- The nightly schedule itself firing at 03:00 on the VM (pg-boss's scheduler; the job is tested by calling it): Phase 0B.
+- Deletion emails reaching real inboxes: Phase 0B.
+
+## Review
+
+Pending.

@@ -30,6 +30,9 @@ export const SETTING_DEFAULTS = {
   'sharing.reviewed_only': true,
   // J11.1: how many records of a dish a batch may have in the showcase.
   'showcase.picks_per_dish': 3,
+  // PRIVACY.md section 7, Rule 8(3), open for the lawyer: days an erased person's data waits in
+  // the locked archive before it is erased for good. 365 is the cautious reading; 0 erases at once.
+  'erasure.statutory_hold_days': 365,
 } as const;
 export type SettingKey = keyof typeof SETTING_DEFAULTS;
 type Value<K extends SettingKey> = (typeof SETTING_DEFAULTS)[K] extends boolean ? boolean : number;

@@ -24,6 +24,7 @@ One file per significant decision. A decision is changed by adding a new ADR tha
 | [0018](0018-marking-confirmation.md) | Confirming it is the professor, once per marking run |
 | [0019](0019-web-push.md) | Web push for announcements |
 | [0020](0020-share-cards-on-request.md) | Share cards made on request, not kept |
+| [0021](0021-erasure-and-locked-archive.md) | Erasure, the tombstone and the locked archive |
 
 ## Template
 

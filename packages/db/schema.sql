@@ -269,6 +269,18 @@ CREATE FUNCTION pgboss.job_table_run_async(command_name text, version integer, c
 
 
 --
+-- Name: active_tenant_ids(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.active_tenant_ids() RETURNS SETOF uuid
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO 'public', 'pg_temp'
+    AS $$
+    select id from tenants where status = 'active'
+  $$;
+
+
+--
 -- Name: apply_tenant_policy(regclass); Type: PROCEDURE; Schema: public; Owner: -
 --
 
@@ -358,6 +370,29 @@ CREATE FUNCTION public.audit_row_text(r public.audit_log) RETURNS text
       r.actor_kind, r.actor_id, r.action, r.entity_type, r.entity_id, r.before, r.after,
       r.request_id)::text
   $$;
+
+
+--
+-- Name: erase_consent_entries(uuid); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.erase_consent_entries(person uuid) RETURNS integer
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public', 'pg_temp'
+    AS $$
+declare
+  removed integer;
+begin
+  if not exists (
+    select 1 from users
+    where id = person and tenant_id = current_tenant_id() and status = 'deletion_pending'
+  ) then
+    raise exception 'erase_consent_entries: not a person being deleted in this college';
+  end if;
+  delete from consent_entries where user_id = person and tenant_id = current_tenant_id();
+  get diagnostics removed = row_count;
+  return removed;
+end $$;
 
 
 --
@@ -1154,6 +1189,23 @@ CREATE TABLE public.email_messages (
 );
 
 ALTER TABLE ONLY public.email_messages FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: erasure_archive; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.erasure_archive (
+    id uuid DEFAULT uuidv7() NOT NULL,
+    tenant_id uuid DEFAULT public.current_tenant_id() NOT NULL,
+    user_id uuid NOT NULL,
+    erase_after timestamp with time zone NOT NULL,
+    payload jsonb NOT NULL,
+    object_keys text[] DEFAULT '{}'::text[] NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+ALTER TABLE ONLY public.erasure_archive FORCE ROW LEVEL SECURITY;
 
 
 --
@@ -2377,6 +2429,22 @@ ALTER TABLE ONLY public.email_messages
 
 
 --
+-- Name: erasure_archive erasure_archive_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.erasure_archive
+    ADD CONSTRAINT erasure_archive_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: erasure_archive erasure_archive_tenant_id_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.erasure_archive
+    ADD CONSTRAINT erasure_archive_tenant_id_id_key UNIQUE (tenant_id, id);
+
+
+--
 -- Name: import_runs import_runs_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -3260,6 +3328,13 @@ CREATE INDEX email_messages_user ON public.email_messages USING btree (tenant_id
 
 
 --
+-- Name: erasure_archive_due; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX erasure_archive_due ON public.erasure_archive USING btree (tenant_id, erase_after);
+
+
+--
 -- Name: ingredient_requests_one_open; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -4066,6 +4141,22 @@ ALTER TABLE ONLY public.email_messages
 
 
 --
+-- Name: erasure_archive erasure_archive_tenant_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.erasure_archive
+    ADD CONSTRAINT erasure_archive_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES public.tenants(id);
+
+
+--
+-- Name: erasure_archive erasure_archive_tenant_id_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.erasure_archive
+    ADD CONSTRAINT erasure_archive_tenant_id_user_id_fkey FOREIGN KEY (tenant_id, user_id) REFERENCES public.users(tenant_id, id);
+
+
+--
 -- Name: import_runs import_runs_tenant_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -4832,6 +4923,12 @@ ALTER TABLE public.dishes ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.email_messages ENABLE ROW LEVEL SECURITY;
 
 --
+-- Name: erasure_archive; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.erasure_archive ENABLE ROW LEVEL SECURITY;
+
+--
 -- Name: import_runs; Type: ROW SECURITY; Schema: public; Owner: -
 --
 
@@ -5108,6 +5205,13 @@ CREATE POLICY tenant_isolation ON public.dishes TO praxis_app USING ((tenant_id 
 --
 
 CREATE POLICY tenant_isolation ON public.email_messages TO praxis_app USING ((tenant_id = public.current_tenant_id())) WITH CHECK ((tenant_id = public.current_tenant_id()));
+
+
+--
+-- Name: erasure_archive tenant_isolation; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY tenant_isolation ON public.erasure_archive TO praxis_app USING ((tenant_id = public.current_tenant_id())) WITH CHECK ((tenant_id = public.current_tenant_id()));
 
 
 --
@@ -5416,4 +5520,5 @@ INSERT INTO public.schema_migrations (version) VALUES
     ('20261205150000'),
     ('20261205160000'),
     ('20261205170000'),
-    ('20261205180000');
+    ('20261205180000'),
+    ('20261205190000');

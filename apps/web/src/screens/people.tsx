@@ -22,6 +22,8 @@ import { useState, type FormEvent } from 'react';
 import { Notice, Problem, useAction, useRecheck } from '../action.tsx';
 import { ApiError, apiJson, can, field, type Bootstrap, type Me } from '../api.ts';
 import { p } from '../messages-people.ts';
+import { rm } from '../messages-removal.ts';
+import { BulkSheet, RemovalSection } from './people-removal.tsx';
 import { t } from '../messages.ts';
 import { Shell } from '../shell.tsx';
 
@@ -35,6 +37,8 @@ export interface Person {
   minor: boolean;
   batch: { id: string; name: string } | null;
   invite: string | null;
+  /** When a deletion in its grace becomes erasure (J12.2). */
+  deletionScheduledFor: string | null;
 }
 
 export interface Structure {
@@ -112,6 +116,16 @@ export default function PeopleScreen({ data, me }: { data: Bootstrap; me: Me }) 
   const [search, setSearch] = useState('');
   const [adding, setAdding] = useState(false);
   const [openId, setOpenId] = useState<string>();
+  // Several at once (J12.4).
+  const [chosen, setChosen] = useState<ReadonlySet<string>>(new Set());
+  const [bulk, setBulk] = useState<'block' | 'delete'>();
+  const toggle = (id: string) =>
+    setChosen((all) => {
+      const next = new Set(all);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
   const others = (people.data ?? []).filter((x) => x.id !== me.id);
   const needle = search.trim().toLowerCase();
   const shown = needle
@@ -160,13 +174,41 @@ export default function PeopleScreen({ data, me }: { data: Bootstrap; me: Me }) 
           onChange={(e) => setSearch(e.target.value)}
           className="mb-4"
         />
+        {manage && chosen.size > 0 ? (
+          <Card className="mb-3 flex flex-wrap items-center gap-2 p-3">
+            <span className="flex-1 font-medium" role="status">
+              {rm.bulk.selected(chosen.size)}
+            </span>
+            <Button variant="secondary" onClick={() => setBulk('block')}>
+              {rm.bulk.block}
+            </Button>
+            <Button variant="danger" onClick={() => setBulk('delete')}>
+              {rm.bulk.delete}
+            </Button>
+            <Button variant="ghost" onClick={() => setChosen(new Set())}>
+              {rm.bulk.clear}
+            </Button>
+          </Card>
+        ) : null}
         {shown.length === 0 ? (
           <EmptyState title={p.people.noMatch} />
         ) : (
           <Card className="px-4">
             <ul>
               {shown.map((x) => (
-                <li key={x.id} className="border-b border-border last:border-b-0">
+                <li
+                  key={x.id}
+                  className="flex items-center gap-3 border-b border-border last:border-b-0"
+                >
+                  {manage ? (
+                    <input
+                      type="checkbox"
+                      className="size-5 shrink-0 accent-accent"
+                      aria-label={rm.bulk.select(x.name)}
+                      checked={chosen.has(x.id)}
+                      onChange={() => toggle(x.id)}
+                    />
+                  ) : null}
                   <button
                     type="button"
                     disabled={!manage}
@@ -228,6 +270,16 @@ export default function PeopleScreen({ data, me }: { data: Bootstrap; me: Me }) 
           open={adding}
           onOpenChange={setAdding}
           batches={batchOptions(academic.data)}
+        />
+      ) : null}
+      {bulk ? (
+        <BulkSheet
+          action={bulk}
+          ids={[...chosen]}
+          onClose={(done) => {
+            setBulk(undefined);
+            if (done) setChosen(new Set());
+          }}
         />
       ) : null}
       {open ? (
@@ -515,6 +567,8 @@ function PersonSheet({
               {p.person.newPassword}
             </Button>
           </section>
+
+          <RemovalSection person={person} recheck={recheck} />
 
           {professor && can(me, 'permissions.manage') ? (
             <Grants person={person} recheck={recheck} />
