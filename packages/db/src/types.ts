@@ -518,6 +518,18 @@ export interface ShareEvents {
   with_name: boolean;
 }
 
+export interface ShowcasePicks {
+  caption: string | null;
+  created_at: Generated<Timestamp>;
+  dish_id: string;
+  id: Generated<string>;
+  picked_by: string;
+  position: number;
+  record_id: string;
+  source_batch_id: string;
+  tenant_id: Generated<string>;
+}
+
 export interface StatusEvents {
   actor_id: string | null;
   at: Generated<Timestamp>;
@@ -733,6 +745,7 @@ export interface DB {
   roles: Roles;
   session_items: SessionItems;
   share_events: ShareEvents;
+  showcase_picks: ShowcasePicks;
   status_events: StatusEvents;
   subjects: Subjects;
   syllabus_items: SyllabusItems;

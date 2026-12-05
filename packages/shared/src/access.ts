@@ -63,6 +63,11 @@ export const PERMISSIONS = {
     module: 'sharing',
     description: 'Share a picture of your own dish to social media, with your consent',
   },
+  'showcase.pick': {
+    module: 'showcase',
+    description:
+      'Choose the best reviewed records of a dish for later batches to see: all batches, or the batches you teach',
+  },
   'announcements.publish': {
     module: 'announcements',
     description: 'Publish announcements to everyone, a role or a batch, and see who has read them',
@@ -94,6 +99,7 @@ export const DEFAULT_ROLES: Record<RoleKey, { name: string; permissions: Permiss
       'settings.manage',
       'attendance.manage',
       'announcements.publish',
+      'showcase.pick',
     ],
   },
   professor: {
@@ -108,6 +114,7 @@ export const DEFAULT_ROLES: Record<RoleKey, { name: string; permissions: Permiss
       'records.read',
       'records.review',
       'attendance.manage',
+      'showcase.pick',
     ],
   },
   student: {

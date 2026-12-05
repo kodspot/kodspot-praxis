@@ -1541,6 +1541,27 @@ ALTER TABLE ONLY public.share_events FORCE ROW LEVEL SECURITY;
 
 
 --
+-- Name: showcase_picks; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.showcase_picks (
+    id uuid DEFAULT uuidv7() NOT NULL,
+    tenant_id uuid DEFAULT public.current_tenant_id() NOT NULL,
+    record_id uuid NOT NULL,
+    dish_id uuid NOT NULL,
+    source_batch_id uuid NOT NULL,
+    picked_by uuid NOT NULL,
+    caption text,
+    "position" smallint NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT showcase_picks_caption_check CHECK (((length(caption) >= 1) AND (length(caption) <= 200))),
+    CONSTRAINT showcase_picks_position_check CHECK ((("position" >= 1) AND ("position" <= 50)))
+);
+
+ALTER TABLE ONLY public.showcase_picks FORCE ROW LEVEL SECURITY;
+
+
+--
 -- Name: status_events; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -2684,6 +2705,30 @@ ALTER TABLE ONLY public.share_events
 
 
 --
+-- Name: showcase_picks showcase_picks_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.showcase_picks
+    ADD CONSTRAINT showcase_picks_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: showcase_picks showcase_picks_tenant_id_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.showcase_picks
+    ADD CONSTRAINT showcase_picks_tenant_id_id_key UNIQUE (tenant_id, id);
+
+
+--
+-- Name: showcase_picks showcase_picks_tenant_id_record_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.showcase_picks
+    ADD CONSTRAINT showcase_picks_tenant_id_record_id_key UNIQUE (tenant_id, record_id);
+
+
+--
 -- Name: status_events status_events_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -3303,6 +3348,13 @@ CREATE INDEX record_revisions_record ON public.record_revisions USING btree (ten
 --
 
 CREATE INDEX share_events_user ON public.share_events USING btree (tenant_id, user_id, created_at DESC);
+
+
+--
+-- Name: showcase_picks_dish; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX showcase_picks_dish ON public.showcase_picks USING btree (tenant_id, dish_id, source_batch_id, "position");
 
 
 --
@@ -4358,6 +4410,46 @@ ALTER TABLE ONLY public.share_events
 
 
 --
+-- Name: showcase_picks showcase_picks_tenant_id_dish_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.showcase_picks
+    ADD CONSTRAINT showcase_picks_tenant_id_dish_id_fkey FOREIGN KEY (tenant_id, dish_id) REFERENCES public.dishes(tenant_id, id);
+
+
+--
+-- Name: showcase_picks showcase_picks_tenant_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.showcase_picks
+    ADD CONSTRAINT showcase_picks_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES public.tenants(id);
+
+
+--
+-- Name: showcase_picks showcase_picks_tenant_id_picked_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.showcase_picks
+    ADD CONSTRAINT showcase_picks_tenant_id_picked_by_fkey FOREIGN KEY (tenant_id, picked_by) REFERENCES public.users(tenant_id, id);
+
+
+--
+-- Name: showcase_picks showcase_picks_tenant_id_record_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.showcase_picks
+    ADD CONSTRAINT showcase_picks_tenant_id_record_id_fkey FOREIGN KEY (tenant_id, record_id) REFERENCES public.work_records(tenant_id, id) ON DELETE CASCADE;
+
+
+--
+-- Name: showcase_picks showcase_picks_tenant_id_source_batch_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.showcase_picks
+    ADD CONSTRAINT showcase_picks_tenant_id_source_batch_id_fkey FOREIGN KEY (tenant_id, source_batch_id) REFERENCES public.batches(tenant_id, id);
+
+
+--
 -- Name: status_events status_events_tenant_id_actor_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -4836,6 +4928,12 @@ ALTER TABLE public.session_items ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.share_events ENABLE ROW LEVEL SECURITY;
 
 --
+-- Name: showcase_picks; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.showcase_picks ENABLE ROW LEVEL SECURITY;
+
+--
 -- Name: status_events; Type: ROW SECURITY; Schema: public; Owner: -
 --
 
@@ -5125,6 +5223,13 @@ CREATE POLICY tenant_isolation ON public.share_events TO praxis_app USING ((tena
 
 
 --
+-- Name: showcase_picks tenant_isolation; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY tenant_isolation ON public.showcase_picks TO praxis_app USING ((tenant_id = public.current_tenant_id())) WITH CHECK ((tenant_id = public.current_tenant_id()));
+
+
+--
 -- Name: status_events tenant_isolation; Type: POLICY; Schema: public; Owner: -
 --
 
@@ -5310,4 +5415,5 @@ INSERT INTO public.schema_migrations (version) VALUES
     ('20261205140000'),
     ('20261205150000'),
     ('20261205160000'),
-    ('20261205170000');
+    ('20261205170000'),
+    ('20261205180000');

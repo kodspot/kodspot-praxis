@@ -1,0 +1,25 @@
+// Strings of the showcase (J11). DESIGN_SYSTEM.md section 10.
+export const sc = {
+  card: {
+    title: 'Showcase',
+    lead: 'Show this dish to later batches while they cook it: its photos and a caption, nothing else of the record.',
+    notReviewed: 'Only reviewed records can go in the showcase.',
+    count: (count: number, max: number) => `${count} of ${max} for this dish in this batch`,
+    caption: 'Caption (optional)',
+    captionHint: 'Shown under the photos. The student’s name appears only if they agreed to it.',
+    add: 'Add to showcase',
+    save: 'Save caption',
+    remove: 'Remove from showcase',
+    added: 'In the showcase.',
+    removed: 'Removed from the showcase.',
+    full: 'This batch’s showcase for the dish is full: remove one first.',
+    loading: 'Loading the showcase',
+  },
+  strip: {
+    title: 'From earlier batches',
+    lead: 'The best of this dish, chosen by your professors.',
+    by: (name: string) => `by ${name}`,
+    from: (batch: string) => batch,
+    photo: (n: number) => `Showcased dish, photo ${n}`,
+  },
+} as const;

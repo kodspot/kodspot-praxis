@@ -30,6 +30,7 @@ import { t } from '../messages.ts';
 import { offlineFirst } from '../offline/sync.ts';
 import { Shell } from '../shell.tsx';
 import { ReadOnly, ReviewCard, type RecordData, type Review, type Unit } from './record.tsx';
+import { ShowcaseCard } from '../showcase.tsx';
 
 type Status = 'to_review' | 'reviewed';
 interface QueueItem {
@@ -252,11 +253,15 @@ function Panel({ id }: { id: string }) {
     body = (
       <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,24rem)] lg:items-start">
         <ReadOnly record={record.data} units={units.data} showReview={false} />
-        <ReviewForm
-          key={review.data.review?.version ?? 0}
-          record={record.data}
-          data={review.data}
-        />
+        <div className="flex flex-col gap-5">
+          <ReviewForm
+            key={review.data.review?.version ?? 0}
+            record={record.data}
+            data={review.data}
+          />
+          {/* J11.1: a reviewed record can join the showcase. */}
+          <ShowcaseCard key={record.data.status} recordId={record.data.id} />
+        </div>
       </div>
     );
   return (

@@ -56,6 +56,7 @@ import {
 import { check, type Suggestion } from '../grammar.ts';
 import { compressPhoto, type Photo } from '../photo.ts';
 import { wordDiff } from '../word-diff.ts';
+import { ShowcaseStrip } from '../showcase.tsx';
 import { Shell } from '../shell.tsx';
 import { fromServer, mergeAnswer, type Line, type ServerLine } from './record-lines.ts';
 
@@ -983,6 +984,8 @@ function Editor({
         </Card>
       ) : null}
       <Notice>{notice}</Notice>
+      {/* J11.2: earlier batches' best of this dish, while the student cooks it. */}
+      <ShowcaseStrip dishId={record.dishId} />
       <SaveStatus
         state={heldBack && state === 'saved' ? 'failed' : state}
         problem={heldBack && state === 'saved' ? r.save.held : problem}
