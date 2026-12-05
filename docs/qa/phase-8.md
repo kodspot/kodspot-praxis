@@ -20,14 +20,14 @@ A professor opens attendance for a session from the session sheet. Their screen 
 
 ## Evidence
 
-`pnpm test:all` on 5 Dec 2026 after review round 1, and `pnpm load:attendance`:
+`pnpm test:all` on 5 Dec 2026 after review round 2, and `pnpm load:attendance`:
 
 ```
 PASS  Type-check
 PASS  Lint
 PASS  Format
 PASS  Unit            63 tests
-PASS  Integration    196 tests
+PASS  Integration    197 tests
 PASS  Browser         55 tests (phone, laptop, offline, performance)
 PASS  Load             1 test (100 scans in 29.7 s, median 16 ms, p95 22 ms)
 ```
@@ -49,7 +49,7 @@ First-load JavaScript: 168.8 KB compressed (budget 170 KB). The two attendance s
 
 - **The code** (`packages/shared/src/attendance.ts`): HMAC-SHA256 of the window and the 5-second step. The QR code carries the window, the step and 12 bytes of the HMAC; the six digits are the HMAC truncated as in TOTP. The server accepts this step and the one before.
 - **The phone** (`apps/web/src/attendance.ts`): an ECDSA P-256 key made with Web Crypto, not extractable, kept in its own IndexedDB store, which sign-out does not clear. The server keeps the public key (JWK) and its RFC 7638 thumbprint. Each scan is signed over the code; the phone's time in it is not trusted.
-- **The secret** is sealed with AES-256-GCM under a key derived from `DATA_ENCRYPTION_KEY` (ADR-0008), bound to the window, and cleared when the window closes or is found past its time.
+- **The secret** is sealed with AES-256-GCM under a key derived from `DATA_ENCRYPTION_KEY` (ADR-0008), bound to the window, and cleared when the window closes, is found past its time, or was sealed under an earlier key (the window is then closed, so a key rotation never blocks a class).
 - **The scanner** uses the phone's own QR reader where there is one, and ZXing compiled to WebAssembly (served from the app's own site, never a CDN) on phones without one, such as iPhones.
 - **Data** (migration `20261205150000_attendance`): `user_devices`, `attendance_windows`, `attendance_entries`; permissions `attendance.manage` and `attendance.scan`; seven college settings.
 
@@ -97,3 +97,14 @@ First-load JavaScript: 168.8 KB compressed (budget 170 KB). The two attendance s
 | 12 | `.claude/settings.json` gained allow rules | No change: Kishan asked for them (`/fewer-permission-prompts`, read-only commands), and Kishan removed the `git push` prompt himself | — |
 
 Tests for 2, 3, 6, 7 and 8 were written with the fixes; the schema change meant the old code could not run against them.
+
+### Round 2: FAIL, 2 new findings, both fixed
+
+The 12 round-1 findings were confirmed fixed.
+
+| # | Finding | Fix | Evidence |
+|---|---|---|---|
+| 1 | A selfie stayed viewable after consent was withdrawn | The selfie route checks the student's consent as it stands. A withdrawal, by the student or a parent's letter, sets the student's selfies due for deletion now | API: withdrawn, then 404 and `delete_after` passed; failed first |
+| 2 | After a `DATA_ENCRYPTION_KEY` rotation, an open window answered errors until it ran out, and blocked typed codes for the class's other windows | A window whose secret no longer opens is closed when next used; the roster loads and the window can be opened again | API: a window sealed under another key; typed digits for another window, the roster and opening again all work; failed first (and broke the scan-limit test, as the reviewer said) |
+
+CI's Semgrep scan also flagged the AES-GCM decipher for not pinning the tag length. The tag is always read as 16 bytes, so no shorter tag could be passed, but the length is now pinned as well.

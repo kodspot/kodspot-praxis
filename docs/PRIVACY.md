@@ -65,7 +65,7 @@ The field-by-field inventory with class, retention and basis is in `docs/DATA_MO
 5. The matching features unlock at once. The parent can withdraw through the college; the principal records the withdrawal.
 6. On the 18th birthday a nightly job clears the date of birth and asks the student to confirm each optional purpose personally. Built so far: parent consent stops counting at once on the 18th birthday, so each optional purpose is off until the student switches it on. The proposed 30-day grace (keep the parent's consent until the student confirms) waits for the lawyer's answer to question 4.
 
-No face matching is done anywhere. Selfies are looked at only by the class's professors and the principal, each view is audited and never cached, and they are deleted after 7 days.
+No face matching is done anywhere. Selfies are looked at only by the class's professors and the principal, each view is audited and never cached, and they are deleted after 7 days. Withdrawing selfie consent (the student, or a parent's letter) hides them at once and makes them due for deletion.
 
 ## 6. Rights requests
 
@@ -83,7 +83,7 @@ The retention engine is a nightly job. Every rule below is a tenant setting with
 | Data | Kept | Then |
 |---|---|---|
 | Student records, photos, assessments, attendance | Until course end + 1 year | Erased after two warnings (30 days and 48 hours before) |
-| Selfies | 7 days | File and row deleted |
+| Selfies | 7 days, or at once when consent is withdrawn | File and row deleted |
 | PDF export files, share images | 30 days | File deleted; can be made again. From Phase 7 an export past 30 days is refused for download at once; the retention engine (Phase 12) deletes the file |
 | AI cache, offline command ids | 30 days | Deleted |
 | Email delivery rows | 90 days | Deleted |

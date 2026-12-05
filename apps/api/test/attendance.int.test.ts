@@ -6,6 +6,7 @@ import { runWithTenant } from '@praxis/db';
 import { attendanceCode, fromBase64url, stepAt } from '@praxis/shared';
 import sharp from 'sharp';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { sealSecret } from '../src/modules/attendance.ts';
 import { todayIn } from '../src/modules/sessions.ts';
 import {
   closeDbs,
@@ -437,6 +438,23 @@ describe('J6: attendance', () => {
           .execute(),
       );
       expect(viewed).toHaveLength(1);
+      // Consent withdrawn: the photo is hidden at once and due for deletion (PRIVACY.md section 2).
+      await call('POST', '/api/me/privacy/consents', classmate, {
+        purpose: 'selfie_attendance',
+        on: false,
+      });
+      expect(
+        (await call('GET', `/api/attendance/entries/${entryId}/selfie`, teacher)).statusCode,
+      ).toBe(404);
+      const expired = await runWithTenant(a.id, () =>
+        db
+          .selectFrom('media')
+          .select('delete_after')
+          .where('kind', '=', 'selfie')
+          .where('owner_user_id', '=', peer.id)
+          .executeTakeFirstOrThrow(),
+      );
+      expect(expired.delete_after?.getTime()).toBeLessThanOrEqual(Date.now());
       // A photo that cannot be read: still marked, flagged for the professor.
       const broken = await freshStudent();
       await call('POST', '/api/me/privacy/consents', broken.cookie, {
@@ -551,6 +569,31 @@ describe('J6: attendance', () => {
     const roster = await call('GET', `/api/sessions/${sessionId}/attendance`, teacher);
     expect(roster.json<{ window: unknown }>().window).toBeNull();
     expect(await row()).toMatchObject({ secret_encrypted: null, closed_at: expect.any(Date) });
+  });
+
+  it('closes a window whose secret no longer opens (a rotated key), and carries on', async () => {
+    const sessionId = await session();
+    const stuck = (await open(sessionId)).window;
+    const other = (await open(await session())).window;
+    // As if DATA_ENCRYPTION_KEY changed while the window was open.
+    await runWithTenant(a.id, () =>
+      db
+        .updateTable('attendance_windows')
+        .set({ secret_encrypted: sealSecret(randomBytes(32), stuck.id, randomBytes(32)) })
+        .where('id', '=', stuck.id)
+        .execute(),
+    );
+    // Typed digits for another window of the class still work.
+    const someone = await freshStudent();
+    const typed = await scan(someone.cookie, someone.device, (await codeNow(other)).typed);
+    expect(typed.json()).toMatchObject({ status: 'present' });
+    // The roster loads, without the window; opening again makes a new one.
+    const roster = await call('GET', `/api/sessions/${sessionId}/attendance`, teacher);
+    expect(roster.statusCode).toBe(200);
+    expect(roster.json<{ window: unknown }>().window).toBeNull();
+    const reopened = await open(sessionId);
+    expect(reopened.response.statusCode).toBe(200);
+    expect(reopened.window.id).not.toBe(stuck.id);
   });
 
   it('trusts the server clock, not the phone’s', async () => {

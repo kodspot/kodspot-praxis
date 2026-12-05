@@ -87,10 +87,32 @@ export function sealSecret(key: Buffer, windowId: string, secret: Buffer): Buffe
 }
 
 export function openSecret(key: Buffer, windowId: string, sealed: Buffer): Buffer {
-  const decipher = createDecipheriv('aes-256-gcm', key, sealed.subarray(0, 12))
+  const decipher = createDecipheriv('aes-256-gcm', key, sealed.subarray(0, 12), {
+    authTagLength: 16,
+  })
     .setAAD(Buffer.from(windowId))
     .setAuthTag(sealed.subarray(12, 28));
   return Buffer.concat([decipher.update(sealed.subarray(28)), decipher.final()]);
+}
+
+/** The window's secret, or null. One sealed under an earlier key (a rotated DATA_ENCRYPTION_KEY)
+ * cannot be opened: the window is closed, so it can be opened again and blocks nothing else. */
+async function secretOf(
+  db: Db,
+  key: Buffer,
+  w: { id: string; secret_encrypted: Buffer | null },
+): Promise<Buffer | null> {
+  if (!w.secret_encrypted) return null;
+  try {
+    return openSecret(key, w.id, w.secret_encrypted);
+  } catch {
+    await db
+      .updateTable('attendance_windows')
+      .set({ closed_at: new Date(), secret_encrypted: null })
+      .where('id', '=', w.id)
+      .execute();
+    return null;
+  }
 }
 
 /** Clears the secret of every window past its time, so it lives no longer than the window. */
@@ -169,20 +191,19 @@ const WindowView = z.object({
 });
 
 function windowView(
-  key: Buffer,
   w: {
     id: string;
     session_id: string;
-    secret_encrypted: Buffer | null;
     step_seconds: number;
     closes_at: Date;
     options: unknown;
   },
+  secret: Buffer,
 ): z.input<typeof WindowView> {
   return {
     id: w.id,
     sessionId: w.session_id,
-    secret: w.secret_encrypted ? base64url(openSecret(key, w.id, w.secret_encrypted)) : '',
+    secret: base64url(secret),
     stepSeconds: w.step_seconds,
     serverTime: Date.now(),
     closesAt: w.closes_at.toISOString(),
@@ -390,13 +411,15 @@ export function registerAttendance(
         .where('session_id', '=', session.id)
         .where('closed_at', 'is', null)
         .executeTakeFirst();
-      if (open) return windowView(key, open);
+      const current = open ? await secretOf(db, key, open) : null;
+      if (open && current) return windowView(open, current);
       const [minutes, userVerification, location, selfie] = await Promise.all([
         setting(db, 'attendance.window_minutes'),
         setting(db, 'attendance.user_verification'),
         setting(db, 'attendance.location'),
         setting(db, 'attendance.selfie'),
       ]);
+      const secret = randomBytes(32);
       const created = await db.transaction().execute(async (trx) => {
         const id = uuidv7();
         const row = await trx
@@ -406,7 +429,7 @@ export function registerAttendance(
             session_id: session.id,
             opened_by: user.id,
             closes_at: new Date(Date.now() + Math.max(1, minutes) * 60_000),
-            secret_encrypted: sealSecret(key, id, randomBytes(32)),
+            secret_encrypted: sealSecret(key, id, secret),
             step_seconds: STEP_SECONDS,
             options: JSON.stringify({ userVerification, location, selfie }),
           })
@@ -422,7 +445,7 @@ export function registerAttendance(
         });
         return row;
       });
-      return windowView(key, created);
+      return windowView(created, secret);
     },
   });
 
@@ -498,6 +521,7 @@ export function registerAttendance(
               .execute(),
         entriesOf(db, session.id),
       ]);
+      const secret = open ? await secretOf(db, key, open) : null;
       return {
         session: {
           id: session.id,
@@ -505,7 +529,7 @@ export function registerAttendance(
           scheduledOn: session.scheduled_on,
           batchName: session.batch_name,
         },
-        window: open ? windowView(key, open) : null,
+        window: open && secret ? windowView(open, secret) : null,
         students,
         entries,
       };
@@ -640,9 +664,10 @@ export function registerAttendance(
         throw refuse(409, 'closed', 'Attendance for this class is closed.');
       let found: (typeof candidates)[number] | undefined;
       for (const w of candidates) {
-        if (!w.secret_encrypted || w.closed_at || w.closes_at.getTime() <= now) continue;
-        const secret = new Uint8Array(openSecret(key, w.id, w.secret_encrypted));
-        if (await codeMatches(body.code, secret, w.id, now, w.step_seconds)) {
+        if (w.closed_at || w.closes_at.getTime() <= now) continue;
+        const secret = await secretOf(db, key, w);
+        if (!secret) continue;
+        if (await codeMatches(body.code, new Uint8Array(secret), w.id, now, w.step_seconds)) {
           found = w;
           break;
         }
@@ -956,7 +981,14 @@ export function registerAttendance(
       const entry = await db
         .selectFrom('attendance_entries as e')
         .leftJoin('media as m', 'm.id', 'e.selfie_media_id')
-        .select(['e.id', 'e.session_id', 'm.object_key', 'm.status', 'm.delete_after'])
+        .select([
+          'e.id',
+          'e.session_id',
+          'e.student_id',
+          'm.object_key',
+          'm.status',
+          'm.delete_after',
+        ])
         .where('e.id', '=', params.id)
         .executeTakeFirst();
       if (!entry) throw noSelfie();
@@ -968,6 +1000,11 @@ export function registerAttendance(
         (entry.delete_after && entry.delete_after.getTime() <= Date.now())
       )
         throw noSelfie();
+      // Withdrawn consent hides it at once (PRIVACY.md section 2), whoever withdrew it.
+      const consent = (await privacyState(db, entry.student_id)).purposes.find(
+        (p) => p.key === 'selfie_attendance',
+      );
+      if (!consent?.on) throw noSelfie();
       const bytes = await storage.get(entry.object_key);
       if (!bytes) throw noSelfie();
       await writeAudit(db, {
