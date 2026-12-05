@@ -86,15 +86,15 @@ Every other list in the API pages with a cursor, reports `capped`, or is a perso
 
 ### Evidence
 
-`pnpm test:all` on 5 Dec 2026, before review:
+`pnpm test:all` on 5 Dec 2026, after review round 2:
 
 ```
 PASS  Type-check
 PASS  Lint
 PASS  Format
-PASS  Unit            82 tests
+PASS  Unit            80 tests
 PASS  Integration    253 tests
-PASS  Browser         69 tests (phone, laptop, offline, performance)
+PASS  Browser         71 tests (phone, laptop, offline, performance)
 ```
 
 First-load JavaScript: 170.0 KB compressed (budget 170 KB), unchanged: the people screen loads as its own chunk.
@@ -105,6 +105,7 @@ First-load JavaScript: 170.0 KB compressed (budget 170 KB), unchanged: the peopl
 |---|---|---|
 | 1 | FAIL | 1. Returning every person broke a written control: SECURITY.md says staff lists of student data are capped and paged against bulk reading. The people list is capped again (200, with `capped`), the role filter moved into the query before the cap, the screen searches the server, and the teacher picker asks only for professors and the principal. The client-side 200-row helper went. Also noted: the journal exports list stops at a student's latest 50 without saying so; the line above now says what it is |
 | 2 | FAIL | 2, and a note. A search longer than the API's 100 characters was refused and the screen stuck on the error: the search is cut to 100 (and the field takes no more). The teacher picker, capped at 200 staff, said nothing past that: it now says so (a `shortcut:` note: add a search when a college gets near 200 staff). Note: a person found by search and edited out of it (say, a new email) lost their open sheet and its "Saved." notice: the sheet keeps the last copy seen. A browser test covers both the long search and the edit, failing before each fix |
+| 3 | PASS | None. Noted for later: the person audit lists the fields sent, so a second save from an open sheet after an email change lists `email` though it did not change (no fresh check is asked and no links end: the server compares with its own row) |
 
 ### What this slice did not check
 
