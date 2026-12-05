@@ -51,6 +51,13 @@ First-load JavaScript: 170.0 KB compressed (budget 170 KB; main was 168.9 KB). T
 | Round | Result | Findings and what was done |
 |---|---|---|
 | 1 | FAIL | 2. A reset link sent to an old address kept working for up to an hour after the principal changed the email (the library ties a token to the person, not the address): an email change, a one-time password, a block and a deletion now end the person's unused reset links, with failing-first tests for each. The sealed token in the job payload was not documented: DATA_MODEL (the rule and a retention row), ADR-0014 (amended) and ARCHITECTURE now say so |
+| 2 | PASS | None. The fix holds: the delete stays inside the college (row-level security), and no other route changes an email |
+
+After the fixes, `pnpm test:int`: 251 passed; unit, type-check, lint and format pass. In the local browser run, 67 passed and 2 failed in a slow run: `sessions.spec` passed when run again; `offline-records.spec` fails on main as well, for a cause outside this slice (below). CI, from a fresh database, is green.
+
+### Found, not part of this slice
+
+- **The phone's copy of the catalogue is cut at 2,000 ingredients, without saying so.** The record screen keeps the college's active ingredients for offline use from `GET /api/catalogue/ingredients`, which stops at 2,000 by name. The local demo college has 2,488 from many test runs, so an ingredient added late in the alphabet is missing on the phone and gets no unit. A real college is unlikely to reach 2,000, but the cut is silent. Fixed next, with a failing test first.
 
 ### What this slice did not check
 
