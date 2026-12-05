@@ -414,6 +414,42 @@ describe('J6: attendance', () => {
           .executeTakeFirstOrThrow(),
       );
       expect(kept.delete_after?.getTime()).toBeLessThanOrEqual(Date.now() + 7 * 86_400_000);
+      // The class's professor sees it, never cached, and the view is audited; no one else does.
+      const entryId = (await call('GET', `/api/sessions/${sessionId}/attendance`, teacher))
+        .json<{ entries: { id: string; studentId: string }[] }>()
+        .entries.find((e) => e.studentId === peer.id)?.id;
+      const seen = await call('GET', `/api/attendance/entries/${entryId}/selfie`, teacher);
+      expect(seen.statusCode).toBe(200);
+      expect(seen.headers['content-type']).toBe('image/jpeg');
+      expect(seen.headers['cache-control']).toBe('private, no-store');
+      expect(
+        (await call('GET', `/api/attendance/entries/${entryId}/selfie`, otherTeacher)).statusCode,
+      ).toBe(404);
+      expect(
+        (await call('GET', `/api/attendance/entries/${entryId}/selfie`, classmate)).statusCode,
+      ).toBe(403);
+      const viewed = await runWithTenant(a.id, () =>
+        db
+          .selectFrom('audit_log')
+          .select('action')
+          .where('action', '=', 'attendance.selfie_viewed')
+          .where('entity_id', '=', entryId ?? '')
+          .execute(),
+      );
+      expect(viewed).toHaveLength(1);
+      // A photo that cannot be read: still marked, flagged for the professor.
+      const broken = await freshStudent();
+      await call('POST', '/api/me/privacy/consents', broken.cookie, {
+        purpose: 'selfie_attendance',
+        on: true,
+      });
+      const unreadable = await scan(broken.cookie, broken.device, (await codeNow(window)).qr, {
+        selfie: Buffer.from('not a photo').toString('base64'),
+      });
+      expect(unreadable.json()).toMatchObject({
+        status: 'present',
+        flags: ['not_verified', 'no_selfie'],
+      });
     } finally {
       await clear('attendance.selfie');
       await call('POST', '/api/me/privacy/consents', classmate, {
@@ -485,6 +521,60 @@ describe('J6: attendance', () => {
     expect(
       (await scan(someone.cookie, someone.device, (await codeNow(window)).qr)).json(),
     ).toMatchObject({ status: 'present' });
+  });
+
+  it('keeps the window secret encrypted, and clears it once the window runs out', async () => {
+    const sessionId = await session();
+    const { window } = await open(sessionId);
+    const row = () =>
+      runWithTenant(a.id, () =>
+        db
+          .selectFrom('attendance_windows')
+          .select(['secret_encrypted', 'closed_at'])
+          .where('id', '=', window.id)
+          .executeTakeFirstOrThrow(),
+      );
+    const stored = (await row()).secret_encrypted;
+    expect(stored).toHaveLength(60);
+    expect(stored?.includes(Buffer.from(window.secret, 'base64url'))).toBe(false);
+    // Past its time: the next look at attendance closes it and drops the secret.
+    await runWithTenant(a.id, () =>
+      db
+        .updateTable('attendance_windows')
+        .set({
+          opened_at: new Date(Date.now() - 120_000),
+          closes_at: new Date(Date.now() - 60_000),
+        })
+        .where('id', '=', window.id)
+        .execute(),
+    );
+    const roster = await call('GET', `/api/sessions/${sessionId}/attendance`, teacher);
+    expect(roster.json<{ window: unknown }>().window).toBeNull();
+    expect(await row()).toMatchObject({ secret_encrypted: null, closed_at: expect.any(Date) });
+  });
+
+  it('trusts the server clock, not the phone’s', async () => {
+    const someone = await freshStudent();
+    const { window } = await open(await session());
+    const code = (await codeNow(window)).qr;
+    const signedAt = Date.now() - 3_600_000;
+    const scanned = await call('POST', '/api/attendance/scan', someone.cookie, {
+      code,
+      thumbprint: someone.device.thumbprint,
+      signature: await someone.device.sign(`${code}|${signedAt}`),
+      signedAt,
+    });
+    expect(scanned.json()).toMatchObject({ status: 'present' });
+  });
+
+  it('limits scans to 10 a minute per student, however many times they sign in', async () => {
+    const someone = await freshStudent();
+    const again = (await signIn(app, a, someone.person)).cookie;
+    for (let i = 0; i < 10; i += 1)
+      expect((await scan(someone.cookie, someone.device, '000000')).statusCode).toBe(400);
+    const eleventh = await scan(again, someone.device, '000000');
+    expect(eleventh.statusCode).toBe(429);
+    expect(eleventh.json<{ error: string }>().error).toBe('too_many');
   });
 
   it('flags a scan without a recent fingerprint or face check', async () => {

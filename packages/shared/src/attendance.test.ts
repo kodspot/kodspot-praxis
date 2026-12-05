@@ -17,6 +17,17 @@ describe('the rotating attendance code (J6.1 to J6.3)', () => {
     expect(parseQr(a.qr)).toMatchObject({ windowId, step: stepAt(at(1000)) });
   });
 
+  it('reads only a real window id from a QR code', () => {
+    const rest = '.12345.AAAAAAAAAAAAAAAA';
+    expect(parseQr(windowId + rest)?.windowId).toBe(windowId);
+    for (const id of [
+      '-'.repeat(36),
+      '0193a6b41c2d7e3f8a9b0c1d2e3f4a5b----',
+      windowId.toUpperCase(),
+    ])
+      expect(parseQr(id + rest)).toBeNull();
+  });
+
   it('accepts the current step and the one before, at any point of a step', async () => {
     for (const offset of [0, 2.5, 4.999]) {
       const shown = at(2000 + offset);

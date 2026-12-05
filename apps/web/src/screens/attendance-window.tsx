@@ -25,13 +25,15 @@ import { at } from '../messages-attendance.ts';
 import { t } from '../messages.ts';
 import { Shell } from '../shell.tsx';
 
-interface Window {
+interface ServerWindow {
   id: string;
   secret: string;
   stepSeconds: number;
   serverTime: number;
   closesAt: string;
 }
+/** With the gap between the server's clock and this one, taken when the answer arrived. */
+type Window = ServerWindow & { offset: number };
 interface Entry {
   id: string;
   studentId: string;
@@ -39,6 +41,7 @@ interface Entry {
   method: string;
   markedAt: string;
   flags: string[];
+  hasSelfie: boolean;
   correctionReason: string | null;
 }
 interface Roster {
@@ -50,6 +53,7 @@ interface Roster {
 
 const time = (iso: string) =>
   new Intl.DateTimeFormat('en-IN', { timeStyle: 'short' }).format(new Date(iso));
+const withOffset = (w: ServerWindow): Window => ({ ...w, offset: w.serverTime - Date.now() });
 
 export default function AttendanceWindowScreen({
   data,
@@ -62,7 +66,12 @@ export default function AttendanceWindowScreen({
 }) {
   const roster = useQuery({
     queryKey: ['attendance', 'roster', sessionId],
-    queryFn: () => apiJson<Roster>(`/api/sessions/${sessionId}/attendance`),
+    queryFn: async () => {
+      const r = await apiJson<Omit<Roster, 'window'> & { window: ServerWindow | null }>(
+        `/api/sessions/${sessionId}/attendance`,
+      );
+      return { ...r, window: r.window ? withOffset(r.window) : null };
+    },
   });
   let body;
   if (roster.error instanceof ApiError && roster.error.status === 404)
@@ -100,8 +109,12 @@ function Taking({ roster }: { roster: Roster }) {
   const [window, setWindow] = useState<Window | null>(roster.window);
   const [entries, setEntries] = useState<Entry[]>(roster.entries);
   const [correcting, setCorrecting] = useState<{ id: string; name: string }>();
+  const [releasing, setReleasing] = useState<{ id: string; name: string }>();
+  const [selfie, setSelfie] = useState<{ entryId: string; name: string }>();
   const [history, setHistory] = useState<string>();
   useEffect(() => setEntries(roster.entries), [roster.entries]);
+  // A refetch (another tab opened or closed the window) wins over what this screen last knew.
+  useEffect(() => setWindow(roster.window), [roster.window]);
 
   // The live roster, while the window is open.
   useEffect(() => {
@@ -155,9 +168,11 @@ function Taking({ roster }: { roster: Roster }) {
               onClick={() =>
                 void action.run(async () => {
                   setWindow(
-                    await apiJson<Window>(
-                      `/api/sessions/${roster.session.id}/attendance/window`,
-                      'POST',
+                    withOffset(
+                      await apiJson<ServerWindow>(
+                        `/api/sessions/${roster.session.id}/attendance/window`,
+                        'POST',
+                      ),
                     ),
                   );
                 })
@@ -231,6 +246,17 @@ function Taking({ roster }: { roster: Roster }) {
                       {at.window.history}
                     </Button>
                   ) : null}
+                  {entry?.hasSelfie ? (
+                    <Button
+                      variant="ghost"
+                      onClick={() => setSelfie({ entryId: entry.id, name: s.name })}
+                    >
+                      {at.window.selfie}
+                    </Button>
+                  ) : null}
+                  <Button variant="ghost" onClick={() => setReleasing({ id: s.id, name: s.name })}>
+                    {at.window.release}
+                  </Button>
                   <Button
                     variant="secondary"
                     onClick={() => setCorrecting({ id: s.id, name: s.name })}
@@ -255,6 +281,8 @@ function Taking({ roster }: { roster: Roster }) {
           onCancel={() => setCorrecting(undefined)}
         />
       ) : null}
+      {releasing ? <Release student={releasing} onClose={() => setReleasing(undefined)} /> : null}
+      {selfie ? <Selfie {...selfie} onClose={() => setSelfie(undefined)} /> : null}
       <Sheet
         open={history !== undefined}
         onOpenChange={(open) => (open ? undefined : setHistory(undefined))}
@@ -266,9 +294,96 @@ function Taking({ roster }: { roster: Roster }) {
   );
 }
 
+/** An entry's selfie, fetched each time it is opened (never cached; each view is audited). */
+function Selfie({
+  entryId,
+  name,
+  onClose,
+}: {
+  entryId: string;
+  name: string;
+  onClose: () => void;
+}) {
+  const [gone, setGone] = useState(false);
+  return (
+    <Sheet
+      open
+      onOpenChange={(open) => (open ? undefined : onClose())}
+      title={at.window.selfieTitle(name)}
+    >
+      {gone ? (
+        <p className="text-sm text-text-muted">{at.window.selfieGone}</p>
+      ) : (
+        <img
+          src={`/api/attendance/entries/${entryId}/selfie`}
+          alt={at.window.selfieTitle(name)}
+          className="mx-auto max-h-[70vh] rounded-md"
+          onError={() => setGone(true)}
+        />
+      )}
+    </Sheet>
+  );
+}
+
+/** Releases a student's phone, with a reason, so they can set up a new one (J6.4). */
+function Release({
+  student,
+  onClose,
+}: {
+  student: { id: string; name: string };
+  onClose: () => void;
+}) {
+  const action = useAction();
+  const [reason, setReason] = useState('');
+  const [done, setDone] = useState<string>();
+  return (
+    <Sheet
+      open
+      onOpenChange={(open) => (open ? undefined : onClose())}
+      title={at.window.releaseTitle(student.name)}
+    >
+      <div className="flex flex-col gap-3">
+        <p className="text-sm text-text-muted">{at.window.releaseLead}</p>
+        <Problem>{action.error}</Problem>
+        {done ? (
+          <p role="status">{done}</p>
+        ) : (
+          <>
+            <TextField
+              label={at.window.reason}
+              description={at.window.reasonHint}
+              value={reason}
+              maxLength={500}
+              error={action.issues.reason}
+              onChange={(e) => setReason(e.target.value)}
+            />
+            <Button
+              wide
+              loading={action.busy}
+              disabled={reason.trim().length < 3}
+              onClick={() =>
+                void action.run(async () => {
+                  const { released } = await apiJson<{ released: boolean }>(
+                    `/api/people/${student.id}/device/release`,
+                    'POST',
+                    { reason },
+                  );
+                  setDone(released ? at.window.released : at.window.notBound);
+                })
+              }
+            >
+              {at.window.release}
+            </Button>
+          </>
+        )}
+      </div>
+    </Sheet>
+  );
+}
+
 /** The code on the screen: new every step, by the server's clock. */
 function Code({ window }: { window: Window }) {
-  const offset = useMemo(() => window.serverTime - Date.now(), [window]);
+  const { offset } = window;
   const secret = useMemo(() => fromBase64url(window.secret), [window]);
   const [code, setCode] = useState<AttendanceCode>();
   useEffect(() => {

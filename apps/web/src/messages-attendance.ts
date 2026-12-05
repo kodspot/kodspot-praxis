@@ -31,7 +31,9 @@ export const at = {
     send: 'Mark me present',
     marking: 'Marking you present…',
     present: (time: string) => `You are marked present at ${time}.`,
-    already: (time: string) => `You were already marked present at ${time}.`,
+    already: (status: string, time: string) => `You were already marked: ${status}, at ${time}.`,
+    privacyUnreachable:
+      'Your privacy choices could not be loaded, so the scan cannot ask for them.',
     notes: {
       not_verified: 'Not confirmed with fingerprint or face.',
       location_outside: 'Your phone was outside the college.',
@@ -78,5 +80,14 @@ export const at = {
     historyTitle: 'Changes',
     historyLine: (to: string, by: string | null, when: string) =>
       `${to}${by ? ` · ${by}` : ''} · ${when}`,
+    selfie: 'Selfie',
+    selfieTitle: (name: string) => `Selfie from ${name}`,
+    selfieGone: 'This selfie is no longer kept (selfies are deleted after 7 days).',
+    release: 'Release phone',
+    releaseTitle: (name: string) => `Release the attendance phone of ${name}`,
+    releaseLead:
+      'For a lost or new phone. The student can then set up another one; its first week of scans is marked New phone.',
+    released: 'Released. The student can set up their new phone now.',
+    notBound: 'This student has no phone set up.',
   },
 } as const;

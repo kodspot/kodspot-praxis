@@ -66,7 +66,10 @@ export async function attendanceCode(
 
 /** The parts of a scanned QR code, or null when it is not one of ours. */
 export function parseQr(text: string): { windowId: string; step: number; tag: string } | null {
-  const match = /^([0-9a-f-]{36})\.(\d{1,12})\.([A-Za-z0-9_-]{16})$/.exec(text.trim());
+  const match =
+    /^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.(\d{1,12})\.([A-Za-z0-9_-]{16})$/.exec(
+      text.trim(),
+    );
   if (!match?.[1] || !match[2] || !match[3]) return null;
   return { windowId: match[1], step: Number(match[2]), tag: match[3] };
 }

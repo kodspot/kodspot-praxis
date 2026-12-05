@@ -142,7 +142,7 @@ A whole class shares the college's one public IP, so per-IP limits stay high and
 | Authenticator and backup codes | Per person: 5 wrong in a row lock codes for 15 minutes (at sign-in, the library's own lock). Per IP: 200 per 15 minutes; the library's default of 3 per 10 seconds would trip on staff sharing the college's IP. |
 | Password change | Per IP: 200 per 15 minutes (the library's default of 3 per 10 seconds would turn away a class making its first change together). A session and the current password are needed. |
 | Password reset by email | Not built yet (moved to Phase 13). Until then a forgotten password is replaced by a one-time password from the principal, which needs the 10-minute check |
-| Attendance scan | 10 per minute per student (built in Phase 8); setting up a phone, 10 an hour |
+| Attendance scan | 10 per minute per student, however many sessions they sign in (built in Phase 8; counted in the API process until there is a second one); setting up a phone, 10 an hour |
 | "Improve my method" | 5 per day per student, 30 per minute per tenant (built in Phase 5; the daily count is checked under a per-college lock) |
 | Photo upload | 60 asks per hour per session (built in Phase 5) |
 | Journal export | 10 per hour per session, new or made again (built in Phase 7) |

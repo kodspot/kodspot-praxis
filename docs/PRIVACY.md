@@ -65,7 +65,7 @@ The field-by-field inventory with class, retention and basis is in `docs/DATA_MO
 5. The matching features unlock at once. The parent can withdraw through the college; the principal records the withdrawal.
 6. On the 18th birthday a nightly job clears the date of birth and asks the student to confirm each optional purpose personally. Built so far: parent consent stops counting at once on the 18th birthday, so each optional purpose is off until the student switches it on. The proposed 30-day grace (keep the parent's consent until the student confirms) waits for the lawyer's answer to question 4.
 
-No face matching is done anywhere. Selfies are looked at by the professor only and deleted after 7 days.
+No face matching is done anywhere. Selfies are looked at only by the class's professors and the principal, each view is audited and never cached, and they are deleted after 7 days.
 
 ## 6. Rights requests
 

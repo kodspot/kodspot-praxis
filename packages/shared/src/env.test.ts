@@ -51,8 +51,12 @@ describe('parseEnv', () => {
       APP_ENV: 'prod',
       TURNSTILE_SITE_KEY: '0x4AAAAAAAsynthetic',
       TURNSTILE_SECRET_KEY: '0x4AAAAAAAsynthetic-secret',
+      DATA_ENCRYPTION_KEY: 'k'.repeat(32),
     };
     expect(parseEnv(prod).APP_ENV).toBe('prod');
+    const { DATA_ENCRYPTION_KEY: _key, ...withoutKey } = prod;
+    expect(() => parseEnv(withoutKey)).toThrow(/DATA_ENCRYPTION_KEY/);
+    expect(parseEnv(local).DATA_ENCRYPTION_KEY).toBeUndefined();
     expect(() => parseEnv({ ...prod, TEST_API_SECRET: 't'.repeat(32) })).toThrow(/TEST_API_SECRET/);
   });
 });

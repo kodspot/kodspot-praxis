@@ -112,4 +112,14 @@ test('a class is marked present with the rotating code, live, and corrected by h
   await expect(teacher.getByText('Late', { exact: true })).toBeVisible();
   await teacher.getByRole('button', { name: 'History' }).click();
   await expect(teacher.getByRole('dialog')).toContainText('Came in after the code closed');
+  await teacher.keyboard.press('Escape');
+
+  // The student's phone is lost: the professor releases it, and the student can set up another.
+  await teacher.getByRole('button', { name: 'Release phone' }).click();
+  const release = teacher.getByRole('dialog');
+  await release.getByLabel('Reason').fill('Phone lost in the kitchen');
+  await release.getByRole('button', { name: 'Release phone' }).click();
+  await expect(release.getByRole('status')).toHaveText(/Released/);
+  await pupil.reload();
+  await expect(pupil.getByRole('button', { name: 'Set up this phone' })).toBeVisible();
 });

@@ -97,6 +97,14 @@ export default function AttendanceScreen({ data, me }: { data: Bootstrap; me: Me
         retryLabel={t.app.retry}
       />
     );
+  else if (privacy.error)
+    body = (
+      <ErrorState
+        title={at.scan.privacyUnreachable}
+        onRetry={() => void privacy.refetch()}
+        retryLabel={t.app.retry}
+      />
+    );
   else if (!device.data || key.isPending || !privacy.data)
     body = <LoadingList rows={2} label={at.scan.loading} />;
   else if (!device.data.bound) body = <SetUp existing={key.data ?? null} />;
@@ -142,7 +150,6 @@ function SetUp({ existing }: { existing: DeviceKey | null }) {
             const phone = existing ?? (await makeDeviceKey());
             await apiJson('/api/attendance/device', 'POST', {
               publicKey: phone.publicKey,
-              label: navigator.userAgent.slice(0, 120),
             });
             await queryClient.invalidateQueries({ queryKey: ['attendance'] });
           })
@@ -274,7 +281,8 @@ function Scanner({
             onChange={(e) => {
               const file = e.target.files?.[0];
               e.target.value = '';
-              if (file) void compressPhoto(file).then(asBase64).then(setSelfie);
+              // About 60 KB: enough to recognise a face, well under the scan's size limit.
+              if (file) void compressPhoto(file, 720, 0.7).then(asBase64).then(setSelfie);
             }}
           />
         </Card>
@@ -282,7 +290,12 @@ function Scanner({
       <Card className="flex flex-col gap-3 p-5">
         <Notice>
           {marked
-            ? (marked.already ? at.scan.already : at.scan.present)(time(marked.markedAt))
+            ? marked.already
+              ? at.scan.already(
+                  at.window.statuses[marked.status] ?? marked.status,
+                  time(marked.markedAt),
+                )
+              : at.scan.present(time(marked.markedAt))
             : undefined}
         </Notice>
         {marked && marked.flags.length > 0 ? (

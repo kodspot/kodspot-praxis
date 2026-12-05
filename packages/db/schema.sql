@@ -855,12 +855,12 @@ CREATE TABLE public.attendance_windows (
     opened_at timestamp with time zone DEFAULT now() NOT NULL,
     closes_at timestamp with time zone NOT NULL,
     closed_at timestamp with time zone,
-    secret bytea,
+    secret_encrypted bytea,
     step_seconds smallint DEFAULT 5 NOT NULL,
     options jsonb DEFAULT '{}'::jsonb NOT NULL,
     CONSTRAINT attendance_windows_check CHECK ((closes_at > opened_at)),
-    CONSTRAINT attendance_windows_check1 CHECK (((closed_at IS NULL) = (secret IS NOT NULL))),
-    CONSTRAINT attendance_windows_secret_check CHECK ((length(secret) = 32)),
+    CONSTRAINT attendance_windows_check1 CHECK (((closed_at IS NULL) = (secret_encrypted IS NOT NULL))),
+    CONSTRAINT attendance_windows_secret_encrypted_check CHECK ((length(secret_encrypted) = 60)),
     CONSTRAINT attendance_windows_step_seconds_check CHECK (((step_seconds >= 2) AND (step_seconds <= 30)))
 );
 
@@ -1655,12 +1655,10 @@ CREATE TABLE public.user_devices (
     user_id uuid NOT NULL,
     public_key jsonb NOT NULL,
     key_thumbprint text NOT NULL,
-    label text,
     bound_at timestamp with time zone DEFAULT now() NOT NULL,
     revoked_at timestamp with time zone,
     revoked_by uuid,
-    CONSTRAINT user_devices_key_thumbprint_check CHECK ((key_thumbprint ~ '^[A-Za-z0-9_-]{43}$'::text)),
-    CONSTRAINT user_devices_label_check CHECK ((length(label) <= 120))
+    CONSTRAINT user_devices_key_thumbprint_check CHECK ((key_thumbprint ~ '^[A-Za-z0-9_-]{43}$'::text))
 );
 
 ALTER TABLE ONLY public.user_devices FORCE ROW LEVEL SECURITY;
@@ -3524,7 +3522,7 @@ ALTER TABLE ONLY public.attendance_entries
 --
 
 ALTER TABLE ONLY public.attendance_entries
-    ADD CONSTRAINT attendance_entries_tenant_id_selfie_media_id_fkey FOREIGN KEY (tenant_id, selfie_media_id) REFERENCES public.media(tenant_id, id);
+    ADD CONSTRAINT attendance_entries_tenant_id_selfie_media_id_fkey FOREIGN KEY (tenant_id, selfie_media_id) REFERENCES public.media(tenant_id, id) ON DELETE SET NULL (selfie_media_id);
 
 
 --

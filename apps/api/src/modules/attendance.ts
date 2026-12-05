@@ -5,7 +5,15 @@
 // marks them present. The professor's roster updates live. Options (the college's settings): a recent
 // fingerprint, face or screen-lock check, a location check that keeps only inside or outside, and a
 // selfie for students who consent. A professor corrects an entry by hand with a reason.
-import { createHash, createPublicKey, randomBytes, verify } from 'node:crypto';
+import {
+  createCipheriv,
+  createDecipheriv,
+  createHash,
+  createPublicKey,
+  hkdfSync,
+  randomBytes,
+  verify,
+} from 'node:crypto';
 import { STRONG_AUTH_WINDOW_MS } from '@praxis/auth';
 import { recordStatus, setting, writeAudit, type Db } from '@praxis/db';
 import {
@@ -33,12 +41,12 @@ setResourceRule(
 
 const IdParams = z.object({ id: z.uuid() });
 const ROSTER_EVERY_MS = 2000;
-// A scan is signed on the phone; its time may differ from the server's by this much.
-const SIGNED_WITHIN_MS = 60_000;
 const SELFIE_PIXELS = 4_000_000;
+const SCANS_PER_MINUTE = 10;
 const SELFIE_DAYS = 7;
 const REBOUND_DAYS = 7;
 const notFound = () => new HttpError(404, 'not_found', 'There is no such session.');
+const noSelfie = () => new HttpError(404, 'not_found', 'There is no selfie for this entry.');
 const refuse = (status: number, code: string, message: string) =>
   new HttpError(status, code, message);
 
@@ -56,6 +64,59 @@ const thumbprint = (key: z.infer<typeof PublicKey>) =>
       .update(JSON.stringify({ crv: key.crv, kty: key.kty, x: key.x, y: key.y }))
       .digest(),
   );
+
+/** The key that seals window secrets at rest (ADR-0008). The PC falls back to AUTH_SECRET. */
+export function windowKey(env: { AUTH_SECRET: string; DATA_ENCRYPTION_KEY?: string | undefined }) {
+  return Buffer.from(
+    hkdfSync(
+      'sha256',
+      env.DATA_ENCRYPTION_KEY ?? env.AUTH_SECRET,
+      'praxis',
+      'attendance-window-secret',
+      32,
+    ),
+  );
+}
+
+/** AES-256-GCM, bound to the window: iv (12) | tag (16) | secret (32). */
+export function sealSecret(key: Buffer, windowId: string, secret: Buffer): Buffer {
+  const iv = randomBytes(12);
+  const cipher = createCipheriv('aes-256-gcm', key, iv).setAAD(Buffer.from(windowId));
+  const body = Buffer.concat([cipher.update(secret), cipher.final()]);
+  return Buffer.concat([iv, cipher.getAuthTag(), body]);
+}
+
+export function openSecret(key: Buffer, windowId: string, sealed: Buffer): Buffer {
+  const decipher = createDecipheriv('aes-256-gcm', key, sealed.subarray(0, 12))
+    .setAAD(Buffer.from(windowId))
+    .setAuthTag(sealed.subarray(12, 28));
+  return Buffer.concat([decipher.update(sealed.subarray(28)), decipher.final()]);
+}
+
+/** Clears the secret of every window past its time, so it lives no longer than the window. */
+async function closeExpired(db: Db): Promise<void> {
+  await db
+    .updateTable('attendance_windows')
+    .set((eb) => ({ closed_at: eb.ref('closes_at'), secret_encrypted: null }))
+    .where('closed_at', 'is', null)
+    .where('closes_at', '<=', new Date())
+    .execute();
+}
+
+// shortcut: counts in this process only; one API process per environment today. Move to Postgres
+// or Valkey with a second API instance (ARCHITECTURE.md scale path).
+const scans = new Map<string, { start: number; count: number }>();
+/** SECURITY.md section 6: 10 scans a minute per student, however many sessions they sign in. */
+function scanAllowed(key: string, now: number): boolean {
+  const seen = scans.get(key);
+  if (!seen || now - seen.start >= 60_000) {
+    if (scans.size > 10_000) scans.clear();
+    scans.set(key, { start: now, count: 1 });
+    return true;
+  }
+  seen.count += 1;
+  return seen.count <= SCANS_PER_MINUTE;
+}
 
 const rad = (d: number) => (d * Math.PI) / 180;
 
@@ -107,18 +168,21 @@ const WindowView = z.object({
   options: Options,
 });
 
-function windowView(w: {
-  id: string;
-  session_id: string;
-  secret: Buffer | null;
-  step_seconds: number;
-  closes_at: Date;
-  options: unknown;
-}): z.input<typeof WindowView> {
+function windowView(
+  key: Buffer,
+  w: {
+    id: string;
+    session_id: string;
+    secret_encrypted: Buffer | null;
+    step_seconds: number;
+    closes_at: Date;
+    options: unknown;
+  },
+): z.input<typeof WindowView> {
   return {
     id: w.id,
     sessionId: w.session_id,
-    secret: w.secret ? base64url(w.secret) : '',
+    secret: w.secret_encrypted ? base64url(openSecret(key, w.id, w.secret_encrypted)) : '',
     stepSeconds: w.step_seconds,
     serverTime: Date.now(),
     closesAt: w.closes_at.toISOString(),
@@ -159,7 +223,12 @@ async function entriesOf(db: Db, sessionId: string): Promise<z.input<typeof Entr
   }));
 }
 
-export function registerAttendance(router: Router, db: Db, storage: Storage | undefined): void {
+export function registerAttendance(
+  router: Router,
+  db: Db,
+  storage: Storage | undefined,
+  key: Buffer,
+): void {
   // The student's phone (J6.4): whether this account has one set up, and whether it is this one.
   router.guarded({
     method: 'GET',
@@ -202,7 +271,7 @@ export function registerAttendance(router: Router, db: Db, storage: Storage | un
     url: '/api/attendance/device',
     permission: 'attendance.scan',
     rateLimit: { max: 10, timeWindow: '1 hour', per: 'session' },
-    body: z.object({ publicKey: PublicKey, label: z.string().trim().max(120).optional() }),
+    body: z.object({ publicKey: PublicKey }),
     response: z.object({ thumbprint: z.string(), boundAt: z.string() }),
     handler: async ({ user, body, req }) => {
       try {
@@ -240,7 +309,6 @@ export function registerAttendance(router: Router, db: Db, storage: Storage | un
             user_id: user.id,
             public_key: JSON.stringify(body.publicKey),
             key_thumbprint: print,
-            label: body.label ?? null,
           })
           .returning(['id', 'bound_at'])
           .executeTakeFirstOrThrow();
@@ -314,13 +382,15 @@ export function registerAttendance(router: Router, db: Db, storage: Storage | un
     response: WindowView,
     handler: async ({ user, params, req }) => {
       const session = await sessionFor(db, user, params.id);
+      // A window past its time is closed before a new one opens.
+      await closeExpired(db);
       const open = await db
         .selectFrom('attendance_windows')
         .selectAll()
         .where('session_id', '=', session.id)
         .where('closed_at', 'is', null)
         .executeTakeFirst();
-      if (open && open.closes_at.getTime() > Date.now()) return windowView(open);
+      if (open) return windowView(key, open);
       const [minutes, userVerification, location, selfie] = await Promise.all([
         setting(db, 'attendance.window_minutes'),
         setting(db, 'attendance.user_verification'),
@@ -328,20 +398,15 @@ export function registerAttendance(router: Router, db: Db, storage: Storage | un
         setting(db, 'attendance.selfie'),
       ]);
       const created = await db.transaction().execute(async (trx) => {
-        // A window past its time is closed before a new one opens.
-        if (open)
-          await trx
-            .updateTable('attendance_windows')
-            .set({ closed_at: new Date(), secret: null })
-            .where('id', '=', open.id)
-            .execute();
+        const id = uuidv7();
         const row = await trx
           .insertInto('attendance_windows')
           .values({
+            id,
             session_id: session.id,
             opened_by: user.id,
             closes_at: new Date(Date.now() + Math.max(1, minutes) * 60_000),
-            secret: randomBytes(32),
+            secret_encrypted: sealSecret(key, id, randomBytes(32)),
             step_seconds: STEP_SECONDS,
             options: JSON.stringify({ userVerification, location, selfie }),
           })
@@ -357,7 +422,7 @@ export function registerAttendance(router: Router, db: Db, storage: Storage | un
         });
         return row;
       });
-      return windowView(created);
+      return windowView(key, created);
     },
   });
 
@@ -378,7 +443,7 @@ export function registerAttendance(router: Router, db: Db, storage: Storage | un
       await sessionFor(db, user, w.session_id);
       const closed = await db
         .updateTable('attendance_windows')
-        .set({ closed_at: new Date(), secret: null })
+        .set({ closed_at: new Date(), secret_encrypted: null })
         .where('id', '=', w.id)
         .where('closed_at', 'is', null)
         .returning('id')
@@ -415,13 +480,13 @@ export function registerAttendance(router: Router, db: Db, storage: Storage | un
     }),
     handler: async ({ user, params }) => {
       const session = await sessionFor(db, user, params.id);
+      await closeExpired(db);
       const [open, students, entries] = await Promise.all([
         db
           .selectFrom('attendance_windows')
           .selectAll()
           .where('session_id', '=', session.id)
           .where('closed_at', 'is', null)
-          .where('closes_at', '>', new Date())
           .executeTakeFirst(),
         session.members.studentIds.length === 0
           ? []
@@ -440,7 +505,7 @@ export function registerAttendance(router: Router, db: Db, storage: Storage | un
           scheduledOn: session.scheduled_on,
           batchName: session.batch_name,
         },
-        window: open ? windowView(open) : null,
+        window: open ? windowView(key, open) : null,
         students,
         entries,
       };
@@ -529,8 +594,11 @@ export function registerAttendance(router: Router, db: Db, storage: Storage | un
       flags: z.array(z.string()),
       already: z.boolean(),
     }),
-    handler: async ({ user, body }) => {
+    handler: async ({ user, body, req }) => {
       const now = Date.now();
+      if (!scanAllowed(`${user.tenantId}:${user.id}`, now))
+        throw refuse(429, 'too_many', 'Too many scans. Wait a minute, then scan the code again.');
+      await closeExpired(db);
       // The window the code belongs to: named in the QR code, or for typed digits, one open for a
       // class of this student's.
       const parsed = parseQr(body.code);
@@ -540,7 +608,7 @@ export function registerAttendance(router: Router, db: Db, storage: Storage | un
         .select([
           'w.id',
           'w.session_id',
-          'w.secret',
+          'w.secret_encrypted',
           'w.step_seconds',
           'w.closed_at',
           'w.closes_at',
@@ -572,8 +640,9 @@ export function registerAttendance(router: Router, db: Db, storage: Storage | un
         throw refuse(409, 'closed', 'Attendance for this class is closed.');
       let found: (typeof candidates)[number] | undefined;
       for (const w of candidates) {
-        if (!w.secret || w.closed_at || w.closes_at.getTime() <= now) continue;
-        if (await codeMatches(body.code, new Uint8Array(w.secret), w.id, now, w.step_seconds)) {
+        if (!w.secret_encrypted || w.closed_at || w.closes_at.getTime() <= now) continue;
+        const secret = new Uint8Array(openSecret(key, w.id, w.secret_encrypted));
+        if (await codeMatches(body.code, secret, w.id, now, w.step_seconds)) {
           found = w;
           break;
         }
@@ -608,17 +677,17 @@ export function registerAttendance(router: Router, db: Db, storage: Storage | un
       if (!mine) throw refuse(409, 'no_device', 'Set up this phone for attendance first.');
       if (mine.key_thumbprint !== body.thumbprint)
         throw refuse(409, 'wrong_device', 'Scan from the phone you set up for attendance.');
-      const signed =
-        Math.abs(now - body.signedAt) <= SIGNED_WITHIN_MS &&
-        verify(
-          'sha256',
-          Buffer.from(`${body.code}|${body.signedAt}`),
-          {
-            key: createPublicKey({ key: PublicKey.parse(mine.public_key), format: 'jwk' }),
-            dsaEncoding: 'ieee-p1363',
-          },
-          Buffer.from(body.signature, 'base64url'),
-        );
+      // signedAt is the phone's clock and is not trusted (CLAUDE.md); the code's 10 seconds bound
+      // how long a signed scan is any use.
+      const signed = verify(
+        'sha256',
+        Buffer.from(`${body.code}|${body.signedAt}`),
+        {
+          key: createPublicKey({ key: PublicKey.parse(mine.public_key), format: 'jwk' }),
+          dsaEncoding: 'ieee-p1363',
+        },
+        Buffer.from(body.signature, 'base64url'),
+      );
       if (!signed)
         throw refuse(400, 'bad_signature', 'This phone could not prove it is the one set up.');
 
@@ -650,7 +719,12 @@ export function registerAttendance(router: Router, db: Db, storage: Storage | un
       }
       const wantsSelfie = options.selfie && consent.get('selfie_attendance') === true;
       if (options.selfie && !wantsSelfie) flags.push('no_selfie_consent');
-      if (wantsSelfie && !body.selfie) flags.push('no_selfie');
+      // Checked before the entry is written, so a photo that cannot be kept is flagged, not lost.
+      const selfie =
+        wantsSelfie && body.selfie && storage
+          ? cleanJpeg(Buffer.from(body.selfie, 'base64'), SELFIE_PIXELS)
+          : null;
+      if (wantsSelfie && !selfie?.ok) flags.push('no_selfie');
       const released = await db
         .selectFrom('user_devices')
         .select('id')
@@ -703,12 +777,12 @@ export function registerAttendance(router: Router, db: Db, storage: Storage | un
         };
       }
       // The selfie, kept 7 days (PRIVACY.md section 7), only for a new entry and with consent.
-      if (wantsSelfie && body.selfie && storage) {
-        const clean = cleanJpeg(Buffer.from(body.selfie, 'base64'), SELFIE_PIXELS);
-        if (clean.ok) {
-          const mediaId = uuidv7();
-          const key = keyFor('selfie', user.tenantId, mediaId, 'screen');
-          await storage.put(key, clean.bytes);
+      let finalFlags = entry.flags;
+      if (selfie?.ok && storage) {
+        const mediaId = uuidv7();
+        const objectKey = keyFor('selfie', user.tenantId, mediaId, 'screen');
+        try {
+          await storage.put(objectKey, selfie.bytes);
           await db.transaction().execute(async (trx) => {
             await trx
               .insertInto('media')
@@ -718,10 +792,10 @@ export function registerAttendance(router: Router, db: Db, storage: Storage | un
                 owner_user_id: user.id,
                 entity_type: 'attendance_entry',
                 entity_id: entry.id,
-                object_key: key,
+                object_key: objectKey,
                 content_type: 'image/jpeg',
-                byte_size: clean.bytes.length,
-                sha256: createHash('sha256').update(clean.bytes).digest(),
+                byte_size: selfie.bytes.length,
+                sha256: createHash('sha256').update(selfie.bytes).digest(),
                 status: 'ready',
                 delete_after: new Date(now + SELFIE_DAYS * 86_400_000),
               })
@@ -732,12 +806,21 @@ export function registerAttendance(router: Router, db: Db, storage: Storage | un
               .where('id', '=', entry.id)
               .execute();
           });
+        } catch (error) {
+          // The student stays marked; the professor sees the photo is missing.
+          req.log.error({ err: error, entryId: entry.id }, 'selfie not stored');
+          finalFlags = [...entry.flags, 'no_selfie'];
+          await db
+            .updateTable('attendance_entries')
+            .set({ flags: finalFlags })
+            .where('id', '=', entry.id)
+            .execute();
         }
       }
       return {
         status: entry.status,
         markedAt: entry.marked_at.toISOString(),
-        flags: entry.flags,
+        flags: finalFlags,
         already: false,
       };
     },
@@ -859,6 +942,45 @@ export function registerAttendance(router: Router, db: Db, storage: Storage | un
           at: r.at.toISOString(),
         })),
       };
+    },
+  });
+
+  // An entry's selfie (J6.7), for the class's professors and the principal, until it is deleted
+  // after 7 days. Each view is audited; nothing is cached.
+  router.guarded({
+    method: 'GET',
+    url: '/api/attendance/entries/:id/selfie',
+    permission: 'attendance.manage',
+    params: IdParams,
+    handler: async ({ user, params, req, reply }) => {
+      const entry = await db
+        .selectFrom('attendance_entries as e')
+        .leftJoin('media as m', 'm.id', 'e.selfie_media_id')
+        .select(['e.id', 'e.session_id', 'm.object_key', 'm.status', 'm.delete_after'])
+        .where('e.id', '=', params.id)
+        .executeTakeFirst();
+      if (!entry) throw noSelfie();
+      await sessionFor(db, user, entry.session_id);
+      if (
+        !storage ||
+        !entry.object_key ||
+        entry.status !== 'ready' ||
+        (entry.delete_after && entry.delete_after.getTime() <= Date.now())
+      )
+        throw noSelfie();
+      const bytes = await storage.get(entry.object_key);
+      if (!bytes) throw noSelfie();
+      await writeAudit(db, {
+        actorId: user.id,
+        action: 'attendance.selfie_viewed',
+        entityType: 'attendance_entry',
+        entityId: entry.id,
+        requestId: req.id,
+      });
+      return reply
+        .header('cache-control', 'private, no-store')
+        .header('content-type', 'image/jpeg')
+        .send(bytes);
     },
   });
 }

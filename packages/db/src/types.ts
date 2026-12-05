@@ -124,7 +124,7 @@ export interface AttendanceWindows {
   opened_at: Generated<Timestamp>;
   opened_by: string;
   options: Generated<Json>;
-  secret: Buffer | null;
+  secret_encrypted: Buffer | null;
   session_id: string;
   step_seconds: Generated<number>;
   tenant_id: Generated<string>;
@@ -575,7 +575,6 @@ export interface UserDevices {
   bound_at: Generated<Timestamp>;
   id: Generated<string>;
   key_thumbprint: string;
-  label: string | null;
   public_key: Json;
   revoked_at: Timestamp | null;
   revoked_by: string | null;

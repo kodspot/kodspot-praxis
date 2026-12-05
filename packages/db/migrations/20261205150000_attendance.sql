@@ -12,7 +12,6 @@ create table user_devices (
   -- The public half of an ECDSA P-256 key, as a JWK. The private half never leaves the phone.
   public_key jsonb not null,
   key_thumbprint text not null check (key_thumbprint ~ '^[A-Za-z0-9_-]{43}$'),
-  label text check (length(label) <= 120),
   bound_at timestamptz not null default now(),
   revoked_at timestamptz,
   revoked_by uuid,
@@ -26,8 +25,8 @@ create unique index user_devices_one_student_per_key on user_devices (tenant_id,
   where revoked_at is null;
 call apply_tenant_policy('user_devices');
 
--- One open QR window per session. The secret lives only as long as the window: a closed window's
--- codes are refused whatever they say, and the secret is cleared when it closes.
+-- One open QR window per session. The secret is encrypted with DATA_ENCRYPTION_KEY (ADR-0008,
+-- SECURITY.md section 8) and cleared when the window closes or runs out of time.
 create table attendance_windows (
   id uuid primary key default uuidv7(),
   tenant_id uuid not null default current_tenant_id() references tenants (id),
@@ -36,7 +35,8 @@ create table attendance_windows (
   opened_at timestamptz not null default now(),
   closes_at timestamptz not null,
   closed_at timestamptz,
-  secret bytea check (length(secret) = 32),
+  -- AES-256-GCM: a 12-byte iv, the 16-byte tag, then the 32-byte secret.
+  secret_encrypted bytea check (length(secret_encrypted) = 60),
   step_seconds smallint not null default 5 check (step_seconds between 2 and 30),
   -- What this window asks for, from the college's settings when it opened:
   -- { "userVerification": bool, "location": bool, "selfie": bool }.
@@ -45,7 +45,7 @@ create table attendance_windows (
   foreign key (tenant_id, session_id) references activity_sessions (tenant_id, id),
   foreign key (tenant_id, opened_by) references users (tenant_id, id),
   check (closes_at > opened_at),
-  check ((closed_at is null) = (secret is not null))
+  check ((closed_at is null) = (secret_encrypted is not null))
 );
 create unique index attendance_windows_one_open on attendance_windows (tenant_id, session_id)
   where closed_at is null;
@@ -76,7 +76,8 @@ create table attendance_entries (
   foreign key (tenant_id, window_id) references attendance_windows (tenant_id, id),
   foreign key (tenant_id, student_id) references users (tenant_id, id),
   foreign key (tenant_id, device_id) references user_devices (tenant_id, id),
-  foreign key (tenant_id, selfie_media_id) references media (tenant_id, id),
+  foreign key (tenant_id, selfie_media_id) references media (tenant_id, id)
+    on delete set null (selfie_media_id),
   foreign key (tenant_id, corrected_by) references users (tenant_id, id),
   check ((corrected_by is null) = (correction_reason is null))
 );
