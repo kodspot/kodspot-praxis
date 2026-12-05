@@ -91,6 +91,7 @@ export async function startApp(
     authFor,
     queue,
     storage,
+    typst: join('.local', 'typst', process.platform === 'win32' ? 'typst.exe' : 'typst'),
     ...(options.writing ? { writing: options.writing } : {}),
     breachCheck: false,
     logger: false,

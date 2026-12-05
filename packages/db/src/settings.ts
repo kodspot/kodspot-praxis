@@ -25,6 +25,9 @@ export const SETTING_DEFAULTS = {
   'attendance.radius_m': 0,
   // A selfie at the scan, for students who consent (J6.7); off by default.
   'attendance.selfie': false,
+  // J9.4: only records a professor has reviewed can be shared. Off: submitted ones too, but the
+  // card names the college only on reviewed work.
+  'sharing.reviewed_only': true,
 } as const;
 export type SettingKey = keyof typeof SETTING_DEFAULTS;
 type Value<K extends SettingKey> = (typeof SETTING_DEFAULTS)[K] extends boolean ? boolean : number;

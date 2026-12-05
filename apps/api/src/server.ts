@@ -51,6 +51,12 @@ const { app } = await buildApp({
   ...(env.APP_ENV === 'local'
     ? { storage: createDiskStorage(process.env.STORAGE_DIR ?? '.local/storage') }
     : {}),
+  // Share cards (J9): `pnpm stack:up` puts Typst in .local/typst on the PC; the image has it on the PATH.
+  typst:
+    process.env.TYPST_BIN ??
+    (env.APP_ENV === 'local'
+      ? `.local/typst/${process.platform === 'win32' ? 'typst.exe' : 'typst'}`
+      : 'typst'),
 });
 
 const port = Number(process.env.PORT ?? 3000);

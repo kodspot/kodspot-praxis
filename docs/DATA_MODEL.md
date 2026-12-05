@@ -55,7 +55,7 @@ create policy tenant_isolation on work_records to praxis_app
 | `tenants` | One row per college, plus one `platform` row for KodSpot | `kind`, `name`, `short_name`, `slug`, `status`, `timezone` |
 | `tenant_domains` | Host names that map to a tenant | `host` unique, `is_primary` |
 | `tenant_branding` | Logo, header, icons, app name, accent colour, PDF header text. One row per tenant; `tenant_id` is the key. | `logo_media_id`, `header_media_id`, `app_name`, `accent_color`, `pdf_header_text` |
-| `tenant_settings` | Module toggles and every configurable default. Keys in use: `ai.enabled`, `ai.daily_limit`, `ai.monthly_stop_paise`, `marking.enabled`, `marking.show_rating`, `marking.show_marks`, `marking.marks_max`, `attendance.window_minutes`, `attendance.user_verification`, `attendance.location`, `attendance.latitude`, `attendance.longitude`, `attendance.radius_m`, `attendance.selfie` (defaults in `packages/db/src/settings.ts`) and `records.photos_per_dish` (in the photos module) | `key`, `value jsonb`, `updated_by`; primary key `(tenant_id, key)` |
+| `tenant_settings` | Module toggles and every configurable default. Keys in use: `ai.enabled`, `ai.daily_limit`, `ai.monthly_stop_paise`, `marking.enabled`, `marking.show_rating`, `marking.show_marks`, `marking.marks_max`, `attendance.window_minutes`, `attendance.user_verification`, `attendance.location`, `attendance.latitude`, `attendance.longitude`, `attendance.radius_m`, `attendance.selfie`, `sharing.reviewed_only` (defaults in `packages/db/src/settings.ts`) and `records.photos_per_dish` (in the photos module) | `key`, `value jsonb`, `updated_by`; primary key `(tenant_id, key)` |
 
 ### People and access
 
@@ -140,7 +140,7 @@ create policy tenant_isolation on work_records to praxis_app
 | `showcase_picks` | Records chosen for the showcase | `record_id`, `dish_id`, `picked_by`, `source_batch_id`, `caption`, `position`, `status` |
 | `pdf_exports` | A journal export job and its file (J8). `template_key` is `mise`, `pass` or `glasshouse`; a ready file is kept 30 days, and a file past `expires_at` is shown as expired whether or not the clean-up has run | `user_id`, `template_key`, `options jsonb`, `status`, `media_id`, `sha256`, `page_count`, `byte_size`, `error` (words for the student, never a stack trace), `expires_at` |
 | `pdf_export_items` | The records in an export | `export_id`, `record_id`, `position` |
-| `share_events` | One share to a platform | `user_id`, `record_id`, `platform`, `template_key`, `method`, `media_id` |
+| `share_events` | One share of a dish (J9.5), logged when the student's phone reports it shared or saved. The caption is never sent or stored; the picture is made on request and not kept (ADR-0020). `platform` is checked against the platform rules in `packages/shared` | `user_id`, `record_id`, `platform`, `template_key` (`mise`, `pass`, `glasshouse`), `method` (`native` or `download`), `with_name` |
 
 ### Compliance and operations
 

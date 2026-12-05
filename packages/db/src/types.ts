@@ -506,6 +506,18 @@ export interface SessionItems {
   tenant_id: Generated<string>;
 }
 
+export interface ShareEvents {
+  created_at: Generated<Timestamp>;
+  id: Generated<string>;
+  method: string;
+  platform: string;
+  record_id: string;
+  template_key: string;
+  tenant_id: Generated<string>;
+  user_id: string;
+  with_name: boolean;
+}
+
 export interface StatusEvents {
   actor_id: string | null;
   at: Generated<Timestamp>;
@@ -720,6 +732,7 @@ export interface DB {
   role_permissions: RolePermissions;
   roles: Roles;
   session_items: SessionItems;
+  share_events: ShareEvents;
   status_events: StatusEvents;
   subjects: Subjects;
   syllabus_items: SyllabusItems;

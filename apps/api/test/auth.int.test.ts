@@ -100,6 +100,7 @@ describe('signing in', () => {
         'journal.export',
         'profile.read',
         'records.read',
+        'records.share',
         'records.write',
         'sessions.read',
       ],

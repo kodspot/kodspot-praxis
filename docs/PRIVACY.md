@@ -40,7 +40,7 @@ Rule text marked ✔ was checked on 3 Dec 2026 against a published copy of the D
 |---|---|---|---|
 | Teaching and assessment: records, attendance, marks | Identity, academic, dish photos, device key | Education | College |
 | Running accounts securely | Contact, secrets, device, logs | Security | College and KodSpot |
-| Social sharing | A share image, optional name | Consent | Each student |
+| Social sharing | A picture of the student's dish, made on request and not kept; their name on it only if they choose; the caption never reaches the server; a log of each share (platform, design) | Consent; for a student under 18, a parent's letter too | Each student |
 | Showcase with name | Name on a showcased dish | Consent | Each student |
 | Selfie at attendance | A face photo, 7 days | Consent | Each student, if the college turns it on |
 | Location check at attendance | Inside, outside or unknown | Consent | Each student, if the college turns it on |

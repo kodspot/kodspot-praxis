@@ -43,3 +43,4 @@ export {
   type AttendanceCode,
 } from './attendance.ts';
 export { isPushEndpoint } from './push.ts';
+export * from './sharing.ts';
