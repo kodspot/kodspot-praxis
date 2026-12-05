@@ -1,11 +1,12 @@
 // The showcase (J11): the professor's card on a reviewed record (pick, caption, remove), and the
 // strip on a student's record of the same dish, showing earlier batches' picks.
-import { Button, Card, LoadingList, TextField } from '@praxis/ui';
+import { Button, Card, ErrorState, LoadingList, TextField } from '@praxis/ui';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { Notice, Problem, useAction } from './action.tsx';
 import { ApiError, apiJson } from './api.ts';
 import { sc } from './messages-showcase.ts';
+import { t } from './messages.ts';
 
 interface PickState {
   eligible: boolean;
@@ -30,7 +31,14 @@ export function ShowcaseCard({ recordId }: { recordId: string }) {
   if (state.error instanceof ApiError && (state.error.status === 403 || state.error.status === 404))
     return null;
   let body;
-  if (state.error) body = <p className="text-sm text-text-muted">{sc.card.loading}</p>;
+  if (state.error)
+    body = (
+      <ErrorState
+        title={navigator.onLine ? sc.card.unreachable : t.app.offlineAction}
+        onRetry={() => void state.refetch()}
+        retryLabel={t.app.retry}
+      />
+    );
   else if (!state.data) body = <LoadingList rows={1} label={sc.card.loading} />;
   else if (!state.data.eligible)
     body = <p className="text-sm text-text-muted">{sc.card.notReviewed}</p>;

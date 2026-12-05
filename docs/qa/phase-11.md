@@ -8,7 +8,7 @@ On a reviewed record, the professor of its batch, or the principal, can add it t
 
 | J11 criterion (SPEC.md) | Evidence |
 |---|---|
-| J11.1 A professor or the principal picks top records (default up to 3) for a dish from a past batch | API: the batch's professor picks three and the fourth is refused; another batch's professor and students cannot; a record nobody reviewed cannot be picked; the principal removes and picks; picks, removals and caption changes audited. Browser: picked from the review screen; the fourth "full" with the button off |
+| J11.1 A professor or the principal picks top records (default up to 3) for a dish from a past batch | API: the batch's professor picks three and the fourth is refused; another batch's professor and students cannot; a record nobody reviewed cannot be picked; the principal removes and picks; picks, removals and caption changes audited. Browser: the professor picks from the review screen and the principal from the record's own page; the fourth "full" with the button off |
 | J11.2 Students doing that dish later see the picks on the lab screen: photos and an optional caption | API: another batch's student sees the three, with photos and caption; the batch's own students see none. Browser: the strip on a later student's record of the dish |
 | J11.3 The name only with that student's recorded consent | API and browser: unnamed until the student agrees, then named |
 | J11.4 Withdrawing consent hides the name at once; erasing the source record removes the pick | API: named, then unnamed on the next look after withdrawing; the record deleted, its pick gone. Browser: the name goes on reload after withdrawing |
@@ -16,7 +16,7 @@ On a reviewed record, the professor of its batch, or the principal, can add it t
 
 ## Evidence
 
-`pnpm test:all` on 5 Dec 2026 (Format failed on one file, the new permission's description line; formatted and checked again):
+`pnpm test:all` on 5 Dec 2026, after review round 1 (an earlier run failed Format on one file, which was formatted):
 
 ```
 PASS  Type-check
@@ -65,4 +65,16 @@ The browser test caught an accessibility problem before review: on a phone the s
 
 ## Review
 
-Pending.
+### Round 1: FAIL, 7 findings, all fixed
+
+| # | Finding | Fix | Evidence |
+|---|---|---|---|
+| 1 | The viewing routes did not call `can()`, and the photo route did not leave out the viewer's own batch | A `showcase.read` permission (students, the principal) with a resource rule on the pick's batch, checked by the list and the photo route | API: a student of the pick's own batch gets 404 from the photo route. Failed first |
+| 2 | The principal had no screen to pick from (the review screen is for reviewers) | The card also on a reviewed record's read-only page, for anyone who may pick | Browser: the principal picks from the record's page |
+| 3 | The caption could name the student without their consent, and the hint suggested names were handled | The hint says not to name the student; PRIVACY.md says the caption must not identify them | Screen text; PRIVACY.md |
+| 4 | A blocked or leaving student with consent on was still named | Named only while active | API: blocked, unnamed; active again, named. Failed first |
+| 5 | The card showed "loading" on an error, with no way to retry | An error state with retry, online or offline wording | Screen |
+| 6 | Pick places grew with each removal and addition until an insert failed | The lowest free place is used | API: a removed pick's place is taken again. Failed first |
+| 7 | A removal and its audit entry were not one transaction, and the entry did not say what was removed | One transaction; the entry keeps the pick and its caption | API: the removal's entry has them. Failed first |
+
+Professors were not given `showcase.read`: SPEC says a professor sees only their own batches, and they pick from those.

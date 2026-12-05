@@ -218,6 +218,24 @@ describe('J11: the showcase', () => {
         .execute(),
     );
     expect(audit.map((e) => e.action)).toEqual(['showcase.picked', 'showcase.removed']);
+    const removal = await runWithTenant(a.id, () =>
+      db
+        .selectFrom('audit_log')
+        .select('before')
+        .where('action', '=', 'showcase.removed')
+        .where('entity_id', '=', three?.id ?? '')
+        .executeTakeFirstOrThrow(),
+    );
+    expect(removal.before).toMatchObject({ pickId: expect.any(String), caption: null });
+    // The removed pick's place (3) is taken again, so places never run out.
+    const positions = await runWithTenant(a.id, () =>
+      db
+        .selectFrom('showcase_picks')
+        .select(['record_id', 'position'])
+        .where('dish_id', '=', dish)
+        .execute(),
+    );
+    expect(positions.find((p) => p.record_id === four?.id)?.position).toBe(3);
   });
 
   it('shows another batch the photos and caption, unnamed without consent (J11.2, J11.3)', async () => {
@@ -242,6 +260,24 @@ describe('J11: the showcase', () => {
       on: true,
     });
     expect(await nameOf()).toBe('Synthetic Person');
+    // Blocked (or leaving): unnamed while it lasts.
+    const status = (value: 'blocked' | 'active') =>
+      runWithTenant(a.id, () =>
+        db
+          .updateTable('users')
+          .set({ status: value })
+          .where('id', 'in', (eb) =>
+            eb
+              .selectFrom('work_records')
+              .select('student_id')
+              .where('id', '=', first?.id ?? ''),
+          )
+          .execute(),
+      );
+    await status('blocked');
+    expect(await nameOf()).toBeNull();
+    await status('active');
+    expect(await nameOf()).toBe('Synthetic Person');
     await call('POST', '/api/me/privacy/consents', first?.cookie ?? '', {
       purpose: 'showcase_name',
       on: false,
@@ -258,6 +294,16 @@ describe('J11: the showcase', () => {
     const photo = await call('GET', `/api/showcase/${shown?.id}/photos/${record?.photo}`, newcomer);
     expect(photo.statusCode).toBe(200);
     expect(photo.headers['content-type']).toBe('image/jpeg');
+    // A student of the pick's own batch: not through this route either.
+    expect(
+      (
+        await call(
+          'GET',
+          `/api/showcase/${shown?.id}/photos/${record?.photo}`,
+          reviewed[2]?.cookie ?? '',
+        )
+      ).statusCode,
+    ).toBe(404);
     // Another record's photo through a pick: refused.
     expect(
       (await call('GET', `/api/showcase/${shown?.id}/photos/${unreviewed.photo}`, newcomer))

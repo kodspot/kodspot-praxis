@@ -68,6 +68,10 @@ export const PERMISSIONS = {
     description:
       'Choose the best reviewed records of a dish for later batches to see: all batches, or the batches you teach',
   },
+  'showcase.read': {
+    module: 'showcase',
+    description: "See other batches' showcased dishes: their photos and captions",
+  },
   'announcements.publish': {
     module: 'announcements',
     description: 'Publish announcements to everyone, a role or a batch, and see who has read them',
@@ -100,6 +104,7 @@ export const DEFAULT_ROLES: Record<RoleKey, { name: string; permissions: Permiss
       'attendance.manage',
       'announcements.publish',
       'showcase.pick',
+      'showcase.read',
     ],
   },
   professor: {
@@ -128,6 +133,7 @@ export const DEFAULT_ROLES: Record<RoleKey, { name: string; permissions: Permiss
       'journal.export',
       'attendance.scan',
       'records.share',
+      'showcase.read',
     ],
   },
   super_admin: { name: 'Super-admin', permissions: ['profile.read'] },

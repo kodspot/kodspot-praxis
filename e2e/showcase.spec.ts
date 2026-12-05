@@ -153,7 +153,12 @@ test('the best of a dish reaches a later batch, named only with consent', async 
   await card.getByRole('button', { name: 'Add to showcase' }).click();
   await expect(card.getByText('In the showcase.')).toBeVisible();
   await expectAccessible(teacher);
-  await api(teacher, 'POST', `/api/records/${second.id}/showcase`, {});
+  // The principal picks from the record's own page (they review nothing themselves).
+  await boss.goto(`/records/${second.id}`);
+  const principalCard = boss.getByRole('heading', { name: 'Showcase' }).locator('..');
+  await expect(principalCard).toContainText('1 of 3 for this dish in this batch');
+  await principalCard.getByRole('button', { name: 'Add to showcase' }).click();
+  await expect(principalCard.getByText('In the showcase.')).toBeVisible();
   await api(teacher, 'POST', `/api/records/${third.id}/showcase`, {});
   // The fourth: the batch has its three.
   await teacher.goto(`/reviews/${fourth.id}`);

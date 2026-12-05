@@ -3,7 +3,7 @@
 // photos and captions on their record, never the rest of the record (J11.5). The student's name
 // shows only while they consent, read each time, so withdrawing hides it at once (J11.3, J11.4).
 import { setting, sql, writeAudit, type Db } from '@praxis/db';
-import { can, RECORD_STATUS, setResourceRule, type RequestUser } from '@praxis/shared';
+import { can, RECORD_STATUS, setResourceRule, USER_STATUS, type RequestUser } from '@praxis/shared';
 import type { Storage } from '@praxis/storage';
 import { z } from 'zod';
 import { HttpError, type Router } from '../routes.ts';
@@ -20,6 +20,25 @@ setResourceRule(
     user.permissions.has('academic.manage') ||
     (Array.isArray(batch.facultyIds) && batch.facultyIds.includes(user.id)),
 );
+
+// Another batch's picks: a batch's own students cook the dish alongside, so theirs are not shown
+// to them. The viewer's open batches come with the resource.
+setResourceRule(
+  'showcase.read',
+  (user, pick) =>
+    !(Array.isArray(pick.viewerBatchIds) && pick.viewerBatchIds.includes(pick.sourceBatchId)),
+);
+
+/** The batches a person is in now: the showcase leaves out their own. */
+async function openBatches(db: Db, userId: string): Promise<string[]> {
+  const rows = await db
+    .selectFrom('batch_members')
+    .select('batch_id')
+    .where('user_id', '=', userId)
+    .where('left_on', 'is', null)
+    .execute();
+  return rows.map((b) => b.batch_id);
+}
 
 /** A record as picking needs it, if this person may pick from its batch. */
 async function pickable(db: Db, user: RequestUser, id: string) {
@@ -110,6 +129,10 @@ export function registerShowcase(router: Router, db: Db, storage: Storage | unde
           .where('dish_id', '=', record.dish_id)
           .where('source_batch_id', '=', record.batch_id)
           .execute();
+        // The lowest free place: places are reused, so they never run past the column's limit.
+        const taken = new Set(picks.map((p) => p.position));
+        let position = 1;
+        while (taken.has(position)) position += 1;
         const caption = body.caption || null;
         const current = await trx
           .selectFrom('showcase_picks')
@@ -148,7 +171,7 @@ export function registerShowcase(router: Router, db: Db, storage: Storage | unde
             source_batch_id: record.batch_id,
             picked_by: user.id,
             caption,
-            position: Math.max(0, ...picks.map((p) => p.position)) + 1,
+            position,
           })
           .returning('id')
           .executeTakeFirstOrThrow();
@@ -173,19 +196,23 @@ export function registerShowcase(router: Router, db: Db, storage: Storage | unde
     response: z.object({ ok: z.literal(true) }),
     handler: async ({ user, params, req }) => {
       const record = await pickable(db, user, params.id);
-      const removed = await db
-        .deleteFrom('showcase_picks')
-        .where('record_id', '=', record.id)
-        .returning('id')
-        .executeTakeFirst();
-      if (removed)
-        await writeAudit(db, {
-          actorId: user.id,
-          action: 'showcase.removed',
-          entityType: 'work_record',
-          entityId: record.id,
-          requestId: req.id,
-        });
+      // Removed and audited together, with what was removed.
+      await db.transaction().execute(async (trx) => {
+        const removed = await trx
+          .deleteFrom('showcase_picks')
+          .where('record_id', '=', record.id)
+          .returning(['id', 'caption'])
+          .executeTakeFirst();
+        if (removed)
+          await writeAudit(trx, {
+            actorId: user.id,
+            action: 'showcase.removed',
+            entityType: 'work_record',
+            entityId: record.id,
+            before: { pickId: removed.id, caption: removed.caption },
+            requestId: req.id,
+          });
+      });
       return { ok: true as const };
     },
   });
@@ -195,7 +222,7 @@ export function registerShowcase(router: Router, db: Db, storage: Storage | unde
   router.guarded({
     method: 'GET',
     url: '/api/dishes/:id/showcase',
-    permission: 'sessions.read',
+    permission: 'showcase.read',
     params: IdParams,
     response: z.object({
       picks: z.array(
@@ -209,38 +236,41 @@ export function registerShowcase(router: Router, db: Db, storage: Storage | unde
       ),
     }),
     handler: async ({ user, params }) => {
-      const own = await db
-        .selectFrom('batch_members')
-        .select('batch_id')
-        .where('user_id', '=', user.id)
-        .where('left_on', 'is', null)
-        .execute();
+      const viewerBatchIds = await openBatches(db, user.id);
       const rows = await db
         .selectFrom('showcase_picks as p')
         .innerJoin('work_records as r', 'r.id', 'p.record_id')
         .innerJoin('batches as b', 'b.id', 'p.source_batch_id')
         .innerJoin('users as u', 'u.id', 'r.student_id')
-        .select(['p.id', 'p.caption', 'p.record_id', 'r.student_id', 'u.name', 'b.name as batch'])
+        .select([
+          'p.id',
+          'p.caption',
+          'p.record_id',
+          'p.source_batch_id',
+          'r.student_id',
+          'u.name',
+          'u.status',
+          'b.name as batch',
+        ])
         .where('p.dish_id', '=', params.id)
-        // Still reviewed, and still a person here (a blocked or leaving one shows unnamed).
         .where('r.status', '=', RECORD_STATUS.reviewed)
-        .$if(own.length > 0, (q) =>
-          q.where(
-            'p.source_batch_id',
-            'not in',
-            own.map((b) => b.batch_id),
-          ),
-        )
         .orderBy('b.start_year', 'desc')
         .orderBy('p.position')
         .execute();
+      const visible = rows.filter((row) =>
+        can(user, 'showcase.read', { sourceBatchId: row.source_batch_id, viewerBatchIds }),
+      );
       const picks = await Promise.all(
-        rows.map(async (row) => {
+        visible.map(async (row) => {
           const [privacy, photos] = await Promise.all([
             privacyState(db, row.student_id),
             ready(db, row.record_id),
           ]);
-          const named = privacy.purposes.find((p) => p.key === 'showcase_name')?.on === true;
+          // Named only while they consent and are an active student here: a blocked or leaving
+          // student's dish stays, unnamed.
+          const named =
+            row.status === USER_STATUS.active &&
+            privacy.purposes.find((p) => p.key === 'showcase_name')?.on === true;
           return {
             id: row.id,
             caption: row.caption,
@@ -259,9 +289,9 @@ export function registerShowcase(router: Router, db: Db, storage: Storage | unde
   router.guarded({
     method: 'GET',
     url: '/api/showcase/:id/photos/:mediaId',
-    permission: 'sessions.read',
+    permission: 'showcase.read',
     params: z.object({ id: z.uuid(), mediaId: z.uuid() }),
-    handler: async ({ params, req, reply }) => {
+    handler: async ({ user, params, req, reply }) => {
       if (!storage) throw new HttpError(503, 'unavailable', 'Photos are not set up yet.');
       const media = await db
         .selectFrom('showcase_picks as p')
@@ -269,14 +299,21 @@ export function registerShowcase(router: Router, db: Db, storage: Storage | unde
         .innerJoin('media as m', (join) =>
           join.onRef('m.entity_id', '=', 'p.record_id').on('m.entity_type', '=', 'work_record'),
         )
-        .select(['m.object_key', 'm.sha256'])
+        .select(['m.object_key', 'm.sha256', 'p.source_batch_id'])
         .where('p.id', '=', params.id)
         .where('m.id', '=', params.mediaId)
         .where('m.kind', '=', 'dish_photo')
         .where('m.status', '=', 'ready')
         .where('r.status', '=', RECORD_STATUS.reviewed)
         .executeTakeFirst();
-      if (!media) throw new HttpError(404, 'not_found', 'There is no such photo.');
+      if (
+        !media ||
+        !can(user, 'showcase.read', {
+          sourceBatchId: media.source_batch_id,
+          viewerBatchIds: await openBatches(db, user.id),
+        })
+      )
+        throw new HttpError(404, 'not_found', 'There is no such photo.');
       const etag = media.sha256 ? `"${media.sha256.toString('hex')}"` : undefined;
       reply.header('cache-control', 'private, no-cache');
       if (etag) reply.header('etag', etag);

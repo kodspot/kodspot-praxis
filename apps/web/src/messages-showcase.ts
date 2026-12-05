@@ -6,7 +6,8 @@ export const sc = {
     notReviewed: 'Only reviewed records can go in the showcase.',
     count: (count: number, max: number) => `${count} of ${max} for this dish in this batch`,
     caption: 'Caption (optional)',
-    captionHint: 'Shown under the photos. The student’s name appears only if they agreed to it.',
+    captionHint:
+      'Shown under the photos. Do not name the student here: their name is added only if they agreed to it.',
     add: 'Add to showcase',
     save: 'Save caption',
     remove: 'Remove from showcase',
@@ -14,6 +15,7 @@ export const sc = {
     removed: 'Removed from the showcase.',
     full: 'This batch’s showcase for the dish is full: remove one first.',
     loading: 'Loading the showcase',
+    unreachable: 'The showcase could not be loaded.',
   },
   strip: {
     title: 'From earlier batches',

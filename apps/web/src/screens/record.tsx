@@ -56,7 +56,7 @@ import {
 import { check, type Suggestion } from '../grammar.ts';
 import { compressPhoto, type Photo } from '../photo.ts';
 import { wordDiff } from '../word-diff.ts';
-import { ShowcaseStrip } from '../showcase.tsx';
+import { ShowcaseCard, ShowcaseStrip } from '../showcase.tsx';
 import { Shell } from '../shell.tsx';
 import { fromServer, mergeAnswer, type Line, type ServerLine } from './record-lines.ts';
 
@@ -430,6 +430,14 @@ export default function RecordScreen({ data, me, id }: { data: Bootstrap; me: Me
         />
       ) : null}
       {body}
+      {record.data &&
+      !record.data.canEdit &&
+      record.data.status === 'reviewed' &&
+      can(me, 'showcase.pick') ? (
+        <div className="mt-5 max-w-xl">
+          <ShowcaseCard recordId={id} />
+        </div>
+      ) : null}
     </Shell>
   );
 }
