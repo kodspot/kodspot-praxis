@@ -157,6 +157,16 @@ describe('the audit log', () => {
     const [entry] = listed.json<{ items: { before: unknown; after: unknown }[] }>().items;
     expect(entry?.before).toEqual({ status: 'active' });
     expect(entry?.after).toMatchObject({ status: 'blocked', reason: '(text)' });
+    // Even one lowercase word, which looks like a code: a reason is text whatever its shape.
+    const other = await newPerson(a, 'student');
+    await app.inject(a.host, {
+      method: 'POST',
+      url: `/api/people/${other.id}/block`,
+      cookie: boss,
+      payload: { reason: 'ravikumar' },
+    });
+    const short = await call(`/api/audit?entity=${other.id}&action=person.blocked`, boss);
+    expect(short.body).not.toContain('ravikumar');
     // By who acted, too.
     const mine = (await call(`/api/audit?actor=${bossId}&entity=${student.id}`, boss)).json<{
       items: { actor: { id: string } | null }[];

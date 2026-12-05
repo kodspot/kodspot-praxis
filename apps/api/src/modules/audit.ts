@@ -14,13 +14,30 @@ const DATE = /^\d{4}-\d{2}-\d{2}(T[\d:.]+(Z|[+-]\d{2}:\d{2})?)?$/;
 /** A status, a role, a field's name: one word, no spaces, no capital first. */
 const CODE = /^[a-z][a-zA-Z0-9_.]{0,39}$/;
 
+/** Keys whose value is someone's words, whatever its shape: one lowercase word can be a name. */
+const WORDS = new Set([
+  'reason',
+  'note',
+  'returnNote',
+  'feedback',
+  'caption',
+  'details',
+  'resolution',
+  'comment',
+]);
+
 /** The entry's values with every free text replaced: what the view may show. */
 export function withoutText(value: unknown): unknown {
   if (typeof value === 'string')
     return ID.test(value) || DATE.test(value) || CODE.test(value) ? value : '(text)';
   if (Array.isArray(value)) return value.map(withoutText);
   if (value && typeof value === 'object')
-    return Object.fromEntries(Object.entries(value).map(([key, v]) => [key, withoutText(v)]));
+    return Object.fromEntries(
+      Object.entries(value).map(([key, v]) => [
+        key,
+        WORDS.has(key) && typeof v === 'string' ? '(text)' : withoutText(v),
+      ]),
+    );
   return value;
 }
 
