@@ -117,3 +117,23 @@ test('a professor cannot add or import people', async ({ page, request, baseURL 
   await page.goto('/people/import');
   await expect(page.getByText('Only the principal can import people.')).toBeVisible();
 });
+
+test('a principal finds a person by search and edits them out of it; a long search is cut, not refused (review, 5 Dec 2026)', async ({
+  page,
+  request,
+  baseURL,
+}) => {
+  await staff(page, request, String(baseURL), 'principal');
+  const pupil = await makePerson(request, String(baseURL), 'student');
+  await page.goto('/people');
+  // Longer than the API takes: cut to 100, so the list answers instead of failing.
+  await page.getByLabel('Search by name, email or URN').fill('x'.repeat(150));
+  await expect(page.getByText('No one matches that search.')).toBeVisible();
+  await page.getByLabel('Search by name, email or URN').fill(pupil.email);
+  await page.getByRole('button', { name: /Synthetic/ }).click();
+  const sheet = page.getByRole('dialog');
+  await sheet.getByLabel('Email').fill(someEmail());
+  await sheet.getByRole('button', { name: 'Save changes' }).click();
+  // The search no longer matches them; their sheet stays open with the result.
+  await expect(sheet.getByText('Saved.')).toBeVisible();
+});

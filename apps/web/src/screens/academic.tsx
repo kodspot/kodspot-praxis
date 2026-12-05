@@ -354,6 +354,11 @@ function FormSheet({ form, onClose }: { form: Form; onClose: () => void }) {
             error={issues.userId}
           />
         ) : null}
+        {form.kind === 'teacher' && people.data?.capped ? (
+          <p role="status" className="text-sm text-text-muted">
+            {p.academic.teachersCapped}
+          </p>
+        ) : null}
         {action.error ? (
           <p
             role="alert"

@@ -62,7 +62,7 @@ async function rolesOf(db: Db, userId: string): Promise<string[]> {
 
 /**
  * At most this many people in one answer, and the answer says when there are more: staff lists
- * are capped against bulk reading (SECURITY.md section 9). The screen searches for the rest.
+ * are capped against bulk reading (SECURITY.md section 7). The screen searches for the rest.
  */
 export const PEOPLE_CAP = 200;
 

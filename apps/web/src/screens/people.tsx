@@ -117,7 +117,8 @@ export default function PeopleScreen({ data, me }: { data: Bootstrap; me: Me }) 
   const manage = can(me, 'people.manage');
   const [search, setSearch] = useState('');
   // The server searches everyone; the list shows at most 200 (SECURITY.md: staff lists are capped).
-  const q = useDeferredValue(search.trim());
+  // Cut to what the API takes (100): a longer search would be refused, and stuck on the error.
+  const q = useDeferredValue(search.trim().slice(0, 100));
   const people = useQuery({
     ...peopleQuery(q ? { q } : {}),
     enabled: allowed,
@@ -125,7 +126,7 @@ export default function PeopleScreen({ data, me }: { data: Bootstrap; me: Me }) 
   });
   const academic = useQuery({ ...academicQuery, enabled: can(me, 'academic.read') });
   const [adding, setAdding] = useState(false);
-  const [openId, setOpenId] = useState<string>();
+  const [opened, setOpened] = useState<Person>();
   // Several at once (J12.4).
   const [chosen, setChosen] = useState<ReadonlySet<string>>(new Set());
   const [bulk, setBulk] = useState<'block' | 'delete'>();
@@ -137,7 +138,9 @@ export default function PeopleScreen({ data, me }: { data: Bootstrap; me: Me }) 
       return next;
     });
   const others = (people.data?.items ?? []).filter((x) => x.id !== me.id);
-  const open = others.find((x) => x.id === openId);
+  // The newest copy while the list has them; the last one seen once a search no longer finds them
+  // (say, after their email was changed), so the sheet stays open with its result.
+  const open = opened ? (others.find((x) => x.id === opened.id) ?? opened) : undefined;
 
   let body;
   if (!allowed || (people.error instanceof ApiError && people.error.status === 403)) {
@@ -174,6 +177,7 @@ export default function PeopleScreen({ data, me }: { data: Bootstrap; me: Me }) 
         <TextField
           label={p.people.search}
           type="search"
+          maxLength={100}
           value={search}
           onChange={(e) => setSearch(e.target.value)}
           className="mb-4"
@@ -221,7 +225,7 @@ export default function PeopleScreen({ data, me }: { data: Bootstrap; me: Me }) 
                   <button
                     type="button"
                     disabled={!manage}
-                    onClick={() => setOpenId(x.id)}
+                    onClick={() => setOpened(x)}
                     className="flex min-h-16 w-full items-center gap-3 py-2.5 text-left disabled:cursor-default"
                   >
                     <Avatar name={x.name} />
@@ -296,7 +300,7 @@ export default function PeopleScreen({ data, me }: { data: Bootstrap; me: Me }) 
           me={me}
           person={open}
           batches={batchOptions(academic.data)}
-          onClose={() => setOpenId(undefined)}
+          onClose={() => setOpened(undefined)}
         />
       ) : null}
     </Shell>

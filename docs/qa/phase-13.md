@@ -82,7 +82,7 @@ Every other list in the API pages with a cursor, reports `capped`, or is a perso
 | What | Evidence |
 |---|---|
 | Every active ingredient and dish past 2,000 | API: 2,002 of each in a fresh college, and the one that sorts last is there (failed at 2,000 before the fix). Browser: the offline record test passes against the demo college's 2,488 ingredients |
-| The people list is capped at 200 and says so; the role filter and the search reach past it | API: with 2,003 people, 200 listed and `capped`; `?role=student` finds the one student, who sorts after 2,001 others (the first version of the test failed at 2,000 before the fix); `?q=` with their email finds them; several roles at once, as the teacher picker asks. Browser: the people and removal tests search the server |
+| The people list is capped at 200 and says so; the role filter and the search reach past it | API: with 2,003 people, 200 listed and `capped`; `?role=student` finds the one student, who sorts after 2,001 others (the first version of the test failed at 2,000 before the fix); `?q=` with their email finds them; several roles at once, as the teacher picker asks. Browser: the people and removal tests search the server; a 150-character search answers "No one matches"; a person edited out of a search keeps their sheet and its notice |
 
 ### Evidence
 
@@ -104,6 +104,7 @@ First-load JavaScript: 170.0 KB compressed (budget 170 KB), unchanged: the peopl
 | Round | Result | Findings and what was done |
 |---|---|---|
 | 1 | FAIL | 1. Returning every person broke a written control: SECURITY.md says staff lists of student data are capped and paged against bulk reading. The people list is capped again (200, with `capped`), the role filter moved into the query before the cap, the screen searches the server, and the teacher picker asks only for professors and the principal. The client-side 200-row helper went. Also noted: the journal exports list stops at a student's latest 50 without saying so; the line above now says what it is |
+| 2 | FAIL | 2, and a note. A search longer than the API's 100 characters was refused and the screen stuck on the error: the search is cut to 100 (and the field takes no more). The teacher picker, capped at 200 staff, said nothing past that: it now says so (a `shortcut:` note: add a search when a college gets near 200 staff). Note: a person found by search and edited out of it (say, a new email) lost their open sheet and its "Saved." notice: the sheet keeps the last copy seen. A browser test covers both the long search and the edit, failing before each fix |
 
 ### What this slice did not check
 

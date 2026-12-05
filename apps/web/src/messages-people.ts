@@ -134,6 +134,9 @@ export const p = {
     termEnds: 'Ends on',
     subjectName: 'Subject name',
     teacher: 'Professor',
+    // shortcut: a college with more than 200 staff sees only the first 200 here; add a search to
+    // the picker when one gets near that.
+    teachersCapped: 'Only the first 200 staff by name are listed.',
     students: (n: number) => `${n} ${n === 1 ? 'student' : 'students'}`,
     noTeachers: 'No teacher yet',
     subjects: 'Subjects',
