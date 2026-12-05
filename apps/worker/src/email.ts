@@ -120,6 +120,32 @@ async function compose(mailer: Mailer, row: Row): Promise<Composed | null> {
       ].join('\n'),
     };
   }
+  if (row.template === 'deletion_notice') {
+    // J12.2: the person is told. Called off if the deletion was undone while this waited.
+    const person = await mailer.db
+      .selectFrom('users')
+      .select(['email', 'status', 'deletion_scheduled_for'])
+      .where('id', '=', row.userId ?? '')
+      .executeTakeFirst();
+    if (person?.status !== 'deletion_pending' || !person.deletion_scheduled_for) return null;
+    const when = new Intl.DateTimeFormat('en-IN', {
+      dateStyle: 'long',
+      timeZone: 'Asia/Kolkata',
+    }).format(person.deletion_scheduled_for);
+    return {
+      to: person.email,
+      subject: `Your ${app} account is being deleted`,
+      text: [
+        greeting,
+        '',
+        `${college.name} has asked for your account on ${app} to be deleted. It will be deleted on ${when}, with your records and photos.`,
+        '',
+        'Until then the college can undo it. If you did not expect this, contact your college.',
+        '',
+        'Powered by KodSpot',
+      ].join('\n'),
+    };
+  }
   throw new Error(`unknown email template ${row.template}`);
 }
 

@@ -99,7 +99,7 @@ The retention engine is a nightly job. Every rule below is a tenant setting with
 
 **Account deletion.** A delete starts a 15-day grace period with undo. After it, the person cannot sign in and nothing about them appears anywhere in the app.
 
-**Open point for the lawyer: Rule 8(3).** The rule says a fiduciary must keep personal data, traffic data and processing logs for at least one year from the date of processing. The kickoff asks for real erasure after the 15-day grace. These can conflict when someone is deleted within a year of their last activity. The engine therefore has one setting, `erasure_statutory_hold_days`:
+**Open point for the lawyer: Rule 8(3).** The rule says a fiduciary must keep personal data, traffic data and processing logs for at least one year from the date of processing. The kickoff asks for real erasure after the 15-day grace. These can conflict when someone is deleted within a year of their last activity. The engine therefore has one setting, `erasure.statutory_hold_days` (built in Phase 12, ADR-0021; 365 until the lawyer answers):
 
 - `365` (the cautious reading): after the grace period the data moves to a locked archive that no app screen or role can read, and is physically erased one year after the last processing.
 - `0` (the kickoff as written): physical erasure right after the grace period.
@@ -149,7 +149,7 @@ The value is not decided. Both are tested. Retention at course end + 1 year sati
 ## 11. Questions for the lawyer
 
 1. Does the educational-institution exemption cover all core use for minors, or is the parent letter needed for core use too?
-2. Rule 8(3): does the one-year minimum apply here, and so which value should `erasure_statutory_hold_days` take?
+2. Rule 8(3): does the one-year minimum apply here, and so which value should `erasure.statutory_hold_days` take?
 3. Is a signed paper letter, matched by the college to its admission record, "verifiable consent" under Rule 10?
 4. When a minor with parental consent turns 18, must they consent again personally? Today the parent's consent stops counting on the birthday itself, so optional features switch off until the student consents. Is that right, or is a 30-day grace acceptable?
 5. For adult students, is the basis consent taken at admission or voluntary provision for a specified purpose?

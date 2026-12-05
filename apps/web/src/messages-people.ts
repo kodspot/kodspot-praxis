@@ -23,7 +23,12 @@ export const p = {
     unreachable: 'People could not be loaded.',
     minor: 'Under 18',
     inviteFailed: 'Invite not delivered',
-    status: { invited: 'Invited', active: 'Active', blocked: 'Blocked' } as Record<string, string>,
+    status: {
+      invited: 'Invited',
+      active: 'Active',
+      blocked: 'Blocked',
+      deletion_pending: 'Being deleted',
+    } as Record<string, string>,
     noBatch: 'No batch',
   },
   form: {

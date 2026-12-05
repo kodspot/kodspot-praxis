@@ -17,6 +17,7 @@ import { createDiskStorage } from '@praxis/storage';
 import { markFailed, sendEmail, type Mailer } from './email.ts';
 import { markExportFailed, renderExport } from './journal.ts';
 import { pushAnnouncement, sendWithFetch } from './push.ts';
+import { collegeIds, runRetention } from './erasure.ts';
 
 // Job payloads are input like any other: checked before use (SECURITY.md section 6).
 const EmailJobData = z.object({ tenantId: z.uuid(), emailId: z.uuid() });
@@ -129,6 +130,23 @@ await queue.work<PushJob, unknown, { includeMetadata: true }>(
     });
   },
 );
+// The nightly retention: 03:00 in India (21:30 UTC), college by college.
+await queue.schedule(QUEUES.retention, '30 21 * * *', {}, { tz: 'UTC' });
+await queue.work(QUEUES.retention, async () => {
+  const failed: string[] = [];
+  for (const tenantId of await collegeIds(db)) {
+    try {
+      const report = await runWithTenant(tenantId, () => runRetention({ db, storage }, new Date()));
+      console.log(`Retention for ${tenantId}: ${JSON.stringify(report)}`);
+    } catch (error) {
+      failed.push(tenantId);
+      console.error(
+        `Retention for ${tenantId} failed: ${error instanceof Error ? error.name : 'error'}`,
+      );
+    }
+  }
+  if (failed.length > 0) throw new Error(`Retention failed for ${failed.length} colleges`);
+});
 console.log('Worker running.');
 
 for (const signal of ['SIGINT', 'SIGTERM'] as const) {

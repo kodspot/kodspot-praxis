@@ -316,6 +316,16 @@ export interface EmailMessages {
   user_id: string | null;
 }
 
+export interface ErasureArchive {
+  created_at: Generated<Timestamp>;
+  erase_after: Timestamp;
+  id: Generated<string>;
+  object_keys: Generated<string[]>;
+  payload: Json;
+  tenant_id: Generated<string>;
+  user_id: string;
+}
+
 export interface ImportRuns {
   created_at: Generated<Timestamp>;
   errors: Generated<Json>;
@@ -728,6 +738,7 @@ export interface DB {
   dish_ingredients: DishIngredients;
   dishes: Dishes;
   email_messages: EmailMessages;
+  erasure_archive: ErasureArchive;
   import_runs: ImportRuns;
   ingredient_requests: IngredientRequests;
   ingredients: Ingredients;

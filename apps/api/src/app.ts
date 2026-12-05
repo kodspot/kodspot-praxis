@@ -29,6 +29,7 @@ import { registerAttendance, windowKey } from './modules/attendance.ts';
 import { registerAnnouncements } from './modules/announcements.ts';
 import { registerSharing } from './modules/sharing.ts';
 import { registerShowcase } from './modules/showcase.ts';
+import { registerRemoval } from './modules/removal.ts';
 import { registerSessions } from './modules/sessions.ts';
 import { registerTestApi } from './modules/test-api.ts';
 import { registerWeb } from './modules/web.ts';
@@ -237,6 +238,7 @@ export async function buildApp(
   registerAnnouncements(router, o.db, o.queue, vapidKeys(o.env)?.publicKey ?? null);
   registerSharing(router, o.db, o.storage, o.typst);
   registerShowcase(router, o.db, o.storage);
+  registerRemoval(router, o.db, o.queue);
   registerPhotos(router, o.db, o.storage, o.env.AUTH_SECRET);
   registerWriting(router, o.db, o.writing);
   registerInvites(router, o.db, o.breachCheck);

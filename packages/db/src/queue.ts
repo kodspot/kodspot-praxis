@@ -12,6 +12,8 @@ export const QUEUES = {
   pdf: 'pdf-render',
   /** Pushes one announcement to its recipients' browsers (J10.2). Payload: { tenantId, announcementId }. */
   push: 'push-send',
+  /** The nightly retention (J12.3, PRIVACY.md section 7) for every college. No payload. */
+  retention: 'retention-nightly',
 } as const;
 
 export type Queue = PgBoss;
@@ -58,6 +60,12 @@ export async function ensureQueues(boss: PgBoss): Promise<void> {
   await boss.createQueue(QUEUES.pdf, { retryLimit: 1, retryDelay: 30, expireInSeconds: 300 });
   // A push service that is busy: 4 tries over about 15 minutes; only the unsent are tried again.
   await boss.createQueue(QUEUES.push, { retryLimit: 3, retryDelay: 60, retryBackoff: true });
+  // A night that fails is tried twice more; each college's own failure does not stop the others.
+  await boss.createQueue(QUEUES.retention, {
+    retryLimit: 2,
+    retryDelay: 600,
+    expireInSeconds: 3600,
+  });
 }
 
 /** The adapter for sending a job inside an open transaction: the job exists only if it commits. */

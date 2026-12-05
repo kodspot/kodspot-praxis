@@ -1,0 +1,295 @@
+// Erasure and the nightly retention (J12.3, PRIVACY.md section 7, ADR-0021). A deleted person is
+// erased when their 15 days of grace end: their identity is wiped to an empty tombstone, and their
+// records, photos, attendance, consents, devices and sign-ins are deleted; a staff member's name
+// leaves the reviews they signed. Audit rows stay, pointing at the tombstone, and the erasure is
+// audited itself. With `erasure.statutory_hold_days` above 0 (the cautious reading of Rule 8(3)),
+// the data first goes to the locked archive, which the app can neither read nor show, and is
+// erased for good when the hold ends. Files always go through the archive's purge, which removes
+// the file before its row, so a failure leaves something to try again the next night.
+import { recordStatus, setting, sql, writeAudit, type Db } from '@praxis/db';
+import type { Storage } from '@praxis/storage';
+
+export interface RetentionDeps {
+  db: Db;
+  storage: Storage | undefined;
+}
+
+const DAY = 86_400_000;
+const ERASED_NAME = 'Erased person';
+/** Kept through the hold: the dish photos and parent-letter scans. Selfies and journal files go at
+ * once whatever the hold (they have short lives of their own). */
+const HELD_KINDS = new Set(['dish_photo', 'consent_scan']);
+
+/** Removes files. Without storage there is no way to, and the caller keeps its rows. */
+async function removeFiles(storage: Storage | undefined, keys: string[]): Promise<void> {
+  if (keys.length === 0) return;
+  if (!storage) throw new Error('No file storage on this server: the files cannot be removed');
+  for (const key of keys) await storage.remove(key);
+}
+
+/**
+ * Erases one person whose deletion is due, in the current college, in one transaction: a failure
+ * leaves them untouched for the next night. Their files are listed in the archive for the purge.
+ */
+export async function erasePerson(
+  deps: RetentionDeps,
+  userId: string,
+  now: Date,
+): Promise<'erased' | 'not_due'> {
+  const { db } = deps;
+  const holdDays = await setting(db, 'erasure.statutory_hold_days');
+  return db.transaction().execute(async (trx) => {
+    const person = await trx
+      .selectFrom('users')
+      .selectAll()
+      .where('id', '=', userId)
+      .where('status', '=', 'deletion_pending')
+      .where('deletion_scheduled_for', '<=', now)
+      .forUpdate()
+      .executeTakeFirst();
+    if (!person) return 'not_due';
+    const records = await trx
+      .selectFrom('work_records')
+      .selectAll()
+      .where('student_id', '=', userId)
+      .execute();
+    const recordIds = records.map((r) => r.id);
+    const consents = await trx
+      .selectFrom('consent_entries')
+      .selectAll()
+      .where('user_id', '=', userId)
+      .execute();
+    const scanIds = consents.map((c) => c.scan_media_id).filter((id): id is string => id !== null);
+    const media = await trx
+      .selectFrom('media')
+      .select(['id', 'kind', 'object_key'])
+      .where((eb) =>
+        eb.or([
+          eb('owner_user_id', '=', userId),
+          ...(scanIds.length ? [eb('id', 'in', scanIds)] : []),
+        ]),
+      )
+      .execute();
+    const held = media.filter((m) => HELD_KINDS.has(m.kind)).map((m) => m.object_key);
+    const shortLived = media.filter((m) => !HELD_KINDS.has(m.kind)).map((m) => m.object_key);
+    if (holdDays > 0) {
+      // The locked archive: written, never read by the app (only its date and file keys are).
+      const [lines, assessments, attendance] = await Promise.all([
+        recordIds.length
+          ? trx
+              .selectFrom('record_ingredient_lines')
+              .selectAll()
+              .where('record_id', 'in', recordIds)
+              .execute()
+          : [],
+        recordIds.length
+          ? trx.selectFrom('assessments').selectAll().where('record_id', 'in', recordIds).execute()
+          : [],
+        trx.selectFrom('attendance_entries').selectAll().where('student_id', '=', userId).execute(),
+      ]);
+      await trx
+        .insertInto('erasure_archive')
+        .values({
+          user_id: userId,
+          erase_after: new Date(now.getTime() + holdDays * DAY),
+          payload: JSON.stringify({
+            person: {
+              name: person.name,
+              email: person.email,
+              urn: person.urn,
+              dateOfBirth: person.date_of_birth,
+            },
+            records,
+            lines,
+            assessments,
+            attendance,
+            consents,
+          }),
+          object_keys: held,
+        })
+        .execute();
+    }
+    // Files to go now: the purge tonight removes them, and tries again if it cannot.
+    const goNow = holdDays > 0 ? shortLived : [...shortLived, ...held];
+    if (goNow.length)
+      await trx
+        .insertInto('erasure_archive')
+        .values({ user_id: userId, erase_after: now, payload: '{}', object_keys: goNow })
+        .execute();
+
+    // What hangs off their records first (assessments do not cascade); the records take their
+    // lines, revisions, export items, share events and showcase picks with them.
+    if (recordIds.length) {
+      await trx.deleteFrom('assessments').where('record_id', 'in', recordIds).execute();
+      await trx.deleteFrom('work_records').where('id', 'in', recordIds).execute();
+    }
+    // A staff member's name leaves the reviews they signed (the sign-off keeps its date).
+    await trx
+      .updateTable('assessments')
+      .set({ signoff_name: ERASED_NAME })
+      .where('assessor_id', '=', userId)
+      .where('signoff_name', 'is not', null)
+      .execute();
+    await trx.deleteFrom('attendance_entries').where('student_id', '=', userId).execute();
+    await trx.deleteFrom('pdf_exports').where('user_id', '=', userId).execute();
+    // The ledger is append-only for the app; erasure goes through its one narrow function. Before
+    // the media: an entry may point at a parent-letter scan.
+    await sql`select erase_consent_entries(${userId})`.execute(trx);
+    if (media.length)
+      await trx
+        .deleteFrom('media')
+        .where(
+          'id',
+          'in',
+          media.map((m) => m.id),
+        )
+        .execute();
+    await trx.deleteFrom('user_devices').where('user_id', '=', userId).execute();
+    await trx.deleteFrom('push_subscriptions').where('user_id', '=', userId).execute();
+    await trx.deleteFrom('auth_sessions').where('user_id', '=', userId).execute();
+    await trx.deleteFrom('auth_accounts').where('user_id', '=', userId).execute();
+    await trx.deleteFrom('auth_passkeys').where('user_id', '=', userId).execute();
+    await trx.deleteFrom('auth_two_factors').where('user_id', '=', userId).execute();
+    // Verifications name the person by address, or carry their id (a reset token).
+    await trx
+      .deleteFrom('auth_verifications')
+      .where((eb) => eb.or([eb('identifier', '=', person.email), eb('value', '=', userId)]))
+      .execute();
+    await trx.deleteFrom('notifications').where('user_id', '=', userId).execute();
+    await trx.deleteFrom('batch_members').where('user_id', '=', userId).execute();
+    await trx.deleteFrom('user_roles').where('user_id', '=', userId).execute();
+    await trx.deleteFrom('user_permission_grants').where('user_id', '=', userId).execute();
+    await trx.deleteFrom('invites').where('user_id', '=', userId).execute();
+    await trx.deleteFrom('email_messages').where('user_id', '=', userId).execute();
+    // The tombstone: no name, no address, nothing that says who it was.
+    await trx
+      .updateTable('users')
+      .set({
+        name: ERASED_NAME,
+        email: `erased-${userId}@erased.invalid`,
+        urn: null,
+        date_of_birth: null,
+        image: null,
+        two_factor_enabled: false,
+        status: 'erased',
+        deletion_scheduled_for: null,
+        last_processed_at: now,
+      })
+      .where('id', '=', userId)
+      .execute();
+    await recordStatus(trx, {
+      entityType: 'user',
+      entityId: userId,
+      from: 'deletion_pending',
+      to: 'erased',
+    });
+    await writeAudit(trx, {
+      actorKind: 'system',
+      action: 'person.erased',
+      entityType: 'user',
+      entityId: userId,
+      after: { holdDays },
+    });
+    return 'erased';
+  });
+}
+
+export interface RetentionReport {
+  erased: number;
+  archivePurged: number;
+  selfies: number;
+  exports: number;
+}
+
+/** One night's retention for the current college (PRIVACY.md section 7). */
+export async function runRetention(deps: RetentionDeps, now: Date): Promise<RetentionReport> {
+  const { db } = deps;
+  const report: RetentionReport = { erased: 0, archivePurged: 0, selfies: 0, exports: 0 };
+
+  // Deletions whose grace has ended (J12.3).
+  const due = await db
+    .selectFrom('users')
+    .select('id')
+    .where('status', '=', 'deletion_pending')
+    .where('deletion_scheduled_for', '<=', now)
+    .execute();
+  for (const person of due)
+    if ((await erasePerson(deps, person.id, now)) === 'erased') report.erased += 1;
+
+  // The archive, when its time comes: the files first, then the row, audited.
+  const archived = await db
+    .selectFrom('erasure_archive')
+    .select(['id', 'user_id', 'object_keys'])
+    .where('erase_after', '<=', now)
+    .execute();
+  for (const row of archived) {
+    await removeFiles(deps.storage, row.object_keys);
+    await db.transaction().execute(async (trx) => {
+      await trx.deleteFrom('erasure_archive').where('id', '=', row.id).execute();
+      await writeAudit(trx, {
+        actorKind: 'system',
+        action: 'person.archive_purged',
+        entityType: 'user',
+        entityId: row.user_id,
+        after: { files: row.object_keys.length },
+      });
+    });
+    report.archivePurged += 1;
+  }
+
+  // Selfies after their 7 days, or at once after consent was withdrawn: the file, then the row.
+  const selfies = await db
+    .selectFrom('media')
+    .select(['id', 'object_key'])
+    .where('kind', '=', 'selfie')
+    .where('delete_after', '<=', now)
+    .execute();
+  for (const selfie of selfies) {
+    await removeFiles(deps.storage, [selfie.object_key]);
+    await db.deleteFrom('media').where('id', '=', selfie.id).execute();
+    report.selfies += 1;
+  }
+
+  // Journal files past their 30 days: the file goes; the export can be made again.
+  const exports = await db
+    .selectFrom('pdf_exports as e')
+    .innerJoin('media as m', 'm.id', 'e.media_id')
+    .select(['e.id', 'm.id as mediaId', 'm.object_key'])
+    .where('e.expires_at', '<=', now)
+    .execute();
+  for (const row of exports) {
+    await removeFiles(deps.storage, [row.object_key]);
+    await db.transaction().execute(async (trx) => {
+      await trx
+        .updateTable('pdf_exports')
+        .set({ status: 'expired', media_id: null })
+        .where('id', '=', row.id)
+        .execute();
+      await trx.deleteFrom('media').where('id', '=', row.mediaId).execute();
+    });
+    report.exports += 1;
+  }
+
+  // Short-lived rows (PRIVACY.md section 7, DATA_MODEL.md section 8).
+  const ago = (days: number) => new Date(now.getTime() - days * DAY);
+  await db.deleteFrom('ai_cache').where('expires_at', '<=', now).execute();
+  await db.deleteFrom('auth_verifications').where('expires_at', '<=', now).execute();
+  await db.deleteFrom('email_messages').where('created_at', '<=', ago(90)).execute();
+  await db.deleteFrom('auth_sessions').where('expires_at', '<=', ago(30)).execute();
+  await db
+    .deleteFrom('invites')
+    .where((eb) => eb.or([eb('used_at', '<=', ago(30)), eb('expires_at', '<=', ago(30))]))
+    .execute();
+  await db
+    .deleteFrom('pdf_exports')
+    .where('created_at', '<=', ago(365))
+    .where('media_id', 'is', null)
+    .execute();
+  return report;
+}
+
+/** Every college to run through, suspended ones too: ids only. */
+export async function collegeIds(db: Db): Promise<string[]> {
+  const rows = await sql<{ id: string }>`select college_ids() as id`.execute(db);
+  return rows.rows.map((r) => r.id);
+}

@@ -45,6 +45,9 @@ export class ApiError extends Error {
 }
 
 /** Calls our API. Throws ApiError with the server's error code, or the network's error offline. */
+/** Raised on any 401 from the API; main.tsx asks again who is signed in. */
+export const SIGNED_OUT = 'praxis:signed-out';
+
 export async function apiJson<T>(
   path: string,
   method: 'GET' | 'POST' | 'PATCH' | 'PUT' = 'GET',
@@ -60,6 +63,9 @@ export async function apiJson<T>(
     ...(payload === undefined ? {} : { body: JSON.stringify(payload) }),
   });
   const body: unknown = await response.json().catch(() => null);
+  // The session ended elsewhere (blocked, deleted, expired, signed out on another device): the app
+  // learns it on its next call and shows the sign-in screen (J12.1).
+  if (response.status === 401) window.dispatchEvent(new Event(SIGNED_OUT));
   if (!response.ok) {
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- our API's error shape; every field is optional
     const error = (body ?? {}) as {
