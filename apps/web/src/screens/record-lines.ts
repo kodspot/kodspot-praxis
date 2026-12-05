@@ -1,0 +1,98 @@
+// The ingredient table on the phone and the server's answer to a save (ADR-0004 rule 5). Kept apart
+// from the editor so the merge has its own tests.
+
+export interface ServerLine {
+  id: string;
+  ingredientId: string | null;
+  ingredientName: string;
+  request: { id: string; status: string } | null;
+  quantity: number | null;
+  baseQuantity: number | null;
+  unitId: string | null;
+  miseEnPlace: string | null;
+  isManual: boolean;
+  version: number;
+}
+export interface Line extends Omit<ServerLine, 'version'> {
+  key: number;
+  /** The server's version this copy started from, and whether it changed since (rule 5). */
+  version?: number;
+  edited?: boolean;
+  /** The name and item as last saved: sent while the field is being retyped. */
+  savedName?: string;
+  savedIngredientId?: string | null;
+  /** Ask the catalogue for this free-text name: set when the student leaves the field. */
+  requestIt?: boolean;
+}
+
+export const fromServer = (l: ServerLine, key: number): Line => ({
+  ...l,
+  key,
+  savedName: l.ingredientName,
+  savedIngredientId: l.ingredientId,
+  edited: false,
+});
+
+/** Whether a save left a line as it was on the screen. */
+export function sameLine(a: Line, b: Line): boolean {
+  return (
+    a.id === b.id &&
+    a.savedName === b.savedName &&
+    a.savedIngredientId === b.savedIngredientId &&
+    a.baseQuantity === b.baseQuantity &&
+    a.quantity === b.quantity &&
+    a.unitId === b.unitId &&
+    a.miseEnPlace === b.miseEnPlace &&
+    a.isManual === b.isManual &&
+    a.ingredientId === b.ingredientId &&
+    a.ingredientName === b.ingredientName &&
+    a.request?.id === b.request?.id &&
+    a.request?.status === b.request?.status &&
+    a.requestIt === b.requestIt &&
+    a.version === b.version &&
+    a.edited === b.edited
+  );
+}
+
+/**
+ * The lines on the screen after the server answered a save of `sent`, matched by id. A line sent
+ * and missing from the answer was removed on another device, so it goes. A line not changed here
+ * since it was sent becomes the server's line, which may hold another device's edit; one changed
+ * meanwhile keeps its changes for the next save. A name left alone learns whether it matched the
+ * catalogue. Lines added elsewhere are not here: the caller appends them.
+ */
+export function mergeAnswer(all: Line[], sent: Line[], answer: ServerLine[]): Line[] {
+  const byId = new Map(answer.map((s) => [s.id, s]));
+  const sentById = new Map(sent.map((l) => [l.id, l]));
+  return all.flatMap((l) => {
+    const server = byId.get(l.id);
+    const was = sentById.get(l.id);
+    if (!server) return was ? [] : [l];
+    if (!was) return [l];
+    const mine = l !== was;
+    const nameKept = was.ingredientName.trim() !== '' && l.ingredientName === was.ingredientName;
+    const next: Line = {
+      ...l,
+      savedName: server.ingredientName,
+      savedIngredientId: server.ingredientId,
+      baseQuantity: server.baseQuantity,
+      isManual: l.isManual || server.isManual,
+      version: server.version,
+      edited: mine ? l.edited : false,
+      ...(mine
+        ? {}
+        : { quantity: server.quantity, unitId: server.unitId, miseEnPlace: server.miseEnPlace }),
+      ...(nameKept
+        ? {
+            ingredientId: server.ingredientId,
+            ingredientName: server.ingredientName,
+            request: server.request,
+            // Answered only if this save asked; one asked for meanwhile still goes.
+            requestIt: was.requestIt ? false : l.requestIt,
+          }
+        : {}),
+    };
+    // The same object when nothing changed, so a save does not redraw every row.
+    return [sameLine(l, next) ? l : next];
+  });
+}

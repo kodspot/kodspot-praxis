@@ -1,7 +1,7 @@
 // The record editor (J4): one student's sheet for one dish. The header and ingredient lines start
 // from the catalogue; every change saves itself within two seconds, and the screen says whether
 // it reached the server. The screen stays awake while it is open. Loaded when opened.
-import { formatQuantity, normalizeName, scaleQuantity } from '@praxis/shared';
+import { formatQuantity, normalizeName, scaleQuantity, uuidv7 } from '@praxis/shared';
 import {
   Badge,
   Button,
@@ -40,10 +40,12 @@ import {
   isNetworkError,
   keep,
   offlineFirst,
+  oneAtATime,
   pendingFor,
   pendingPhotos,
   savePending,
-  sendPhoto,
+  sendPhotos,
+  sentBefore,
   setActive,
   syncAll,
   type Pending,
@@ -52,31 +54,8 @@ import {
 import { check, type Suggestion } from '../grammar.ts';
 import { compressPhoto, type Photo } from '../photo.ts';
 import { Shell } from '../shell.tsx';
+import { fromServer, mergeAnswer, type Line, type ServerLine } from './record-lines.ts';
 
-interface ServerLine {
-  id: string;
-  ingredientId: string | null;
-  ingredientName: string;
-  request: { id: string; status: string } | null;
-  quantity: number | null;
-  baseQuantity: number | null;
-  unitId: string | null;
-  miseEnPlace: string | null;
-  isManual: boolean;
-  version: number;
-}
-interface Line extends Omit<ServerLine, 'id' | 'version'> {
-  key: number;
-  id?: string;
-  /** The server's version this copy started from, and whether it changed since (rule 5). */
-  version?: number;
-  edited?: boolean;
-  /** The name and item as last saved: sent while the field is being retyped. */
-  savedName?: string;
-  savedIngredientId?: string | null;
-  /** Ask the catalogue for this free-text name: set when the student leaves the field. */
-  requestIt?: boolean;
-}
 export interface RecordData {
   id: string;
   sessionId: string;
@@ -138,6 +117,8 @@ const LEAVE_WAIT_MS = 4000;
 // The most a college can allow per dish; the server holds each college to its own limit.
 const MAX_PHOTOS = 10;
 const MAX_LINES = 200;
+// The most "Improve my method" takes (ADR-0007).
+const AI_MAX_CHARS = 4000;
 const HEADER_KEYS = new Set<string>([
   'recordOn',
   'pax',
@@ -210,13 +191,14 @@ function linesFrom(sent: unknown[], server: ServerLine[]): Line[] {
   return sent.map((raw, key) => {
     const get = (name: string): unknown =>
       raw && typeof raw === 'object' ? Reflect.get(raw, name) : undefined;
-    const id = typeof get('id') === 'string' ? String(get('id')) : undefined;
+    // Every line has an id made where it was added; one kept by an older version gets one now.
+    const id = typeof get('id') === 'string' ? String(get('id')) : uuidv7();
     const base = server.find((l) => l.id === id);
     const text = (name: string) => (typeof get(name) === 'string' ? String(get(name)) : null);
     const quantity = get('quantity');
     return {
       key,
-      ...(id ? { id } : {}),
+      id,
       ingredientId: text('ingredientId'),
       ingredientName: text('ingredientName') ?? '',
       savedName: base?.ingredientName ?? text('ingredientName') ?? '',
@@ -234,52 +216,103 @@ function linesFrom(sent: unknown[], server: ServerLine[]): Line[] {
   });
 }
 
+/**
+ * Where the editor starts: the server's lines, or the table waiting on the device with any line
+ * added on another device since put after it. Known: every line this copy has shown (rule 5).
+ */
+function startLines(record: RecordData, pending: Pending | null) {
+  if (!pending?.lines)
+    return {
+      lines: record.lines.map(fromServer),
+      known: new Set(record.lines.map((l) => l.id)),
+      waiting: false,
+    };
+  const restored = linesFrom(pending.lines.lines, record.lines);
+  const known = new Set([...pending.lines.knownIds, ...restored.map((l) => l.id)]);
+  const added = record.lines.filter((l) => !known.has(l.id));
+  for (const l of added) known.add(l.id);
+  return {
+    lines: [...restored, ...added.map((l, i) => fromServer(l, restored.length + i))],
+    known,
+    waiting: true,
+  };
+}
+
+/** A field of an object the device kept. */
+const keptField = (raw: unknown, name: string): unknown =>
+  raw && typeof raw === 'object' ? Reflect.get(raw, name) : undefined;
+
+const HEADER_LABELS: Partial<Record<string, string>> = {
+  recordOn: r.date,
+  pax: r.pax,
+  cookingTimeMin: r.time,
+  temperatureC: r.temperature,
+  yieldPortions: r.yield,
+  portionSize: r.portion,
+};
+
 /** Changes the server could not apply because the record was submitted: kept to read (rule 7). */
 function NotApplied({
   refused,
+  units,
   onDismiss,
 }: {
   refused: NonNullable<Pending['refused']>;
+  units: Unit[];
   onDismiss: () => void;
 }) {
+  const patch = refused.patch ?? {};
+  const text = (key: string) => {
+    const value = patch[key];
+    return typeof value === 'string' ? value : '';
+  };
+  const values = Object.entries(HEADER_LABELS).flatMap(([key, label]) => {
+    const value = patch[key];
+    return typeof value === 'string' || typeof value === 'number' ? [`${label}: ${value}`] : [];
+  });
+  const lines = (refused.lines ?? []).map((raw) => {
+    const name = keptField(raw, 'ingredientName');
+    const quantity = keptField(raw, 'quantity');
+    const unit = units.find((u) => u.id === keptField(raw, 'unitId'))?.code;
+    return [
+      typeof name === 'string' ? name : '',
+      typeof quantity === 'number' ? quantity : '',
+      unit,
+    ]
+      .filter(Boolean)
+      .join(' ');
+  });
   return (
     <Card className="mb-5 flex flex-col gap-3 border-warning p-5">
       <h2 className="font-display text-lg font-semibold">{r.refused.title}</h2>
       <p className="text-sm text-text-muted">{r.refused.lead}</p>
-      {refused.method ? (
+      {values.length > 0 ? <p className="text-sm">{values.join(' · ')}</p> : null}
+      {lines.length > 0 ? (
+        <div className="text-sm">
+          <strong>{r.lines}: </strong>
+          <ul className="list-disc pl-5">
+            {lines.map((line, i) => (
+              <li key={i}>{line}</li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+      {text('method') ? (
         <p className="whitespace-pre-wrap text-sm">
           <strong>{r.method}: </strong>
-          {refused.method}
+          {text('method')}
         </p>
       ) : null}
-      {refused.notes ? (
+      {text('notes') ? (
         <p className="whitespace-pre-wrap text-sm">
           <strong>{r.notes}: </strong>
-          {refused.notes}
+          {text('notes')}
         </p>
       ) : null}
       <Button variant="secondary" onClick={onDismiss}>
         {r.refused.dismiss}
       </Button>
     </Card>
-  );
-}
-
-/** Whether a save left a line as it was on the screen. */
-function sameLine(a: Line, b: Line): boolean {
-  return (
-    a.id === b.id &&
-    a.savedName === b.savedName &&
-    a.savedIngredientId === b.savedIngredientId &&
-    a.baseQuantity === b.baseQuantity &&
-    a.isManual === b.isManual &&
-    a.ingredientId === b.ingredientId &&
-    a.ingredientName === b.ingredientName &&
-    a.request?.id === b.request?.id &&
-    a.request?.status === b.request?.status &&
-    a.requestIt === b.requestIt &&
-    a.version === b.version &&
-    a.edited === b.edited
   );
 }
 
@@ -362,6 +395,7 @@ export default function RecordScreen({ data, me, id }: { data: Bootstrap; me: Me
       {pending.data?.refused ? (
         <NotApplied
           refused={pending.data.refused}
+          units={units.data ?? []}
           onDismiss={() => void savePending({ recordId: id }).then(() => pending.refetch())}
         />
       ) : null}
@@ -411,7 +445,7 @@ function Editor({
 }) {
   useWakeLock();
   const waitingPatch = headerFrom(pending?.patch);
-  const waitingLines = pending?.lines ? linesFrom(pending.lines.lines, record.lines) : null;
+  const [start] = useState(() => startLines(record, pending));
   const queryClient = useQueryClient();
   const submitting = useAction();
   const [confirming, setConfirming] = useState(false);
@@ -427,36 +461,33 @@ function Editor({
     notes: record.notes,
     ...waitingPatch,
   }));
-  const [lines, setLines] = useState<Line[]>(
-    () =>
-      waitingLines ??
-      record.lines.map((l, key) => ({ ...l, key, savedName: l.ingredientName, edited: false })),
-  );
+  const [lines, setLines] = useState<Line[]>(start.lines);
   const [state, setState] = useState<SaveState>('saved');
   const [problem, setProblem] = useState<string>();
   const [notice, setNotice] = useState<string | undefined>(pending?.problem);
   // What cannot be saved yet, against its field: the header's by name, each line's by its key.
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
   const [lineErrors, setLineErrors] = useState<Record<number, Record<string, string>>>({});
-  const nextKey = useRef(Math.max(record.lines.length, waitingLines?.length ?? 0));
+  const nextKey = useRef(start.lines.length);
   const latest = useRef(lines);
   latest.current = lines;
   const dirtyHeader = useRef<Partial<Header>>(waitingPatch);
-  const dirtyLines = useRef(waitingLines !== null);
-  // The lines this copy knows of (only those can it remove), and the text versions it started
-  // from, sent with each save so the server can merge two devices (ADR-0004 rules 4 and 5).
-  const known = useRef(
-    new Set([...record.lines.map((l) => l.id), ...(pending?.lines?.knownIds ?? [])]),
-  );
+  const dirtyLines = useRef(start.waiting);
+  // The lines this copy has shown (only those can it remove), the text versions it started from,
+  // and hashes of text sent in a try that got no answer: sent with each save so the server can
+  // merge two devices without taking this one's own earlier text for another's (rules 4 and 5).
+  const known = useRef(start.known);
   const textVersions = useRef({
     method: numberOr(pending?.patch?.baseVersions, 'method', record.methodVersion),
     notes: numberOr(pending?.patch?.baseVersions, 'notes', record.notesVersion),
   });
+  const unanswered = useRef<unknown>(pending?.patch?.sentBefore);
   // A submit asked for without network: sent once everything else is.
   const submitQueued = useRef(pending?.submit === true);
   // What a save under way is sending: kept on the device until the server has it.
   const inFlight = useRef<{ patch?: Record<string, unknown>; lines?: Pending['lines'] }>({});
   const persistTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const persisted = useRef<Promise<void>>(Promise.resolve());
   const running = useRef<Promise<boolean> | null>(null);
   const firstChange = useRef<number | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -502,7 +533,7 @@ function Editor({
       lines: sent.map((l) => {
         const named = l.ingredientName.trim() !== '';
         return {
-          ...(l.id ? { id: l.id } : {}),
+          id: l.id,
           // A name being retyped is sent as last saved, with the item it had.
           ingredientId: named ? l.ingredientId : (l.savedIngredientId ?? null),
           ingredientName: named ? l.ingredientName : l.savedName,
@@ -524,7 +555,12 @@ function Editor({
       ...('method' in patch ? { method: textVersions.current.method } : {}),
       ...('notes' in patch ? { notes: textVersions.current.notes } : {}),
     };
-    return Object.keys(baseVersions).length > 0 ? { ...patch, baseVersions } : { ...patch };
+    if (Object.keys(baseVersions).length === 0) return { ...patch };
+    return {
+      ...patch,
+      baseVersions,
+      ...(unanswered.current ? { sentBefore: unanswered.current } : {}),
+    };
   }
 
   /** Keeps every change not yet on the server on the device, so nothing is lost offline. */
@@ -536,7 +572,7 @@ function Editor({
         ? { ...inFlight.current.patch, ...patchBody(dirty) }
         : undefined;
     const table = dirtyLines.current ? linesBody(latest.current) : inFlight.current.lines;
-    void savePending({
+    persisted.current = savePending({
       recordId: record.id,
       ...(patch ? { patch } : {}),
       ...(table ? { lines: table } : {}),
@@ -548,8 +584,12 @@ function Editor({
     persistTimer.current = setTimeout(persistNow, 250);
   };
 
-  /** One save: the header patch and the ingredient table, each on its own, as they are now. */
-  async function saveOnce(): Promise<boolean> {
+  /**
+   * One save: the header patch and the ingredient table, each on its own, as they are now. The
+   * only sender for this record while it runs; what is left waits on the device before it ends.
+   */
+  const saveOnce = () => oneAtATime(record.id, saveNow);
+  async function saveNow(): Promise<boolean> {
     const patch = dirtyHeader.current;
     const sendLines = dirtyLines.current;
     // Taken together, so the lines sent belong to the pax sent.
@@ -565,19 +605,19 @@ function Editor({
     setProblem(undefined);
     let ok = true;
     if (Object.keys(patch).length > 0) {
+      const body = patchBody(patch);
       try {
-        const saved = await apiJson<RecordData>(
-          `/api/records/${record.id}`,
-          'PATCH',
-          patchBody(patch),
-        );
+        const saved = await apiJson<RecordData>(`/api/records/${record.id}`, 'PATCH', body);
         void keep(`/api/records/${record.id}`, saved);
         textVersions.current = { method: saved.methodVersion, notes: saved.notesVersion };
+        unanswered.current = undefined;
         if (saved.conflicts?.length) setNotice(r.save.conflict);
         setFieldErrors((errors) => withoutKeys(errors, Object.keys(patch)));
       } catch (error) {
         ok = false;
         dirtyHeader.current = { ...patch, ...dirtyHeader.current };
+        // No answer: the server may have this text. The next save says it was this device's.
+        if (isNetworkError(error)) unanswered.current = (await sentBefore(body)).sentBefore;
         refused(error, []);
       }
     }
@@ -598,41 +638,19 @@ function Editor({
             linesBody(snapshot),
           );
           void keep(`/api/records/${record.id}`, saved);
-          for (const line of saved.lines) known.current.add(line.id);
           setLineErrors({});
           setNotice(saved.notice ?? undefined);
-          // New lines learn their ids; a name left alone learns whether it matched the catalogue.
-          setLines((all) =>
-            all.map((l) => {
-              const i = sent.findIndex((x) => x.key === l.key);
-              const server = saved.lines[i];
-              const sentName = sent[i]?.ingredientName ?? '';
-              if (i < 0 || !server) return l;
-              const untouched = sentName.trim() !== '' && l.ingredientName === sentName;
-              const next: Line = {
-                ...l,
-                id: server.id,
-                savedName: server.ingredientName,
-                savedIngredientId: server.ingredientId,
-                baseQuantity: server.baseQuantity,
-                isManual: l.isManual || server.isManual,
-                version: server.version,
-                // Unchanged since it was sent: the server has it now.
-                edited: l === sent[i] ? false : l.edited,
-                ...(untouched
-                  ? {
-                      ingredientId: server.ingredientId,
-                      ingredientName: server.ingredientName,
-                      request: server.request,
-                      // Answered only if this save asked; one asked for meanwhile still goes.
-                      requestIt: sent[i]?.requestIt ? false : l.requestIt,
-                    }
-                  : {}),
-              };
-              // The same object when nothing changed, so a save does not redraw every row.
-              return sameLine(l, next) ? l : next;
-            }),
-          );
+          const answered = new Set(saved.lines.map((s) => s.id));
+          // Added on another device: shown after this device's lines, and known from now on.
+          const added = saved.lines
+            .filter((s) => !known.current.has(s.id))
+            .map((s) => fromServer(s, nextKey.current++));
+          for (const l of added) known.current.add(l.id);
+          // Gone here and from the server: nothing left to remove.
+          const shown = new Set(latest.current.map((l) => l.id));
+          for (const id of known.current)
+            if (!answered.has(id) && !shown.has(id)) known.current.delete(id);
+          setLines((all) => [...mergeAnswer(all, sent, saved.lines), ...added]);
         } catch (error) {
           ok = false;
           dirtyLines.current = true;
@@ -643,6 +661,7 @@ function Editor({
     const waiting = Object.keys(dirtyHeader.current).length > 0 || dirtyLines.current;
     if (ok) inFlight.current = {};
     persistNow();
+    await persisted.current;
     setState(ok ? (waiting ? 'waiting' : 'saved') : navigator.onLine ? 'failed' : 'offline');
     return ok;
   }
@@ -697,21 +716,27 @@ function Editor({
     clearTimeout(timer.current);
     timer.current = setTimeout(() => void flush(), wait);
   };
-  // This record saves itself while open; what waited on the device goes first. Back online,
-  // the changes go, then a submit asked for offline. Closed, the rest is sent from the outbox.
+  // This record saves itself while open; what waited on the device goes first. On opening and
+  // back online: the changes, then the photos, then a submit asked for offline, once both are in.
+  // Closed, what is left waits on the device and is sent from there.
   useEffect(() => {
     setActive(record.id);
     const online = () =>
-      void flush().then((ok) => (ok && submitQueued.current ? submitNow() : undefined));
-    if (dirtyLines.current || Object.keys(dirtyHeader.current).length > 0 || submitQueued.current)
-      online();
+      void flush()
+        .then(async (ok) => {
+          const photosLeft = await sendPhotos(record.id);
+          if (ok && photosLeft === 0 && submitQueued.current) await submitNow();
+          return undefined;
+        })
+        .catch((error: unknown) => setNotice(error instanceof Error ? error.message : undefined));
+    if (navigator.onLine) online();
     window.addEventListener('online', online);
     return () => {
       window.removeEventListener('online', online);
       clearTimeout(timer.current);
       persistNow();
       setActive(null);
-      void syncAll();
+      void persisted.current.then(syncAll);
     };
     // flush reads refs only, so the first one is as good as any.
     // oxlint-disable-next-line react-hooks/exhaustive-deps
@@ -734,7 +759,9 @@ function Editor({
   /** Signs the record off (J5.5). Offline, it waits on the device and goes when online. */
   async function submitNow(): Promise<void> {
     try {
-      const done = await apiJson<RecordData>(`/api/records/${record.id}/submit`, 'POST');
+      const done = await oneAtATime(record.id, () =>
+        apiJson<RecordData>(`/api/records/${record.id}/submit`, 'POST'),
+      );
       submitQueued.current = false;
       persistNow();
       void keep(`/api/records/${record.id}`, done);
@@ -753,6 +780,11 @@ function Editor({
         persistNow();
         await queryClient.invalidateQueries({ queryKey: ['record', record.id] });
         return;
+      }
+      if (error instanceof ApiError && error.status === 400) {
+        // Turned down (something missing): the student fixes it and submits again.
+        submitQueued.current = false;
+        persistNow();
       }
       throw error;
     }
@@ -876,10 +908,14 @@ function Editor({
   }, [byName]);
   const addLine = () => {
     const key = nextKey.current++;
+    // Its id is made here, so a save sent twice (the first answer lost) adds it once (rule 1).
+    const id = uuidv7();
+    known.current.add(id);
     changeLines((all) => [
       ...all,
       {
         key,
+        id,
         ingredientId: null,
         ingredientName: '',
         request: null,
@@ -999,6 +1035,11 @@ function Editor({
                   dirtyLines.current
                 ) {
                   submitting.setError(r.submit.notSaved);
+                  return;
+                }
+                // The photos go before the sheet is signed off, or it is not submitted yet.
+                if ((await sendPhotos(record.id)) > 0) {
+                  submitting.setError(r.submit.photosWaiting);
                   return;
                 }
                 await submitNow();
@@ -1237,7 +1278,8 @@ function MethodField({
         <Button
           variant="secondary"
           loading={ai.busy}
-          disabled={!value.trim()}
+          // The whole method or nothing: a rewrite of its first part would replace all of it.
+          disabled={!value.trim() || value.length > AI_MAX_CHARS}
           onClick={() =>
             void ai.run(async () => {
               if (!navigator.onLine) {
@@ -1247,7 +1289,7 @@ function MethodField({
               const answer = await apiJson<{ improved: string }>(
                 `/api/records/${recordId}/improve`,
                 'POST',
-                { text: value.slice(0, 4000) },
+                { text: value },
               );
               setImproved(answer.improved);
             })
@@ -1257,7 +1299,9 @@ function MethodField({
           {r.ai.improve}
         </Button>
       </div>
-      <p className="text-xs text-text-muted">{r.grammar.size}</p>
+      <p className="text-xs text-text-muted">
+        {value.length > AI_MAX_CHARS ? r.ai.tooLong(AI_MAX_CHARS) : r.grammar.size}
+      </p>
       {suggestions?.length === 0 ? (
         <p className="text-sm text-text-muted">{r.grammar.none}</p>
       ) : null}
@@ -1679,17 +1723,22 @@ function Photos({ recordId, initial }: { recordId: string; initial: Photo[] }) {
   const action = useAction();
   const picker = useRef<HTMLInputElement>(null);
 
-  // Photos waiting on the device, shown from their own bytes.
+  // Photos waiting on the device, shown from their own bytes. The editor sends them on opening
+  // and when the network is back; when one leaves the device, the server's copy is shown.
   useEffect(() => {
     let urls: string[] = [];
+    let before = -1;
     const load = () =>
       void pendingPhotos(recordId)
-        .then((list) => {
+        .then(async (list) => {
           for (const url of urls) URL.revokeObjectURL(url);
           const shown = list.map((p) => ({ ...p, url: URL.createObjectURL(p.blob) }));
           urls = shown.map((p) => p.url);
           setWaiting(shown);
-          return shown;
+          if (before >= 0 && list.length < before)
+            setPhotos((await apiJson<RecordData>(`/api/records/${recordId}`)).photos);
+          before = list.length;
+          return undefined;
         })
         .catch(() => undefined);
     load();
@@ -1700,39 +1749,11 @@ function Photos({ recordId, initial }: { recordId: string; initial: Photo[] }) {
     };
   }, [recordId]);
 
-  // Sends what waits, then shows the photos the server now has.
-  const send = useMemo(
-    () => async () => {
-      if (!navigator.onLine) return;
-      let sent = false;
-      for (const photo of await pendingPhotos(recordId)) {
-        if (photo.problem) continue;
-        try {
-          await sendPhoto(photo);
-          sent = true;
-        } catch {
-          return; // the network went: tried again when it is back
-        }
-      }
-      if (sent) {
-        const fresh = await apiJson<RecordData>(`/api/records/${recordId}`);
-        setPhotos(fresh.photos);
-      }
-    },
-    [recordId],
-  );
-  useEffect(() => {
-    void send();
-    const online = () => void send();
-    window.addEventListener('online', online);
-    return () => window.removeEventListener('online', online);
-  }, [send]);
-
   const add = (file: File) =>
     void action.run(async () => {
       const blob = await compressPhoto(file);
       const photo: PendingPhoto = {
-        clientId: crypto.randomUUID(),
+        clientId: uuidv7(),
         recordId,
         blob,
         credit: credit.trim(),
@@ -1742,7 +1763,7 @@ function Photos({ recordId, initial }: { recordId: string; initial: Photo[] }) {
       // On the device first, so a lost connection or a closed tab loses nothing.
       await write('photos', photo.clientId, photo);
       setCredit('');
-      await send();
+      await sendPhotos(recordId);
     });
   const remove = (id: string) =>
     void action.run(async () => {

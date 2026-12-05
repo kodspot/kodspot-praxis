@@ -95,6 +95,8 @@ export const r = {
     use: 'Use the new version',
     keep: 'Keep mine',
     offline: 'AI help needs a connection. Spelling and grammar still work on this phone.',
+    tooLong: (max: number) =>
+      `"Improve my method" takes up to ${max.toLocaleString('en-IN')} characters. Shorten the method to use it.`,
   },
   refused: {
     title: 'Changes not applied',
@@ -108,6 +110,8 @@ export const r = {
       `It is signed off as ${name}, with the date and time now. After that you cannot change it.`,
     confirm: 'Submit and sign off',
     notSaved: 'Some changes are not saved yet. Wait until the page says Saved, then submit.',
+    photosWaiting:
+      'Some photos have not uploaded yet. Wait until they are in, or remove the ones that cannot go, then submit.',
     done: (name: string, when: string) => `Signed off by ${name} on ${when}.`,
     late: 'Submitted after the photo window closed: your professor decides',
     queued: 'Submit waits on this phone and goes as soon as you are back online.',

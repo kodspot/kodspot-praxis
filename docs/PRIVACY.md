@@ -117,6 +117,14 @@ The value is not decided. Both are tested. Retention at course end + 1 year sati
 | Push messages | Google, Apple and Mozilla push services | Outside India. Encrypted title and link only. |
 | Password breach check | Have I Been Pwned | Outside India. First 5 characters of a hash only. |
 | Code and test runs | GitHub | Outside India. Synthetic data only. |
+| A student's offline copies and waiting work | The student's own phone (IndexedDB, per college host) | Wherever the phone is |
+
+**On the phone (J5.6, J5.7).** To work without network the app keeps, on the phone: the last copy of what the student opened (their records, the day's sessions, the catalogue), changes and photos not sent yet, and changes the server turned down, kept for the student to read. Rules:
+
+- One person at a time. The app remembers whose work the phone holds. When someone else signs in on it, everything is deleted first.
+- Sign-out sends what waits. If anything is still on the phone, the person is told it will be deleted and decides; it is deleted only after the server has ended the session.
+- A session that ends on its own (expiry, signed out elsewhere) deletes the copies at once. Waiting work stays, so the same person signing in again loses nothing; anyone else signing in deletes it.
+- Nothing on the phone is sent anywhere but the college's own Praxis host.
 
 ## 9. Sub-processors to list in the notice
 

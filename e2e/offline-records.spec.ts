@@ -1,6 +1,6 @@
 // Journey J5.6 and J5.7 in the browser, on the production build (only it has the service worker):
-// a student opens a record, loses the network, reloads, edits, adds a photo and submits; the
-// screen says what waits on the phone; back online, everything reaches the server once.
+// a student opens a record, loses the network, reloads, edits, adds an ingredient and a photo and
+// submits; the screen says what waits on the phone; back online, everything reaches the server once.
 import { expect, test } from '@playwright/test';
 import {
   idOf,
@@ -42,6 +42,8 @@ test('a record is edited, photographed and submitted offline, then syncs once', 
       defaultUnitId: grams,
     }),
   );
+  const dal = `Moong dal ${t}`;
+  await api(boss, 'POST', '/api/catalogue/ingredients', { name: dal, defaultUnitId: grams });
   const dishName = `Khichdi ${t}`;
   const dishId = idOf(
     await api(boss, 'POST', '/api/catalogue/dishes', {
@@ -100,6 +102,10 @@ test('a record is edited, photographed and submitted offline, then syncs once', 
   const quantity = pupil.getByLabel('Quantity').first();
   await expect(quantity).toHaveValue('200');
   await quantity.fill('260');
+  // A new line, made on the phone with its own id: it reaches the server once, however often sent.
+  await pupil.getByRole('button', { name: 'Add an ingredient' }).click();
+  await pupil.getByLabel('Ingredient 2', { exact: true }).fill(dal);
+  await pupil.getByLabel('Quantity').nth(1).fill('100');
   await expect(
     pupil.getByRole('status').filter({ hasText: 'No connection: saved on this phone' }),
   ).toBeVisible();
@@ -129,6 +135,8 @@ test('a record is edited, photographed and submitted offline, then syncs once', 
   // Still there after another offline reload: nothing lives only in memory.
   await pupil.reload();
   await expect(pupil.getByLabel('Quantity').first()).toHaveValue('260');
+  await expect(pupil.getByLabel('Ingredient 2', { exact: true })).toHaveValue(dal);
+  await expect(pupil.getByLabel('Quantity').nth(1)).toHaveValue('100');
   await expect(pupil.getByText('Waiting to upload')).toBeVisible();
 
   // Submitting offline waits on the phone.
@@ -136,6 +144,16 @@ test('a record is edited, photographed and submitted offline, then syncs once', 
   await pupil.getByRole('button', { name: 'Submit', exact: true }).click();
   await pupil.getByRole('dialog').getByRole('button', { name: 'Submit and sign off' }).click();
   await expect(pupil.getByText('Submit waits on this phone')).toBeVisible();
+
+  // Signing out now would delete what waits: the student is told, and stays.
+  await pupil.getByRole('link', { name: 'Today' }).first().click();
+  await pupil.getByRole('button', { name: 'Sign out' }).click();
+  await expect(
+    pupil.getByRole('alert').filter({ hasText: 'Work is still on this phone' }),
+  ).toBeVisible();
+  await pupil.getByRole('button', { name: 'Stay signed in' }).click();
+  await pupil.goBack();
+  await expect(pupil.getByLabel('Quantity').first()).toHaveValue('260');
 
   // Back online: everything goes, once.
   await context.setOffline(false);
@@ -148,6 +166,9 @@ test('a record is edited, photographed and submitted offline, then syncs once', 
   expect(Reflect.get(Object(saved), 'status')).toBe('submitted');
   expect(Reflect.get(Object(saved), 'method')).toBe('Rinse, cook with dal, temper.');
   expect(Array.isArray(lines) ? Reflect.get(Object(lines[0]), 'quantity') : null).toBe(260);
+  expect(Array.isArray(lines) ? lines.length : -1).toBe(2);
+  expect(Array.isArray(lines) ? Reflect.get(Object(lines[1]), 'ingredientName') : null).toBe(dal);
+  expect(Array.isArray(lines) ? Reflect.get(Object(lines[1]), 'quantity') : null).toBe(100);
   expect(Array.isArray(photos) ? photos.length : -1).toBe(1);
   await expect(pupil.getByText('You are offline.')).toHaveCount(0);
 });

@@ -18,15 +18,15 @@ A student can finish and submit a record in the kitchen, with or without network
 
 ## Evidence
 
-`pnpm test:all` on 5 Dec 2026:
+`pnpm test:all` on 5 Dec 2026, after review round 1 (the browser layer rerun on its own once, untouched, after edits made during the first run restarted the dev server):
 
 ```
 PASS  Type-check
 PASS  Lint
 PASS  Format
-PASS  Unit            42 tests
-PASS  Integration    147 tests
-PASS  Browser         47 tests (phone, laptop, offline, performance)
+PASS  Unit            53 tests
+PASS  Integration    156 tests
+PASS  Browser         49 tests (phone, laptop, offline, performance)
 ```
 
 First-load JavaScript: 167.1 KB compressed (budget 170 KB). The editor is a 9.9 KB chunk. The grammar checker's WebAssembly (20.6 MB, 8.5 MB compressed) is not downloaded with the app: it loads the first time a student asks for a check, and the service worker keeps it after that.
@@ -35,8 +35,8 @@ First-load JavaScript: 167.1 KB compressed (budget 170 KB). The editor is a 9.9 
 
 | Step | Result |
 |---|---|
-| Go offline mid-edit, add photos, submit, come back online | Browser test on the production build |
-| Edit the same record in two browsers | API tests with two copies of a record (rules 4 and 5); not yet in two real browsers |
+| Go offline mid-edit, add photos, submit, come back online | Browser test on the production build, with a line added offline that reaches the server once |
+| Edit the same record in two browsers | Browser test with two phones on one record: a line removed on one stays removed when the other saves, edits to other lines survive, a line added on one appears on the other. API tests for rules 4 and 5 |
 | Upload a renamed non-image | API test |
 | Hit the daily AI limit | API test |
 | Close the upload window and try a photo | API test |
@@ -45,8 +45,8 @@ First-load JavaScript: 167.1 KB compressed (budget 170 KB). The editor is a 9.9 
 
 - **Submit** (J5.5): the server checks the parts, writes the student's name and the time as the sign-off, locks the record, and flags it late if the photo window had closed (the professor decides, ADR-0004).
 - **Files** (ADR-0017 amendment): `packages/storage` builds every key from the kind of file; a disk folder stands in for S3 on the PC and in CI. An upload goes to an address the server gives (on disk a signed route, on S3 a presigned URL), then the server checks the JPEG, removes all metadata and keeps it. Without storage (dev and prod until Phase 0B) the photo routes say so.
-- **Offline** (ADR-0004 amendment): the device keeps the last server copy of what a student needs and each record's waiting changes as the requests themselves; photos wait with their bytes. Every send is safe to repeat by its shape, so no table of applied ids was needed. Sign-out clears the device.
-- **AI help** (ADR-0007): Claude Haiku 5.5 at low effort through the official SDK, behind one `improveText`-style provider. Only the method is sent, with emails and phone numbers taken out; a test checks that no name, email, URN or college reaches the provider. 5 uses a day per student, ₹1,000 a month per college, a 30-day cache.
+- **Offline** (ADR-0004 amendment): the device keeps the last server copy of what a student needs and each record's waiting changes as the requests themselves; photos wait with their bytes. Every send is safe to repeat by its shape (whole-state saves, new lines and photos with ids made on the phone), so no table of applied ids was needed. One sender per record at a time, across tabs (Web Locks), reading what waits only once it holds the lock. The order is changes, then photos, then a submit; a submit waits while photos wait. The phone holds one person's work at a time; sign-out sends what waits first and warns before deleting anything (PRIVACY.md section 8).
+- **AI help** (ADR-0007): Claude Haiku 5.5 at low effort through the official SDK, behind one `improveText`-style provider. Only the method is sent, with emails, phone numbers, the student's name and URN, and the college's names and host taken out; a test checks that none of them reaches the provider. 5 uses a day per student and ₹1,000 a month per college, checked under a per-college lock with the most a call can cost reserved first; 30 taps a minute per college; a 30-day cache. A method over 4,000 characters cannot be sent (a rewrite of its first part would replace all of it).
 
 ## Decisions for Kishan
 
@@ -75,4 +75,27 @@ First-load JavaScript: 167.1 KB compressed (budget 170 KB). The editor is a 9.9 
 
 ## Review
 
-Pending.
+**Round 1** (reviewer agent, 5 Dec 2026): FAIL with 14 findings. All fixed, each server fix with a test that fails on the old code (9 integration, 2 unit):
+
+| # | Finding | Fix |
+|---|---|---|
+| 1 | A resent ingredient table (first answer lost) added new lines twice | New lines get a UUIDv7 on the phone and the server inserts by it; one sender per record at a time, across tabs (Web Locks), reading the outbox under the lock |
+| 2 | The editor matched the server's answer to its lines by position, so a line removed elsewhere shifted ids and locked the table; lines added elsewhere could be removed | Matched by id; lines removed elsewhere drop, lines added elsewhere are shown; "known" is only what this copy has shown, restored from the waiting table's own list |
+| 3 | Photos could be added to a submitted record, and after the window without a late flag; a submit could go before its photos | The draft and the window are checked under the record's lock on ask and on upload; changes, then photos, then submit; the submit button waits while photos wait |
+| 4 | Replay treated every error as final, so photos and queued submits were lost | A photo is set aside only on 400, 404, 409, 413 or 415; a submit is dropped only on a 400; anything else is tried again. Sending starts from the signed-in frame |
+| 5 | Signing out deleted unsent work | Sign-out sends first, warns if anything is left, and deletes only after the server has ended the session |
+| 6 | One person's data stayed on the phone and was replayed under the next | The phone remembers its owner and is emptied for anyone else; the copies go when a session ends (PRIVACY.md section 8) |
+| 7 | The server did not remove all metadata | Walks every scan, drops APPn and comments wherever they sit, keeps nothing after the end marker |
+| 8 | Parallel taps passed the AI daily limit and budget | Checked under a per-college lock with the most a call can cost reserved first; 30 taps a minute per college |
+| 9 | Names and URNs could reach the AI provider | The student's name, its parts and URN, and the college's names and host are stripped (whole words, any case); the test puts each in the text |
+| 10 | A long name, a photo sent twice at once, or two upload confirmations gave a 500 or double events | The sign-off name fits its column; the ask inserts on conflict and re-reads; the upload locks the row and acts only on a pending photo |
+| 11 | "Improve my method" cut a long method to 4,000 characters and offered that as the whole | The button is off over 4,000 characters, with the reason; the full text is sent |
+| 12 | Unfinished uploads used up the photo limit for good | Pending photos count only while their upload address lives |
+| 13 | Photos stayed in the browser cache for a day after sign-out | `private, no-cache` with an ETag |
+| 14 | Media ids were UUIDv4; rule 7 kept only the text; the 6 MB JPEG parser applied to every route; a lost PATCH answer made the student's own text a conflict | UUIDv7 on server and phone; refused changes keep the header values and lines; the parser takes only the upload route; the next save carries a hash of the unanswered text and the server matches it |
+
+The two-browser QA step is now a browser test (`e2e/two-phones.spec.ts`). Writing it found one more fault, fixed with unit tests: after a save, a line not changed on this phone kept its old values on screen when the server held another phone's newer edit, and this phone's next save wrote the old values back. The editor now takes the server's line for any line it has not changed since sending. Still not met: the WebKit offline suite (Phase 0B, real phones).
+
+Also fixed while there: `schema.sql` no longer carries pg-boss's dated partitions, which made CI see drift each day.
+
+**Round 2:** pending.

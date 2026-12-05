@@ -8,7 +8,7 @@ import { field } from '../api.ts';
 import { codeError, RESTART } from '../auth-errors.ts';
 import { AuthLayout } from '../brand.tsx';
 import { t } from '../messages.ts';
-import { clearAll } from '../offline/store.ts';
+import { SignOut } from '../sign-out.tsx';
 
 export function useRefreshBootstrap() {
   const queryClient = useQueryClient();
@@ -47,25 +47,9 @@ export { codeError } from '../auth-errors.ts';
 
 /** A way out of a forced step: sign out, and the sign-in page comes back. */
 export function SignOutButton() {
-  const refresh = useRefreshBootstrap();
-  const { busy, error, run } = useAuthAction();
   return (
     <div className="mt-6 flex flex-col items-center gap-2">
-      {error ? <p className="text-sm text-danger">{error}</p> : null}
-      <Button
-        variant="ghost"
-        loading={busy}
-        onClick={() =>
-          void run(async () => {
-            await clearAll().catch(() => undefined);
-            await authClient.signOut();
-            await refresh();
-            return undefined;
-          })
-        }
-      >
-        {t.home.signOut}
-      </Button>
+      <SignOut />
     </div>
   );
 }

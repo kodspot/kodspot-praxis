@@ -1,6 +1,6 @@
 // What the app keeps on the device (ADR-0004): the last server copy of what a student needs
 // offline, the changes waiting to be sent, and photos waiting to upload. IndexedDB, per college
-// (each college has its own host). Cleared when the person signs out.
+// (each college has its own host). Cleared when the person signs out or someone else signs in.
 
 const NAME = 'praxis-offline';
 const VERSION = 1;
@@ -72,8 +72,26 @@ export async function readAll<T>(store: StoreName): Promise<T[]> {
   return values as T[];
 }
 
-/** On sign-out: nothing of this person stays on the device. */
-export async function clearAll(): Promise<void> {
-  for (const store of STORES) await run(store, 'readwrite', (objects) => objects.clear());
+/** Empties the stores: all of them on sign-out, only the copies when a session has ended. */
+export async function clearAll(stores: readonly StoreName[] = STORES): Promise<void> {
+  for (const store of stores) await run(store, 'readwrite', (objects) => objects.clear());
   for (const listener of listeners) listener();
+}
+
+const OWNER = 'praxis-device-owner';
+
+/**
+ * The device holds one person's work at a time (PRIVACY.md section 8): someone else signing in on
+ * it starts from nothing. The same person back after a session ended finds their waiting work.
+ */
+export async function claimDevice(userId: string): Promise<void> {
+  if (localStorage.getItem(OWNER) === userId) return;
+  await clearAll();
+  localStorage.setItem(OWNER, userId);
+}
+
+/** Signed out on purpose: everything goes, and the device belongs to no one. */
+export async function releaseDevice(): Promise<void> {
+  localStorage.removeItem(OWNER);
+  await clearAll();
 }

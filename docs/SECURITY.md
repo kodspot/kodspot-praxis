@@ -140,14 +140,14 @@ A whole class shares the college's one public IP, so per-IP limits stay high and
 | Password change | Per IP: 200 per 15 minutes (the library's default of 3 per 10 seconds would turn away a class making its first change together). A session and the current password are needed. |
 | Password reset by email | Not built yet (moved to Phase 13). Until then a forgotten password is replaced by a one-time password from the principal, which needs the 10-minute check |
 | Attendance scan | 10 per minute per student |
-| "Improve my method" | 5 per day per student, 30 per minute per tenant |
-| Photo upload | 60 per hour per student |
+| "Improve my method" | 5 per day per student, 30 per minute per tenant (built in Phase 5; the daily count is checked under a per-college lock) |
+| Photo upload | 60 asks per hour per session (built in Phase 5) |
 | Any API call | 300 per minute per session |
 
 **Uploads and files**
 - Upload goes straight to object storage by a presigned PUT that lives 5 minutes, with content type and exact size signed in.
 - Allowed types: JPEG, PNG, WebP for photos; PDF, JPEG, PNG for parent-letter scans. Size caps per kind.
-- The server checks magic bytes and pixel count, re-encodes every image (which drops EXIF and GPS), then deletes the original.
+- Dish photos (Phase 5): the phone re-encodes each photo before upload, which drops EXIF and GPS. The server then accepts JPEG only, checks the pixel count, and removes every metadata segment structurally (every APPn but JFIF and Adobe, comments, anything after the end of the image), wherever it sits, without re-encoding. Re-encoding on the server and thumbnail sizes are a later hardening step (ADR-0017, docs/qa/phase-5.md).
 - Buckets are private. Files are served by a 5-minute signed URL issued after an authorisation check.
 
 **Secrets and supply chain**

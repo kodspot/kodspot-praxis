@@ -20,6 +20,7 @@ export interface Bootstrap {
   devTools: boolean;
 }
 
+import { claimDevice, clearAll } from './offline/store.ts';
 import { offlineFirst } from './offline/sync.ts';
 
 export class ApiError extends Error {
@@ -80,9 +81,22 @@ export async function apiJson<T>(
   return body as T;
 }
 
+// Kept only while someone is signed in: signing in needs the network anyway.
+const bootstrapBase = offlineFirst<Bootstrap>(
+  ['bootstrap'],
+  '/api/bootstrap',
+  (data) => data.user !== null,
+);
+
 export const bootstrapQuery = queryOptions({
-  // Kept only while someone is signed in: signing in needs the network anyway.
-  ...offlineFirst<Bootstrap>(['bootstrap'], '/api/bootstrap', (data) => data.user !== null),
+  ...bootstrapBase,
+  queryFn: async () => {
+    const data = await bootstrapBase.queryFn();
+    // Whose device this is, before any screen reads from it: someone else starts from nothing,
+    // and with no one signed in the copies of what they read go (waiting work stays for them).
+    await (data.user ? claimDevice(data.user.id) : clearAll(['cache'])).catch(() => undefined);
+    return data;
+  },
   staleTime: 60_000,
   retry: (count, error) => !(error instanceof ApiError && error.status === 404) && count < 2,
 });

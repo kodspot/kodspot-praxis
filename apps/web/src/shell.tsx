@@ -16,7 +16,7 @@ import { can, type Bootstrap, type Me } from './api.ts';
 import { CollegeMark } from './brand.tsx';
 import { t } from './messages.ts';
 import { onChange } from './offline/store.ts';
-import { waiting } from './offline/sync.ts';
+import { syncAll, waiting } from './offline/sync.ts';
 import { useOnline } from './online.ts';
 
 const ROLE_NAMES: Record<string, string> = {
@@ -73,7 +73,10 @@ export function Shell({
   );
 }
 
-/** Offline, and how many changes and photos wait on this device (J5.7). */
+/**
+ * Offline, and how many changes and photos wait on this device (J5.7). Sends them while someone
+ * is signed in: on opening a screen and when the network is back.
+ */
 function SyncBanner({ online }: { online: boolean }) {
   const [count, setCount] = useState({ changes: 0, photos: 0 });
   useEffect(() => {
@@ -82,7 +85,14 @@ function SyncBanner({ online }: { online: boolean }) {
         .then(setCount)
         .catch(() => undefined);
     update();
-    return onChange(update);
+    const send = () => void syncAll().catch(() => undefined);
+    send();
+    window.addEventListener('online', send);
+    const stop = onChange(update);
+    return () => {
+      stop();
+      window.removeEventListener('online', send);
+    };
   }, []);
   const parts = t.app.waiting(count.changes, count.photos);
   if (!online) return <OfflineBanner message={t.app.offline} waiting={parts || undefined} />;
