@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import helmet from '@fastify/helmet';
 import rateLimit from '@fastify/rate-limit';
 import { signedSessionToken, toHeaders, type Auth } from '@praxis/auth';
-import type { Db, Queue } from '@praxis/db';
+import { vapidKeys, type Db, type Queue } from '@praxis/db';
 import type { Storage } from '@praxis/storage';
 import type { WritingProvider } from './writing.ts';
 import type { Env, RequestUser } from '@praxis/shared';
@@ -26,6 +26,7 @@ import { registerRecords } from './modules/records.ts';
 import { registerMarking } from './modules/marking.ts';
 import { registerJournal } from './modules/journal.ts';
 import { registerAttendance, windowKey } from './modules/attendance.ts';
+import { registerAnnouncements } from './modules/announcements.ts';
 import { registerSessions } from './modules/sessions.ts';
 import { registerTestApi } from './modules/test-api.ts';
 import { registerWeb } from './modules/web.ts';
@@ -35,7 +36,9 @@ import { createTenantResolver } from './tenants.ts';
 
 export interface AppOptions {
   env: Pick<Env, 'APP_ENV' | 'LOG_LEVEL' | 'TEST_API_SECRET' | 'AUTH_SECRET'> &
-    Partial<Pick<Env, 'DATA_ENCRYPTION_KEY'>>;
+    Partial<
+      Pick<Env, 'DATA_ENCRYPTION_KEY' | 'VAPID_PUBLIC_KEY' | 'VAPID_PRIVATE_KEY' | 'VAPID_SUBJECT'>
+    >;
   db: Db;
   authFor: (origin: string, appName: string) => Auth;
   /** Sends background jobs (email); the worker runs them. */
@@ -227,6 +230,7 @@ export async function buildApp(
   registerMarking(router, o.db);
   registerJournal(router, o.db, o.queue, o.storage);
   registerAttendance(router, o.db, o.storage, windowKey(o.env));
+  registerAnnouncements(router, o.db, o.queue, vapidKeys(o.env)?.publicKey ?? null);
   registerPhotos(router, o.db, o.storage, o.env.AUTH_SECRET);
   registerWriting(router, o.db, o.writing);
   registerInvites(router, o.db, o.breachCheck);

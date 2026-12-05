@@ -108,6 +108,7 @@ export const t = {
     settings: 'Settings',
     journal: 'Journal',
     attendance: 'Attendance',
+    announcements: 'Announcements',
   },
   home: {
     greeting: (name: string) => `Good to see you, ${name.split(' ')[0] ?? name}`,

@@ -45,6 +45,7 @@ Rule text marked ✔ was checked on 3 Dec 2026 against a published copy of the D
 | Selfie at attendance | A face photo, 7 days | Consent | Each student, if the college turns it on |
 | Location check at attendance | Inside, outside or unknown | Consent | Each student, if the college turns it on |
 | Staff administration | Staff identity and contact | Employment | College |
+| Notifications on a phone (Phase 9) | The browser's push address and keys, while signed in; the announcement's title in each push | Education (the college's own notices), asked for by the person through the browser's prompt; off at any time. To confirm: question 10 | Each person, on their own phone |
 
 The field-by-field inventory with class, retention and basis is in `docs/DATA_MODEL.md` section 8.
 
@@ -115,7 +116,7 @@ The value is not decided. Both are tested. Retention at course end + 1 year sati
 | Email | Amazon SES Mumbai | India |
 | Web traffic | Cloudflare's network | Passes through Cloudflare; TLS ends there |
 | "Improve my method" text | Anthropic | Outside India. Method text only. Emails, phone numbers, the student's name and URN and the college's names are swapped for placeholders before it is sent and put back in the answer on our server (ADR-0007 amendment). |
-| Push messages | Google, Apple and Mozilla push services | Outside India. Encrypted title and link only. |
+| Push messages | Google, Apple, Mozilla and Microsoft push services | Outside India. Encrypted title and link only. |
 | Password breach check | Have I Been Pwned | Outside India. First 5 characters of a hash only. |
 | Code and test runs | GitHub | Outside India. Synthetic data only. |
 | A student's offline copies and waiting work | The student's own phone (IndexedDB, per college host) | Wherever the phone is |
@@ -134,7 +135,7 @@ The value is not decided. Both are tested. Retention at course end + 1 year sati
 | Amazon Web Services | Server, disk, file storage and email in Mumbai |
 | Cloudflare | Network security, bot check, dev login. Stores no files. |
 | Anthropic | Rewriting method text on request |
-| Google, Apple, Mozilla | Delivering push notifications to browsers |
+| Google, Apple, Mozilla, Microsoft | Delivering push notifications to browsers |
 | Brevo | Email, only if switched on as a fallback during an SES outage |
 
 ## 10. What we never do
@@ -156,3 +157,4 @@ The value is not decided. Both are tested. Retention at course end + 1 year sati
 7. Who reports to the Board and to CERT-In: the college, KodSpot, or both?
 8. Who is named as the grievance contact for the college and for KodSpot?
 9. Are the five drafts in `docs/legal/` fit to sign and publish?
+10. Push notifications carry only the college's announcement titles, to a browser the person turned them on for, and the full text is in the inbox either way. Is the education basis right, with the browser's own prompt as the opt-in, or should push be a consent purpose with a parent's letter for students under 18?

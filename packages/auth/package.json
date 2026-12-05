@@ -5,7 +5,8 @@
   "sideEffects": false,
   "exports": {
     ".": "./src/index.ts",
-    "./client": "./src/client.ts"
+    "./client": "./src/client.ts",
+    "./session-policy": "./src/session-policy.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit"

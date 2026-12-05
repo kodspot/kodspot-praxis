@@ -10,18 +10,20 @@
     "start": "node src/main.ts"
   },
   "dependencies": {
+    "@praxis/auth": "workspace:*",
     "@praxis/db": "workspace:*",
     "@praxis/shared": "workspace:*",
     "@praxis/storage": "workspace:*",
     "nodemailer": "10.6.1",
     "sharp": "0.35.5",
+    "web-push": "4.0.0",
     "zod": "catalog:"
   },
   "devDependencies": {
     "@praxis/api": "workspace:*",
-    "@praxis/auth": "workspace:*",
     "@types/node": "catalog:",
     "@types/nodemailer": "8.0.2",
+    "http_ece": "1.2.1",
     "typescript": "catalog:"
   }
 }

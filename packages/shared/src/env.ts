@@ -17,12 +17,40 @@ const shape = {
   ANTHROPIC_API_KEY: z.string().min(1).optional(),
   /** Encrypts attendance window secrets at rest (ADR-0008). Required outside local. */
   DATA_ENCRYPTION_KEY: z.string().min(32).optional(),
+  /** Web push (ADR-0019): all three or none. Without them push is off outside local. */
+  VAPID_PUBLIC_KEY: z
+    .string()
+    .regex(/^[A-Za-z0-9_-]{87}$/)
+    .optional(),
+  VAPID_PRIVATE_KEY: z
+    .string()
+    .regex(/^[A-Za-z0-9_-]{43}$/)
+    .optional(),
+  VAPID_SUBJECT: z
+    .string()
+    .refine((value) => {
+      // Push services and web-push read it as a URL: a mailto: address or an https: page.
+      try {
+        const url = new URL(value);
+        return url.protocol === 'mailto:' || (url.protocol === 'https:' && url.hostname !== '');
+      } catch {
+        return false;
+      }
+    })
+    .optional(),
 };
 
 function checkProd(
   env: { APP_ENV: string; TEST_API_SECRET?: string | undefined } & Record<string, unknown>,
   ctx: z.RefinementCtx,
 ): void {
+  const vapid = [env.VAPID_PUBLIC_KEY, env.VAPID_PRIVATE_KEY, env.VAPID_SUBJECT];
+  if (vapid.some((v) => v !== undefined) && vapid.some((v) => v === undefined))
+    ctx.addIssue({
+      code: 'custom',
+      path: ['VAPID_PUBLIC_KEY'],
+      message: 'needs all three VAPID_ variables',
+    });
   if (env.APP_ENV !== 'prod') return;
   if (env.TEST_API_SECRET !== undefined) {
     ctx.addIssue({ code: 'custom', path: ['TEST_API_SECRET'], message: 'must not be set in prod' });

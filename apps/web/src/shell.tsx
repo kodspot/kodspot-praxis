@@ -15,6 +15,7 @@ import {
   QrCode,
   Inbox,
   Settings,
+  Megaphone,
 } from 'lucide-react';
 import { useEffect, useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
@@ -45,6 +46,11 @@ export function Shell({
 }) {
   const navigate = useNavigate();
   const online = useOnline();
+  useEffect(
+    () =>
+      void import('./push.ts').then((push) => push.keepPushInStep(me.id)).catch(() => undefined),
+    [me.id],
+  );
   // The inbox's unread count, kept fresh for a minute; offline it is simply not shown.
   const inbox = useQuery({
     queryKey: ['notifications', 'count'],
@@ -81,6 +87,16 @@ export function Shell({
       icon: <Inbox />,
       href: '/inbox',
     },
+    ...(can(me, 'announcements.publish')
+      ? [
+          {
+            key: 'announcements',
+            label: t.nav.announcements,
+            icon: <Megaphone />,
+            href: '/announcements',
+          },
+        ]
+      : []),
     ...(can(me, 'settings.manage')
       ? [{ key: 'settings', label: t.nav.settings, icon: <Settings />, href: '/settings' }]
       : []),

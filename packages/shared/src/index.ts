@@ -42,3 +42,4 @@ export {
   stepAt,
   type AttendanceCode,
 } from './attendance.ts';
+export { isPushEndpoint } from './push.ts';

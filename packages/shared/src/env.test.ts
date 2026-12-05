@@ -45,6 +45,21 @@ describe('parseEnv', () => {
     );
   });
 
+  it('takes the web push keys as a set of three or not at all', () => {
+    const vapid = {
+      VAPID_PUBLIC_KEY: 'B'.repeat(87),
+      VAPID_PRIVATE_KEY: 'k'.repeat(43),
+      VAPID_SUBJECT: 'mailto:ops@example.com',
+    };
+    expect(parseEnv({ ...local, ...vapid }).VAPID_SUBJECT).toBe('mailto:ops@example.com');
+    expect(() => parseEnv({ ...local, VAPID_PUBLIC_KEY: vapid.VAPID_PUBLIC_KEY })).toThrow(/VAPID/);
+    expect(() => parseEnv({ ...local, ...vapid, VAPID_SUBJECT: 'http://x' })).toThrow(/VAPID/);
+    // Starts like a URL but is not one: web-push would throw on every push.
+    expect(() => parseEnv({ ...local, ...vapid, VAPID_SUBJECT: 'https://bad host' })).toThrow(
+      /VAPID/,
+    );
+  });
+
   it('refuses the test API secret in prod', () => {
     const prod = {
       ...local,

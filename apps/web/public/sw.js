@@ -30,6 +30,40 @@ self.addEventListener('activate', (event) => {
   );
 });
 
+// An announcement's push (J10.2, ADR-0019): the payload is its title and where to go, nothing more.
+self.addEventListener('push', (event) => {
+  let data = {};
+  try {
+    data = event.data ? event.data.json() : {};
+  } catch {
+    // Not ours, or damaged: still say there is something new rather than nothing.
+  }
+  const title = typeof data.title === 'string' && data.title ? data.title : 'New announcement';
+  const link = typeof data.link === 'string' && data.link.startsWith('/') ? data.link : '/inbox';
+  event.waitUntil(
+    self.registration.showNotification(title, { icon: '/api/icon.svg', data: { link } }),
+  );
+});
+
+// A tap on it opens the app at its link, in a window already open if there is one.
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  const link = (event.notification.data && event.notification.data.link) || '/inbox';
+  event.waitUntil(
+    (async () => {
+      const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+      for (const client of windows) {
+        if (new URL(client.url).origin === self.location.origin && 'focus' in client) {
+          await client.focus();
+          if ('navigate' in client) await client.navigate(link);
+          return;
+        }
+      }
+      await self.clients.openWindow(link);
+    })(),
+  );
+});
+
 // The page asks for this when the person accepts "update now".
 self.addEventListener('message', (event) => {
   if (event.data === 'skip-waiting') self.skipWaiting();

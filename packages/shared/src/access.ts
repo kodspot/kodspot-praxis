@@ -59,6 +59,10 @@ export const PERMISSIONS = {
     module: 'sessions',
     description: 'Plan, change and cancel lab sessions: all batches, or the batches you teach',
   },
+  'announcements.publish': {
+    module: 'announcements',
+    description: 'Publish announcements to everyone, a role or a batch, and see who has read them',
+  },
 } as const satisfies Record<string, { module: string; description: string }>;
 
 export type PermissionKey = keyof typeof PERMISSIONS;
@@ -85,6 +89,7 @@ export const DEFAULT_ROLES: Record<RoleKey, { name: string; permissions: Permiss
       'records.read',
       'settings.manage',
       'attendance.manage',
+      'announcements.publish',
     ],
   },
   professor: {

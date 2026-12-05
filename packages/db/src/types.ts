@@ -68,6 +68,18 @@ export interface AiUsage {
   user_id: string;
 }
 
+export interface Announcements {
+  audience_batch_id: string | null;
+  audience_role_id: string | null;
+  audience_type: string;
+  author_id: string;
+  body: string;
+  id: Generated<string>;
+  published_at: Generated<Timestamp>;
+  tenant_id: Generated<string>;
+  title: string;
+}
+
 export interface AssessmentComponents {
   assessment_id: string;
   comment: string | null;
@@ -431,6 +443,18 @@ export interface Programmes {
   updated_at: Generated<Timestamp>;
 }
 
+export interface PushSubscriptions {
+  auth: string;
+  created_at: Generated<Timestamp>;
+  endpoint: string;
+  id: Generated<string>;
+  last_pushed_at: Timestamp | null;
+  p256dh: string;
+  session_id: string;
+  tenant_id: Generated<string>;
+  user_id: string;
+}
+
 export interface RecordIngredientLines {
   base_quantity: Numeric | null;
   id: Generated<string>;
@@ -662,6 +686,7 @@ export interface DB {
   activity_sessions: ActivitySessions;
   ai_cache: AiCache;
   ai_usage: AiUsage;
+  announcements: Announcements;
   assessment_components: AssessmentComponents;
   assessments: Assessments;
   attendance_entries: AttendanceEntries;
@@ -689,6 +714,7 @@ export interface DB {
   pdf_exports: PdfExports;
   permissions: Permissions;
   programmes: Programmes;
+  push_subscriptions: PushSubscriptions;
   record_ingredient_lines: RecordIngredientLines;
   record_revisions: RecordRevisions;
   role_permissions: RolePermissions;

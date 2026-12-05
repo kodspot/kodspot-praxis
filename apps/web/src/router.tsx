@@ -39,6 +39,8 @@ const JournalScreen = lazy(() => import('./screens/journal.tsx'));
 // Phase 8: attendance.
 const AttendanceScreen = lazy(() => import('./screens/attendance.tsx'));
 const AttendanceWindowScreen = lazy(() => import('./screens/attendance-window.tsx'));
+// Phase 9: announcements.
+const AnnouncementsScreen = lazy(() => import('./screens/announcements.tsx'));
 
 function FullPage({ children }: { children: ReactNode }) {
   return (
@@ -130,6 +132,8 @@ function Gate({ data, path }: { data: Bootstrap; path: string }) {
       <RecordScreen key={path} data={data} me={me} id={path.split('/')[2] ?? ''} />
     ) : path.startsWith('/reviews') ? (
       <ReviewsScreen key={path} data={data} me={me} id={path.split('/')[2]} />
+    ) : path.startsWith('/announcements') ? (
+      <AnnouncementsScreen key={path} data={data} me={me} id={path.split('/')[2]} />
     ) : path.startsWith('/inbox') ? (
       <InboxScreen data={data} me={me} />
     ) : path.startsWith('/settings') ? (
@@ -195,6 +199,8 @@ const routeTree = rootRoute.addChildren(
     '/journal',
     '/attendance',
     '/sessions/$id/attendance',
+    '/announcements',
+    '/announcements/$id',
     '/welcome',
   ].map((path) => createRoute({ getParentRoute: () => rootRoute, path })),
 );

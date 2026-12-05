@@ -5,8 +5,10 @@ import {
   ensureQueues,
   QUEUES,
   runWithTenant,
+  vapidKeys,
   type EmailJob,
   type PdfJob,
+  type PushJob,
 } from '@praxis/db';
 import { parseWorkerEnv } from '@praxis/shared';
 import { createTransport } from 'nodemailer';
@@ -14,10 +16,12 @@ import { z } from 'zod';
 import { createDiskStorage } from '@praxis/storage';
 import { markFailed, sendEmail, type Mailer } from './email.ts';
 import { markExportFailed, renderExport } from './journal.ts';
+import { pushAnnouncement, sendWithFetch } from './push.ts';
 
 // Job payloads are input like any other: checked before use (SECURITY.md section 6).
 const EmailJobData = z.object({ tenantId: z.uuid(), emailId: z.uuid() });
 const PdfJobData = z.object({ tenantId: z.uuid(), exportId: z.uuid() });
+const PushJobData = z.object({ tenantId: z.uuid(), announcementId: z.uuid() });
 
 const env = parseWorkerEnv(process.env);
 const db = createDb(env.DATABASE_URL_APP, { max: 4 });
@@ -94,6 +98,32 @@ await queue.work<PdfJob, unknown, { includeMetadata: true }>(
       } catch (error) {
         console.error(`Journal ${exportId} not made (try ${job.retryCount + 1}).`);
         if (job.retryCount >= job.retryLimit) await markExportFailed(db, exportId);
+        throw error;
+      }
+    });
+  },
+);
+const vapid = vapidKeys(env);
+await queue.work<PushJob, unknown, { includeMetadata: true }>(
+  QUEUES.push,
+  { includeMetadata: true },
+  async ([job]) => {
+    if (!job) return;
+    const parsed = PushJobData.safeParse(job.data);
+    if (!parsed.success) {
+      console.error(`Push job ${job.id} has a bad payload; dropped.`);
+      return;
+    }
+    // No keys outside the PC: push is off and the inbox carries the announcement (ADR-0019).
+    if (!vapid) return;
+    const { tenantId, announcementId } = parsed.data;
+    await runWithTenant(tenantId, async () => {
+      try {
+        await pushAnnouncement({ db, vapid, send: sendWithFetch }, announcementId);
+      } catch (error) {
+        console.error(
+          `Announcement ${announcementId} not pushed to everyone (try ${job.retryCount + 1}).`,
+        );
         throw error;
       }
     });

@@ -10,6 +10,8 @@ export const QUEUES = {
   email: 'email-send',
   /** Renders one pdf_exports row (J8). Payload: { tenantId, exportId }. */
   pdf: 'pdf-render',
+  /** Pushes one announcement to its recipients' browsers (J10.2). Payload: { tenantId, announcementId }. */
+  push: 'push-send',
 } as const;
 
 export type Queue = PgBoss;
@@ -24,6 +26,10 @@ export interface EmailJob extends TenantJob {
 
 export interface PdfJob extends TenantJob {
   exportId: string;
+}
+
+export interface PushJob extends TenantJob {
+  announcementId: string;
 }
 
 /**
@@ -50,6 +56,8 @@ export async function ensureQueues(boss: PgBoss): Promise<void> {
   await boss.createQueue(QUEUES.email, { retryLimit: 5, retryDelay: 60, retryBackoff: true });
   // A render either works or fails the same way again: one retry, for a worker that restarted.
   await boss.createQueue(QUEUES.pdf, { retryLimit: 1, retryDelay: 30, expireInSeconds: 300 });
+  // A push service that is busy: 4 tries over about 15 minutes; only the unsent are tried again.
+  await boss.createQueue(QUEUES.push, { retryLimit: 3, retryDelay: 60, retryBackoff: true });
 }
 
 /** The adapter for sending a job inside an open transaction: the job exists only if it commits. */
