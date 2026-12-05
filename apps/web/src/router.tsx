@@ -30,6 +30,10 @@ const NoticeScreen = lazy(() =>
   import('./screens/privacy.tsx').then((m) => ({ default: m.NoticeScreen })),
 );
 const WelcomeScreen = lazy(() => import('./screens/welcome.tsx'));
+// Phase 6: review and marking, the inbox, the principal's settings.
+const ReviewsScreen = lazy(() => import('./screens/reviews.tsx'));
+const InboxScreen = lazy(() => import('./screens/inbox.tsx'));
+const SettingsScreen = lazy(() => import('./screens/settings.tsx'));
 
 function FullPage({ children }: { children: ReactNode }) {
   return (
@@ -115,6 +119,12 @@ function Gate({ data, path }: { data: Bootstrap; path: string }) {
       <SessionsScreen data={data} me={me} />
     ) : path.startsWith('/records/') ? (
       <RecordScreen key={path} data={data} me={me} id={path.split('/')[2] ?? ''} />
+    ) : path.startsWith('/reviews') ? (
+      <ReviewsScreen key={path} data={data} me={me} id={path.split('/')[2]} />
+    ) : path.startsWith('/inbox') ? (
+      <InboxScreen data={data} me={me} />
+    ) : path.startsWith('/settings') ? (
+      <SettingsScreen data={data} me={me} />
     ) : path.startsWith('/privacy') ? (
       <PrivacyScreen data={data} me={me} />
     ) : null;
@@ -167,6 +177,10 @@ const routeTree = rootRoute.addChildren(
     '/records/$id',
     '/academic',
     '/privacy',
+    '/reviews',
+    '/reviews/$id',
+    '/inbox',
+    '/settings',
     '/welcome',
   ].map((path) => createRoute({ getParentRoute: () => rootRoute, path })),
 );

@@ -68,6 +68,35 @@ export interface AiUsage {
   user_id: string;
 }
 
+export interface AssessmentComponents {
+  assessment_id: string;
+  comment: string | null;
+  created_at: Generated<Timestamp>;
+  id: Generated<string>;
+  label: string;
+  marks_awarded: Numeric | null;
+  marks_max: Numeric | null;
+  position: Generated<number>;
+  tenant_id: Generated<string>;
+}
+
+export interface Assessments {
+  assessor_id: string;
+  created_at: Generated<Timestamp>;
+  feedback: Generated<string>;
+  id: Generated<string>;
+  marks_awarded: Numeric | null;
+  marks_max: Numeric | null;
+  rating: number | null;
+  record_id: string;
+  signed_off_at: Timestamp | null;
+  signoff_name: string | null;
+  status: Generated<string>;
+  tenant_id: Generated<string>;
+  updated_at: Generated<Timestamp>;
+  version: Generated<number>;
+}
+
 export interface AuditLog {
   action: string;
   actor_id: string | null;
@@ -314,6 +343,20 @@ export interface Media {
   variants: Generated<Json>;
 }
 
+export interface Notifications {
+  body: Generated<string>;
+  created_at: Generated<Timestamp>;
+  id: Generated<string>;
+  link: string | null;
+  pushed_at: Timestamp | null;
+  read_at: Timestamp | null;
+  source_announcement_id: string | null;
+  tenant_id: Generated<string>;
+  title: string;
+  type: string;
+  user_id: string;
+}
+
 export interface Permissions {
   description: string;
   key: string;
@@ -532,6 +575,8 @@ export interface WorkRecords {
   portion_size: Numeric | null;
   portion_unit_id: string | null;
   record_on: string;
+  return_note: string | null;
+  returned_at: Timestamp | null;
   semester_no: number | null;
   session_id: string;
   sheet_no: number;
@@ -549,6 +594,8 @@ export interface DB {
   activity_sessions: ActivitySessions;
   ai_cache: AiCache;
   ai_usage: AiUsage;
+  assessment_components: AssessmentComponents;
+  assessments: Assessments;
   audit_log: AuditLog;
   auth_accounts: AuthAccounts;
   auth_passkeys: AuthPasskeys;
@@ -567,6 +614,7 @@ export interface DB {
   ingredients: Ingredients;
   invites: Invites;
   media: Media;
+  notifications: Notifications;
   permissions: Permissions;
   programmes: Programmes;
   record_ingredient_lines: RecordIngredientLines;

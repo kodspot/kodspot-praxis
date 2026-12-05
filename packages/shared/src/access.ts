@@ -35,6 +35,14 @@ export const PERMISSIONS = {
     description: 'See lab records: all, the batches you teach, or your own',
   },
   'records.write': { module: 'records', description: 'Fill in your own lab records' },
+  'records.review': {
+    module: 'marking',
+    description: 'Review, mark and return the lab records of the batches you teach',
+  },
+  'settings.manage': {
+    module: 'core',
+    description: "Change the college's settings, such as marking and what students see of it",
+  },
   'sessions.manage': {
     module: 'sessions',
     description: 'Plan, change and cancel lab sessions: all batches, or the batches you teach',
@@ -63,6 +71,7 @@ export const DEFAULT_ROLES: Record<RoleKey, { name: string; permissions: Permiss
       'sessions.read',
       'sessions.manage',
       'records.read',
+      'settings.manage',
     ],
   },
   professor: {
@@ -75,6 +84,7 @@ export const DEFAULT_ROLES: Record<RoleKey, { name: string; permissions: Permiss
       'sessions.read',
       'sessions.manage',
       'records.read',
+      'records.review',
     ],
   },
   student: {

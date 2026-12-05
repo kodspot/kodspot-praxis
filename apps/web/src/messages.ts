@@ -103,6 +103,9 @@ export const t = {
     privacy: 'Privacy',
     security: 'Security',
     design: 'Design',
+    reviews: 'Reviews',
+    inbox: (unread: number) => (unread > 0 ? `Inbox (${unread})` : 'Inbox'),
+    settings: 'Settings',
   },
   home: {
     greeting: (name: string) => `Good to see you, ${name.split(' ')[0] ?? name}`,

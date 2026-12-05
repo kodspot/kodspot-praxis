@@ -1,0 +1,474 @@
+// Review and marking (J7): the queue of the batches a professor teaches, a review with a rating,
+// marks, feedback and a sign-off, what students may see of it, changes after sign-off, returns for
+// correction, and the inbox that tells the student.
+import { randomBytes } from 'node:crypto';
+import { runWithTenant } from '@praxis/db';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { todayIn } from '../src/modules/sessions.ts';
+import {
+  closeDbs,
+  db,
+  newCollege,
+  platformDb,
+  newPerson,
+  signIn,
+  startApp,
+  strongSession,
+  type College,
+  type Person,
+  type TestApp,
+} from './helpers.ts';
+
+let app: TestApp;
+let a: College;
+let boss: string;
+let teacher: string;
+let otherTeacher: string;
+let pupil: string;
+let classmate: string;
+let student: Person;
+let professor: Person;
+let dish = '';
+let batchId = '';
+
+type Method = 'GET' | 'POST' | 'PATCH' | 'PUT';
+const call = (method: Method, url: string, cookie: string, payload?: object) =>
+  app.inject(a.host, { method, url, cookie, ...(payload ? { payload } : {}) });
+const tag = () => randomBytes(3).toString('hex');
+
+/** A record of the student's, in a session of its own, written and submitted. */
+async function submitted(cookie = pupil): Promise<string> {
+  const sessionId = (
+    await call('POST', '/api/sessions', boss, {
+      kind: 'kitchen_lab',
+      batchId,
+      scheduledOn: todayIn('Asia/Kolkata'),
+      startTime: '08:00',
+      dishIds: [dish],
+    })
+  ).json<{ id: string }>().id;
+  const id = (await call('POST', '/api/records', cookie, { sessionId, dishId: dish })).json<{
+    id: string;
+  }>().id;
+  await call('PATCH', `/api/records/${id}`, cookie, { method: 'Rinse, cook, temper.' });
+  const done = await call('POST', `/api/records/${id}/submit`, cookie);
+  if (done.statusCode !== 200) throw new Error(`submit failed: ${done.body}`);
+  return id;
+}
+
+const setting = (key: string, value: unknown) =>
+  runWithTenant(a.id, () =>
+    db
+      .insertInto('tenant_settings')
+      .values({ key, value: JSON.stringify(value) })
+      .onConflict((oc) =>
+        oc.columns(['tenant_id', 'key']).doUpdateSet({ value: JSON.stringify(value) }),
+      )
+      .execute(),
+  );
+/** Sets when the professor's sessions last passed a passkey or code check. */
+const age = (at: Date) =>
+  platformDb
+    .updateTable('auth_sessions')
+    .set({ last_strong_auth_at: at })
+    .where('user_id', '=', professor.id)
+    .execute();
+const clear = (...keys: string[]) =>
+  runWithTenant(a.id, () => db.deleteFrom('tenant_settings').where('key', 'in', keys).execute());
+
+beforeAll(async () => {
+  app = await startApp();
+  a = await newCollege();
+  const [principal, prof, other, mine, peer] = await Promise.all([
+    newPerson(a, 'principal'),
+    newPerson(a, 'professor'),
+    newPerson(a, 'professor'),
+    newPerson(a, 'student'),
+    newPerson(a, 'student'),
+  ]);
+  student = mine;
+  professor = prof;
+  [boss, teacher, otherTeacher] = await Promise.all([
+    strongSession(app, a, principal),
+    strongSession(app, a, prof),
+    strongSession(app, a, other),
+  ]);
+  [pupil, classmate] = await Promise.all([
+    signIn(app, a, mine).then((s) => s.cookie),
+    signIn(app, a, peer).then((s) => s.cookie),
+  ]);
+  const units = (await call('GET', '/api/catalogue/units', boss)).json<
+    { id: string; code: string }[]
+  >();
+  const grams = units.find((u) => u.code === 'g')?.id;
+  const rice = (
+    await call('POST', '/api/catalogue/ingredients', boss, {
+      name: `Rice ${tag()}`,
+      defaultUnitId: grams,
+    })
+  ).json<{ id: string }>().id;
+  dish = (
+    await call('POST', '/api/catalogue/dishes', boss, {
+      code: `D-${tag()}`,
+      name: `Khichdi ${tag()}`,
+      basePax: 4,
+      lines: [{ ingredientId: rice, quantity: 200, unitId: grams }],
+    })
+  ).json<{ id: string }>().id;
+  const programmeId = (
+    await call('POST', '/api/academic/programmes', boss, {
+      name: 'Hotel management',
+      code: `P-${tag()}`,
+      durationSemesters: 6,
+    })
+  ).json<{ id: string }>().id;
+  const batch = async (name: string) =>
+    (
+      await call('POST', '/api/academic/batches', boss, {
+        programmeId,
+        name,
+        startYear: 2026,
+        courseEndsOn: '2029-05-31',
+      })
+    ).json<{ id: string }>().id;
+  batchId = await batch('A');
+  const otherBatch = await batch('B');
+  await call('POST', `/api/academic/batches/${batchId}/faculty`, boss, { userId: prof.id });
+  await call('POST', `/api/academic/batches/${otherBatch}/faculty`, boss, { userId: other.id });
+  await runWithTenant(a.id, () =>
+    db
+      .insertInto('batch_members')
+      .values([
+        { batch_id: batchId, user_id: mine.id, member_kind: 'student' },
+        { batch_id: batchId, user_id: peer.id, member_kind: 'student' },
+      ])
+      .execute(),
+  );
+});
+afterAll(async () => {
+  await app.close();
+  await closeDbs();
+});
+
+describe('J7: review and marking', () => {
+  it('lists submitted records of the batches the professor teaches, filterable (J7.1)', async () => {
+    const mine = await submitted(pupil);
+    const theirs = await submitted(classmate);
+    const queue = (await call('GET', '/api/reviews', teacher)).json<{
+      items: { id: string; studentId: string }[];
+      marking: { enabled: boolean; marksMax: number };
+    }>();
+    const ids = queue.items.map((i) => i.id);
+    expect(ids).toContain(mine);
+    expect(ids).toContain(theirs);
+    expect(queue.marking).toEqual({ enabled: true, marksMax: 10 });
+    const filtered = (await call('GET', `/api/reviews?studentId=${student.id}`, teacher)).json<{
+      items: { studentId: string }[];
+    }>();
+    expect(filtered.items.length).toBeGreaterThan(0);
+    expect(filtered.items.every((i) => i.studentId === student.id)).toBe(true);
+    const filters = (await call('GET', '/api/reviews/filters', teacher)).json<{
+      students: { id: string }[];
+      dishes: { id: string }[];
+      sessions: { id: string }[];
+    }>();
+    expect(filters.students.map((s) => s.id)).toContain(student.id);
+    expect(filters.dishes.map((d) => d.id)).toContain(dish);
+    // A professor of another batch sees none of them.
+    const other = (await call('GET', '/api/reviews', otherTeacher)).json<{
+      items: { id: string }[];
+    }>();
+    expect(other.items.map((i) => i.id)).not.toContain(mine);
+  });
+
+  it('signs a review off: the record is reviewed and the student is told (J7.2)', async () => {
+    const id = await submitted();
+    const saved = await call('POST', `/api/records/${id}/review/sign-off`, teacher, {
+      rating: 4,
+      marksAwarded: 8.5,
+      feedback: 'Good tempering; season earlier.',
+    });
+    expect(saved.statusCode).toBe(200);
+    expect(saved.json<Record<string, unknown>>()).toMatchObject({
+      status: 'signed_off',
+      rating: 4,
+      marksAwarded: 8.5,
+      marksMax: 10,
+    });
+    const record = (await call('GET', `/api/records/${id}`, pupil)).json<{
+      status: string;
+      review: Record<string, unknown>;
+    }>();
+    expect(record.status).toBe('reviewed');
+    expect(record.review).toMatchObject({
+      rating: 4,
+      marksAwarded: 8.5,
+      feedback: 'Good tempering; season earlier.',
+    });
+    expect(record.review.signoffName).toBe('Synthetic Person');
+    const inbox = (await call('GET', '/api/notifications', pupil)).json<{
+      items: { id: string; type: string; link: string }[];
+      unread: number;
+    }>();
+    const told = inbox.items.find((n) => n.link === `/records/${id}`);
+    expect(told?.type).toBe('record_reviewed');
+    expect(inbox.unread).toBeGreaterThan(0);
+    // Read once, it stays read; nobody else's inbox has it.
+    expect(
+      (await call('POST', `/api/notifications/${told?.id}/read`, pupil)).json<
+        Record<string, unknown>
+      >().ok,
+    ).toBe(true);
+    expect(
+      (await call('POST', `/api/notifications/${told?.id}/read`, classmate)).json<
+        Record<string, unknown>
+      >().ok,
+    ).toBe(false);
+    const status = await runWithTenant(a.id, () =>
+      db
+        .selectFrom('status_events')
+        .select(['from_status', 'to_status'])
+        .where('entity_id', '=', id)
+        .orderBy('at', 'desc')
+        .executeTakeFirstOrThrow(),
+    );
+    expect(status).toEqual({ from_status: 'submitted', to_status: 'reviewed' });
+  });
+
+  it('keeps a draft review to the professor until it is signed off', async () => {
+    const id = await submitted();
+    await call('PUT', `/api/records/${id}/review`, teacher, { rating: 2, feedback: 'Draft' });
+    const record = (await call('GET', `/api/records/${id}`, pupil)).json<{
+      status: string;
+      review: unknown;
+    }>();
+    expect(record.status).toBe('submitted');
+    expect(record.review).toBeNull();
+  });
+
+  it('leaves hidden ratings and marks out of the student’s answers (J7.3)', async () => {
+    await setting('marking.show_rating', false);
+    await setting('marking.show_marks', false);
+    try {
+      const id = await submitted();
+      await call('POST', `/api/records/${id}/review/sign-off`, teacher, {
+        rating: 5,
+        marksAwarded: 9,
+        feedback: 'Neat.',
+      });
+      const response = await call('GET', `/api/records/${id}`, pupil);
+      const review = response.json<{ review: Record<string, unknown> }>().review;
+      expect(review.feedback).toBe('Neat.');
+      expect(Object.keys(review)).not.toContain('rating');
+      expect(Object.keys(review)).not.toContain('marksAwarded');
+      expect(Object.keys(review)).not.toContain('marksMax');
+      expect(response.body).not.toContain('"rating"');
+      // The professor still sees them.
+      const staff = (await call('GET', `/api/records/${id}`, teacher)).json<{
+        review: Record<string, unknown>;
+      }>();
+      expect(staff.review).toMatchObject({ rating: 5, marksAwarded: 9 });
+    } finally {
+      await clear('marking.show_rating', 'marking.show_marks');
+    }
+  });
+
+  it('takes feedback and sign-off only while marking is off (J7.4)', async () => {
+    await setting('marking.enabled', false);
+    try {
+      const id = await submitted();
+      const refused = await call('POST', `/api/records/${id}/review/sign-off`, teacher, {
+        rating: 3,
+        feedback: 'Fine',
+      });
+      expect(refused.statusCode).toBe(400);
+      const ok = await call('POST', `/api/records/${id}/review/sign-off`, teacher, {
+        feedback: 'Fine',
+      });
+      expect(ok.statusCode).toBe(200);
+      const review = (await call('GET', `/api/records/${id}`, pupil)).json<{
+        review: Record<string, unknown>;
+      }>().review;
+      expect(Object.keys(review)).not.toContain('rating');
+    } finally {
+      await clear('marking.enabled');
+    }
+  });
+
+  it('refuses marks over the college’s maximum', async () => {
+    const id = await submitted();
+    const over = await call('PUT', `/api/records/${id}/review`, teacher, { marksAwarded: 11 });
+    expect(over.statusCode).toBe(400);
+  });
+
+  it('changes a signed-off review only with a fresh check and a reason, audited (J7.5)', async () => {
+    const id = await submitted();
+    await call('POST', `/api/records/${id}/review/sign-off`, teacher, {
+      rating: 3,
+      marksAwarded: 6,
+      feedback: 'OK',
+    });
+    // Signed off: the ordinary save refuses.
+    expect(
+      (await call('PUT', `/api/records/${id}/review`, teacher, { rating: 4, feedback: 'OK' }))
+        .statusCode,
+    ).toBe(409);
+    // Without a reason: refused.
+    expect(
+      (
+        await call('POST', `/api/records/${id}/review/amend`, teacher, {
+          rating: 4,
+          marksAwarded: 7,
+          feedback: 'OK',
+        })
+      ).statusCode,
+    ).toBe(400);
+    // With a reason but an old check: a fresh one is asked for.
+    await platformDb
+      .updateTable('auth_sessions')
+      .set({ last_strong_auth_at: new Date(Date.now() - 11 * 60_000) })
+      .where('user_id', '=', professor.id)
+      .execute();
+    const stale = await call('POST', `/api/records/${id}/review/amend`, teacher, {
+      rating: 4,
+      marksAwarded: 7,
+      feedback: 'OK',
+      reason: 'Missed the garnish',
+    });
+    expect(stale.json<{ error: string }>().error).toBe('recent_check_required');
+    // A fresh passkey or code check (as the re-check sheet does) renews the session.
+    await platformDb
+      .updateTable('auth_sessions')
+      .set({ last_strong_auth_at: new Date() })
+      .where('user_id', '=', professor.id)
+      .execute();
+    const changed = await call('POST', `/api/records/${id}/review/amend`, teacher, {
+      rating: 4,
+      marksAwarded: 7,
+      feedback: 'OK',
+      reason: 'Missed the garnish',
+    });
+    expect(changed.statusCode).toBe(200);
+    expect(changed.json<Record<string, unknown>>()).toMatchObject({
+      rating: 4,
+      marksAwarded: 7,
+      version: 2,
+    });
+    const audit = await runWithTenant(a.id, () =>
+      db
+        .selectFrom('audit_log')
+        .select(['before', 'after'])
+        .where('action', '=', 'review.changed')
+        .where('entity_id', '=', id)
+        .executeTakeFirstOrThrow(),
+    );
+    expect(audit.before).toMatchObject({ rating: 3, marksAwarded: 6 });
+    expect(audit.after).toMatchObject({ rating: 4, marksAwarded: 7, reason: 'Missed the garnish' });
+  });
+
+  it('asks for a fresh check before signing off, not before saving a draft', async () => {
+    const id = await submitted();
+    await age(new Date(Date.now() - 11 * 60_000));
+    try {
+      expect(
+        (await call('PUT', `/api/records/${id}/review`, teacher, { rating: 3, feedback: 'Draft' }))
+          .statusCode,
+      ).toBe(200);
+      const stale = await call('POST', `/api/records/${id}/review/sign-off`, teacher, {
+        rating: 3,
+        feedback: 'Done',
+      });
+      expect(stale.json<{ error: string }>().error).toBe('recent_check_required');
+    } finally {
+      await age(new Date());
+    }
+    expect(
+      (
+        await call('POST', `/api/records/${id}/review/sign-off`, teacher, {
+          rating: 3,
+          feedback: 'Done',
+        })
+      ).statusCode,
+    ).toBe(200);
+  });
+
+  it('lets only the professors of the batch review, and never a student (J7.6)', async () => {
+    const id = await submitted();
+    expect(
+      (await call('PUT', `/api/records/${id}/review`, otherTeacher, { feedback: 'x' })).statusCode,
+    ).toBe(404);
+    expect((await call('GET', `/api/records/${id}/review`, otherTeacher)).statusCode).toBe(404);
+    expect(
+      (await call('PUT', `/api/records/${id}/review`, pupil, { feedback: 'x' })).statusCode,
+    ).toBe(403);
+    expect((await call('POST', `/api/records/${id}/return`, pupil, { note: 'x' })).statusCode).toBe(
+      403,
+    );
+    expect((await call('GET', '/api/reviews', pupil)).statusCode).toBe(403);
+  });
+
+  it('returns a submitted record for correction: draft again, with the note (J7.7)', async () => {
+    const id = await submitted();
+    const back = await call('POST', `/api/records/${id}/return`, teacher, {
+      note: 'Add the tempering step.',
+    });
+    expect(back.statusCode).toBe(200);
+    const record = (await call('GET', `/api/records/${id}`, pupil)).json<{
+      status: string;
+      canEdit: boolean;
+      returnNote: string;
+      submittedAt: string | null;
+    }>();
+    expect(record).toMatchObject({
+      status: 'draft',
+      canEdit: true,
+      returnNote: 'Add the tempering step.',
+      submittedAt: null,
+    });
+    const inbox = (await call('GET', '/api/notifications', pupil)).json<{
+      items: { type: string; body: string; link: string }[];
+    }>();
+    expect(inbox.items.find((n) => n.link === `/records/${id}`)).toMatchObject({
+      type: 'record_returned',
+      body: 'Add the tempering step.',
+    });
+    // The student corrects it and submits again; it is back in the queue.
+    await call('PATCH', `/api/records/${id}`, pupil, { method: 'Rinse, cook, temper with ghee.' });
+    expect((await call('POST', `/api/records/${id}/submit`, pupil)).statusCode).toBe(200);
+    // A draft cannot be reviewed, and a reviewed record is not returned.
+    await call('POST', `/api/records/${id}/review/sign-off`, teacher, { feedback: 'Better' });
+    expect(
+      (await call('POST', `/api/records/${id}/return`, teacher, { note: 'Again' })).statusCode,
+    ).toBe(409);
+  });
+
+  it('lets the principal set marking, and no one else', async () => {
+    const before = (await call('GET', '/api/settings/marking', boss)).json();
+    expect(before).toEqual({ enabled: true, showRating: true, showMarks: true, marksMax: 10 });
+    try {
+      const saved = await call('PUT', '/api/settings/marking', boss, {
+        enabled: true,
+        showRating: false,
+        showMarks: true,
+        marksMax: 20,
+      });
+      expect(saved.json()).toEqual({
+        enabled: true,
+        showRating: false,
+        showMarks: true,
+        marksMax: 20,
+      });
+      expect((await call('GET', '/api/settings/marking', teacher)).statusCode).toBe(403);
+      expect((await call('PUT', '/api/settings/marking', pupil, { ...before })).statusCode).toBe(
+        403,
+      );
+    } finally {
+      await clear(
+        'marking.enabled',
+        'marking.show_rating',
+        'marking.show_marks',
+        'marking.marks_max',
+      );
+    }
+  });
+});

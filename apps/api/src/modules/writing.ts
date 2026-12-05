@@ -6,36 +6,16 @@ import { sql, type Db } from '@praxis/db';
 import { can, normalizeName, RECORD_STATUS } from '@praxis/shared';
 import { z } from 'zod';
 import { HttpError, type Router } from '../routes.ts';
+import { setting } from '../settings.ts';
 import { costPaise, stripPersonal, Unavailable, type WritingProvider } from '../writing.ts';
 
 const MAX_CHARS = 4000;
 // What one call can cost at most (4,000 characters in, a reply of the same size), in paise.
 const RESERVE_PAISE = costPaise(4000, 4000);
 const CACHE_DAYS = 30;
-const DEFAULTS = {
-  'ai.enabled': true,
-  'ai.daily_limit': 5,
-  // ₹1,000 a month for the college, then the feature stops until the next month.
-  'ai.monthly_stop_paise': 100_000,
-} as const;
 
 const unavailable = (reason: string, message: string) =>
   new HttpError(503, 'ai_unavailable', message, [{ path: 'reason', message: reason }]);
-
-async function setting<K extends keyof typeof DEFAULTS>(
-  db: Db,
-  key: K,
-): Promise<(typeof DEFAULTS)[K]> {
-  const row = await db
-    .selectFrom('tenant_settings')
-    .select('value')
-    .where('key', '=', key)
-    .executeTakeFirst();
-  const value: unknown = row?.value;
-  const fallback = DEFAULTS[key];
-  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- checked against the default's type
-  return typeof value === typeof fallback ? (value as (typeof DEFAULTS)[K]) : fallback;
-}
 
 export function registerWriting(
   router: Router,

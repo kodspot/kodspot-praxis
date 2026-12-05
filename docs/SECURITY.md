@@ -82,6 +82,7 @@ Sessions are server-side rows. The cookie is `__Host-` prefixed, HttpOnly, Secur
 - Action names are typed constants in `packages/shared`. Roles, role-to-action mapping and per-user grants are data.
 - Record-level rules: a student sees only their own records; a professor sees their batches; the principal sees everything in the tenant.
 - A generated test calls every route as every role against another tenant's and another student's resource and expects a refusal.
+- Review (Phase 6): `records.review` (professors, for the batches they teach) and `settings.manage` (the principal). Signing a review off and changing it afterwards each need a passkey or code check in the last 10 minutes; a change also needs a reason. A student's own answers leave out the rating and marks when the college hides them: absent, not empty.
 
 Default permissions by role:
 

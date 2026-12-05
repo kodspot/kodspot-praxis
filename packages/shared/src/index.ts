@@ -14,11 +14,13 @@ export {
 export { parseEnv, parseWorkerEnv, type Env, type WorkerEnv } from './env.ts';
 export { NOTICE_VERSION, OPTIONAL_PURPOSES, type OptionalPurpose } from './privacy.ts';
 export {
+  ASSESSMENT_STATUS,
   ITEM_STATUS,
   RECORD_STATUS,
   REQUEST_STATUS,
   SESSION_STATUS,
   USER_STATUS,
+  type AssessmentStatus,
   type RecordStatus,
   type RequestStatus,
   type ItemStatus,
