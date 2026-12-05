@@ -202,6 +202,8 @@ export async function erasePerson(
         two_factor_enabled: false,
         status: 'erased',
         deletion_scheduled_for: null,
+        retention_stage: 0,
+        retention_warned_at: null,
         last_processed_at: now,
       })
       .where('id', '=', userId)

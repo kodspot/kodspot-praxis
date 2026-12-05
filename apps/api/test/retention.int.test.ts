@@ -1,10 +1,13 @@
 // Retention at course end (PRIVACY.md section 7, Rule 8(2)): a student's records are kept until a
-// year after their course ends; they are told 30 days before and again at least 48 hours before,
-// by inbox and email, and erased no sooner than 48 hours after the second warning. A course end
-// moved later starts the warnings over. Staff and students without a batch are not touched. Import
+// year after their course ends; they are told 30 days before and again 48 hours before, by inbox
+// and email, and erased no sooner than 30 days after the first warning and 48 hours after the
+// second; not while their own request for their data is open. A course end moved later starts the
+// warnings over. Staff and students without a batch are not touched. Import
 // runs and ingredient requests go after a year. The nights are run with the clock moved.
 import { randomBytes } from 'node:crypto';
 import { runWithTenant } from '@praxis/db';
+import { uuidv7 } from '@praxis/shared';
+import { keyFor } from '@praxis/storage';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { runRetention } from '../../worker/src/erasure.ts';
 import {
@@ -114,7 +117,7 @@ describe('retention at course end', () => {
     const end = Date.parse('2027-06-30T00:00:00Z');
     await night(new Date(end - 31 * DAY));
     expect((await told(student.id)).inbox).toEqual([]);
-    await night(new Date(end - 29 * DAY));
+    await night(new Date(end - 30 * DAY));
     expect(await told(student.id)).toEqual({
       inbox: [expect.stringMatching(/will be erased on 30 June 2027/)],
       emails: ['retention_first'],
@@ -131,20 +134,116 @@ describe('retention at course end', () => {
     expect(await statusOf(student.id)).toBe('active');
     await night(new Date(end + 2 * DAY));
     expect(await statusOf(student.id)).toBe('erased');
+    // Recorded as the system's act, in the audit log and the status history (review, 6 Dec 2026).
+    const audit = await platformDb
+      .selectFrom('audit_log')
+      .select(['action', 'actor_kind'])
+      .where('entity_id', '=', student.id)
+      .where('action', '=', 'person.retention_due')
+      .execute();
+    expect(audit).toEqual([{ action: 'person.retention_due', actor_kind: 'system' }]);
+    const history = await platformDb
+      .selectFrom('status_events')
+      .select(['to_status', 'reason'])
+      .where('entity_id', '=', student.id)
+      .where('to_status', '=', 'deletion_pending')
+      .execute();
+    expect(history).toEqual([
+      { to_status: 'deletion_pending', reason: 'a year after the course ended' },
+    ]);
+    // The tombstone keeps no trace of the warnings either.
+    expect(
+      await platformDb
+        .selectFrom('users')
+        .select(['retention_stage', 'retention_warned_at'])
+        .where('id', '=', student.id)
+        .executeTakeFirstOrThrow(),
+    ).toEqual({ retention_stage: 0, retention_warned_at: null });
   });
 
-  it('never erases without both warnings, however late it starts', async () => {
-    // Already past its date when retention first sees it.
+  it('gives 30 days of notice however late it starts, with both warnings (review, 6 Dec 2026)', async () => {
+    // Already past its date when retention first sees it (a mistyped course end, say).
     const { student } = await studentOfBatch('2025-01-31');
     const now = Date.now();
     await night(new Date(now));
-    expect((await told(student.id)).emails).toEqual(['retention_first']);
-    expect(await statusOf(student.id)).toBe('active');
+    const inDays = (n: number) =>
+      new Intl.DateTimeFormat('en-IN', { dateStyle: 'long', timeZone: 'Asia/Kolkata' }).format(
+        now + n * DAY,
+      );
+    expect(await told(student.id)).toEqual({
+      inbox: [`Your records will be erased on ${inDays(30)}`],
+      emails: ['retention_first'],
+    });
+    // Not a few days later: the second warning comes 28 days on, the erasure 30 days on.
     await night(new Date(now + DAY));
+    await night(new Date(now + 20 * DAY));
+    expect((await told(student.id)).inbox).toHaveLength(1);
+    await night(new Date(now + 28 * DAY));
     expect((await told(student.id)).inbox).toHaveLength(2);
-    expect((await told(student.id)).emails).toContain('retention_last');
+    await night(new Date(now + 29 * DAY));
     expect(await statusOf(student.id)).toBe('active');
-    await night(new Date(now + 3 * DAY + 60_000));
+    await night(new Date(now + 30 * DAY + 60_000));
+    expect(await statusOf(student.id)).toBe('erased');
+  });
+
+  it('waits while the student’s own request for their data is unanswered or its bundle not yet taken (review, 6 Dec 2026)', async () => {
+    const { student } = await studentOfBatch('2026-06-30');
+    const end = Date.parse('2027-06-30T00:00:00Z');
+    await night(new Date(end - 29 * DAY));
+    await night(new Date(end - 1 * DAY));
+    // They asked for their data, as the warning tells them to.
+    const asked = await runWithTenant(a.id, () =>
+      db
+        .insertInto('rights_requests')
+        .values({
+          user_id: student.id,
+          raised_by: student.id,
+          type: 'access',
+          details: 'Please send me a copy of my data.',
+          due_at: new Date(end + 89 * DAY),
+        })
+        .returning('id')
+        .executeTakeFirstOrThrow(),
+    );
+    await night(new Date(end + 2 * DAY));
+    expect(await statusOf(student.id)).toBe('active');
+    // Answered, with its bundle made and not yet downloaded: still waiting.
+    const mediaId = uuidv7();
+    const key = keyFor('data_export', a.id, mediaId, 'bundle');
+    await app.storage.put(key, Buffer.from('bundle'));
+    await runWithTenant(a.id, () =>
+      db
+        .insertInto('media')
+        .values({
+          id: mediaId,
+          kind: 'data_export',
+          owner_user_id: student.id,
+          entity_type: 'rights_request',
+          entity_id: asked.id,
+          object_key: key,
+          content_type: 'application/zip',
+          byte_size: 6,
+          status: 'ready',
+          delete_after: new Date(end + 5 * DAY),
+        })
+        .execute(),
+    );
+    await platformDb
+      .updateTable('rights_requests')
+      .set({
+        status: 'resolved',
+        resolution: 'Sent the copy.',
+        resolved_at: new Date(),
+        bundle_status: 'ready',
+        bundle_media_id: mediaId,
+        bundle_expires_at: new Date(end + 5 * DAY),
+      })
+      .where('id', '=', asked.id)
+      .execute();
+    await night(new Date(end + 3 * DAY));
+    expect(await statusOf(student.id)).toBe('active');
+    // Once the bundle's days are over, the erasure goes ahead.
+    await night(new Date(end + 6 * DAY));
     expect(await statusOf(student.id)).toBe('erased');
   });
 

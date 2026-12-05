@@ -302,3 +302,71 @@ describe('auth emails (J1.10)', () => {
     }
   });
 });
+
+/** A student of college a in a batch whose course ended long ago, at the given warning stage. */
+async function graduate(stage: 0 | 1) {
+  return runWithTenant(a.id, async () => {
+    const code = `G-${randomUUID().slice(0, 6)}`;
+    const programme = await db
+      .insertInto('programmes')
+      .values({ name: 'Hotel management', code, duration_semesters: 6 })
+      .returning('id')
+      .executeTakeFirstOrThrow();
+    const batch = await db
+      .insertInto('batches')
+      .values({
+        programme_id: programme.id,
+        name: `Batch ${code}`,
+        start_year: 2020,
+        course_ends_on: '2023-05-31',
+      })
+      .returning('id')
+      .executeTakeFirstOrThrow();
+    const person = await db
+      .insertInto('users')
+      .values({
+        email: `${randomUUID()}@example.com`,
+        name: 'Ravi Synthetic',
+        status: 'active',
+        retention_stage: stage,
+        retention_warned_at: stage === 0 ? null : new Date(),
+      })
+      .returning('id')
+      .executeTakeFirstOrThrow();
+    await db
+      .insertInto('batch_members')
+      .values({ batch_id: batch.id, user_id: person.id, member_kind: 'student' })
+      .execute();
+    const email = await db
+      .insertInto('email_messages')
+      .values({ user_id: person.id, template: 'retention_first' })
+      .returning('id')
+      .executeTakeFirstOrThrow();
+    return email.id;
+  });
+}
+
+describe('retention warnings (review, 6 Dec 2026)', () => {
+  it('says when, read at send time, and where to ask for a copy', async () => {
+    const { mailer, sent } = capture();
+    const id = await graduate(1);
+    await runWithTenant(a.id, () => sendEmail(mailer, id));
+    expect(sent).toHaveLength(1);
+    // 30 days after the first warning, the earliest it can come.
+    const when = new Intl.DateTimeFormat('en-IN', {
+      dateStyle: 'long',
+      timeZone: 'Asia/Kolkata',
+    }).format(Date.now() + 30 * 86_400_000);
+    expect(sent[0]?.subject).toMatch(/ records will be erased on /);
+    expect(sent[0]?.subject.endsWith(when)).toBe(true);
+    expect(sent[0]?.text).toContain(when);
+    expect(sent[0]?.text).toContain(`https://${a.host}/privacy`);
+  });
+
+  it('is called off when no erasure is planned any more', async () => {
+    const { mailer, sent } = capture();
+    const id = await graduate(0);
+    await runWithTenant(a.id, () => sendEmail(mailer, id));
+    expect(sent).toEqual([]);
+  });
+});

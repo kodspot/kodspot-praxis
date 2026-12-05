@@ -1,9 +1,11 @@
 // Retention at course end (PRIVACY.md section 7, Rule 8(2)). A student's records are kept until
 // `retention.after_course_days` after the latest course end of their batches. They are warned 30
-// days before (inbox and email), again at least 48 hours before and never on the same night as the
-// first, and erased no sooner than 48 hours after the second warning: through the same erasure as
-// a deletion (erasePerson). A course end moved later starts the warnings over. Staff, and students
-// in no batch, are not touched here.
+// days before (inbox and email) and again 48 hours before, and erased no sooner than 30 days after
+// the first warning and 48 hours after the second, however late the first came (a mistyped course
+// end must not erase anyone at short notice): through the same erasure as a deletion
+// (erasePerson). Not while their own request for their data is open, or its bundle is being made
+// or still to be downloaded: the warnings tell them to ask (Rule 8(2)). A course end moved later
+// starts the warnings over. Staff, and students in no batch, are not touched here.
 import {
   inTransaction,
   QUEUES,
@@ -13,7 +15,7 @@ import {
   type Db,
   type Queue,
 } from '@praxis/db';
-import { USER_STATUS } from '@praxis/shared';
+import { RIGHTS_STATUS, USER_STATUS } from '@praxis/shared';
 
 const DAY = 86_400_000;
 /** Still in the college's hands: blocked people are kept to their date like anyone else. */
@@ -69,7 +71,30 @@ export const erasureDay = (p: { end: number }, earliest: number) => day(Math.max
 export async function plannedErasure(db: Db, userId: string, now: number): Promise<string | null> {
   const found = (await students(db)).find((s) => s.id === userId);
   if (!found || found.stage === 0) return null;
-  return erasureDay(found, found.stage === 1 ? now + 3 * DAY : (found.warnedAt ?? now) + 2 * DAY);
+  const warned = found.warnedAt ?? now;
+  return erasureDay(found, found.stage === 1 ? warned + NOTICE : warned + 2 * DAY);
+}
+
+/** The least notice: 30 days from the first warning to the erasure. */
+const NOTICE = 30 * DAY;
+
+/** Their own request for their data, not yet answered, or its bundle not yet taken: wait. */
+async function asking(db: Db, userId: string, now: Date): Promise<boolean> {
+  const open = await db
+    .selectFrom('rights_requests')
+    .select('id')
+    .where('user_id', '=', userId)
+    .where('type', '=', 'access')
+    .where((eb) =>
+      eb.or([
+        eb('status', 'in', [RIGHTS_STATUS.open, RIGHTS_STATUS.inProgress]),
+        eb('bundle_status', '=', 'pending'),
+        eb.and([eb('bundle_status', '=', 'ready'), eb('bundle_expires_at', '>', now)]),
+      ]),
+    )
+    .limit(1)
+    .executeTakeFirst();
+  return open !== undefined;
 }
 
 async function warn(
@@ -134,15 +159,19 @@ export async function courseEndNightly(
       continue;
     }
     if (person.stage === 0) {
-      await warn(db, queue, tenantId, person, 1, erasureDay(person, at + 3 * DAY), now);
+      await warn(db, queue, tenantId, person, 1, erasureDay(person, at + NOTICE), now);
       warned += 1;
     } else if (person.stage === 1) {
-      // The second at 48 hours before, and never the same night as the first.
-      if (at >= person.end - 2 * DAY && at >= (person.warnedAt ?? at) + DAY) {
+      // The second 48 hours before the erasure, which is never sooner than 30 days after the first.
+      const erasure = Math.max(person.end, (person.warnedAt ?? at) + NOTICE);
+      if (at >= erasure - 2 * DAY) {
         await warn(db, queue, tenantId, person, 2, erasureDay(person, at + 2 * DAY), now);
         warned += 1;
       }
-    } else if (at >= Math.max(person.end, (person.warnedAt ?? at) + 2 * DAY)) {
+    } else if (
+      at >= Math.max(person.end, (person.warnedAt ?? at) + 2 * DAY) &&
+      !(await asking(db, person.id, now))
+    ) {
       // Due: handed to the erasure, which runs later the same night.
       await db.transaction().execute(async (trx) => {
         await trx

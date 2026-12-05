@@ -279,24 +279,34 @@ First-load JavaScript: 169.8 KB compressed (budget 170 KB): the audit screen loa
 
 ### Result
 
-The nightly job now keeps the promise of PRIVACY.md section 7 for students: their records, photos, marks and attendance are kept until a year after the latest course end of their batches (the college's setting `retention.after_course_days`, 365), and then erased, through the same erasure as an account deletion. Before that they are told twice, in the inbox and by email: 30 days before, and again at least 48 hours before; the two warnings never come on the same night, and the erasure comes no sooner than 48 hours after the second. A student already past their date when this starts is warned first, never erased straight away. A course end moved later starts the warnings over. Staff, and students in no batch, are not erased this way.
+The nightly job now keeps the promise of PRIVACY.md section 7 for students: their records, photos, marks and attendance are kept until a year after the latest course end of their batches (the college's setting `retention.after_course_days`, 365), and then erased, through the same erasure as an account deletion. Before that they are told twice, in the inbox and by email: 30 days before, and again 48 hours before. The erasure comes no sooner than 30 days after the first warning and 48 hours after the second, so a student already past their date when this starts (or behind a mistyped course end) still gets 30 days. It waits while the student's own request for their data is unanswered, or its bundle is being made or still to be downloaded. A course end moved later starts the warnings over. Staff, and students in no batch, are not erased this way.
 
 Also from the retention table: catalogue import runs, and ingredient requests settled (or open and used by no record) a year ago, are deleted each night.
 
 | PRIVACY.md section 7 | Evidence |
 |---|---|
-| Kept until course end + 1 year, then erased after two warnings (30 days and 48 hours before) | API, nights run with the clock moved: nothing at 31 days; the first warning at 29 days, once, in the inbox with the date and by email; the second a day before; at the date, not yet (the second warning was a day ago); 48 hours after it, erased |
-| Warnings first, whatever the starting point | API: a student past their date gets the first warning, the second the next night, and is erased only 48 hours after that |
+| Kept until course end + 1 year, then erased after two warnings (30 days and 48 hours before) | API, nights run with the clock moved: nothing at 31 days; the first warning at 30 days, once, in the inbox with the date and by email; the second a day before; at the date, not yet (the second warning was a day ago); 48 hours after it, erased, with an audit entry and a status entry as the system's act, and a tombstone with no trace of the warnings |
+| 30 days of notice, whatever the starting point | API: a student past their date gets the first warning; nothing a day or 20 days on; the second 28 days on; erased 30 days on, not sooner |
+| Not while they are asking for their data | API: no erasure while their access request is open, nor once answered while its bundle is still to be downloaded; erased the night after the bundle's days end |
+| The emails | Worker: the date is read when the email is sent and links to the privacy page; no email once the erasure is called off |
 | A course end moved later | API: the warnings start over |
 | Only students in a batch | API: a professor in the batch and a student in no batch are never warned or erased |
 | Import runs and ingredient requests: a year | API: a year-old import run and settled or unused request go; a new request stays |
 
-Found on the way: a night run with the clock moved also ends that clock's old sign-in sessions; the test makes its batches in the database rather than through the principal's session (the same lesson as Phase 12).
+Found on the way: a night run with the clock moved also ends that clock's old sign-in sessions; the test makes its batches in the database rather than through the principal's session (the same lesson as Phase 12). And the full browser run once failed on the showcase screen with "color-contrast": not the colours, but the accessibility check running while a button came back from its busy state, fading in from half strength over 150 ms. The check now waits for fades and moves to finish; a test that slows the fade down failed before the change and passes after it.
 
 ### Evidence
 
 `pnpm test:all` on 6 Dec 2026, before review: type-check, format, 80 unit, 282 integration and 77 browser tests passed; lint failed on one test helper (a function to move up a scope), fixed at once, and lint and the retention suite (5 passed) were run again. The migration applies, rolls back and applies again.
 
+After review round 1, `pnpm test:all` on 6 Dec 2026: type-check, lint, format, 80 unit and 285 integration tests passed; in the browser, 78 passed and 1 failed: the catalogue spec on the laptop, where axe's own helper page closed under it ("Target page, context or browser has been closed", the machine short of resources, as in the earlier ERR_INSUFFICIENT_RESOURCES run). That spec then passed 4 times out of 4. The retention suite (6) passed again once its bundle case was added; type-check, lint and format again clean.
+
 ### What this slice did not check
 
 - Real emails to a real inbox (Phase 0B), and the wording of the warning, which the lawyer may want to see with the privacy notice.
+
+### Review
+
+| Round | Result | Findings and what was done |
+|---|---|---|
+| 1 | FAIL | 5, each with a failing test first. (1) The erasure went ahead while the student's own request for their data was open, though the warning tells them to ask: it now waits while such a request is unanswered or its bundle is being made or still to be downloaded (Rule 8(2)). (2) A first warning given late (a mistyped course end, a lowered setting, a worker that was down) left about 3 days' notice: the erasure now comes no sooner than 30 days after the first warning, and the second warning 48 hours before it. (3) DATA_MODEL lacked the two email templates and the setting: added. (4) The tombstone kept the warning stage and time: cleared on erasure. (5) The emails' send-time date and their call-off, and the audit and status entries, had no test: added. For Kishan: an email that fails for good still counts as a warning given (the inbox entry stands); and in production the second warning can state a date a day later than the first, never sooner |
