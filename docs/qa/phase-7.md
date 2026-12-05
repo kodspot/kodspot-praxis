@@ -83,4 +83,4 @@ First-load JavaScript: 168.7 KB compressed (budget 170 KB). The journal screen i
 | 5 | The J8.6 check in CI measured time and size, not the 768 MB limit | The designs render inside `systemd-run -p MemoryMax=768M` |
 | 6 | The test checked the "URN" label, not the student's URN | It checks the URN itself |
 
-**Round 2:** pending.
+**Round 2** (5 Dec 2026): PASS. The fixes hold. Accepted: if an old job runs late after a journal is made again, two renders can race; the later one wins and the earlier leaves a media row that the retention engine clears (`delete_after` is set). The memory-limited CI step ran: each design 0.5 s and 16.6 MB inside 768 MB on arm64.
