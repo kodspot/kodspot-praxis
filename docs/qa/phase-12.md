@@ -90,3 +90,7 @@ The browser test found a real gap before review: when a session ended elsewhere,
 The count could still be passed: bulk calls of 5 never met it, and calls sent at the same moment read it before any was written. Fixed with one count for both routes, inside the transaction under a lock per person: more than 5 in 10 minutes, however they arrive, needs the fresh check (the typed phrase stays for a bulk call of more than 5). An index on the audit log by person and time keeps the count quick. API: after five single calls, a bulk call of one needs the check; of seven sent at once, five go through and two are refused. Both failed first.
 
 Smaller points (round 1), also done: expired verification rows are swept, and a reset token's row goes with its person; export rows go after a year; consent entries are erased before media, and parent-letter scans are held or removed with them; the reason field says not to write the person's name.
+
+### Round 3: PASS
+
+Finding 5 confirmed closed, with nothing new. The reviewer noted two strict-but-safe edges, left as they are: ids a bulk call skips still count toward the limit, and a principal at the limit with an old check gets 403 rather than 409 for someone already blocked.
