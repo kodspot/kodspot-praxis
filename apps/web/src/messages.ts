@@ -5,6 +5,14 @@ export const t = {
   app: {
     loading: 'Opening Praxis',
     offline: 'You are offline. Your work is saved on this phone.',
+    sending: 'Sending what waited on this phone…',
+    waiting: (changes: number, photos: number) =>
+      [
+        changes ? (changes === 1 ? '1 change' : `${changes} changes`) : '',
+        photos ? (photos === 1 ? '1 photo' : `${photos} photos`) : '',
+      ]
+        .filter(Boolean)
+        .join(', '),
     unknownHost: 'There is no college at this address.',
     unreachable: 'Praxis could not be reached.',
     offlineStart:

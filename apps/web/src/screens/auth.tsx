@@ -8,6 +8,7 @@ import { field } from '../api.ts';
 import { codeError, RESTART } from '../auth-errors.ts';
 import { AuthLayout } from '../brand.tsx';
 import { t } from '../messages.ts';
+import { clearAll } from '../offline/store.ts';
 
 export function useRefreshBootstrap() {
   const queryClient = useQueryClient();
@@ -56,6 +57,7 @@ export function SignOutButton() {
         loading={busy}
         onClick={() =>
           void run(async () => {
+            await clearAll().catch(() => undefined);
             await authClient.signOut();
             await refresh();
             return undefined;

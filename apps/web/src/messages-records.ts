@@ -42,7 +42,9 @@ export const r = {
     saved: 'Saved',
     saving: 'Saving…',
     waiting: 'Not saved yet',
-    offline: 'Not saved: no connection. Keep this page open; it saves when you are back online.',
+    offline: 'No connection: saved on this phone, and sent when you are back online.',
+    conflict:
+      'This record was also changed on another device. Your latest text is kept; the other is saved as an earlier version.',
     failed: 'Not saved.',
     retry: 'Try again',
     check: 'Fix the highlighted ingredient to save the ingredient table.',
@@ -72,6 +74,12 @@ export const r = {
     remove: (name: string) => `Remove ${name.toLowerCase()}`,
     credit: 'Courtesy credit (optional)',
     creditHint: 'Shown with the next photo you add, for example who plated it.',
+    waiting: 'Waiting to upload',
+  },
+  refused: {
+    title: 'Changes not applied',
+    lead: 'This record was submitted before these changes reached it, so they were not saved. Copy anything you need.',
+    dismiss: 'Done',
   },
   submit: {
     action: 'Submit',
@@ -82,6 +90,7 @@ export const r = {
     notSaved: 'Some changes are not saved yet. Wait until the page says Saved, then submit.',
     done: (name: string, when: string) => `Signed off by ${name} on ${when}.`,
     late: 'Submitted after the photo window closed: your professor decides',
+    queued: 'Submit waits on this phone and goes as soon as you are back online.',
   },
   start: (dish: string) => `Open ${dish}`,
   continue: (dish: string) => `Continue ${dish}`,

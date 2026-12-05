@@ -1,5 +1,5 @@
 // Lab sessions as the API returns them (J3), shared by the home screen and the sessions screen.
-import { apiJson } from './api.ts';
+import { offlineFirst } from './offline/sync.ts';
 
 export interface Session {
   id: string;
@@ -24,10 +24,11 @@ export interface Session {
 export type Range = 'today' | 'upcoming' | 'past';
 
 /** "Today" is the college's day by the server's clock, so the server picks the range. */
-export const sessionsQuery = (range: Range) => ({
-  queryKey: ['sessions', range],
-  queryFn: () => apiJson<{ today: string; sessions: Session[] }>(`/api/sessions?range=${range}`),
-});
+export const sessionsQuery = (range: Range) =>
+  offlineFirst<{ today: string; sessions: Session[] }>(
+    ['sessions', range],
+    `/api/sessions?range=${range}`,
+  );
 
 /** A YYYY-MM-DD day as "Mon, 7 Dec". The day is already the college's, so no zone shift. */
 export const dayLabel = (day: string) =>

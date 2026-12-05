@@ -9,6 +9,7 @@ import { RouterProvider } from '@tanstack/react-router';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { ApiError } from './api.ts';
+import { syncAll } from './offline/sync.ts';
 import { router } from './router.tsx';
 
 // Set by Vite at build time (vite.config.ts), so each release gets a new service-worker cache.
@@ -23,6 +24,9 @@ const queryClient = new QueryClient({
     },
   },
 });
+
+void syncAll();
+window.addEventListener('online', () => void syncAll());
 
 const root = document.getElementById('root');
 if (!root) throw new Error('No #root element');

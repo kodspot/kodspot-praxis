@@ -6,6 +6,7 @@ import { FileUp, GraduationCap, ShieldCheck, UserPlus } from 'lucide-react';
 import { lazy, Suspense } from 'react';
 import { can, type Bootstrap, type Me } from '../api.ts';
 import { t } from '../messages.ts';
+import { clearAll } from '../offline/store.ts';
 import { sessionsQuery } from '../sessions-data.ts';
 import { Shell } from '../shell.tsx';
 
@@ -16,6 +17,7 @@ export function HomeScreen({ data, me }: { data: Bootstrap; me: Me }) {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   async function signOut() {
+    await clearAll().catch(() => undefined);
     await authClient.signOut();
     await queryClient.invalidateQueries({ queryKey: ['bootstrap'] });
   }

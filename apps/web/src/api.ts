@@ -20,6 +20,8 @@ export interface Bootstrap {
   devTools: boolean;
 }
 
+import { offlineFirst } from './offline/sync.ts';
+
 export class ApiError extends Error {
   readonly status: number;
   readonly code: string;
@@ -79,8 +81,8 @@ export async function apiJson<T>(
 }
 
 export const bootstrapQuery = queryOptions({
-  queryKey: ['bootstrap'],
-  queryFn: () => apiJson<Bootstrap>('/api/bootstrap'),
+  // Kept only while someone is signed in: signing in needs the network anyway.
+  ...offlineFirst<Bootstrap>(['bootstrap'], '/api/bootstrap', (data) => data.user !== null),
   staleTime: 60_000,
   retry: (count, error) => !(error instanceof ApiError && error.status === 404) && count < 2,
 });
