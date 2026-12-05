@@ -108,3 +108,7 @@ The 12 round-1 findings were confirmed fixed.
 | 2 | After a `DATA_ENCRYPTION_KEY` rotation, an open window answered errors until it ran out, and blocked typed codes for the class's other windows | A window whose secret no longer opens is closed when next used; the roster loads and the window can be opened again | API: a window sealed under another key; typed digits for another window, the roster and opening again all work; failed first (and broke the scan-limit test, as the reviewer said) |
 
 CI's Semgrep scan also flagged the AES-GCM decipher for not pinning the tag length. The tag is always read as 16 bytes, so no shorter tag could be passed, but the length is now pinned as well.
+
+### Round 3: PASS
+
+Both round-2 findings were confirmed fixed, and nothing new was found. The reviewer noted that selfies past `delete_after` are deleted by the retention job of Phase 12; until then the view route already refuses them.
