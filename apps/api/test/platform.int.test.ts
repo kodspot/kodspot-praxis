@@ -185,7 +185,6 @@ describe('web app', () => {
     writeFileSync(join(dist, 'sw.js'), '// worker');
     writeFileSync(join(dist, 'theme.js'), '// theme');
     writeFileSync(join(dist, 'precache.json'), '{"assets":["/assets/app-1234.js"]}');
-    writeFileSync(join(dist, 'manifest.webmanifest'), '{}');
     const web = await startApp({ webDist: dist });
     try {
       await web.server.ready();

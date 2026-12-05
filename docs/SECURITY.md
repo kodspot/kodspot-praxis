@@ -156,7 +156,7 @@ A whole class shares the college's one public IP, so per-IP limits stay high and
 | Share cards | 120 cards and 60 logged shares per hour per session (built in Phase 10) |
 | Announcements | 20 published per hour per session; 20 push subscriptions per hour per session (built in Phase 9) |
 | Any API call | 300 per minute per session. Signed out, 1,200 per minute per IP: a whole class shares the college's one IP on its first day, each phone loading the app and signing in (signing in keeps its own limits above) |
-| The app itself: the page and its build files (`/`, `/sw.js`, `/precache.json`, `/theme.js`, `/manifest.webmanifest`, `/assets/*`) | None. They come from the build folder without the database (the college is known from a one-minute cache), and each phone's service worker fetches all of them as it installs: one refused fails the install. `/readyz` and everything under `/api/` keep their limits (found 5 Dec 2026, proved by an integration test: 60 phones on one address open and install the app) |
+| The app itself: the page and its build files (`/`, `/sw.js`, `/precache.json`, `/theme.js`, `/assets/*`) | None. They come from the build folder without the database (the college is known from a one-minute cache), and each phone's service worker fetches all of them as it installs: one refused fails the install. `/readyz`, the college's manifest (`/manifest.webmanifest`, made from its branding) and everything under `/api/` keep their limits (found 5 Dec 2026, proved by an integration test: 60 phones on one address open and install the app) |
 
 **Uploads and files**
 - Upload goes straight to object storage by a presigned PUT that lives 5 minutes, with content type and exact size signed in.

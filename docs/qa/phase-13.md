@@ -162,6 +162,8 @@ The migration applies, rolls back and applies again. First-load JavaScript: 169.
 
 **Found by CI, fixed before merge: the app could fail to install for a class on one IP.** On CI the offline browser test failed twice: the service worker never became ready. Its trace showed one build file refused with 429. The API's rate limit (300 a minute per IP when signed out) counted the app's own page and files, and a service worker fetches every one of them as it installs. This slice's new screens added files and pushed CI's single IP over the limit. At a college, a class opening the app together behind one public IP on its first day would hit the same wall, and their phones would not work offline. The page and its build files (the web route, which never reaches the database) are no longer counted, and a signed-out address gets 1,200 API calls a minute instead of 300; a session keeps 300, and signing in keeps its own limits. A failing integration test came first, and the reviewer widened it from the build files alone to the whole first visit: 60 phones on one address each open the app and install it, all answered; past 1,200 the API still says 429.
 
+Rate-limit review round 2: the code passed; SECURITY.md listed the college's manifest among the files without a limit, though its own route (branding) keeps the limit. Corrected.
+
 After this fix, `pnpm test:all`: type-check, lint, format, 80 unit and 264 integration passed; in the browser, 72 passed and one (`two-phones.spec.ts` on the laptop) stalled at its sign-in page in a slow run; it passed on both projects when run again (12 s each), and nothing in the fix can refuse more requests than before.
 
 ### What this slice did not check
