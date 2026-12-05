@@ -27,6 +27,8 @@ export function SignOut() {
           return;
         }
       }
+      // The next person on this phone must not get this person's notifications.
+      await import('./push.ts').then((push) => push.turnOffPush()).catch(() => undefined);
       const { error: failed } = await authClient.signOut();
       if (failed) {
         setError(t.signOut.failed);

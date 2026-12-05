@@ -36,6 +36,8 @@ createRoot(root).render(
   </StrictMode>,
 );
 
+// Loaded apart from the first screen (its size budget); in time for the install offer.
+void import('./push.ts').then((push) => push.listenForInstallOffer());
 if (import.meta.env.PROD && 'serviceWorker' in navigator) {
   void navigator.serviceWorker.register(`/sw.js?v=${PRAXIS_BUILD_ID}`);
 }
