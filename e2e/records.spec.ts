@@ -215,6 +215,24 @@ test('a student fills a sheet from the catalogue, rescales it and requests an in
   await expect(
     pupil.getByText('AI help is not available at your college right now.'),
   ).toBeVisible();
+  // With a suggestion (the answer faked here), the changed words are marked and the student
+  // chooses a version.
+  await pupil.route('**/api/records/*/improve', (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        improved: 'Wash the rice twice and receive it in a bowl.',
+        remaining: 4,
+      }),
+    }),
+  );
+  await pupil.getByRole('button', { name: 'Improve my method' }).click();
+  const compare = pupil.getByRole('dialog');
+  await expect(compare.locator('ins').first()).toHaveText(/twice/);
+  await compare.getByRole('button', { name: 'Keep mine' }).click();
+  await expect(method).toHaveValue('Wash the rice and receive it in a bowl.');
+  await pupil.unroute('**/api/records/*/improve');
 
   // A photo from the camera, with a GPS position in it: prepared on the phone and stored without
   // EXIF or GPS (J5.3).

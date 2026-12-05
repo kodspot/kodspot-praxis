@@ -54,6 +54,7 @@ import {
 } from '../offline/sync.ts';
 import { check, type Suggestion } from '../grammar.ts';
 import { compressPhoto, type Photo } from '../photo.ts';
+import { wordDiff } from '../word-diff.ts';
 import { Shell } from '../shell.tsx';
 import { fromServer, mergeAnswer, type Line, type ServerLine } from './record-lines.ts';
 
@@ -1255,6 +1256,13 @@ function MethodField({
   const [checking, setChecking] = useState(false);
   const [grammarProblem, setGrammarProblem] = useState<string>();
   const [improved, setImproved] = useState<string>();
+  // What the suggestion changed, worked out once per suggestion.
+  const changes = useMemo(
+    () => (improved === undefined ? undefined : wordDiff(value, improved)),
+    // The student's text cannot change while the comparison is open.
+    // oxlint-disable-next-line react-hooks/exhaustive-deps
+    [improved],
+  );
   const ai = useAction();
   const change = (next: string) => {
     setValue(next);
@@ -1356,13 +1364,34 @@ function MethodField({
         <div className="grid gap-4 sm:grid-cols-2">
           <section>
             <h3 className="mb-1 text-sm font-semibold">{r.ai.yours}</h3>
-            <p className="whitespace-pre-wrap text-sm">{value}</p>
+            <p className="whitespace-pre-wrap text-sm">
+              {changes?.before.map((piece, i) =>
+                piece.changed ? (
+                  <del key={i} className="rounded-sm bg-danger-soft text-danger">
+                    {piece.text}
+                  </del>
+                ) : (
+                  piece.text
+                ),
+              )}
+            </p>
           </section>
           <section>
             <h3 className="mb-1 text-sm font-semibold">{r.ai.suggested}</h3>
-            <p className="whitespace-pre-wrap text-sm">{improved}</p>
+            <p className="whitespace-pre-wrap text-sm">
+              {changes?.after.map((piece, i) =>
+                piece.changed ? (
+                  <ins key={i} className="rounded-sm bg-success-soft text-success no-underline">
+                    {piece.text}
+                  </ins>
+                ) : (
+                  piece.text
+                ),
+              )}
+            </p>
           </section>
         </div>
+        <p className="mt-2 text-xs text-text-muted">{r.ai.marked}</p>
         <div className="mt-4 flex flex-col gap-2">
           <Button
             wide

@@ -19,14 +19,14 @@ A professor works through the submitted records of the batches they teach, oldes
 
 ## Evidence
 
-`pnpm test:all` on 5 Dec 2026:
+`pnpm test:all` on 5 Dec 2026, after review round 1 (the browser layer run again on its own after the dev API dropped once mid-run with no file changed; browser runs now start the dev server without file watching):
 
 ```
 PASS  Type-check
 PASS  Lint
 PASS  Format
-PASS  Unit            53 tests
-PASS  Integration    170 tests
+PASS  Unit            58 tests
+PASS  Integration    171 tests
 PASS  Browser         51 tests (phone, laptop, offline, performance)
 ```
 
@@ -43,9 +43,10 @@ First-load JavaScript: 168.5 KB compressed (budget 170 KB). The review, inbox an
 
 ## How it works
 
-- **Data** (migration `20261205130000_marking`): `assessments` (one per record), `assessment_components` (empty until rubrics), `notifications` (the inbox), `work_records.return_note` and `returned_at`. Every table has forced row-level security and composite tenant keys.
+- **Data** (migrations `20261205130000_marking` and `20261205130100_return_revisions`): `assessments` (one per record), `assessment_components` (empty until rubrics), `notifications` (the inbox), `work_records.return_note` and `returned_at`, and `record_revisions` keeping the method and notes as a record was returned. Every table has forced row-level security and composite tenant keys.
 - **Permissions:** `records.review` (professors, for the batches they teach) and `settings.manage` (the principal).
-- **Sign-off and changes:** saving a draft is free; signing off (`POST /review/sign-off`) and changing after sign-off (`POST /review/amend`) each need a passkey or code check in the last 10 minutes, as SECURITY.md section 2 says for marks. The re-check sheet appears at most once per 10 minutes while marking.
+- **Sign-off and changes** (ADR-0018, decided with Kishan): saving a draft needs no check. Signing off (`POST /review/sign-off`) asks the professor to confirm it is them once when marking starts (fingerprint, face or screen lock through their passkey, or an authenticator code), then again only after 10 minutes without a sign-off, and at least every 2 hours. Changing a signed-off review (`POST /review/amend`) needs a check in the last 10 minutes and a reason. Every draft save, sign-off and change is audited with values, never names.
+- **AI help** (ADR-0007 amendment, decided with Kishan): names, URNs, emails, phone numbers and the college's names go to the provider as numbered placeholders and come back as the student wrote them. The comparison marks the words the suggestion changes, and the student chooses.
 - **What students see:** the review is part of the record's answer: for the student only once signed off, and only the parts the college shows.
 - **Settings:** one reader for every college setting (`apps/api/src/settings.ts`), shared with AI help.
 
@@ -53,7 +54,7 @@ First-load JavaScript: 168.5 KB compressed (budget 170 KB). The review, inbox an
 
 | Point | What is built | Alternative |
 |---|---|---|
-| A fresh check for every sign-off | Signing off needs a passkey or code check in the last 10 minutes (SECURITY.md section 2), so a long marking session asks about every 10 minutes | Ask only for changes after sign-off (SPEC J7.5's minimum), for faster marking |
+| How often sign-off asks for a check | Decided 5 Dec 2026 (ADR-0018): once per marking run, again after 10 minutes idle, at least every 2 hours | (decided) |
 | Who reviews | Professors of the batch. The principal reads every review but does not mark by default | Give the principal `records.review` |
 | The next record after a sign-off | The oldest waiting record of the professor's batches, whatever filter was on | Keep the queue's filter |
 | Marks steps | Half marks (0.5) | Any two decimals |
@@ -70,9 +71,24 @@ First-load JavaScript: 168.5 KB compressed (budget 170 KB). The review, inbox an
 ## Not checked
 
 - WebKit (iPhone) and real phones: Phase 0B.
-- The re-check sheet in the browser: the professor signed in with a passkey moments earlier, so it did not appear; the API test covers the stale case.
-- A professor with hundreds of sessions in the filter lists: the lists are not paged.
+- The check prompt in the browser: the professor signed in with a passkey moments earlier, so it did not appear; the API tests cover each case of the marking-run rule.
 
 ## Review
 
-Pending.
+**Round 1** (reviewer agent, 5 Dec 2026): FAIL with 9 findings. All fixed, with tests:
+
+| # | Finding | Fix |
+|---|---|---|
+| 1 | Ctrl + Enter in the return note (or the check prompt) signed the record off: React passes key events up from a portal | The prompts sit outside the review form, and the shortcut works only from inside the form and not while returning. Browser test presses Ctrl + Enter in the note; it fails on the old screen |
+| 2 | A corrected record came back flagged late, losing the original flag | A return leaves the flag; a resubmission after a return keeps the flag the work had. Integration test |
+| 3 | The review's own draft to signed-off change had no status history | `recordStatus` for the assessment. Integration test |
+| 4 | The professor's name went into the audit log, which is never cleaned | Values only. Integration test |
+| 5 | DATA_MODEL's personal data inventory missed the assessor, the sign-off name and `assessment_components` | Rows added |
+| 6 | A malformed paging position gave a 500 | Checked like the sessions list: a 400. Integration test |
+| 7 | The filter lists were not capped (SECURITY.md section 6) | 500 each; the screen says when a list is cut short |
+| 8 | Draft marks changed without an audit entry | `review.draft_saved` with before and after values. Integration test |
+| 9 | A return did not keep the returned text | The method and notes go to `record_revisions` with reason `returned` (new migration). Integration test |
+
+Also in this round, Kishan's two decisions (ADR-0018 and the ADR-0007 amendment), each with tests: the marking-run check (integration), the placeholders (unit and integration), the marked comparison (unit and browser).
+
+**Round 2:** pending.

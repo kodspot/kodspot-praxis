@@ -9,24 +9,23 @@ loadLocalEnv();
 const require = createRequire(join(repo, 'apps', 'web', 'package.json'));
 const viteBin = join(dirname(require.resolve('vite/package.json')), 'bin', 'vite.js');
 
+// The browser tests set PRAXIS_NO_WATCH: a restart in the middle of a run fails tests that have
+// nothing to do with it, and a run needs no reloading.
+const watch = (dirs: string[]) =>
+  process.env.PRAXIS_NO_WATCH ? [] : dirs.flatMap((dir) => ['--watch-path', join(repo, dir)]);
+
 const children: ChildProcess[] = [
   // Restarts only on changes to our own code, not on node_modules.
   spawn(
     process.execPath,
-    [
-      ...['apps/api', 'packages'].flatMap((dir) => ['--watch-path', join(repo, dir)]),
-      join(repo, 'apps', 'api', 'src', 'server.ts'),
-    ],
+    [...watch(['apps/api', 'packages']), join(repo, 'apps', 'api', 'src', 'server.ts')],
     { stdio: 'inherit', env: { ...process.env, PORT: '3000' } },
   ),
   spawn(process.execPath, [viteBin], { stdio: 'inherit', cwd: join(repo, 'apps', 'web') }),
   // The worker sends the email; links in it point at the Vite port.
   spawn(
     process.execPath,
-    [
-      ...['apps/worker', 'packages'].flatMap((dir) => ['--watch-path', join(repo, dir)]),
-      join(repo, 'apps', 'worker', 'src', 'main.ts'),
-    ],
+    [...watch(['apps/worker', 'packages']), join(repo, 'apps', 'worker', 'src', 'main.ts')],
     { stdio: 'inherit', env: { ...process.env, APP_PUBLIC_PORT: '5173' } },
   ),
 ];

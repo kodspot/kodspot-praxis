@@ -171,18 +171,11 @@ describe('J5.2: improve my method', () => {
       expect(out).not.toContain(personal);
   });
 
-  it('keeps a catalogue word that is also part of the name, and still takes out the name', async () => {
+  it('never sends a name, even one that is a cooking word, and gives the student their words back', async () => {
     const before = await runWithTenant(a.id, () =>
       db.selectFrom('users').select('name').where('id', '=', student.id).executeTakeFirstOrThrow(),
     );
     const surname = `Kulkarni${tag()}`;
-    const units = (await call('GET', '/api/catalogue/units', boss)).json<
-      { id: string; code: string }[]
-    >();
-    await call('POST', '/api/catalogue/ingredients', boss, {
-      name: `Basil leaves ${tag()}`,
-      defaultUnitId: units.find((u) => u.code === 'g')?.id,
-    });
     await runWithTenant(a.id, () =>
       db
         .updateTable('users')
@@ -192,15 +185,15 @@ describe('J5.2: improve my method', () => {
     );
     await setSetting('ai.daily_limit', (await usedToday()) + 1);
     try {
-      const answer = await improve(
-        `Tear the basil leaves ${tag()}. Cooked by Basil ${surname}. ${surname} adds basil last.`,
-      );
+      const text = `Tear the basil leaves ${tag()}. Cooked by Basil ${surname}. ${surname} adds basil last.`;
+      const answer = await improve(text);
       expect(answer.statusCode).toBe(200);
       const out = sent.at(-1) ?? '';
-      expect(out).toContain('Tear the basil leaves');
-      expect(out).toContain('Cooked by [name].');
-      expect(out).toContain('[name] adds basil last.');
+      expect(out).not.toMatch(/basil/i);
       expect(out).not.toContain(surname);
+      expect(out).toMatch(/^Tear the \[\[P\d+\]\] leaves/);
+      // The rewrite comes back with every word as the student wrote it.
+      expect(answer.json<{ improved: string }>().improved).toBe(`Improved: ${text}`);
     } finally {
       await clearSetting('ai.daily_limit');
       await runWithTenant(a.id, () =>

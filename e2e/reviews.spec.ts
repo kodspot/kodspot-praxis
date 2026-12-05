@@ -108,6 +108,8 @@ test('a professor reviews a class in one pass; the student sees only what the co
   await teacher.getByRole('button', { name: 'Return for correction' }).click();
   const sheet = teacher.getByRole('dialog');
   await sheet.getByLabel('Note for the student').fill('Add the tempering step.');
+  // Ctrl + Enter in the note does not sign the record off: it is returned, as the inbox shows below.
+  await sheet.getByLabel('Note for the student').press('Control+Enter');
   await sheet.getByRole('button', { name: 'Return to the student' }).click();
   await expect(teacher).toHaveURL(new RegExp(`/reviews/${records[1]}$`));
   await expectAccessible(teacher);

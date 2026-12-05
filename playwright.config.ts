@@ -53,6 +53,7 @@ export default defineConfig({
             url: 'http://127.0.0.1:5173/healthz',
             reuseExistingServer: true,
             timeout: 90_000,
+            env: { PRAXIS_NO_WATCH: '1' },
           },
           {
             command: 'pnpm build && pnpm exec node apps/api/src/server.ts',

@@ -3,8 +3,8 @@
 export const p = {
   recheck: {
     title: 'Confirm it is you',
-    lead: 'This change needs a fresh check. Use your passkey or the code from your authenticator app.',
-    passkey: 'Confirm with passkey',
+    lead: 'This change needs a fresh check: your passkey (fingerprint, face or screen lock) or the code from your authenticator app.',
+    passkey: 'Use fingerprint or face',
     code: 'Or type the 6-digit code',
   },
   people: {

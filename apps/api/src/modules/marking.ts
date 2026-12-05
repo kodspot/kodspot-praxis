@@ -12,6 +12,7 @@ import {
   type RequestUser,
 } from '@praxis/shared';
 import { z } from 'zod';
+import { STRONG_AUTH_WINDOW_MS } from '@praxis/auth';
 import { HttpError, type Router } from '../routes.ts';
 import { setSettings, setting } from '../settings.ts';
 import { batchMembers } from './sessions.ts';
@@ -131,21 +132,43 @@ async function checkMarks(db: Db, body: MarksInput) {
   return { ...rules, marksMax: body.marksAwarded === null ? null : rules.marksMax };
 }
 
+/** What the audit log keeps of a review: values only, never a name (PRIVACY.md section 7). */
 const snapshot = (a: {
   rating: number | null;
   marks_awarded: string | number | null;
   marks_max: string | number | null;
   feedback: string;
-  signoff_name: string | null;
-  signed_off_at: Date | null;
+  signed_off_at?: Date | null;
 }) => ({
   rating: a.rating,
   marksAwarded: num(a.marks_awarded),
   marksMax: num(a.marks_max),
   feedback: a.feedback,
-  signoffName: a.signoff_name,
-  signedOffAt: a.signed_off_at?.toISOString() ?? null,
+  ...(a.signed_off_at === undefined ? {} : { signedOffAt: a.signed_off_at?.toISOString() ?? null }),
 });
+
+/**
+ * Signing marks off needs the professor to have confirmed it is them (a passkey, which is their
+ * fingerprint, face or screen lock, or an authenticator code): once when marking starts, then again
+ * only after 10 minutes without a sign-off, and at least every 2 hours (ADR-0018). Someone at an
+ * unattended screen cannot sign off; a professor marking a class is asked once.
+ */
+async function markingConfirmed(db: Db, user: RequestUser): Promise<boolean> {
+  const checkedAt = user.strongAuthAt?.getTime() ?? 0;
+  const now = Date.now();
+  if (now - checkedAt < STRONG_AUTH_WINDOW_MS) return true;
+  if (!user.strongAuthAt || now - checkedAt >= MARKING_RUN_MS) return false;
+  const recent = await db
+    .selectFrom('assessments')
+    .select('id')
+    .where('assessor_id', '=', user.id)
+    .where('signed_off_at', '>', new Date(now - STRONG_AUTH_WINDOW_MS))
+    .where('signed_off_at', '>', user.strongAuthAt)
+    .limit(1)
+    .executeTakeFirst();
+  return recent !== undefined;
+}
+const MARKING_RUN_MS = 2 * 60 * 60_000;
 
 async function notify(
   trx: Db,
@@ -169,14 +192,25 @@ async function notify(
     .execute();
 }
 
+/** "<instant>|<id>" of the last row of the page before. Both halves checked, as in sessions.ts. */
 const Cursor = z
   .string()
   .max(100)
-  .regex(/^\d{4}-\d{2}-\d{2}T[\d:.]+Z\|[0-9a-f-]{36}$/)
-  .transform((value) => {
+  .transform((value, ctx) => {
     const [at = '', id = ''] = value.split('|');
+    if (
+      !z.iso.datetime().safeParse(at).success ||
+      !(at >= '2000-01-01T00:00:00.000Z' && at < '2101-01-02T00:00:00.000Z') ||
+      Number.isNaN(Date.parse(at)) ||
+      !z.uuid().safeParse(id).success
+    ) {
+      ctx.addIssue({ code: 'custom', message: 'Not a position in this list' });
+      return z.NEVER;
+    }
     return { at: new Date(at), id };
   });
+// The queue's filter lists (SECURITY.md section 6: staff lists are capped). Past it, the screen says so.
+const FILTER_CAP = 500;
 
 export function registerMarking(router: Router, db: Db): void {
   // The queue (J7.1): records waiting for review, or reviewed, of the batches this person teaches.
@@ -299,6 +333,8 @@ export function registerMarking(router: Router, db: Db): void {
       ),
       dishes: z.array(z.object({ id: z.string(), name: z.string() })),
       students: z.array(z.object({ id: z.string(), name: z.string() })),
+      /** A list reached the cap: the latest sessions and the first names and dishes are listed. */
+      capped: z.boolean(),
     }),
     handler: async ({ user }) => {
       const inQueue = () =>
@@ -309,24 +345,33 @@ export function registerMarking(router: Router, db: Db): void {
           .select(['s.id', 's.scheduled_on', 'b.name'])
           .distinct()
           .orderBy('s.scheduled_on', 'desc')
+          .limit(FILTER_CAP + 1)
           .execute(),
-        inQueue().select(['r.dish_id', 'r.dish_name']).distinct().orderBy('r.dish_name').execute(),
+        inQueue()
+          .select(['r.dish_id', 'r.dish_name'])
+          .distinct()
+          .orderBy('r.dish_name')
+          .limit(FILTER_CAP + 1)
+          .execute(),
         inQueue()
           .innerJoin('users as u', 'u.id', 'r.student_id')
           .select(['u.id', 'u.name'])
           .distinct()
           .orderBy('u.name')
+          .limit(FILTER_CAP + 1)
           .execute(),
       ]);
+      const capped = [sessions, dishes, students].some((list) => list.length > FILTER_CAP);
       return {
-        sessions: sessions.map((s) => ({
+        capped,
+        sessions: sessions.slice(0, FILTER_CAP).map((s) => ({
           id: s.id,
           scheduledOn: s.scheduled_on,
           batchName: s.name,
         })),
         // A dish renamed between sessions shows once per name it had.
-        dishes: dishes.map((d) => ({ id: d.dish_id, name: d.dish_name })),
-        students,
+        dishes: dishes.slice(0, FILTER_CAP).map((d) => ({ id: d.dish_id, name: d.dish_name })),
+        students: students.slice(0, FILTER_CAP),
       };
     },
   });
@@ -354,20 +399,25 @@ export function registerMarking(router: Router, db: Db): void {
     },
   });
 
-  // Saves a draft review, or signs it off (J7.2). Signing off needs a passkey or code check in the
-  // last 10 minutes (SECURITY.md section 2). A signed-off review changes only through /amend.
+  // Saves a draft review, or signs it off (J7.2). Signing off needs the professor's confirmation
+  // (markingConfirmed). A signed-off review changes only through /amend, with a fresh check.
   for (const signOff of [false, true])
     router.guarded({
       method: signOff ? 'POST' : 'PUT',
       url: signOff ? '/api/records/:id/review/sign-off' : '/api/records/:id/review',
       permission: 'records.review',
-      ...(signOff ? { recentCheck: true as const } : {}),
       params: IdParams,
       body: Marks,
       response: ReviewView,
       handler: async ({ user, params, body, req }) => {
         const record = await forReview(db, user, params.id);
         const rules = await checkMarks(db, body);
+        if (signOff && !(await markingConfirmed(db, user)))
+          throw new HttpError(
+            403,
+            'recent_check_required',
+            'Confirm with your passkey or authenticator code first.',
+          );
         await db.transaction().execute(async (trx) => {
           const current = await trx
             .selectFrom('work_records')
@@ -379,7 +429,7 @@ export function registerMarking(router: Router, db: Db): void {
             throw new HttpError(409, 'not_submitted', 'This record is not submitted yet.');
           const old = await trx
             .selectFrom('assessments')
-            .select('status')
+            .select(['status', 'rating', 'marks_awarded', 'marks_max', 'feedback'])
             .where('record_id', '=', record.id)
             .forUpdate()
             .executeTakeFirst();
@@ -403,12 +453,37 @@ export function registerMarking(router: Router, db: Db): void {
                 }
               : {}),
           };
-          await trx
+          const saved = await trx
             .insertInto('assessments')
             .values({ record_id: record.id, ...values })
             .onConflict((oc) => oc.columns(['tenant_id', 'record_id']).doUpdateSet(values))
-            .execute();
-          if (!signOff) return;
+            .returning('id')
+            .executeTakeFirstOrThrow();
+          if (!signOff) {
+            // A draft's marks are audited too: two professors of a batch can both work on it.
+            await writeAudit(trx, {
+              actorId: user.id,
+              action: 'review.draft_saved',
+              entityType: 'work_record',
+              entityId: record.id,
+              ...(old ? { before: snapshot(old) } : {}),
+              after: snapshot({
+                rating: body.rating,
+                marks_awarded: body.marksAwarded,
+                marks_max: rules.marksMax,
+                feedback: body.feedback,
+              }),
+              requestId: req.id,
+            });
+            return;
+          }
+          await recordStatus(trx, {
+            entityType: 'assessment',
+            entityId: saved.id,
+            from: old?.status ?? null,
+            to: ASSESSMENT_STATUS.signedOff,
+            actorId: user.id,
+          });
           await trx
             .updateTable('work_records')
             .set({ status: RECORD_STATUS.reviewed })
@@ -526,7 +601,7 @@ export function registerMarking(router: Router, db: Db): void {
       await db.transaction().execute(async (trx) => {
         const current = await trx
           .selectFrom('work_records')
-          .select('status')
+          .select(['status', 'method', 'notes'])
           .where('id', '=', record.id)
           .forUpdate()
           .executeTakeFirstOrThrow();
@@ -546,9 +621,20 @@ export function registerMarking(router: Router, db: Db): void {
             returned_at: new Date(),
             submitted_at: null,
             signoff_name: null,
-            is_late: false,
           })
           .where('id', '=', record.id)
+          .execute();
+        // The text as it was returned stays readable after the student changes it.
+        await trx
+          .insertInto('record_revisions')
+          .values(
+            (['method', 'notes'] as const).map((section) => ({
+              record_id: record.id,
+              section,
+              content: current[section],
+              reason: 'returned',
+            })),
+          )
           .execute();
         await recordStatus(trx, {
           entityType: 'work_record',

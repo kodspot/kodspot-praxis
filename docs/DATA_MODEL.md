@@ -103,7 +103,7 @@ create policy tenant_isolation on work_records to praxis_app
 | `session_items` | The session's menu: 1 to 6 dishes for a kitchen lab, none for an outside activity. Replaced as a whole. | `session_id`, `dish_id`, `position` |
 | `work_records` | One student's sheet for one dish. The one "record" concept. | `kind`, `session_id`, `student_id`, `dish_id`, `sheet_no`, `record_on`, `semester_no`, `pax`, `cooking_time_min`, `temperature_c`, `dish_name`, `method`, `notes`, `yield_portions`, `portion_size`, `portion_unit_id`, `status`, `submitted_at`, `signoff_name`, `is_late`, `return_note`, `returned_at`, `base_pax`, section versions `header_version`, `lines_version`, `method_version`, `notes_version` |
 | `record_ingredient_lines` | The student's own copy of the ingredient table. `base_quantity` is the dish's quantity at its base pax, which scaling starts from; a line the student changed by hand (`is_manual`) is left alone. A free-text line is typed text, or waits on a request (`request_id`) until it links to a catalogue item; deleting a decided request leaves the text. A quantity always has its unit. A removed line is a tombstone. | `record_id`, `ingredient_id`, `ingredient_name`, `request_id`, `quantity`, `base_quantity`, `unit_id`, `mise_en_place`, `position`, `is_manual`, `version`, `removed_at` |
-| `record_revisions` | Older text kept after a conflict (two devices changed the same method or notes: the newest wins, ADR-0004 rule 4), and later after a return | `record_id`, `section`, `content`, `reason` |
+| `record_revisions` | Older text kept: after a conflict (two devices changed the same method or notes: the newest wins, ADR-0004 rule 4; `reason` `conflict`), and the method and notes as a record was returned for correction (`reason` `returned`) | `record_id`, `section`, `content`, `reason` |
 | `media` | Every upload and generated file. The one media table. | `kind`, `owner_user_id`, `entity_type`, `entity_id`, `object_key`, `content_type`, `byte_size`, `sha256`, `variants jsonb`, `credit_text`, `position`, `captured_at`, `synced_late`, `status`, `delete_after` |
 
 `work_records` is unique on `(tenant_id, student_id, session_id, dish_id)`. `media.kind` is one of `dish_photo`, `selfie`, `consent_scan`, `pdf_export`, `share_image`, `tenant_logo`, `tenant_icon`, `data_export`. The kind decides the key prefix and the lifecycle rule. All files are in S3 Mumbai (ADR-0017). A dish photo taken inside the upload window but synced after it is kept with `synced_late` set, for the professor. For a `pending` photo, `created_at` is when its upload was last asked for: it counts toward the dish's limit for the 15 minutes its upload address lives, and asking again for an expired one checks the limit and moves `created_at` to that moment.
@@ -256,6 +256,8 @@ Legal basis codes, all for the lawyer to confirm:
 | `media` selfies | Image of a person | 7 days | CONSENT |
 | `media` parent-letter scans | Legal, includes a parent's name and signature | With the consent entry | LEGAL |
 | `assessments` rating, marks, feedback | Academic | Course end + 1 year | EDU |
+| `assessments.assessor_id`, `signoff_name` | Identity (a staff member's id and name) | With the assessment | EMP |
+| `assessment_components` label, marks, comment | Academic | Course end + 1 year | EDU |
 | `attendance_entries` | Academic | Course end + 1 year | EDU |
 | `attendance_entries.location_result` | Coarse location: inside, outside or unknown | With the entry | CONSENT |
 | `user_devices` public key | Device | Until unbound or the account is erased | EDU |

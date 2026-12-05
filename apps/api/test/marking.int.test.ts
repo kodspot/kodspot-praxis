@@ -66,6 +66,9 @@ const setting = (key: string, value: unknown) =>
       )
       .execute(),
   );
+const signOff = (id: string) =>
+  call('POST', `/api/records/${id}/review/sign-off`, teacher, { rating: 3, feedback: 'Done' });
+const minutesAgo = (n: number) => new Date(Date.now() - n * 60_000);
 /** Sets when the professor's sessions last passed a passkey or code check. */
 const age = (at: Date) =>
   platformDb
@@ -168,12 +171,14 @@ describe('J7: review and marking', () => {
     expect(filtered.items.length).toBeGreaterThan(0);
     expect(filtered.items.every((i) => i.studentId === student.id)).toBe(true);
     const filters = (await call('GET', '/api/reviews/filters', teacher)).json<{
+      capped: boolean;
       students: { id: string }[];
       dishes: { id: string }[];
       sessions: { id: string }[];
     }>();
     expect(filters.students.map((s) => s.id)).toContain(student.id);
     expect(filters.dishes.map((d) => d.id)).toContain(dish);
+    expect(filters.capped).toBe(false);
     // A professor of another batch sees none of them.
     const other = (await call('GET', '/api/reviews', otherTeacher)).json<{
       items: { id: string }[];
@@ -233,6 +238,16 @@ describe('J7: review and marking', () => {
         .executeTakeFirstOrThrow(),
     );
     expect(status).toEqual({ from_status: 'submitted', to_status: 'reviewed' });
+    const reviewStatus = await runWithTenant(a.id, () =>
+      db
+        .selectFrom('status_events as e')
+        .innerJoin('assessments as s', 's.id', 'e.entity_id')
+        .select(['e.from_status', 'e.to_status'])
+        .where('e.entity_type', '=', 'assessment')
+        .where('s.record_id', '=', id)
+        .executeTakeFirstOrThrow(),
+    );
+    expect(reviewStatus).toEqual({ from_status: null, to_status: 'signed_off' });
   });
 
   it('keeps a draft review to the professor until it is signed off', async () => {
@@ -244,6 +259,16 @@ describe('J7: review and marking', () => {
     }>();
     expect(record.status).toBe('submitted');
     expect(record.review).toBeNull();
+    const audit = await runWithTenant(a.id, () =>
+      db
+        .selectFrom('audit_log')
+        .select(['actor_id', 'after'])
+        .where('action', '=', 'review.draft_saved')
+        .where('entity_id', '=', id)
+        .executeTakeFirstOrThrow(),
+    );
+    expect(audit.actor_id).toBe(professor.id);
+    expect(audit.after).toMatchObject({ rating: 2, feedback: 'Draft' });
   });
 
   it('leaves hidden ratings and marks out of the student’s answers (J7.3)', async () => {
@@ -364,32 +389,61 @@ describe('J7: review and marking', () => {
     );
     expect(audit.before).toMatchObject({ rating: 3, marksAwarded: 6 });
     expect(audit.after).toMatchObject({ rating: 4, marksAwarded: 7, reason: 'Missed the garnish' });
+    // Values only: the professor's name is not in the log, which is never cleaned.
+    expect(JSON.stringify(audit)).not.toContain('Synthetic Person');
   });
 
-  it('asks for a fresh check before signing off, not before saving a draft', async () => {
-    const id = await submitted();
-    await age(new Date(Date.now() - 11 * 60_000));
+  it('asks for a check when marking starts, not again while marking, and again after a pause', async () => {
+    const [first, second, third, fourth] = await Promise.all([
+      submitted(),
+      submitted(),
+      submitted(),
+      submitted(),
+    ]);
+    // Checked 11 minutes ago and nothing signed off since the last 10 minutes: asked again. A
+    // draft still saves.
+    await age(minutesAgo(11));
+    await runWithTenant(a.id, () =>
+      db
+        .updateTable('assessments')
+        .set({ signed_off_at: minutesAgo(11) })
+        .where('assessor_id', '=', professor.id)
+        .where('status', '=', 'signed_off')
+        .execute(),
+    );
     try {
       expect(
-        (await call('PUT', `/api/records/${id}/review`, teacher, { rating: 3, feedback: 'Draft' }))
-          .statusCode,
+        (
+          await call('PUT', `/api/records/${first}/review`, teacher, {
+            rating: 3,
+            feedback: 'Draft',
+          })
+        ).statusCode,
       ).toBe(200);
-      const stale = await call('POST', `/api/records/${id}/review/sign-off`, teacher, {
-        rating: 3,
-        feedback: 'Done',
-      });
-      expect(stale.json<{ error: string }>().error).toBe('recent_check_required');
+      expect((await signOff(first)).json<{ error: string }>().error).toBe('recent_check_required');
+      // Checked now: signs off.
+      await age(new Date());
+      expect((await signOff(first)).statusCode).toBe(200);
+      // The check is 11 minutes old, but marking went on: no new check.
+      await age(minutesAgo(11));
+      expect((await signOff(second)).statusCode).toBe(200);
+      // Past two hours since the check, marking or not: asked again.
+      await age(minutesAgo(121));
+      expect((await signOff(third)).json<{ error: string }>().error).toBe('recent_check_required');
     } finally {
       await age(new Date());
     }
-    expect(
-      (
-        await call('POST', `/api/records/${id}/review/sign-off`, teacher, {
-          rating: 3,
-          feedback: 'Done',
-        })
-      ).statusCode,
-    ).toBe(200);
+    expect((await signOff(fourth)).statusCode).toBe(200);
+  });
+
+  it('refuses a paging position that is not one, instead of failing', async () => {
+    const bad = await call(
+      'GET',
+      `/api/reviews?cursor=${encodeURIComponent(`2026-99-99T00:00:00Z|${'-'.repeat(36)}`)}`,
+      teacher,
+    );
+    expect(bad.statusCode).toBe(400);
+    expect((await call('GET', '/api/notifications?cursor=nope', pupil)).statusCode).toBe(400);
   });
 
   it('lets only the professors of the batch review, and never a student (J7.6)', async () => {
@@ -432,9 +486,37 @@ describe('J7: review and marking', () => {
       type: 'record_returned',
       body: 'Add the tempering step.',
     });
-    // The student corrects it and submits again; it is back in the queue.
+    const kept = await runWithTenant(a.id, () =>
+      db
+        .selectFrom('record_revisions')
+        .select(['section', 'content'])
+        .where('record_id', '=', id)
+        .where('reason', '=', 'returned')
+        .orderBy('section')
+        .execute(),
+    );
+    expect(kept).toEqual([
+      { section: 'method', content: 'Rinse, cook, temper.' },
+      { section: 'notes', content: '' },
+    ]);
+    // The student corrects it after the photo window has closed and submits again: it is back in
+    // the queue, not flagged late, because the work itself was on time.
+    await runWithTenant(a.id, async () => {
+      const { session_id } = await db
+        .selectFrom('work_records')
+        .select('session_id')
+        .where('id', '=', id)
+        .executeTakeFirstOrThrow();
+      await db
+        .updateTable('activity_sessions')
+        .set({ starts_at: new Date(Date.now() - 86_400_000) })
+        .where('id', '=', session_id)
+        .execute();
+    });
     await call('PATCH', `/api/records/${id}`, pupil, { method: 'Rinse, cook, temper with ghee.' });
-    expect((await call('POST', `/api/records/${id}/submit`, pupil)).statusCode).toBe(200);
+    const again = await call('POST', `/api/records/${id}/submit`, pupil);
+    expect(again.statusCode).toBe(200);
+    expect(again.json<{ isLate: boolean }>().isLate).toBe(false);
     // A draft cannot be reviewed, and a reviewed record is not returned.
     await call('POST', `/api/records/${id}/review/sign-off`, teacher, { feedback: 'Better' });
     expect(

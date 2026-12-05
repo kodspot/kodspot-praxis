@@ -94,6 +94,8 @@ export const r = {
     suggested: 'Suggested',
     use: 'Use the new version',
     keep: 'Keep mine',
+    marked:
+      'Words the suggestion changes are marked: struck out in yours, highlighted in the suggestion. Choose the version you want.',
     offline: 'AI help needs a connection. Spelling and grammar still work on this phone.',
     tooLong: (max: number) =>
       `"Improve my method" takes up to ${max.toLocaleString('en-IN')} characters. Shorten the method to use it.`,

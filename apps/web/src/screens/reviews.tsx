@@ -52,6 +52,7 @@ interface QueuePage {
   next: string | null;
 }
 interface Options {
+  capped: boolean;
   sessions: { id: string; scheduledOn: string; batchName: string }[];
   dishes: { id: string; name: string }[];
   students: { id: string; name: string }[];
@@ -182,6 +183,9 @@ function Queue() {
             m.queue.student,
             options.data.students.map((s) => ({ value: s.id, label: s.name })),
           )}
+          {options.data.capped ? (
+            <p className="text-sm text-text-muted sm:col-span-3">{m.queue.capped}</p>
+          ) : null}
         </div>
       ) : null}
       <Tabs
@@ -273,7 +277,7 @@ function Panel({ id }: { id: string }) {
 function ReviewForm({ record, data }: { record: RecordData; data: ReviewData }) {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const recheck = useRecheck();
+  const recheck = useRecheck(m.panel.recheck);
   const action = useAction(recheck);
   const existing = data.review;
   const signedOff = existing?.status === 'signed_off';
@@ -331,8 +335,16 @@ function ReviewForm({ record, data }: { record: RecordData; data: ReviewData }) 
       setReturning(false);
       await next();
     });
-  const onKeyDown = (e: KeyboardEvent) => {
-    if ((e.ctrlKey || e.metaKey) && e.key === 'Enter' && !signedOff && !action.busy) {
+  const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+    const inForm = e.target instanceof Node && e.currentTarget.contains(e.target);
+    if (
+      (e.ctrlKey || e.metaKey) &&
+      e.key === 'Enter' &&
+      inForm &&
+      !returning &&
+      !signedOff &&
+      !action.busy
+    ) {
       e.preventDefault();
       void save(true);
     }
@@ -385,56 +397,58 @@ function ReviewForm({ record, data }: { record: RecordData; data: ReviewData }) 
     </>
   );
   return (
-    <Card className="flex flex-col gap-4 p-5" onKeyDown={onKeyDown}>
+    <>
       {recheck.sheet}
-      <Notice>{notice}</Notice>
-      <Problem>{action.error}</Problem>
-      {signedOff && existing && !changing ? (
-        <>
-          <ReviewCard review={existing} />
-          <Button variant="secondary" onClick={() => setChanging(true)}>
-            {m.panel.change}
-          </Button>
-        </>
-      ) : null}
-      {signedOff && changing ? (
-        <>
-          {fields}
-          <TextField
-            label={m.panel.reason}
-            description={m.panel.reasonHint}
-            value={reason}
-            maxLength={500}
-            error={action.issues.reason}
-            onChange={(e) => setReason(e.target.value)}
-          />
-          <div className="flex flex-wrap gap-2">
-            <Button loading={action.busy} onClick={() => void amend()}>
-              {m.panel.saveChange}
+      <Card className="flex flex-col gap-4 p-5" onKeyDown={onKeyDown}>
+        <Notice>{notice}</Notice>
+        <Problem>{action.error}</Problem>
+        {signedOff && existing && !changing ? (
+          <>
+            <ReviewCard review={existing} />
+            <Button variant="secondary" onClick={() => setChanging(true)}>
+              {m.panel.change}
             </Button>
-            <Button variant="ghost" onClick={() => setChanging(false)}>
-              {m.panel.cancel}
-            </Button>
-          </div>
-        </>
-      ) : null}
-      {signedOff ? null : (
-        <>
-          {fields}
-          <div className="flex flex-wrap gap-2">
-            <Button loading={action.busy} onClick={() => void save(true)}>
-              {m.panel.signOffNext}
-            </Button>
-            <Button variant="secondary" disabled={action.busy} onClick={() => void save(false)}>
-              {m.panel.save}
-            </Button>
-            <Button variant="ghost" disabled={action.busy} onClick={() => setReturning(true)}>
-              {m.panel.returnAction}
-            </Button>
-          </div>
-          <p className="hidden text-xs text-text-muted lg:block">{m.panel.shortcut}</p>
-        </>
-      )}
+          </>
+        ) : null}
+        {signedOff && changing ? (
+          <>
+            {fields}
+            <TextField
+              label={m.panel.reason}
+              description={m.panel.reasonHint}
+              value={reason}
+              maxLength={500}
+              error={action.issues.reason}
+              onChange={(e) => setReason(e.target.value)}
+            />
+            <div className="flex flex-wrap gap-2">
+              <Button loading={action.busy} onClick={() => void amend()}>
+                {m.panel.saveChange}
+              </Button>
+              <Button variant="ghost" onClick={() => setChanging(false)}>
+                {m.panel.cancel}
+              </Button>
+            </div>
+          </>
+        ) : null}
+        {signedOff ? null : (
+          <>
+            {fields}
+            <div className="flex flex-wrap gap-2">
+              <Button loading={action.busy} onClick={() => void save(true)}>
+                {m.panel.signOffNext}
+              </Button>
+              <Button variant="secondary" disabled={action.busy} onClick={() => void save(false)}>
+                {m.panel.save}
+              </Button>
+              <Button variant="ghost" disabled={action.busy} onClick={() => setReturning(true)}>
+                {m.panel.returnAction}
+              </Button>
+            </div>
+            <p className="hidden text-xs text-text-muted lg:block">{m.panel.shortcut}</p>
+          </>
+        )}
+      </Card>
       <Sheet
         open={returning}
         onOpenChange={setReturning}
@@ -442,6 +456,7 @@ function ReviewForm({ record, data }: { record: RecordData; data: ReviewData }) 
         description={m.panel.returnLead}
       >
         <div className="flex flex-col gap-3">
+          <Problem>{action.error}</Problem>
           <TextAreaField
             label={m.panel.note}
             value={note}
@@ -459,6 +474,6 @@ function ReviewForm({ record, data }: { record: RecordData; data: ReviewData }) 
           </Button>
         </div>
       </Sheet>
-    </Card>
+    </>
   );
 }

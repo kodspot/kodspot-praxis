@@ -3,7 +3,7 @@
 // "unavailable" answer when the feature is off, the limit or budget is reached, or the provider fails.
 import { createHash } from 'node:crypto';
 import { sql, type Db } from '@praxis/db';
-import { can, normalizeName, RECORD_STATUS } from '@praxis/shared';
+import { can, RECORD_STATUS } from '@praxis/shared';
 import { z } from 'zod';
 import { HttpError, type Router } from '../routes.ts';
 import { setting } from '../settings.ts';
@@ -56,38 +56,17 @@ export function registerWriting(
         .where('id', '=', user.id)
         .executeTakeFirstOrThrow();
       const college = req.tenant;
-      // The full name always goes. A part of it that is also a word of the college's catalogue
-      // (Basil, Kesar, Jasmine) stays, or "basil leaves" would be sent as "[name] leaves".
-      const parts = person.name
-        .split(/\s+/)
-        .map((p) => normalizeName(p))
-        .filter((p) => p.length >= 3);
-      const cooking =
-        parts.length === 0
-          ? new Set<string>()
-          : new Set(
-              (
-                await sql<{ part: string }>`
-                  select p.part from unnest(${parts}::text[]) as p(part)
-                  where exists (
-                    select 1 from ingredients i
-                    where position(' ' || p.part || ' ' in ' ' || i.normalized_name || ' ') > 0
-                       or exists (
-                         select 1 from unnest(i.aliases) as a(alias)
-                         where position(' ' || p.part || ' ' in ' ' || a.alias || ' ') > 0
-                       )
-                  )`.execute(db)
-              ).rows.map((r) => r.part),
-            );
-      const text = stripPersonal(body.text, [
+      // Every part of the name goes too: placeholders bring the student's words back.
+      const stripped = stripPersonal(body.text, [
         person.name,
-        ...parts.filter((p) => !cooking.has(p)),
+        ...person.name.split(/\s+/),
         person.urn ?? '',
         college?.name ?? '',
         college?.shortName ?? '',
         college?.appName ?? '',
         req.hostname,
       ]);
+      const text = stripped.text;
       const hash = createHash('sha256').update(text).digest();
       const cached = await db
         .selectFrom('ai_cache')
@@ -123,7 +102,10 @@ export function registerWriting(
             input_hash: hash,
           })
           .execute();
-        return { improved: cached.output, remaining: Math.max(0, limit - (await used(db))) };
+        return {
+          improved: stripped.restore(cached.output),
+          remaining: Math.max(0, limit - (await used(db))),
+        };
       }
 
       // The limit and the budget are checked, and a use reserved, under one lock for the college,
@@ -195,7 +177,10 @@ export function registerWriting(
           }),
         )
         .execute();
-      return { improved: improved.text, remaining: Math.max(0, limit - (await used(db))) };
+      return {
+        improved: stripped.restore(improved.text),
+        remaining: Math.max(0, limit - (await used(db))),
+      };
     },
   });
 }

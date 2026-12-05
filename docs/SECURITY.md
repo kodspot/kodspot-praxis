@@ -42,7 +42,7 @@ This table maps at chapter level, with the chapter names of the official ASVS 5.
 - Only the auth endpoints the app uses are served (sign-in, sign-out, password change, authenticator set-up and code, passkey set-up and sign-in). The library's others, such as update-user, list-sessions and account linking, answer 404, so nothing bypasses the route registry and the audit log.
 - A passkey is offered to every user. User verification is always required. Passkeys are bound to the exact host name.
 - Once an account has a second factor, adding, removing or changing a factor (passkey or authenticator app) needs a passkey or code check from the last 10 minutes. A first passkey needs a password sign-in from the last 10 minutes, so a session left open (say on a lab computer) can never add one; that first registration then counts as the check. The same holds for turning on the authenticator app. Without this, a stolen password could add the attacker's own factor and walk past MFA. (Found and fixed 4 Dec 2026, proved by an integration test.)
-- Sensitive staff actions need a passkey re-check within the last 10 minutes: marks sign-off or change, permission changes, block or delete, bulk actions, data exports.
+- Sensitive staff actions need a passkey re-check within the last 10 minutes: a change to signed-off marks, permission changes, block or delete, bulk actions, data exports. Marks sign-off asks once per marking run: again after 10 minutes without a sign-off, and at least every 2 hours (ADR-0018). The passkey is the quick way: fingerprint, face or screen lock.
 - Turnstile runs on sign-in and password reset.
 - Sign-in failures get progressive delays, then a temporary lock. The response never says whether the account exists. Each attempt is counted before its password is checked, so parallel guesses cannot share one count.
 - Authenticator codes typed inside a session are counted the same way: 5 wrong in a row lock codes for 15 minutes. (The library counts only codes typed at sign-in.)
@@ -82,7 +82,7 @@ Sessions are server-side rows. The cookie is `__Host-` prefixed, HttpOnly, Secur
 - Action names are typed constants in `packages/shared`. Roles, role-to-action mapping and per-user grants are data.
 - Record-level rules: a student sees only their own records; a professor sees their batches; the principal sees everything in the tenant.
 - A generated test calls every route as every role against another tenant's and another student's resource and expects a refusal.
-- Review (Phase 6): `records.review` (professors, for the batches they teach) and `settings.manage` (the principal). Signing a review off and changing it afterwards each need a passkey or code check in the last 10 minutes; a change also needs a reason. A student's own answers leave out the rating and marks when the college hides them: absent, not empty.
+- Review (Phase 6): `records.review` (professors, for the batches they teach) and `settings.manage` (the principal). Signing a review off needs a check once per marking run (ADR-0018); changing it afterwards needs a check in the last 10 minutes and a reason. The queue's filter lists are capped at 500 each, and the screen says when one is. A student's own answers leave out the rating and marks when the college hides them: absent, not empty.
 
 Default permissions by role:
 

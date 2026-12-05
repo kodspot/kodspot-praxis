@@ -1305,7 +1305,7 @@ CREATE TABLE public.record_revisions (
     reason text NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     CONSTRAINT record_revisions_content_check CHECK ((length(content) <= 20000)),
-    CONSTRAINT record_revisions_reason_check CHECK ((reason = 'conflict'::text)),
+    CONSTRAINT record_revisions_reason_check CHECK ((reason = ANY (ARRAY['conflict'::text, 'returned'::text]))),
     CONSTRAINT record_revisions_section_check CHECK ((section = ANY (ARRAY['method'::text, 'notes'::text])))
 );
 
@@ -4550,4 +4550,5 @@ INSERT INTO public.schema_migrations (version) VALUES
     ('20261205120100'),
     ('20261205120200'),
     ('20261205120300'),
-    ('20261205130000');
+    ('20261205130000'),
+    ('20261205130100');

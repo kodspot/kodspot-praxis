@@ -389,6 +389,8 @@ async function lockDraft(trx: Db, id: string) {
       'method_version',
       'notes_version',
       'session_id',
+      'is_late',
+      'returned_at',
     ])
     .where('id', '=', id)
     .forUpdate()
@@ -745,11 +747,14 @@ export function registerRecords(router: Router, db: Db): void {
             issues.push({ path: `lines.${i}.quantity`, message: 'Give a quantity.' });
         if (issues.length > 0)
           throw new HttpError(400, 'incomplete', 'Some parts are missing.', issues);
-        const { late } = await trx
+        const { late: afterWindow } = await trx
           .selectFrom('activity_sessions as s')
           .select(sql<boolean>`now() > ${uploadClosesAt}`.as('late'))
           .where('s.id', '=', current.session_id)
           .executeTakeFirstOrThrow();
+        // Lateness is about the first submission (ADR-0004): a correction the professor asked for
+        // keeps the flag the work had.
+        const late = current.returned_at ? current.is_late : afterWindow;
         await trx
           .updateTable('work_records')
           .set({

@@ -12,6 +12,7 @@ export const m = {
     empty: 'When students submit their records, they appear here.',
     emptyReviewed: 'No reviewed records yet.',
     noMatch: 'No records match these filters.',
+    capped: 'The lists show the latest 500 sessions and the first 500 dishes and students.',
     session: 'Session',
     dish: 'Dish',
     student: 'Student',
@@ -56,6 +57,8 @@ export const m = {
     returned: (when: string) => `Returned for correction on ${when}`,
     draftRecord: 'This record is a draft again: it can be reviewed once the student submits it.',
     allDone: 'That was the last record to review.',
+    recheck:
+      'Confirm it is you to start marking: your fingerprint, face or screen lock, or your authenticator code. While you keep marking, you are not asked again.',
   },
   review: {
     title: 'Review',
