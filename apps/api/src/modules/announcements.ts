@@ -8,6 +8,7 @@ import { z } from 'zod';
 import { HttpError, type Router } from '../routes.ts';
 
 const IdParams = z.object({ id: z.uuid() });
+const LIST_CAP = 100;
 const notFound = () => new HttpError(404, 'not_found', 'There is no such announcement.');
 
 const Audience = z.discriminatedUnion('type', [
@@ -209,6 +210,7 @@ export function registerAnnouncements(
           entityType: 'announcement',
           entityId: row.id,
           after: {
+            title: body.title,
             audience: body.audience,
             recipients: Number(copies.numInsertedOrUpdatedRows ?? 0n),
           },
@@ -225,9 +227,15 @@ export function registerAnnouncements(
     method: 'GET',
     url: '/api/announcements',
     permission: 'announcements.publish',
-    response: z.object({ items: z.array(AnnouncementView) }),
-    // shortcut: the newest 100 only; a cursor like the inbox's when a college passes that.
-    handler: async () => ({ items: (await announcements(db).limit(100).execute()).map(view) }),
+    response: z.object({ items: z.array(AnnouncementView), capped: z.boolean() }),
+    // shortcut: the newest 100, and the screen says when there are more; a cursor like the
+    // inbox's when a college needs older ones here.
+    handler: async () => {
+      const rows = await announcements(db)
+        .limit(LIST_CAP + 1)
+        .execute();
+      return { items: rows.slice(0, LIST_CAP).map(view), capped: rows.length > LIST_CAP };
+    },
   });
 
   // One announcement and who has read it (J10.3). Only for the principal (J10.5): everyone else
@@ -299,7 +307,11 @@ export function registerAnnouncements(
     permission: 'profile.read',
     rateLimit: { max: 20, timeWindow: '1 hour', per: 'session' },
     body: z.object({
-      endpoint: z.url({ protocol: /^https$/ }).max(1000),
+      // Lower-case scheme as the database checks it; browsers always send it so.
+      endpoint: z
+        .url({ protocol: /^https$/ })
+        .max(1000)
+        .refine((url) => url.startsWith('https://')),
       keys: z.object({
         p256dh: z.string().regex(/^[A-Za-z0-9_-]{87}$/),
         auth: z.string().regex(/^[A-Za-z0-9_-]{22}$/),

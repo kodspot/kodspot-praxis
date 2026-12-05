@@ -136,6 +136,15 @@ describe('J10: announcements', () => {
     });
     expect(jobs).toHaveLength(1);
     expect(jobs[0]?.data).toEqual({ tenantId: a.id, announcementId: id });
+    const audit = await runWithTenant(a.id, () =>
+      db
+        .selectFrom('audit_log')
+        .select('after')
+        .where('action', '=', 'announcement.published')
+        .where('entity_id', '=', id)
+        .executeTakeFirstOrThrow(),
+    );
+    expect(audit.after).toMatchObject({ title, audience: { type: 'everyone' } });
   });
 
   it('reaches only the batch or the role it names (J10.1, J10.5)', async () => {
@@ -183,6 +192,7 @@ describe('J10: announcements', () => {
     ).toBe(404);
     expect((await call('GET', '/api/announcements', otherBoss, undefined, b.host)).json()).toEqual({
       items: [],
+      capped: false,
     });
     // Only the principal publishes.
     expect(
@@ -228,6 +238,35 @@ describe('J10: announcements', () => {
   });
 });
 
+describe('the principal’s list', () => {
+  it('shows the newest 100 and says there are more', async () => {
+    const c = await newCollege();
+    const principal = await newPerson(c, 'principal');
+    const cookie = await strongSession(app, c, principal);
+    await runWithTenant(c.id, () =>
+      db
+        .insertInto('announcements')
+        .values(
+          Array.from({ length: 101 }, (_, i) => ({
+            author_id: principal.id,
+            title: `Notice ${i}`,
+            body: 'Text',
+            audience_type: 'everyone',
+            published_at: new Date(Date.now() - i * 60_000),
+          })),
+        )
+        .execute(),
+    );
+    const list = (await call('GET', '/api/announcements', cookie, undefined, c.host)).json<{
+      items: { title: string }[];
+      capped: boolean;
+    }>();
+    expect(list.items).toHaveLength(100);
+    expect(list.items[0]?.title).toBe('Notice 0');
+    expect(list.capped).toBe(true);
+  });
+});
+
 describe('push subscriptions (J10.2, J10.4)', () => {
   it('gives browsers the key to subscribe with', async () => {
     const { publicKey } = (await call('GET', '/api/push/key', inClass)).json<{
@@ -268,6 +307,7 @@ describe('push subscriptions (J10.2, J10.4)', () => {
     const browser = subscription();
     for (const bad of [
       { ...browser, endpoint: 'http://push.example.com/x' },
+      { ...browser, endpoint: browser.endpoint.replace('https', 'HTTPS') },
       { ...browser, keys: { ...browser.keys, p256dh: 'short' } },
       { ...browser, keys: { ...browser.keys, auth: '' } },
     ])

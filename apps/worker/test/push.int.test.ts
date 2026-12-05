@@ -186,10 +186,25 @@ describe('pushAnnouncement', () => {
     expect(retry.sent.map((r) => r.endpoint)).toEqual([busy.endpoint]);
   });
 
-  it('pushes nothing to someone who has already read it in the app', async () => {
+  it('pushes nothing to someone who has already read it in the app, or was blocked since', async () => {
     const tenantId = await college();
-    const phone = browser();
-    const { announcementId, notifications } = await announce(tenantId, [[phone]]);
+    const [phone, blockedPhone] = [browser(), browser()];
+    const { announcementId, notifications } = await announce(tenantId, [[phone], [blockedPhone]]);
+    await runWithTenant(tenantId, () =>
+      db
+        .updateTable('users')
+        .set({ status: 'blocked' })
+        .where((eb) =>
+          eb.exists(
+            eb
+              .selectFrom('notifications as n')
+              .select('n.id')
+              .whereRef('n.user_id', '=', 'users.id')
+              .where('n.id', '=', notifications[1] ?? ''),
+          ),
+        )
+        .execute(),
+    );
     await runWithTenant(tenantId, () =>
       db
         .updateTable('notifications')

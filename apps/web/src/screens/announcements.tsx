@@ -62,7 +62,7 @@ function All() {
   const [writing, setWriting] = useState(false);
   const list = useQuery({
     queryKey: ['announcements'],
-    queryFn: () => apiJson<{ items: Announcement[] }>('/api/announcements'),
+    queryFn: () => apiJson<{ items: Announcement[]; capped: boolean }>('/api/announcements'),
   });
   return (
     <>
@@ -104,6 +104,7 @@ function All() {
           </Card>
         )}
       </ListStates>
+      {list.data?.capped ? <p className="mt-3 text-sm text-text-muted">{an.list.capped}</p> : null}
       {writing ? <Compose onClose={() => setWriting(false)} /> : null}
     </>
   );

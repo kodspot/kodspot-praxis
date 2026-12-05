@@ -42,6 +42,7 @@ export async function pushAnnouncement(deps: PushDeps, announcementId: string): 
   const rows = await deps.db
     .selectFrom('notifications as n')
     .innerJoin('push_subscriptions as s', 's.user_id', 'n.user_id')
+    .innerJoin('users as u', 'u.id', 'n.user_id')
     .select([
       'n.id as notificationId',
       'n.title',
@@ -54,6 +55,8 @@ export async function pushAnnouncement(deps: PushDeps, announcementId: string): 
     .where('n.pushed_at', 'is', null)
     .where('n.read_at', 'is', null)
     .where('s.revoked_at', 'is', null)
+    // Blocked or leaving since it was published: the inbox copy stays, no push.
+    .where('u.status', 'in', ['invited', 'active'])
     .execute();
   const outcomes = new Map<string, Outcome[]>();
   for (let i = 0; i < rows.length; i += AT_ONCE) {

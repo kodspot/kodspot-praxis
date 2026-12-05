@@ -13,6 +13,7 @@ export const an = {
     readCount: (read: number, all: number) => `Read by ${read} of ${all}`,
     to: (audience: string) => `To ${audience}`,
     everyone: 'everyone',
+    capped: 'Showing the newest 100 announcements.',
   },
   compose: {
     title: 'New announcement',
