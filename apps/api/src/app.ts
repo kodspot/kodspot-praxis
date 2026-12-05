@@ -31,6 +31,7 @@ import { registerSharing } from './modules/sharing.ts';
 import { registerShowcase } from './modules/showcase.ts';
 import { registerRemoval } from './modules/removal.ts';
 import { registerRights } from './modules/rights.ts';
+import { registerAudit } from './modules/audit.ts';
 import { registerSessions } from './modules/sessions.ts';
 import { registerTestApi } from './modules/test-api.ts';
 import { registerWeb, WEB_ROUTE } from './modules/web.ts';
@@ -263,6 +264,7 @@ export async function buildApp(
   registerShowcase(router, o.db, o.storage);
   registerRemoval(router, o.db, o.queue);
   registerRights(router, o.db, o.queue, o.storage);
+  registerAudit(router, o.db);
   registerPhotos(router, o.db, o.storage, o.env.AUTH_SECRET);
   registerWriting(router, o.db, o.writing);
   registerInvites(router, o.db, o.breachCheck);

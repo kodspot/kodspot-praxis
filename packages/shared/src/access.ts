@@ -84,6 +84,10 @@ export const PERMISSIONS = {
     module: 'people',
     description: "Answer everyone's rights requests, and raise one on a person's behalf",
   },
+  'audit.read': {
+    module: 'people',
+    description: 'Read the audit log and check that its chain is unbroken',
+  },
 } as const satisfies Record<string, { module: string; description: string }>;
 
 export type PermissionKey = keyof typeof PERMISSIONS;
@@ -115,6 +119,7 @@ export const DEFAULT_ROLES: Record<RoleKey, { name: string; permissions: Permiss
       'showcase.read',
       'rights.raise',
       'rights.manage',
+      'audit.read',
     ],
   },
   professor: {

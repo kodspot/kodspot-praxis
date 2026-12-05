@@ -21,6 +21,7 @@ import { markExportFailed, renderExport } from './journal.ts';
 import { pushAnnouncement, sendWithFetch } from './push.ts';
 import { collegeIds, runRetention } from './erasure.ts';
 import { buildBundle, markBundleFailed } from './bundle.ts';
+import { auditChainNightly } from './audit.ts';
 
 // Job payloads are input like any other: checked before use (SECURITY.md section 6).
 const EmailJobData = z.object({
@@ -167,8 +168,12 @@ await queue.work(QUEUES.retention, async () => {
   const failed: string[] = [];
   for (const tenantId of await collegeIds(db)) {
     try {
+      // The chain first: retention writes audit entries, and a broken chain must be seen as is.
+      const chain = await runWithTenant(tenantId, () => auditChainNightly(db));
       const report = await runWithTenant(tenantId, () => runRetention({ db, storage }, new Date()));
-      console.log(`Retention for ${tenantId}: ${JSON.stringify(report)}`);
+      console.log(
+        `Retention for ${tenantId}: ${JSON.stringify(report)}; audit chain ${chain.brokenAt === null ? 'intact' : 'BROKEN'} (${chain.checked})`,
+      );
     } catch (error) {
       failed.push(tenantId);
       console.error(

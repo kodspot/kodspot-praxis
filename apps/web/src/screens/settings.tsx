@@ -12,9 +12,11 @@ import {
   TextField,
 } from '@praxis/ui';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { Link } from '@tanstack/react-router';
 import { useState } from 'react';
 import { Notice, Problem, useAction } from '../action.tsx';
-import { ApiError, apiJson, type Bootstrap, type Me } from '../api.ts';
+import { ApiError, apiJson, can, type Bootstrap, type Me } from '../api.ts';
+import { au } from '../messages-audit.ts';
 import { m } from '../messages-marking.ts';
 import { sh } from '../messages-sharing.ts';
 import { t } from '../messages.ts';
@@ -49,6 +51,18 @@ export default function SettingsScreen({ data, me }: { data: Bootstrap; me: Me }
       <div className="flex flex-col gap-5">
         <MarkingForm initial={query.data} />
         <SharingCard />
+        {can(me, 'audit.read') ? (
+          <Card className="flex max-w-xl flex-col gap-2 p-5">
+            <h2 className="font-display text-xl font-semibold">{au.title}</h2>
+            <p className="text-sm text-text-muted">{au.openLead}</p>
+            <Link
+              to="/audit"
+              className="w-fit font-semibold text-accent-ink underline underline-offset-4"
+            >
+              {au.open}
+            </Link>
+          </Card>
+        ) : null}
       </div>
     );
   return (

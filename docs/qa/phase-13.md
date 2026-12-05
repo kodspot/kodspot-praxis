@@ -227,3 +227,40 @@ The migration applies, rolls back and applies again. First-load JavaScript: 169.
 | 1 | FAIL | 5, each with a failing test first. (1) The bundle carried the rating and marks even where the college hides them from students (J7.3, J7.4): it now follows the same settings as the student's own review, and whether the right of access overrides them is PRIVACY.md question 12, for Kishan and the lawyer. (2) It said "everything" but left out stored personal data: earlier text kept after a conflict or return, ingredient requests, the bound attendance phone, push sign-ups, passkey names, permission grants, showcase picks; all are in it now (no secret column), and the file names what is left out and why. (3) No PII rows for the bundle file or the new columns: added. (4) A job lost on its last try left the request "being made" for ever, refusing a new one and polling without end: after half an hour it may be asked again, and the night marks it failed. (5) The principal downloaded someone else's bundle without a fresh check: now needed (the person's own needs none); the screen's link fetches through the re-check sheet |
 | 2 | FAIL | 1, and two notes. The principal's download released the file's address at once after the click; Safari and every iOS browser can start the download later and fail: it now waits 10 seconds, as the share screen does. No browser test can show this (all projects are Chromium); proved on a real iPhone with Phase 0B. A 401 on that download now shows the sign-in screen, as for any other call. Notes, for Kishan: a staff member's own bundle does not list what they did as staff (PRIVACY.md question 13); and while a lost bundle job waits for the night to mark it failed, the principal's sheet keeps saying it is being made (the API takes a new request after half an hour) |
 | 3 | PASS | None |
+
+## 13e: the audit view and the nightly chain check
+
+6 Dec 2026. Branch `phase-13e-audit-view`. Synthetic data only.
+
+### Result
+
+The principal now reads the audit log, from Settings: every change in the college, newest first, filtered by the start of an action's name ("person." for every change to people), a page at a time, with each entry's ids and field names under "Details". Nothing there can be edited. "Check that no entry was altered" reads the whole chain, hashes each entry again with the database's own function, and says either that all entries are as written or which entry is not.
+
+Every night, before retention, the worker runs the same check for every college and logs a break as an error, ids only, for the operator's alerts (the alerts themselves are wired on dev, with Phase 0B). The principal is not told by the night, as the one who changed an entry could be the principal.
+
+New permission: `audit.read`, for the principal; `db:migrate` adds it to existing colleges' principal role.
+
+| Deliverable (PLAN.md Phase 13) | Evidence |
+|---|---|
+| Audit view for the principal | API: newest first; by action, person and record; a page at a time; refused to a professor and a student (403); another college's principal sees none of it. Browser (phone, laptop): opened from Settings, filtered, details read, accessible |
+| The nightly chain check | API: an intact chain checks clean, on demand and by the nightly function; an entry changed by the table's owner (past the append-only trigger, as only someone with the database's keys could) is found at its number, on demand and at night; the other college's chain still holds. Browser: the check runs against the local demo college's log, built up over every test run since Phase 0, and finds it intact |
+
+### Evidence
+
+`pnpm test:all` on 6 Dec 2026, before review:
+
+```
+PASS  Type-check
+PASS  Lint
+PASS  Format
+PASS  Unit            80 tests
+PASS  Integration    275 tests
+PASS  Browser         77 tests (phone, laptop, offline, performance)
+```
+
+First-load JavaScript: 169.8 KB compressed (budget 170 KB): the audit screen loads as its own chunk, reached from Settings, not the menu.
+
+### What this slice did not check
+
+- The operator's alert on the logged break: alerts are wired on dev with Phase 0B (PLAN.md: "Alerts complete and tested by causing each one").
+- A chain of millions of entries: the check reads the whole chain each time; at a college's size that is seconds at most.

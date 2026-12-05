@@ -174,6 +174,7 @@ A whole class shares the college's one public IP, so per-IP limits stay high and
 - Structured JSON logs carry request id, user id and tenant id. Never names, emails, URNs, tokens or text content. Logged URLs lose their query string, and a reset token in the path is masked.
 - The API's request limit is keyed by session only when the cookie's signature is ours; anything else counts against the IP.
 - The audit log is append-only and hash-chained. It covers admin, permission, catalogue, marks and attendance changes.
+- The principal reads it (`audit.read`, from Settings): newest first, by the start of an action's name, a page of 50 at a time, with each entry's ids and field names. The chain check reads every entry of the college and hashes it again with the insert trigger's own function: it names the first entry whose hash, link or number does not follow. The principal can run it (6 an hour); the worker runs it every night for every college, before that night's retention, and logs a break as an error with ids only (`AUDIT CHAIN BROKEN college=… at=…`) for the operator's alerts. The principal is not told by the night: they could be the one who changed it. Only a role that owns the table can get past the append-only trigger, and the test proves such a change is found. (Phase 13.)
 - Alerts: error spikes, sign-in failure spikes, backup failure, disk above 80%, site down.
 
 ## 7. Threats specific to this product
