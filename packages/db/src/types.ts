@@ -695,6 +695,8 @@ export interface Users {
   minor_until: Generated<string | null>;
   must_change_password: Generated<boolean>;
   name: string;
+  retention_stage: Generated<number>;
+  retention_warned_at: Timestamp | null;
   status: Generated<string>;
   tenant_id: Generated<string>;
   two_factor_enabled: Generated<boolean>;

@@ -175,7 +175,9 @@ await queue.work(QUEUES.retention, async () => {
           `Audit chain check for ${tenantId} failed: ${error instanceof Error ? error.name : 'error'}`,
         );
       });
-      const report = await runWithTenant(tenantId, () => runRetention({ db, storage }, new Date()));
+      const report = await runWithTenant(tenantId, () =>
+        runRetention({ db, storage, queue }, new Date()),
+      );
       console.log(`Retention for ${tenantId}: ${JSON.stringify(report)}`);
     } catch (error) {
       failed.push(tenantId);

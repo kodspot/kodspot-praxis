@@ -272,3 +272,31 @@ First-load JavaScript: 169.8 KB compressed (budget 170 KB): the audit screen loa
 | 1 | FAIL | 2, each with a failing test first. (1) The view showed entries' before and after as stored, and some keep free text (block and deletion reasons, return notes, feedback, correction reasons, captions) that may name someone, an erased person too: the API now shows ids, dates, numbers and short codes and "(text)" for any other text; whether new entries should stop storing free text at all is for Kishan (PRIVACY.md question 6). (2) The docs said the check finds a change by the table's owner; a careful owner could rewrite every hash after the change, or cut the newest entries: the nightly job now logs the chain's head, the limit is stated in SECURITY.md, and a keyed hash or an outside copy of the head is listed for Kishan. Also: the person filter is tested, and the chain check runs apart from retention, so a failure never skips a college's retention |
 | 2 | PASS | None. Its note taken anyway: one lowercase word passed as a code, so a reason like a name in lowercase would have shown; the values of reason, note, feedback, caption and the like are now always "(text)" (a failing test first) |
 | 3 | PASS | None. Its note taken: an announcement's `title` joins the list of keys always shown as "(text)", and a time of day ("09:30") now shows as itself |
+
+## 13f: retention at course end, with its warnings
+
+6 Dec 2026. Branch `phase-13f-retention-warnings`, on top of 13e (both wait for CI). Synthetic data only.
+
+### Result
+
+The nightly job now keeps the promise of PRIVACY.md section 7 for students: their records, photos, marks and attendance are kept until a year after the latest course end of their batches (the college's setting `retention.after_course_days`, 365), and then erased, through the same erasure as an account deletion. Before that they are told twice, in the inbox and by email: 30 days before, and again at least 48 hours before; the two warnings never come on the same night, and the erasure comes no sooner than 48 hours after the second. A student already past their date when this starts is warned first, never erased straight away. A course end moved later starts the warnings over. Staff, and students in no batch, are not erased this way.
+
+Also from the retention table: catalogue import runs, and ingredient requests settled (or open and used by no record) a year ago, are deleted each night.
+
+| PRIVACY.md section 7 | Evidence |
+|---|---|
+| Kept until course end + 1 year, then erased after two warnings (30 days and 48 hours before) | API, nights run with the clock moved: nothing at 31 days; the first warning at 29 days, once, in the inbox with the date and by email; the second a day before; at the date, not yet (the second warning was a day ago); 48 hours after it, erased |
+| Warnings first, whatever the starting point | API: a student past their date gets the first warning, the second the next night, and is erased only 48 hours after that |
+| A course end moved later | API: the warnings start over |
+| Only students in a batch | API: a professor in the batch and a student in no batch are never warned or erased |
+| Import runs and ingredient requests: a year | API: a year-old import run and settled or unused request go; a new request stays |
+
+Found on the way: a night run with the clock moved also ends that clock's old sign-in sessions; the test makes its batches in the database rather than through the principal's session (the same lesson as Phase 12).
+
+### Evidence
+
+`pnpm test:all` on 6 Dec 2026, before review: type-check, format, 80 unit, 282 integration and 77 browser tests passed; lint failed on one test helper (a function to move up a scope), fixed at once, and lint and the retention suite (5 passed) were run again. The migration applies, rolls back and applies again.
+
+### What this slice did not check
+
+- Real emails to a real inbox (Phase 0B), and the wording of the warning, which the lawyer may want to see with the privacy notice.
