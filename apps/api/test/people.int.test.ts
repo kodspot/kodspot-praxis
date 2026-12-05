@@ -90,15 +90,15 @@ describe('J1.1 and J1.2: adding people', () => {
     const { id } = added.json<{ id: string; oneTimePassword?: string }>();
     expect(added.json().oneTimePassword).toBeUndefined();
 
-    const people = (await call('GET', '/api/people', boss)).json<
-      {
+    const people = (await call('GET', '/api/people', boss)).json<{
+      items: {
         id: string;
         roles: string[];
         status: string;
         batch: { id: string } | null;
         invite: string;
-      }[]
-    >();
+      }[];
+    }>().items;
     expect(people.find((p) => p.id === id)).toMatchObject({
       roles: ['student'],
       status: 'invited',
@@ -318,8 +318,8 @@ describe('J1.5 and J1.6: professors', () => {
     }>();
     await call('POST', `/api/academic/batches/${batchId}/faculty`, boss, { userId: professor.id });
     const seen = (await call('GET', '/api/people', session))
-      .json<{ id: string }[]>()
-      .map((p) => p.id);
+      .json<{ items: { id: string }[] }>()
+      .items.map((p) => p.id);
     expect(seen).toContain(mine.id);
     expect(seen).toContain(professor.id);
     expect(seen).not.toContain(notMine.id);
@@ -345,9 +345,9 @@ describe('J1.8: students under 18', () => {
     );
     expect(stored.find((s) => s.id === id)?.date_of_birth).toBe(minor.dateOfBirth);
     expect(stored.find((s) => s.id === grown.id)?.date_of_birth).toBeNull();
-    const people = (await call('GET', '/api/people', boss)).json<
-      { id: string; minor: boolean }[]
-    >();
+    const people = (await call('GET', '/api/people', boss)).json<{
+      items: { id: string; minor: boolean }[];
+    }>().items;
     expect(people.find((p) => p.id === id)?.minor).toBe(true);
     expect(people.find((p) => p.id === grown.id)?.minor).toBe(false);
 
@@ -552,6 +552,40 @@ describe('review fixes', () => {
       (await call('POST', `/api/people/${replaced.id}/one-time-password`, boss)).statusCode,
     ).toBe(200);
     expect((await use(earlier)).statusCode).toBe(400);
+  });
+
+  it('caps the list at 200 and says so; the role filter and the search reach past the cap (found 5 Dec 2026)', async () => {
+    const c = await newCollege();
+    const head = await strongSession(app, c, await newPerson(c, 'principal'));
+    const t = randomBytes(3).toString('hex');
+    // 2,001 people whose names sort first, then a student whose name sorts after them.
+    await runWithTenant(c.id, () =>
+      db
+        .insertInto('users')
+        .values(
+          Array.from({ length: 2001 }, (_, i) => ({
+            email: `aaa-${i}-${t}@example.com`,
+            name: `Aaa Synthetic ${String(i).padStart(4, '0')}`,
+          })),
+        )
+        .execute(),
+    );
+    const last = await newPerson(c, 'student');
+    const list = (url: string) =>
+      app
+        .inject(c.host, { method: 'GET', url, cookie: head })
+        .then((r) => r.json<{ items: { id: string }[]; capped: boolean }>())
+        .then(({ items, capped }) => ({ ids: items.map((person) => person.id), capped }));
+    const all = await list('/api/people');
+    expect(all.ids).toHaveLength(200);
+    expect(all.capped).toBe(true);
+    expect(await list('/api/people?role=student')).toEqual({ ids: [last.id], capped: false });
+    expect(await list(`/api/people?q=${encodeURIComponent(last.email)}`)).toEqual({
+      ids: [last.id],
+      capped: false,
+    });
+    // Several roles at once, as the teacher picker asks.
+    expect((await list('/api/people?role=professor,student')).ids).toEqual([last.id]);
   });
 
   it('tells an active person that a one-time password replaced theirs', async () => {

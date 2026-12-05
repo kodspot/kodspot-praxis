@@ -207,10 +207,12 @@ function FormSheet({ form, onClose }: { form: Form; onClose: () => void }) {
   // Adding a teacher needs a fresh passkey or code check; the sheet asks for it and tries again.
   const recheck = useRecheck();
   const action = useAction(recheck);
-  const people = useQuery({ ...peopleQuery, enabled: form.kind === 'teacher' });
-  const teachers = (people.data ?? [])
-    .filter((x) => x.roles.includes('professor') || x.roles.includes('principal'))
-    .map((x) => ({ value: x.id, label: x.name }));
+  // Only those who can teach: a whole college would pass the list's cap.
+  const people = useQuery({
+    ...peopleQuery({ role: 'professor,principal' }),
+    enabled: form.kind === 'teacher',
+  });
+  const teachers = (people.data?.items ?? []).map((x) => ({ value: x.id, label: x.name }));
   const { issues } = action;
 
   function submit(event: FormEvent<HTMLFormElement>) {
@@ -351,6 +353,11 @@ function FormSheet({ form, onClose }: { form: Form; onClose: () => void }) {
             options={teachers}
             error={issues.userId}
           />
+        ) : null}
+        {form.kind === 'teacher' && people.data?.capped ? (
+          <p role="status" className="text-sm text-text-muted">
+            {p.academic.teachersCapped}
+          </p>
         ) : null}
         {action.error ? (
           <p

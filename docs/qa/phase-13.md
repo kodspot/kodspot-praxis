@@ -57,10 +57,56 @@ After the fixes, `pnpm test:int`: 251 passed; unit, type-check, lint and format 
 
 ### Found, not part of this slice
 
-- **The phone's copy of the catalogue is cut at 2,000 ingredients, without saying so.** The record screen keeps the college's active ingredients for offline use from `GET /api/catalogue/ingredients`, which stops at 2,000 by name. The local demo college has 2,488 from many test runs, so an ingredient added late in the alphabet is missing on the phone and gets no unit. A real college is unlikely to reach 2,000, but the cut is silent. Fixed next, with a failing test first.
+- **The phone's copy of the catalogue is cut at 2,000 ingredients, without saying so.** The record screen keeps the college's active ingredients for offline use from `GET /api/catalogue/ingredients`, which stops at 2,000 by name. The local demo college has 2,488 from many test runs, so an ingredient added late in the alphabet is missing on the phone and gets no unit. A real college is unlikely to reach 2,000, but the cut is silent. Fixed in 13b, below.
 
 ### What this slice did not check
 
 - The real Turnstile widget, and a real reset email to a real inbox: dev (Phase 0B).
 - `passkey.added` in the audit log: no integration test can register a passkey without a browser; the email it sends is proved in the browser test.
 - The reset flow on WebKit: the browser tests run it on the phone and laptop projects (Chromium).
+
+## 13b: no list cut off without a word
+
+5 Dec 2026. Branch `phase-13b-no-silent-caps`. Synthetic data only.
+
+### Result
+
+Three lists stopped at 2,000 rows and said nothing: the college's ingredients and dishes (the phone keeps the whole active list of each for offline work) and the people list. With more than 2,000, the rest were simply missing: an ingredient added late in the alphabet could not be picked offline and got no unit, and a principal filtering the people list by role could miss students, because the role filter ran after the cut. Found when the local demo college, after many test runs, reached 2,488 ingredients and 3,565 people, and the offline browser test failed on main.
+
+The ingredients and dishes now come in full: the phone needs the whole active catalogue offline, it holds no personal data, and the college's own staff write it, so it stays a few thousand rows at most (the code says where to add paging if one outgrows that).
+
+The people list keeps a cap, because SECURITY.md promises that staff lists of student data are capped against bulk reading. It is 200 by name, and the answer now says when there are more (`capped`). The role filter runs in the query, before the cap. The screen searches the server by name, email or URN, so it reaches everyone, and says "Showing the first 200 by name. Search by name, email or URN to find anyone else." (or, for a search with more than 200 matches, "Type more"). The academic screen's teacher picker asks only for professors and the principal.
+
+Every other list in the API pages with a cursor, reports `capped`, or is a person's own short list: a student's latest 50 journal exports, whose files expire after 30 days.
+
+| What | Evidence |
+|---|---|
+| Every active ingredient and dish past 2,000 | API: 2,002 of each in a fresh college, and the one that sorts last is there (failed at 2,000 before the fix). Browser: the offline record test passes against the demo college's 2,488 ingredients |
+| The people list is capped at 200 and says so; the role filter and the search reach past it | API: with 2,003 people, 200 listed and `capped`; `?role=student` finds the one student, who sorts after 2,001 others (the first version of the test failed at 2,000 before the fix); `?q=` with their email finds them; several roles at once, as the teacher picker asks. Browser: the people and removal tests search the server; a 150-character search answers "No one matches"; a person edited out of a search keeps their sheet and its notice |
+
+### Evidence
+
+`pnpm test:all` on 5 Dec 2026, after review round 2:
+
+```
+PASS  Type-check
+PASS  Lint
+PASS  Format
+PASS  Unit            80 tests
+PASS  Integration    253 tests
+PASS  Browser         71 tests (phone, laptop, offline, performance)
+```
+
+First-load JavaScript: 170.0 KB compressed (budget 170 KB), unchanged: the people screen loads as its own chunk.
+
+### Review
+
+| Round | Result | Findings and what was done |
+|---|---|---|
+| 1 | FAIL | 1. Returning every person broke a written control: SECURITY.md says staff lists of student data are capped and paged against bulk reading. The people list is capped again (200, with `capped`), the role filter moved into the query before the cap, the screen searches the server, and the teacher picker asks only for professors and the principal. The client-side 200-row helper went. Also noted: the journal exports list stops at a student's latest 50 without saying so; the line above now says what it is |
+| 2 | FAIL | 2, and a note. A search longer than the API's 100 characters was refused and the screen stuck on the error: the search is cut to 100 (and the field takes no more). The teacher picker, capped at 200 staff, said nothing past that: it now says so (a `shortcut:` note: add a search when a college gets near 200 staff). Note: a person found by search and edited out of it (say, a new email) lost their open sheet and its "Saved." notice: the sheet keeps the last copy seen. A browser test covers both the long search and the edit, failing before each fix |
+| 3 | PASS | None. Noted for later: the person audit lists the fields sent, so a second save from an open sheet after an email change lists `email` though it did not change (no fresh check is asked and no links end: the server compares with its own row) |
+
+### What this slice did not check
+
+- How a phone feels with a catalogue of several thousand items, or a college of several thousand people: no real phone yet (Phase 0B), and the load test comes later in this phase.

@@ -338,3 +338,46 @@ describe('J2.6: bulk import', () => {
     expect(runs.map((r) => r.status)).toEqual(['dry_run', 'done', 'done']);
   });
 });
+
+describe('the whole catalogue (found 5 Dec 2026)', () => {
+  it('lists every active ingredient and dish past 2,000: a phone offline keeps them all', async () => {
+    const c = await newCollege();
+    const { cookie } = await signIn(app, c, await newPerson(c, 'student'));
+    // Names that sort first, then one that sorts last: a cut by name would lose the last.
+    const many = Array.from(
+      { length: 2001 },
+      (_, i) => `Aaa synthetic ${String(i).padStart(4, '0')}`,
+    );
+    await runWithTenant(c.id, async () => {
+      const grams = await db
+        .selectFrom('units')
+        .select('id')
+        .where('code', '=', 'g')
+        .executeTakeFirstOrThrow();
+      await db
+        .insertInto('ingredients')
+        .values(
+          [...many, 'Zz last'].map((name) => ({
+            name,
+            normalized_name: name.toLowerCase(),
+            default_unit_id: grams.id,
+          })),
+        )
+        .execute();
+      await db
+        .insertInto('dishes')
+        .values([...many, 'Zz last'].map((name, i) => ({ code: `S-${i}`, name, base_pax: 4 })))
+        .execute();
+    });
+    for (const list of ['ingredients', 'dishes']) {
+      const found = await app.inject(c.host, {
+        method: 'GET',
+        url: `/api/catalogue/${list}`,
+        cookie,
+      });
+      const names = found.json<{ name: string }[]>().map((item) => item.name);
+      expect(names).toHaveLength(2002);
+      expect(names.at(-1)).toBe('Zz last');
+    }
+  });
+});

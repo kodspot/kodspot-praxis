@@ -19,6 +19,8 @@ export const p = {
     empty: 'Add your first student or professor, or import a class from a spreadsheet.',
     emptyProfessor: 'When the principal adds you to a batch, its students appear here.',
     noMatch: 'No one matches that search.',
+    firstOnly: 'Showing the first 200 by name. Search by name, email or URN to find anyone else.',
+    manyMatch: 'More than 200 match. Type more of the name, email or URN.',
     noPermission: 'Only the principal and professors can see people.',
     unreachable: 'People could not be loaded.',
     minor: 'Under 18',
@@ -132,6 +134,9 @@ export const p = {
     termEnds: 'Ends on',
     subjectName: 'Subject name',
     teacher: 'Professor',
+    // shortcut: a college with more than 200 staff sees only the first 200 here; add a search to
+    // the picker when one gets near that.
+    teachersCapped: 'Only the first 200 staff by name are listed.',
     students: (n: number) => `${n} ${n === 1 ? 'student' : 'students'}`,
     noTeachers: 'No teacher yet',
     subjects: 'Subjects',
