@@ -2,6 +2,7 @@
 // the upload window, who sees and changes them.
 import { randomBytes } from 'node:crypto';
 import { runWithTenant } from '@praxis/db';
+import { uuidv7 } from '@praxis/shared';
 import { syntheticJpeg } from '@praxis/storage/fixtures';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { todayIn } from '../src/modules/sessions.ts';
@@ -26,6 +27,22 @@ let classmate: string;
 let dish = '';
 let openSession = '';
 let closedSession = '';
+let batchOf = '';
+
+/** A new open session today, so a test starts from records nobody has used. */
+async function freshSession(): Promise<string> {
+  const id = (
+    await call('POST', '/api/sessions', boss, {
+      kind: 'kitchen_lab',
+      batchId: batchOf,
+      scheduledOn: todayIn('Asia/Kolkata'),
+      startTime: '08:00',
+      dishIds: [dish],
+    })
+  ).json<{ id: string }>().id;
+  await call('POST', `/api/sessions/${id}/upload-window`, boss, { minutes: 120 });
+  return id;
+}
 
 type Method = 'GET' | 'POST' | 'PATCH' | 'PUT';
 const call = (method: Method, url: string, cookie: string, payload?: object) =>
@@ -115,6 +132,7 @@ beforeAll(async () => {
       courseEndsOn: '2029-05-31',
     })
   ).json<{ id: string }>().id;
+  batchOf = batchId;
   await call('POST', `/api/academic/batches/${batchId}/faculty`, boss, { userId: professor.id });
   await runWithTenant(a.id, () =>
     db
@@ -239,5 +257,126 @@ describe('J5.4: the upload window', () => {
     const inside = await addPhoto(pupil, id, undefined, { capturedAt: `${day}T03:30:00.000Z` });
     expect(inside.done?.statusCode).toBe(200);
     expect(await photosOn(pupil, id)).toEqual([expect.objectContaining({ late: true })]);
+  });
+});
+
+describe('review fixes', () => {
+  it('refuses a photo on a submitted record, also one asked for before it was submitted', async () => {
+    const id = await recordFor(classmate, await freshSession());
+    const bytes = syntheticJpeg(300, 200);
+    const clientId = uuidv7();
+    const asked = await call('POST', `/api/records/${id}/photos`, classmate, {
+      byteSize: bytes.length,
+      clientId,
+    });
+    const { upload } = asked.json<{ upload: { url: string } }>();
+    await app.inject(a.host, {
+      method: 'PUT',
+      url: upload.url,
+      payload: bytes,
+      headers: { 'content-type': 'image/jpeg' },
+    });
+    await runWithTenant(a.id, () =>
+      db.updateTable('work_records').set({ status: 'submitted' }).where('id', '=', id).execute(),
+    );
+    expect((await call('POST', `/api/media/${clientId}/uploaded`, classmate)).statusCode).toBe(409);
+    expect(
+      (
+        await call('POST', `/api/records/${id}/photos`, classmate, {
+          byteSize: bytes.length,
+          clientId,
+        })
+      ).statusCode,
+    ).toBe(409);
+  });
+
+  it('answers the same photo sent twice at once without an error', async () => {
+    const id = await recordFor(pupil, openSession);
+    const clientId = uuidv7();
+    const both = await Promise.all(
+      [1, 2].map(() =>
+        call('POST', `/api/records/${id}/photos`, pupil, { byteSize: 100, clientId }),
+      ),
+    );
+    expect(both.map((r) => r.statusCode)).toEqual([200, 200]);
+    const rows = await runWithTenant(a.id, () =>
+      db.selectFrom('media').select('id').where('id', '=', clientId).execute(),
+    );
+    expect(rows).toHaveLength(1);
+  });
+
+  it('stops counting an upload that was never finished once its address has expired', async () => {
+    await runWithTenant(a.id, () =>
+      db
+        .insertInto('tenant_settings')
+        .values({ key: 'records.photos_per_dish', value: JSON.stringify(1) })
+        .execute(),
+    );
+    try {
+      const id = await recordFor(pupil, await freshSession());
+      const fresh = await call('POST', `/api/records/${id}/photos`, pupil, {
+        byteSize: 100,
+        clientId: uuidv7(),
+      });
+      // A second is refused while the abandoned first is recent...
+      const blocked = await call('POST', `/api/records/${id}/photos`, pupil, {
+        byteSize: 100,
+        clientId: uuidv7(),
+      });
+      expect(blocked.statusCode).toBe(409);
+      const abandoned = fresh.json<{ mediaId: string }>().mediaId;
+      // ...and allowed once it is old.
+      await runWithTenant(a.id, async () => {
+        await db
+          .updateTable('media')
+          .set({ created_at: new Date(Date.now() - 3_600_000) })
+          .where('id', '=', abandoned)
+          .execute();
+        await db
+          .updateTable('media')
+          .set({ status: 'deleted' })
+          .where('entity_id', '=', id)
+          .where('status', '=', 'ready')
+          .execute();
+      });
+      expect(
+        (
+          await call('POST', `/api/records/${id}/photos`, pupil, {
+            byteSize: 100,
+            clientId: uuidv7(),
+          })
+        ).statusCode,
+      ).toBe(200);
+    } finally {
+      await runWithTenant(a.id, () =>
+        db.deleteFrom('tenant_settings').where('key', '=', 'records.photos_per_dish').execute(),
+      );
+    }
+  });
+
+  it('serves photos to be checked every time, and answers 304 when unchanged', async () => {
+    const id = await recordFor(pupil, openSession);
+    const { mediaId } = await addPhoto(pupil, id);
+    const first = await call('GET', `/api/media/${mediaId}`, pupil);
+    expect(first.headers['cache-control']).toBe('private, no-cache');
+    const etag = String(first.headers.etag);
+    const again = await app.inject(a.host, {
+      method: 'GET',
+      url: `/api/media/${mediaId}`,
+      cookie: pupil,
+      headers: { 'if-none-match': etag },
+    });
+    expect(again.statusCode).toBe(304);
+  });
+
+  it('refuses a JPEG body anywhere but the upload address', async () => {
+    const sent = await app.inject(a.host, {
+      method: 'POST',
+      url: '/api/sessions',
+      cookie: boss,
+      payload: syntheticJpeg(10, 10),
+      headers: { 'content-type': 'image/jpeg' },
+    });
+    expect(sent.statusCode).toBe(415);
   });
 });

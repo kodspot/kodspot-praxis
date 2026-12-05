@@ -71,3 +71,33 @@ describe('createDiskStorage', () => {
     await expect(storage.put('../outside.txt', Buffer.from('x'))).rejects.toThrow('outside');
   });
 });
+
+describe('cleanJpeg: what hides around the picture', () => {
+  it('drops anything after the end of the image, such as a motion-photo video with GPS', () => {
+    const tail = Buffer.from('\0\0\0\x18ftypmp42 moov udta GPS 15.85N 74.50E', 'latin1');
+    const result = cleanJpeg(Buffer.concat([syntheticJpeg(640, 480), tail]), 20_000_000);
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.bytes.includes(Buffer.from('GPS'))).toBe(false);
+    expect(result.bytes.subarray(-2)).toEqual(Buffer.from([0xff, 0xd9]));
+  });
+
+  it('drops metadata between the scans of a progressive JPEG and keeps the scans', () => {
+    const base = syntheticJpeg(640, 480);
+    // Split before the end marker and insert an APP1 and a second scan.
+    const eoi = base.length - 2;
+    const secondScan = Buffer.from([0xff, 0xda, 0, 8, 1, 1, 0, 0, 0x3f, 0, 0xab, 0xff, 0x00, 0xcd]);
+    const progressive = Buffer.concat([
+      base.subarray(0, eoi),
+      exif,
+      secondScan,
+      base.subarray(eoi),
+    ]);
+    const result = cleanJpeg(progressive, 20_000_000);
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.bytes.includes(Buffer.from('GPS'))).toBe(false);
+    // The second scan, with its stuffed 0xFF00, is kept as it was.
+    expect(result.bytes.includes(secondScan)).toBe(true);
+  });
+});

@@ -2,12 +2,14 @@
 //   new <name>  create an empty migration
 //   migrate     apply migrations, dump packages/db/schema.sql, regenerate packages/db/src/types.ts
 //   rollback    undo the last migration, then dump and regenerate
+import { readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { createDb, syncDefaultUnits, syncPermissions, syncSystemRoles } from '@praxis/db';
 import { DEFAULT_ROLES, PERMISSIONS, DEFAULT_UNITS } from '@praxis/shared';
 import { resolveBinary } from 'dbmate';
 import { addPgToPath, loadLocalEnv, need, repo, run } from './local.ts';
+import { withoutDatedPartitions } from './schema-dump.ts';
 
 const migrationsDir = join(repo, 'packages', 'db', 'migrations');
 const schemaFile = join(repo, 'packages', 'db', 'schema.sql');
@@ -53,9 +55,13 @@ if (import.meta.main) {
   owner.searchParams.set('sslmode', 'disable'); // the local server has no TLS
   const url = owner.toString();
   const [command, name] = process.argv.slice(2);
+  // dbmate writes the dump itself; pg-boss's dated partitions are taken out after it.
+  const tidyDump = () =>
+    writeFileSync(schemaFile, withoutDatedPartitions(readFileSync(schemaFile, 'utf8')));
   if (command === 'new' && name) dbmate(url, 'new', name);
   else if (command === 'migrate') {
     dbmate(url, 'up');
+    tidyDump();
     const ownerDb = createDb(url, { max: 1 });
     await syncPermissions(ownerDb, PERMISSIONS)
       .then(() => syncSystemRoles(ownerDb, DEFAULT_ROLES))
@@ -64,6 +70,7 @@ if (import.meta.main) {
     generateTypes(url);
   } else if (command === 'rollback') {
     dbmate(url, 'rollback');
+    tidyDump();
     generateTypes(url);
   } else throw new Error('Usage: node scripts/db.ts new <name> | migrate | rollback');
 }

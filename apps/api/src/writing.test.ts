@@ -14,6 +14,16 @@ describe('stripPersonal (ADR-0007)', () => {
   });
 });
 
+describe('stripPersonal with the people and college the server knows', () => {
+  it('takes out names, URNs and college names in any case, whole words only', () => {
+    const out = stripPersonal(
+      'Asha Kulkarni (URN-0042) at KLE Belagavi: asha folds the dough; Ashaland stays.',
+      ['Asha Kulkarni', 'Asha', 'Kulkarni', 'URN-0042', 'KLE Belagavi', 'KLE'],
+    );
+    expect(out).toBe('[name] ([name]) at [name]: [name] folds the dough; Ashaland stays.');
+  });
+});
+
 describe('costPaise', () => {
   it('prices Claude Haiku 5.5 tokens in paise at the budget rate', () => {
     // 700 in and 500 out: $0.00007 + $0.00025 = $0.00032, about 3 paise.

@@ -81,6 +81,8 @@ interface RouteBase<P, Q, B, R> {
   body?: B;
   /** When given, only the fields it declares leave the server. */
   response?: R;
+  /** A limit of its own on top of the app-wide one: per session, or per college. */
+  rateLimit?: { max: number; timeWindow: string; per: 'session' | 'college' };
 }
 
 export interface Input<P, Q, B> {
@@ -181,7 +183,21 @@ export function createRouter(
     app.route({
       method: def.method,
       url: def.url,
-      config: { access, noTenant: def.noTenant ?? false },
+      config: {
+        access,
+        noTenant: def.noTenant ?? false,
+        ...(def.rateLimit
+          ? {
+              rateLimit: {
+                max: def.rateLimit.max,
+                timeWindow: def.rateLimit.timeWindow,
+                ...(def.rateLimit.per === 'college'
+                  ? { keyGenerator: (req: FastifyRequest) => `college:${req.tenant?.id ?? 'none'}` }
+                  : {}),
+              },
+            }
+          : {}),
+      },
       handler: async (req, reply) => {
         const work = async (): Promise<unknown> => {
           const admitted = await admit(req, reply);

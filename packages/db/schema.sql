@@ -624,56 +624,6 @@ PARTITION BY RANGE (captured_on);
 
 
 --
--- Name: queue_stats_20261204; Type: TABLE; Schema: pgboss; Owner: -
---
-
-CREATE TABLE pgboss.queue_stats_20261204 (
-    id uuid DEFAULT gen_random_uuid() CONSTRAINT queue_stats_id_not_null NOT NULL,
-    name text CONSTRAINT queue_stats_name_not_null NOT NULL,
-    deferred_count integer DEFAULT 0 CONSTRAINT queue_stats_deferred_count_not_null NOT NULL,
-    queued_count integer DEFAULT 0 CONSTRAINT queue_stats_queued_count_not_null NOT NULL,
-    ready_count integer DEFAULT 0 CONSTRAINT queue_stats_ready_count_not_null NOT NULL,
-    active_count integer DEFAULT 0 CONSTRAINT queue_stats_active_count_not_null NOT NULL,
-    failed_count integer DEFAULT 0 CONSTRAINT queue_stats_failed_count_not_null NOT NULL,
-    total_count integer DEFAULT 0 CONSTRAINT queue_stats_total_count_not_null NOT NULL,
-    created_delta integer,
-    completed_delta integer,
-    failed_delta integer,
-    delta_seconds integer,
-    delta_on timestamp with time zone,
-    wait_bins integer[],
-    run_bins integer[],
-    ready_oldest_seconds integer,
-    captured_on timestamp with time zone DEFAULT now() CONSTRAINT queue_stats_captured_on_not_null NOT NULL
-);
-
-
---
--- Name: queue_stats_20261205; Type: TABLE; Schema: pgboss; Owner: -
---
-
-CREATE TABLE pgboss.queue_stats_20261205 (
-    id uuid DEFAULT gen_random_uuid() CONSTRAINT queue_stats_id_not_null NOT NULL,
-    name text CONSTRAINT queue_stats_name_not_null NOT NULL,
-    deferred_count integer DEFAULT 0 CONSTRAINT queue_stats_deferred_count_not_null NOT NULL,
-    queued_count integer DEFAULT 0 CONSTRAINT queue_stats_queued_count_not_null NOT NULL,
-    ready_count integer DEFAULT 0 CONSTRAINT queue_stats_ready_count_not_null NOT NULL,
-    active_count integer DEFAULT 0 CONSTRAINT queue_stats_active_count_not_null NOT NULL,
-    failed_count integer DEFAULT 0 CONSTRAINT queue_stats_failed_count_not_null NOT NULL,
-    total_count integer DEFAULT 0 CONSTRAINT queue_stats_total_count_not_null NOT NULL,
-    created_delta integer,
-    completed_delta integer,
-    failed_delta integer,
-    delta_seconds integer,
-    delta_on timestamp with time zone,
-    wait_bins integer[],
-    run_bins integer[],
-    ready_oldest_seconds integer,
-    captured_on timestamp with time zone DEFAULT now() CONSTRAINT queue_stats_captured_on_not_null NOT NULL
-);
-
-
---
 -- Name: schedule; Type: TABLE; Schema: pgboss; Owner: -
 --
 
@@ -1645,20 +1595,6 @@ ALTER TABLE ONLY pgboss.job ATTACH PARTITION pgboss.job_common DEFAULT;
 
 
 --
--- Name: queue_stats_20261204; Type: TABLE ATTACH; Schema: pgboss; Owner: -
---
-
-ALTER TABLE ONLY pgboss.queue_stats ATTACH PARTITION pgboss.queue_stats_20261204 FOR VALUES FROM ('2026-12-04 00:00:00+00') TO ('2026-12-05 00:00:00+00');
-
-
---
--- Name: queue_stats_20261205; Type: TABLE ATTACH; Schema: pgboss; Owner: -
---
-
-ALTER TABLE ONLY pgboss.queue_stats ATTACH PARTITION pgboss.queue_stats_20261205 FOR VALUES FROM ('2026-12-05 00:00:00+00') TO ('2026-12-06 00:00:00+00');
-
-
---
 -- Name: bam bam_pkey; Type: CONSTRAINT; Schema: pgboss; Owner: -
 --
 
@@ -1712,22 +1648,6 @@ ALTER TABLE ONLY pgboss.queue
 
 ALTER TABLE ONLY pgboss.queue_stats
     ADD CONSTRAINT queue_stats_pkey PRIMARY KEY (id, captured_on);
-
-
---
--- Name: queue_stats_20261204 queue_stats_20261204_pkey; Type: CONSTRAINT; Schema: pgboss; Owner: -
---
-
-ALTER TABLE ONLY pgboss.queue_stats_20261204
-    ADD CONSTRAINT queue_stats_20261204_pkey PRIMARY KEY (id, captured_on);
-
-
---
--- Name: queue_stats_20261205 queue_stats_20261205_pkey; Type: CONSTRAINT; Schema: pgboss; Owner: -
---
-
-ALTER TABLE ONLY pgboss.queue_stats_20261205
-    ADD CONSTRAINT queue_stats_20261205_pkey PRIMARY KEY (id, captured_on);
 
 
 --
@@ -2689,20 +2609,6 @@ CREATE INDEX queue_stats_i1 ON ONLY pgboss.queue_stats USING btree (name, captur
 
 
 --
--- Name: queue_stats_20261204_name_captured_on_deferred_count_queued_idx; Type: INDEX; Schema: pgboss; Owner: -
---
-
-CREATE INDEX queue_stats_20261204_name_captured_on_deferred_count_queued_idx ON pgboss.queue_stats_20261204 USING btree (name, captured_on DESC) INCLUDE (deferred_count, queued_count, ready_count, active_count, failed_count, total_count);
-
-
---
--- Name: queue_stats_20261205_name_captured_on_deferred_count_queued_idx; Type: INDEX; Schema: pgboss; Owner: -
---
-
-CREATE INDEX queue_stats_20261205_name_captured_on_deferred_count_queued_idx ON pgboss.queue_stats_20261205 USING btree (name, captured_on DESC) INCLUDE (deferred_count, queued_count, ready_count, active_count, failed_count, total_count);
-
-
---
 -- Name: warning_i1; Type: INDEX; Schema: pgboss; Owner: -
 --
 
@@ -2917,34 +2823,6 @@ CREATE INDEX work_records_session ON public.work_records USING btree (tenant_id,
 --
 
 ALTER INDEX pgboss.job_pkey ATTACH PARTITION pgboss.job_common_pkey;
-
-
---
--- Name: queue_stats_20261204_name_captured_on_deferred_count_queued_idx; Type: INDEX ATTACH; Schema: pgboss; Owner: -
---
-
-ALTER INDEX pgboss.queue_stats_i1 ATTACH PARTITION pgboss.queue_stats_20261204_name_captured_on_deferred_count_queued_idx;
-
-
---
--- Name: queue_stats_20261204_pkey; Type: INDEX ATTACH; Schema: pgboss; Owner: -
---
-
-ALTER INDEX pgboss.queue_stats_pkey ATTACH PARTITION pgboss.queue_stats_20261204_pkey;
-
-
---
--- Name: queue_stats_20261205_name_captured_on_deferred_count_queued_idx; Type: INDEX ATTACH; Schema: pgboss; Owner: -
---
-
-ALTER INDEX pgboss.queue_stats_i1 ATTACH PARTITION pgboss.queue_stats_20261205_name_captured_on_deferred_count_queued_idx;
-
-
---
--- Name: queue_stats_20261205_pkey; Type: INDEX ATTACH; Schema: pgboss; Owner: -
---
-
-ALTER INDEX pgboss.queue_stats_pkey ATTACH PARTITION pgboss.queue_stats_20261205_pkey;
 
 
 --

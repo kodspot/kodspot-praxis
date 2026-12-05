@@ -19,7 +19,7 @@ import { registerBranding } from './modules/branding.ts';
 import { registerCore } from './modules/core.ts';
 import { registerInvites } from './modules/invites.ts';
 import { registerPeople } from './modules/people.ts';
-import { registerPhotos } from './modules/photos.ts';
+import { MAX_UPLOAD_BYTES, registerPhotos, UPLOAD_ROUTE } from './modules/photos.ts';
 import { registerPrivacy } from './modules/privacy.ts';
 import { registerWriting } from './modules/writing.ts';
 import { registerRecords } from './modules/records.ts';
@@ -142,12 +142,29 @@ export async function buildApp(
     },
   });
 
-  // Photo uploads arrive as the bytes themselves (J5.3), up to 6 MB.
-  app.addContentTypeParser(
-    'image/jpeg',
-    { parseAs: 'buffer', bodyLimit: 6 * 1024 * 1024 },
-    (_req, body, done) => done(null, body),
-  );
+  // Photo uploads arrive as the bytes themselves (J5.3), up to 6 MB, on the upload route only:
+  // anywhere else such a body is refused before it is read.
+  app.addContentTypeParser('image/jpeg', (req, payload, done) => {
+    if (req.routeOptions.url !== UPLOAD_ROUTE) {
+      done(Object.assign(new Error('Unsupported media type'), { statusCode: 415 }), undefined);
+      return;
+    }
+    const chunks: Buffer[] = [];
+    let size = 0;
+    payload.on('data', (chunk: Buffer) => {
+      size += chunk.length;
+      if (size > MAX_UPLOAD_BYTES) {
+        payload.destroy();
+        done(Object.assign(new Error('Photo too large'), { statusCode: 413 }), undefined);
+        return;
+      }
+      chunks.push(chunk);
+    });
+    payload.on('end', () => {
+      if (size <= MAX_UPLOAD_BYTES) done(null, Buffer.concat(chunks));
+    });
+    payload.on('error', (error) => done(error, undefined));
+  });
 
   app.decorateRequest('tenant', null);
   app.addHook('onRequest', async (req, reply) => {

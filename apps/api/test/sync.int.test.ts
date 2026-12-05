@@ -1,8 +1,9 @@
 // The sync rules of ADR-0004 (J5.6), on the server: a retry is never applied twice, the newest text
 // wins and the other is kept, lines merge by id, a removal is a tombstone. Two "devices" here are
 // two copies of the same record taken at different times, saved by the same student.
-import { randomBytes, randomUUID } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { runWithTenant } from '@praxis/db';
+import { uuidv7 } from '@praxis/shared';
 import { syntheticJpeg } from '@praxis/storage/fixtures';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { todayIn } from '../src/modules/sessions.ts';
@@ -261,5 +262,68 @@ describe('rule 5: lines merge by id; a removal is a tombstone', () => {
     });
     expect(a2.statusCode).toBe(200);
     expect((await read(id)).lines.map((l) => l.id)).not.toContain(l3.id);
+  });
+});
+
+describe('review fixes: resends and lost answers', () => {
+  it('keeps one copy of a new line however often the table is sent', async () => {
+    const id = await freshRecord();
+    const copy = (await read(id)).lines;
+    const lineId = uuidv7();
+    const table = {
+      knownIds: copy.map((l) => l.id),
+      lines: [
+        ...copy.map((l) => send(l)),
+        {
+          id: lineId,
+          ingredientId: null,
+          ingredientName: `Mace ${tag()}`,
+          quantity: 1,
+          unitId: units.g,
+          miseEnPlace: null,
+          isManual: true,
+        },
+      ],
+    };
+    for (let i = 0; i < 3; i++)
+      expect((await call('PUT', `/api/records/${id}/lines`, pupil, table)).statusCode).toBe(200);
+    const lines = (await read(id)).lines;
+    expect(lines.filter((l) => l.id === lineId)).toHaveLength(1);
+    expect(lines).toHaveLength(copy.length + 1);
+    // Another record's line id is not taken over.
+    const other = await freshRecord();
+    const theirs = (await read(other)).lines[0];
+    const stolen = await call('PUT', `/api/records/${id}/lines`, pupil, {
+      lines: [
+        {
+          id: theirs?.id,
+          ingredientId: null,
+          ingredientName: 'x',
+          quantity: 1,
+          unitId: units.g,
+          miseEnPlace: null,
+        },
+      ],
+    });
+    expect(stolen.statusCode).toBe(400);
+  });
+
+  it('does not call a device its own conflict when an earlier answer was lost', async () => {
+    const id = await freshRecord();
+    const start = await read(id);
+    // The first save reached the server, but the device never heard back.
+    await call('PATCH', `/api/records/${id}`, pupil, {
+      method: 'First words.',
+      baseVersions: { method: start.methodVersion },
+    });
+    const again = (
+      await call('PATCH', `/api/records/${id}`, pupil, {
+        method: 'First words, and more.',
+        baseVersions: { method: start.methodVersion },
+        sentBefore: { method: createHash('sha256').update('First words.').digest('hex') },
+      })
+    ).json<RecordCopy>();
+    expect(again.conflicts).toBeUndefined();
+    expect(again.method).toBe('First words, and more.');
   });
 });

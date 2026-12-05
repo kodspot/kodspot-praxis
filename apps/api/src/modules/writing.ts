@@ -9,6 +9,8 @@ import { HttpError, type Router } from '../routes.ts';
 import { costPaise, stripPersonal, Unavailable, type WritingProvider } from '../writing.ts';
 
 const MAX_CHARS = 4000;
+// What one call can cost at most (4,000 characters in, a reply of the same size), in paise.
+const RESERVE_PAISE = costPaise(4000, 4000);
 const CACHE_DAYS = 30;
 const DEFAULTS = {
   'ai.enabled': true,
@@ -44,10 +46,12 @@ export function registerWriting(
     method: 'POST',
     url: '/api/records/:id/improve',
     permission: 'records.write',
+    // SECURITY.md section 6: 30 a minute for the whole college.
+    rateLimit: { max: 30, timeWindow: '1 minute', per: 'college' },
     params: z.object({ id: z.uuid() }),
     body: z.object({ text: z.string().trim().min(1).max(MAX_CHARS) }),
     response: z.object({ improved: z.string(), remaining: z.number() }),
-    handler: async ({ user, params, body }) => {
+    handler: async ({ user, params, body, req }) => {
       const record = await db
         .selectFrom('work_records')
         .select(['id', 'student_id', 'status'])
@@ -64,22 +68,23 @@ export function registerWriting(
       if (!provider || !(await setting(db, 'ai.enabled')))
         throw unavailable('off', 'AI help is not available at your college right now.');
 
-      const limit = await setting(db, 'ai.daily_limit');
-      const { used } = await db
-        .selectFrom('ai_usage')
-        .select((eb) => eb.fn.countAll<string>().as('used'))
-        .where('user_id', '=', user.id)
-        .where('is_cache_hit', '=', false)
-        .where(
-          'created_at',
-          '>=',
-          sql<Date>`date_trunc('day', now() at time zone 'Asia/Kolkata') at time zone 'Asia/Kolkata'`,
-        )
+      // Only the method, with anything that identifies someone taken out (ADR-0007): emails,
+      // phone numbers, the student's name and URN, and the college's names and host.
+      const person = await db
+        .selectFrom('users')
+        .select(['name', 'urn'])
+        .where('id', '=', user.id)
         .executeTakeFirstOrThrow();
-      const remaining = Math.max(0, limit - Number(used));
-
-      // Only the method, with anything that identifies someone taken out (ADR-0007).
-      const text = stripPersonal(body.text);
+      const college = req.tenant;
+      const text = stripPersonal(body.text, [
+        person.name,
+        ...person.name.split(/\s+/),
+        person.urn ?? '',
+        college?.name ?? '',
+        college?.shortName ?? '',
+        college?.appName ?? '',
+        req.hostname,
+      ]);
       const hash = createHash('sha256').update(text).digest();
       const cached = await db
         .selectFrom('ai_cache')
@@ -87,6 +92,23 @@ export function registerWriting(
         .where('input_hash', '=', hash)
         .where('expires_at', '>', new Date())
         .executeTakeFirst();
+      const limit = await setting(db, 'ai.daily_limit');
+      const used = async (trx: Db) =>
+        Number(
+          (
+            await trx
+              .selectFrom('ai_usage')
+              .select((eb) => eb.fn.countAll<string>().as('used'))
+              .where('user_id', '=', user.id)
+              .where('is_cache_hit', '=', false)
+              .where(
+                'created_at',
+                '>=',
+                sql<Date>`date_trunc('day', now() at time zone 'Asia/Kolkata') at time zone 'Asia/Kolkata'`,
+              )
+              .executeTakeFirstOrThrow()
+          ).used,
+        );
       if (cached) {
         await db
           .insertInto('ai_usage')
@@ -98,45 +120,63 @@ export function registerWriting(
             input_hash: hash,
           })
           .execute();
-        return { improved: cached.output, remaining };
+        return { improved: cached.output, remaining: Math.max(0, limit - (await used(db))) };
       }
 
-      if (remaining === 0)
-        throw unavailable(
-          'daily_limit',
-          `You have used AI help ${limit} times today. It is back tomorrow.`,
+      // The limit and the budget are checked, and a use reserved, under one lock for the college,
+      // so taps sent at the same moment cannot all pass. The reservation is the most a call can
+      // cost; it is replaced by what the call really cost, or removed if the call fails.
+      const stop = await setting(db, 'ai.monthly_stop_paise');
+      const reserved = await db.transaction().execute(async (trx) => {
+        await sql`select pg_advisory_xact_lock(hashtextextended('ai:' || current_tenant_id()::text, 0))`.execute(
+          trx,
         );
-      const { spent } = await db
-        .selectFrom('ai_usage')
-        .select(sql<string>`coalesce(sum(cost_paise), 0)`.as('spent'))
-        .where(
-          'created_at',
-          '>=',
-          sql<Date>`date_trunc('month', now() at time zone 'Asia/Kolkata') at time zone 'Asia/Kolkata'`,
-        )
-        .executeTakeFirstOrThrow();
-      if (Number(spent) >= (await setting(db, 'ai.monthly_stop_paise')))
-        throw unavailable('budget', "Your college's AI help for this month is used up.");
+        if ((await used(trx)) >= limit)
+          throw unavailable(
+            'daily_limit',
+            `You have used AI help ${limit} times today. It is back tomorrow.`,
+          );
+        const { spent } = await trx
+          .selectFrom('ai_usage')
+          .select(sql<string>`coalesce(sum(cost_paise), 0)`.as('spent'))
+          .where(
+            'created_at',
+            '>=',
+            sql<Date>`date_trunc('month', now() at time zone 'Asia/Kolkata') at time zone 'Asia/Kolkata'`,
+          )
+          .executeTakeFirstOrThrow();
+        if (Number(spent) + RESERVE_PAISE > stop)
+          throw unavailable('budget', "Your college's AI help for this month is used up.");
+        return trx
+          .insertInto('ai_usage')
+          .values({
+            user_id: user.id,
+            feature: 'improve_method',
+            model: provider.model,
+            cost_paise: RESERVE_PAISE,
+            input_hash: hash,
+          })
+          .returning('id')
+          .executeTakeFirstOrThrow();
+      });
 
       let improved;
       try {
         improved = await provider.improve(text);
       } catch (error) {
+        await db.deleteFrom('ai_usage').where('id', '=', reserved.id).execute();
         if (error instanceof Unavailable)
           throw unavailable('provider', 'AI help is not available right now. Try again later.');
         throw error;
       }
       await db
-        .insertInto('ai_usage')
-        .values({
-          user_id: user.id,
-          feature: 'improve_method',
-          model: provider.model,
+        .updateTable('ai_usage')
+        .set({
           input_tokens: improved.inputTokens,
           output_tokens: improved.outputTokens,
           cost_paise: costPaise(improved.inputTokens, improved.outputTokens),
-          input_hash: hash,
         })
+        .where('id', '=', reserved.id)
         .execute();
       await db
         .insertInto('ai_cache')
@@ -152,7 +192,7 @@ export function registerWriting(
           }),
         )
         .execute();
-      return { improved: improved.text, remaining: remaining - 1 };
+      return { improved: improved.text, remaining: Math.max(0, limit - (await used(db))) };
     },
   });
 }

@@ -1,7 +1,8 @@
 // A student's record (J4): one sheet for one dish in one session. The header and ingredient lines
 // are copied from the catalogue when it is made, so the catalogue never changes it (J2.4) and it
 // never changes the catalogue (J4.3). Only its student writes it; the professors who teach the
-// batch and the principal read it. Online only in this phase; the sync rules come in Phase 5.
+// batch and the principal read it. Saves follow the offline sync rules of ADR-0004.
+import { createHash } from 'node:crypto';
 import { recordStatus, sql, writeAudit, type Db } from '@praxis/db';
 import {
   can,
@@ -282,8 +283,19 @@ const Header = z
       .object({ method: z.number().int().min(1), notes: z.number().int().min(1) })
       .partial()
       .optional(),
+    /** SHA-256 (hex) of text this device sent in a try it never heard back from. */
+    sentBefore: z
+      .object({
+        method: z.string().regex(/^[0-9a-f]{64}$/),
+        notes: z.string().regex(/^[0-9a-f]{64}$/),
+      })
+      .partial()
+      .optional(),
   })
-  .refine((patch) => Object.keys(patch).some((key) => key !== 'baseVersions'), 'Nothing to change');
+  .refine(
+    (patch) => Object.keys(patch).some((key) => key !== 'baseVersions' && key !== 'sentBefore'),
+    'Nothing to change',
+  );
 
 const Line = z
   .object({
@@ -614,12 +626,14 @@ export function registerRecords(router: Router, db: Db): void {
           const base = body.baseVersions?.[section];
           const stored = current[section];
           const version = section === 'method' ? current.method_version : current.notes_version;
+          const own = body.sentBefore?.[section];
           if (
             incoming !== undefined &&
             base !== undefined &&
             base !== version &&
             stored !== incoming &&
-            stored.trim() !== ''
+            stored.trim() !== '' &&
+            !(own && createHash('sha256').update(stored).digest('hex') === own)
           ) {
             await trx
               .insertInto('record_revisions')
@@ -728,7 +742,7 @@ export function registerRecords(router: Router, db: Db): void {
           .set({
             status: RECORD_STATUS.submitted,
             submitted_at: new Date(),
-            signoff_name: user.name,
+            signoff_name: user.name.slice(0, 120),
             is_late: late,
           })
           .where('id', '=', record.id)
@@ -789,9 +803,6 @@ export function registerRecords(router: Router, db: Db): void {
         const lines = body.lines.filter((l) => !(l.id && tombstones.has(l.id)));
         const ids = lines.flatMap((l) => (l.id ? [l.id] : []));
         if (new Set(ids).size !== ids.length) throw invalid('lines', 'A line is listed twice.');
-        for (const [i, l] of lines.entries())
-          if (l.id && !existing.has(l.id))
-            throw invalid(`lines.${i}.id`, 'This line is not on the record.');
         const names = await checkRefs(trx, lines, existing);
         let changed = false;
         for (const [position, l] of lines.entries()) {
@@ -836,10 +847,20 @@ export function registerRecords(router: Router, db: Db): void {
             position,
           };
           if (!old) {
-            await trx
+            // A new line, under the id the device gave it (ADR-0004 rule 1). An id already used
+            // elsewhere is refused.
+            const inserted = await trx
               .insertInto('record_ingredient_lines')
-              .values({ ...row, record_id: record.id, is_manual: true })
-              .execute();
+              .values({
+                ...row,
+                ...(l.id ? { id: l.id } : {}),
+                record_id: record.id,
+                is_manual: true,
+              })
+              .onConflict((oc) => oc.column('id').doNothing())
+              .returning('id')
+              .executeTakeFirst();
+            if (!inserted) throw invalid(`lines.${position}.id`, 'This line is not on the record.');
             changed = true;
             continue;
           }

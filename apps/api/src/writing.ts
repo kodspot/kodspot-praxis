@@ -34,9 +34,24 @@ const EMAIL = /[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g;
 // Ten or more digits with spaces, dots, dashes or brackets between: phone numbers, Indian or not.
 const PHONE = /\+?\d(?:[\s().-]*\d){9,}/g;
 
-/** Takes out what could identify someone before any text leaves the server. */
-export function stripPersonal(text: string): string {
-  return text.replaceAll(EMAIL, '[email]').replaceAll(PHONE, '[phone]');
+const escape = (word: string) => word.replaceAll(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/**
+ * Takes out what could identify someone before any text leaves the server: emails, phone numbers,
+ * and the words given (the student's name, URN, the college's names and host), in any case.
+ */
+export function stripPersonal(text: string, known: readonly string[] = []): string {
+  let out = text.replaceAll(EMAIL, '[email]').replaceAll(PHONE, '[phone]');
+  // Longest first, so a full name goes before its parts. Short words ("al", "of") stay.
+  const words = [...new Set(known.map((w) => w.trim()).filter((w) => w.length >= 3))].toSorted(
+    (a, b) => b.length - a.length,
+  );
+  for (const word of words)
+    out = out.replaceAll(
+      new RegExp(`(?<![\\p{L}\\p{N}])${escape(word)}(?![\\p{L}\\p{N}])`, 'giu'),
+      '[name]',
+    );
+  return out;
 }
 
 const SYSTEM = `You improve a hotel-management student's write-up of a cooking method in a lab journal.
@@ -59,6 +74,8 @@ export function anthropicProvider(apiKey: string): WritingProvider {
           messages: [{ role: 'user', content: text }],
         });
         if (response.stop_reason === 'refusal') throw new Unavailable('refused');
+        // Cut off at the length limit: half a method must never replace the student's.
+        if (response.stop_reason === 'max_tokens') throw new Unavailable('cut off');
         const out = response.content
           .flatMap((block) => (block.type === 'text' ? [block.text] : []))
           .join('')

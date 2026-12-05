@@ -33,6 +33,8 @@ const recorder: WritingProvider = {
   model: 'test-model',
   improve: async (text) => {
     sent.push(text);
+    // A real call takes a while: requests sent together overlap here as they would in use.
+    await new Promise((done) => setTimeout(done, 40));
     if (failNext) {
       failNext = false;
       throw new Unavailable('down');
@@ -59,6 +61,19 @@ const setSetting = (key: string, value: unknown) =>
   );
 const reason = async (text: string) =>
   (await improve(text)).json<{ issues?: { message: string }[] }>().issues?.[0]?.message;
+const usedToday = async () =>
+  Number(
+    (
+      await runWithTenant(a.id, () =>
+        db
+          .selectFrom('ai_usage')
+          .select((eb) => eb.fn.countAll<string>().as('n'))
+          .where('user_id', '=', student.id)
+          .where('is_cache_hit', '=', false)
+          .executeTakeFirstOrThrow(),
+      )
+    ).n,
+  );
 const clearSetting = (key: string) =>
   runWithTenant(a.id, () => db.deleteFrom('tenant_settings').where('key', '=', key).execute());
 
@@ -128,7 +143,15 @@ afterAll(async () => {
 
 describe('J5.2: improve my method', () => {
   it('sends only the method, without emails or phone numbers, and never a name, URN or college', async () => {
-    const text = `roast semolina 2 min, add 300 ml water ${tag()}. ask me on asha@example.com or 9845012345`;
+    // The student writes their own name, URN and college into the method: none of it is sent.
+    const urn = `URN-${tag()}`;
+    await runWithTenant(a.id, () =>
+      db.updateTable('users').set({ urn }).where('id', '=', student.id).execute(),
+    );
+    const college = await runWithTenant(a.id, () =>
+      db.selectFrom('tenants').select(['name', 'short_name']).executeTakeFirstOrThrow(),
+    );
+    const text = `roast semolina 2 min, add 300 ml water ${tag()}. Cooked by synthetic person (${urn}) of ${college.name}, ${college.short_name}, ${a.host}. ask me on asha@example.com or 9845012345`;
     const answer = await improve(text);
     expect(answer.statusCode).toBe(200);
     expect(answer.json<{ improved: string }>().improved).toMatch(/^Improved: /);
@@ -138,10 +161,29 @@ describe('J5.2: improve my method', () => {
       'asha@example.com',
       '9845012345',
       student.email,
-      'Synthetic Person',
+      'Synthetic',
+      'synthetic person',
+      urn,
+      college.name,
+      college.short_name,
       a.host,
     ])
       expect(out).not.toContain(personal);
+  });
+
+  it('lets only as many taps through as the limit allows, even at the same moment', async () => {
+    await setSetting('ai.daily_limit', (await usedToday()) + 2);
+    try {
+      const before = sent.length;
+      const answers = await Promise.all(
+        Array.from({ length: 5 }, (_, i) => improve(`at once ${i} ${tag()}`)),
+      );
+      expect(answers.filter((r) => r.statusCode === 200)).toHaveLength(2);
+      expect(answers.filter((r) => r.statusCode === 503)).toHaveLength(3);
+      expect(sent.length - before).toBe(2);
+    } finally {
+      await clearSetting('ai.daily_limit');
+    }
   });
 
   it('serves the same text from the cache without calling the provider again', async () => {
@@ -154,9 +196,9 @@ describe('J5.2: improve my method', () => {
   });
 
   it('stops at the daily limit with a clear reason', async () => {
-    await setSetting('ai.daily_limit', 4);
+    // Two more than the uses so far today (cache hits do not count).
+    await setSetting('ai.daily_limit', (await usedToday()) + 2);
     try {
-      // Two uses so far today (the cache hit did not count).
       expect((await improve(`one ${tag()}`)).statusCode).toBe(200);
       expect((await improve(`two ${tag()}`)).statusCode).toBe(200);
       const over = await improve(`three ${tag()}`);
@@ -171,6 +213,8 @@ describe('J5.2: improve my method', () => {
   });
 
   it('stops when the month’s budget is spent, when switched off, and when the provider fails', async () => {
+    // Room under the daily limit, so the reason is the one under test.
+    await setSetting('ai.daily_limit', 1000);
     await setSetting('ai.monthly_stop_paise', 1);
     try {
       expect(await reason(`budget ${tag()}`)).toBe('budget');
@@ -185,6 +229,7 @@ describe('J5.2: improve my method', () => {
     }
     failNext = true;
     expect(await reason(`down ${tag()}`)).toBe('provider');
+    await clearSetting('ai.daily_limit');
   });
 
   it('says AI is unavailable when the server has no provider', async () => {

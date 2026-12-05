@@ -777,3 +777,24 @@ describe('J5.4: the upload window', () => {
     ]);
   });
 });
+
+describe('review fixes: sign-off', () => {
+  it('signs off however long the account name, cut to the sheet’s field', async () => {
+    const sessionId = await sessionFor('open');
+    const { id } = await created(classmate, { sessionId, dishId: dish });
+    await call('PATCH', `/api/records/${id}`, classmate, { method: 'Simmer.' });
+    const peerId = (await call('GET', `/api/records/${id}`, classmate)).json<{
+      studentId: string;
+    }>().studentId;
+    await runWithTenant(a.id, () =>
+      db
+        .updateTable('users')
+        .set({ name: 'N'.repeat(200) })
+        .where('id', '=', peerId)
+        .execute(),
+    );
+    const done = await call('POST', `/api/records/${id}/submit`, classmate);
+    expect(done.statusCode).toBe(200);
+    expect(done.json<{ signoffName: string }>().signoffName).toHaveLength(120);
+  });
+});

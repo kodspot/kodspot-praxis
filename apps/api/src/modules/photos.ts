@@ -2,16 +2,17 @@
 // bytes go there, then the server checks them (a JPEG, within a pixel limit) and keeps only the
 // picture, with no EXIF or GPS. On disk (PC and CI) the address is a signed route here; on S3
 // (Phase 0B) it is a presigned URL, so the screen does the same thing either way.
-import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
-import { createHash } from 'node:crypto';
+import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import { recordStatus, sql, writeAudit, type Db } from '@praxis/db';
-import { can, RECORD_STATUS, type RequestUser } from '@praxis/shared';
+import { can, RECORD_STATUS, uuidv7, type RequestUser } from '@praxis/shared';
 import { cleanJpeg, incomingKey, keyFor, type Storage } from '@praxis/storage';
 import { z } from 'zod';
 import { HttpError, type Router } from '../routes.ts';
 import { uploadClosesAt } from './sessions.ts';
 
-const MAX_BYTES = 6 * 1024 * 1024;
+export const MAX_UPLOAD_BYTES = 6 * 1024 * 1024;
+const MAX_BYTES = MAX_UPLOAD_BYTES;
+export const UPLOAD_ROUTE = '/api/media/:id/content';
 // The screen sends at most 2048 px on the long side; a little room for odd aspect ratios.
 const MAX_PIXELS = 12_000_000;
 const UPLOAD_MS = 15 * 60_000;
@@ -86,10 +87,43 @@ async function recordFor(db: Db, user: RequestUser, recordId: string) {
 async function mediaFor(db: Db, id: string) {
   return db
     .selectFrom('media')
-    .select(['id', 'entity_id', 'owner_user_id', 'status', 'object_key', 'tenant_id'])
+    .select([
+      'id',
+      'entity_id',
+      'owner_user_id',
+      'status',
+      'object_key',
+      'tenant_id',
+      'sha256',
+      'captured_at',
+    ])
     .where('id', '=', id)
     .where('kind', '=', 'dish_photo')
     .executeTakeFirst();
+}
+
+const windowClosed = () =>
+  new HttpError(
+    409,
+    'window_closed',
+    'Photos for this session are closed. Ask your professor to reopen them.',
+  );
+
+/** Locks the record, which must still be a draft, and gives the end of its upload window. */
+async function lockedDraft(trx: Db, recordId: string, sessionId: string) {
+  const locked = await trx
+    .selectFrom('work_records')
+    .select('status')
+    .where('id', '=', recordId)
+    .forUpdate()
+    .executeTakeFirstOrThrow();
+  if (locked.status !== RECORD_STATUS.draft)
+    throw new HttpError(409, 'locked', 'This record is submitted and can no longer be changed.');
+  return trx
+    .selectFrom('activity_sessions as s')
+    .select(uploadClosesAt.as('closes'))
+    .where('s.id', '=', sessionId)
+    .executeTakeFirstOrThrow();
 }
 
 /** A signature for a disk upload address: which media row, until when. */
@@ -109,6 +143,7 @@ export function registerPhotos(
     method: 'POST',
     url: '/api/records/:id/photos',
     permission: 'records.write',
+    rateLimit: { max: 60, timeWindow: '1 hour', per: 'session' },
     params: IdParams,
     body: z.object({
       byteSize: z.number().int().min(1).max(MAX_BYTES),
@@ -128,61 +163,58 @@ export function registerPhotos(
       const { record, canWrite } = await recordFor(db, user, params.id);
       if (!canWrite)
         throw new HttpError(403, 'forbidden', 'Only the student who owns a record changes it.');
-      const id = body.clientId ?? randomUUID();
+      const id = body.clientId ?? uuidv7();
       const expires = Date.now() + UPLOAD_MS;
       const address = {
-        url: `/api/media/${id}/content?expires=${expires}&token=${sign(secret, id, expires)}`,
+        url: `${UPLOAD_ROUTE.replace(':id', id)}?expires=${expires}&token=${sign(secret, id, expires)}`,
         method: 'PUT' as const,
         contentType: 'image/jpeg',
       };
-      // The same photo again (ADR-0004 rules 1 and 6): answered as before, never a second one.
-      const again = await mediaFor(db, id);
-      if (again) {
-        if (again.owner_user_id !== user.id || again.entity_id !== record.id) throw notFound();
-        if (again.status === 'pending') return { mediaId: id, upload: address, ready: false };
-        if (again.status === 'ready') return { mediaId: id, upload: address, ready: true };
-        throw new HttpError(409, 'gone', 'This photo was removed or refused.');
-      }
-      await db.transaction().execute(async (trx) => {
-        const locked = await trx
-          .selectFrom('work_records')
-          .select('status')
-          .where('id', '=', record.id)
+      return db.transaction().execute(async (trx) => {
+        // The record is locked for the whole decision: a draft, its window, its count.
+        const { closes } = await lockedDraft(trx, record.id, record.session_id);
+        const now = Date.now();
+        const captured = body.capturedAt ? Math.min(Date.parse(body.capturedAt), now) : now;
+        // The device clock is not trusted for the deadline (ADR-0004): a capture time in the
+        // future counts as now, and a photo synced late is flagged, never silently accepted.
+        const insideWindow = now <= closes.getTime() || captured <= closes.getTime();
+        // The same photo again (ADR-0004 rules 1 and 6): answered as before, never a second one.
+        const again = await trx
+          .selectFrom('media')
+          .select(['owner_user_id', 'entity_id', 'status'])
+          .where('id', '=', id)
           .forUpdate()
-          .executeTakeFirstOrThrow();
-        if (locked.status !== RECORD_STATUS.draft)
-          throw new HttpError(
-            409,
-            'locked',
-            'This record is submitted and can no longer be changed.',
-          );
+          .executeTakeFirst();
+        if (again) {
+          if (again.owner_user_id !== user.id || again.entity_id !== record.id) throw notFound();
+          if (again.status === 'ready') return { mediaId: id, upload: address, ready: true };
+          if (again.status !== 'pending')
+            throw new HttpError(409, 'gone', 'This photo was removed or refused.');
+          if (!insideWindow) throw windowClosed();
+          return { mediaId: id, upload: address, ready: false };
+        }
         const { count } = await trx
           .selectFrom('media')
           .select((eb) => eb.fn.countAll<string>().as('count'))
           .where('entity_type', '=', 'work_record')
           .where('entity_id', '=', record.id)
           .where('kind', '=', 'dish_photo')
-          .where('status', 'in', ['pending', 'processing', 'ready'])
+          // An upload never finished stops counting once its address has expired.
+          .where((eb) =>
+            eb.or([
+              eb('status', 'in', ['processing', 'ready']),
+              eb.and([
+                eb('status', '=', 'pending'),
+                eb('created_at', '>', new Date(now - UPLOAD_MS)),
+              ]),
+            ]),
+          )
           .executeTakeFirstOrThrow();
         const limit = await photosPerDish(trx);
         if (Number(count) >= limit)
           throw new HttpError(409, 'photo_limit', `A dish takes up to ${limit} photos.`);
-        const { closes } = await trx
-          .selectFrom('activity_sessions as s')
-          .select(uploadClosesAt.as('closes'))
-          .where('s.id', '=', record.session_id)
-          .executeTakeFirstOrThrow();
-        const now = Date.now();
-        const captured = body.capturedAt ? Date.parse(body.capturedAt) : now;
-        // The device clock is not trusted for the deadline (ADR-0004): a capture time in the
-        // future counts as now, and a photo synced late is flagged, never silently accepted.
-        if (now > closes.getTime() && Math.min(captured, now) > closes.getTime())
-          throw new HttpError(
-            409,
-            'window_closed',
-            'Photos for this session are closed. Ask your professor to reopen them.',
-          );
-        await trx
+        if (!insideWindow) throw windowClosed();
+        const inserted = await trx
           .insertInto('media')
           .values({
             id,
@@ -194,10 +226,14 @@ export function registerPhotos(
             content_type: 'image/jpeg',
             byte_size: body.byteSize,
             credit_text: body.credit || null,
-            captured_at: body.capturedAt ? new Date(Math.min(captured, now)) : null,
+            captured_at: body.capturedAt ? new Date(captured) : null,
             synced_late: now > closes.getTime(),
           })
-          .execute();
+          .onConflict((oc) => oc.column('id').doNothing())
+          .returning('id')
+          .executeTakeFirst();
+        // An id already used by another row (not ours, as checked above): refused, not a 500.
+        if (!inserted) throw notFound();
         await writeAudit(trx, {
           actorId: user.id,
           action: 'photo.requested',
@@ -206,15 +242,15 @@ export function registerPhotos(
           after: { recordId: record.id },
           requestId: req.id,
         });
+        return { mediaId: id, upload: address, ready: false };
       });
-      return { mediaId: id, upload: address, ready: false };
     },
   });
 
   // The upload address on disk: the signature stands in for a session, as a presigned S3 URL does.
   router.open({
     method: 'PUT',
-    url: '/api/media/:id/content',
+    url: UPLOAD_ROUTE,
     params: IdParams,
     query: z.object({ expires: z.coerce.number().int(), token: z.string().max(100) }),
     handler: async ({ params, query, req, reply }) => {
@@ -256,13 +292,35 @@ export function registerPhotos(
       }
       if (media.status !== 'pending')
         throw new HttpError(409, 'gone', 'This photo was removed or refused.');
+      const recordId = media.entity_id;
       const incoming = incomingKey(media.tenant_id, media.id);
       const bytes = await storage.get(incoming);
-      if (!bytes) throw new HttpError(400, 'not_uploaded', 'The photo has not arrived yet.');
+      if (!bytes) {
+        // Another call for the same photo may have kept it already.
+        const [kept] = (await photosOf(db, recordId)).filter((p) => p.id === media.id);
+        if (kept) return kept;
+        throw new HttpError(400, 'not_uploaded', 'The photo has not arrived yet.');
+      }
       const clean = cleanJpeg(bytes, MAX_PIXELS);
-      await storage.remove(incoming);
-      if (!clean.ok) {
-        await db.transaction().execute(async (trx) => {
+      const outcome = await db.transaction().execute(async (trx) => {
+        const session = await trx
+          .selectFrom('work_records')
+          .select('session_id')
+          .where('id', '=', recordId)
+          .executeTakeFirstOrThrow();
+        const { closes } = await lockedDraft(trx, recordId, session.session_id);
+        const current = await trx
+          .selectFrom('media')
+          .select('status')
+          .where('id', '=', media.id)
+          .forUpdate()
+          .executeTakeFirstOrThrow();
+        if (current.status === 'ready') return 'ready' as const;
+        if (current.status !== 'pending')
+          throw new HttpError(409, 'gone', 'This photo was removed or refused.');
+        const now = Date.now();
+        const captured = media.captured_at?.getTime() ?? now;
+        const reject = async (reason: string) => {
           await trx
             .updateTable('media')
             .set({ status: 'rejected' })
@@ -274,19 +332,18 @@ export function registerPhotos(
             from: 'pending',
             to: 'rejected',
             actorId: user.id,
-            reason: clean.reason,
+            reason,
           });
-        });
-        throw new HttpError(
-          400,
-          'bad_photo',
-          clean.reason === 'too_large'
-            ? 'This photo is too large.'
-            : 'This file is not a JPEG photo.',
-        );
-      }
-      await storage.put(media.object_key, clean.bytes);
-      await db.transaction().execute(async (trx) => {
+        };
+        if (!clean.ok) {
+          await reject(clean.reason);
+          return clean.reason;
+        }
+        if (now > closes.getTime() && captured > closes.getTime()) {
+          await reject('window_closed');
+          return 'window_closed' as const;
+        }
+        await storage.put(media.object_key, clean.bytes);
         await trx
           .updateTable('media')
           .set({
@@ -294,6 +351,8 @@ export function registerPhotos(
             byte_size: clean.bytes.length,
             sha256: createHash('sha256').update(clean.bytes).digest(),
             variants: sql`${JSON.stringify({ screen: { width: clean.width, height: clean.height } })}::jsonb`,
+            // Late is decided when the photo arrives, by the server's clock.
+            synced_late: now > closes.getTime(),
           })
           .where('id', '=', media.id)
           .execute();
@@ -309,10 +368,19 @@ export function registerPhotos(
           action: 'photo.added',
           entityType: 'media',
           entityId: media.id,
-          after: { recordId: media.entity_id },
+          after: { recordId },
           requestId: req.id,
         });
+        return 'ready' as const;
       });
+      await storage.remove(incoming);
+      if (outcome === 'window_closed') throw windowClosed();
+      if (outcome !== 'ready')
+        throw new HttpError(
+          400,
+          'bad_photo',
+          outcome === 'too_large' ? 'This photo is too large.' : 'This file is not a JPEG photo.',
+        );
       const [photo] = (await photosOf(db, media.entity_id)).filter((p) => p.id === media.id);
       if (!photo) throw notFound();
       return photo;
@@ -325,17 +393,20 @@ export function registerPhotos(
     url: '/api/media/:id',
     permission: 'records.read',
     params: IdParams,
-    handler: async ({ user, params, reply }) => {
+    handler: async ({ user, params, req, reply }) => {
       if (!storage) throw unavailable();
       const media = await mediaFor(db, params.id);
       if (!media || media.status !== 'ready' || !media.entity_id) throw notFound();
       await recordFor(db, user, media.entity_id);
+      // Asked every time, so the access check always runs and a removed photo stops showing; the
+      // validator spares the bytes when the browser already has them.
+      const etag = media.sha256 ? `"${media.sha256.toString('hex')}"` : undefined;
+      reply.header('cache-control', 'private, no-cache');
+      if (etag) reply.header('etag', etag);
+      if (etag && req.headers['if-none-match'] === etag) return reply.code(304).send();
       const bytes = await storage.get(media.object_key);
       if (!bytes) throw notFound();
-      return reply
-        .header('content-type', 'image/jpeg')
-        .header('cache-control', 'private, max-age=86400, immutable')
-        .send(bytes);
+      return reply.header('content-type', 'image/jpeg').send(bytes);
     },
   });
 
