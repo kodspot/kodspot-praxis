@@ -1,12 +1,28 @@
 // The audit log, for the principal (PLAN.md Phase 13; SECURITY.md section 4: audit view). Read-only:
-// newest first, a page at a time, by action, person or record; and the chain check on demand. The
-// entries hold ids and field names only (writeAudit), so this shows no one's personal data beyond
-// the names of the people who acted.
+// newest first, a page at a time, by action, person or record; and the chain check on demand. Some
+// entries keep free text (a reason, a note, feedback, a caption) that may name someone, an erased
+// person too, and the log cannot forget it: the view shows ids, dates, numbers and short codes
+// (statuses, field names) and puts "(text)" for any other text (review, 6 Dec 2026).
 import { verifyAuditChain, type Db } from '@praxis/db';
 import { z } from 'zod';
 import type { Router } from '../routes.ts';
 
 const PAGE = 50;
+
+const ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const DATE = /^\d{4}-\d{2}-\d{2}(T[\d:.]+(Z|[+-]\d{2}:\d{2})?)?$/;
+/** A status, a role, a field's name: one word, no spaces, no capital first. */
+const CODE = /^[a-z][a-zA-Z0-9_.]{0,39}$/;
+
+/** The entry's values with every free text replaced: what the view may show. */
+export function withoutText(value: unknown): unknown {
+  if (typeof value === 'string')
+    return ID.test(value) || DATE.test(value) || CODE.test(value) ? value : '(text)';
+  if (Array.isArray(value)) return value.map(withoutText);
+  if (value && typeof value === 'object')
+    return Object.fromEntries(Object.entries(value).map(([key, v]) => [key, withoutText(v)]));
+  return value;
+}
 
 const Entry = z.object({
   seq: z.number(),
@@ -83,8 +99,8 @@ export function registerAudit(router: Router, db: Db): void {
           action: r.action,
           entityType: r.entity_type,
           entityId: r.entity_id,
-          before: r.before,
-          after: r.after,
+          before: withoutText(r.before),
+          after: withoutText(r.after),
         })),
         nextCursor: found.length > limit ? (page.at(-1)?.seq ?? null) : null,
       };

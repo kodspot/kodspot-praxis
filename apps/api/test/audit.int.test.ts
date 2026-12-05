@@ -2,7 +2,7 @@
 // their own college only; and the chain check, which finds the first entry changed behind the
 // app's back (SECURITY.md section 7: marks tampering), on demand and every night.
 import { createDb, runWithTenant, sql, type Db } from '@praxis/db';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { auditChainNightly } from '../../worker/src/audit.ts';
 import {
   closeDbs,
@@ -20,6 +20,7 @@ let app: TestApp;
 let a: College;
 let b: College;
 let boss: string;
+let bossId = '';
 let owner: Db;
 
 const call = (url: string, cookie: string, host = a.host) =>
@@ -39,7 +40,9 @@ interface Entry {
 beforeAll(async () => {
   app = await startApp();
   [a, b] = await Promise.all([newCollege(), newCollege()]);
-  boss = await strongSession(app, a, await newPerson(a, 'principal'));
+  const principal = await newPerson(a, 'principal');
+  bossId = principal.id;
+  boss = await strongSession(app, a, principal);
   const url = process.env.TEST_DATABASE_URL_OWNER;
   if (!url) throw new Error('TEST_DATABASE_URL_OWNER is not set');
   owner = createDb(url, { max: 1 });
@@ -136,5 +139,51 @@ describe('the audit log', () => {
     expect(await runWithTenant(b.id, () => auditChainNightly(db))).toMatchObject({
       brokenAt: null,
     });
+  });
+
+  it('shows ids, dates, numbers and short codes, never free text such as a reason (review, 6 Dec 2026)', async () => {
+    const student = await newPerson(a, 'student');
+    const reason = 'Shared their login with a friend in Batch C';
+    const blocked = await app.inject(a.host, {
+      method: 'POST',
+      url: `/api/people/${student.id}/block`,
+      cookie: boss,
+      payload: { reason },
+    });
+    expect(blocked.statusCode).toBe(200);
+    const listed = await call(`/api/audit?entity=${student.id}&action=person.blocked`, boss);
+    const body = listed.body;
+    expect(body).not.toContain(reason);
+    const [entry] = listed.json<{ items: { before: unknown; after: unknown }[] }>().items;
+    expect(entry?.before).toEqual({ status: 'active' });
+    expect(entry?.after).toMatchObject({ status: 'blocked', reason: '(text)' });
+    // By who acted, too.
+    const mine = (await call(`/api/audit?actor=${bossId}&entity=${student.id}`, boss)).json<{
+      items: { actor: { id: string } | null }[];
+    }>();
+    expect(mine.items.length).toBeGreaterThan(0);
+    expect(mine.items.every((e) => e.actor?.id === bossId)).toBe(true);
+  });
+
+  it('logs the last entry of each college every night, so a rewrite or a cut can be shown later (review, 6 Dec 2026)', async () => {
+    const lines: string[] = [];
+    const spy = vi.spyOn(console, 'log').mockImplementation((line: unknown) => {
+      lines.push(String(line));
+    });
+    try {
+      await runWithTenant(b.id, () => auditChainNightly(db));
+    } finally {
+      spy.mockRestore();
+    }
+    const head = await owner
+      .selectFrom('audit_log')
+      .select(['seq', 'hash'])
+      .where('tenant_id', '=', b.id)
+      .orderBy('seq', 'desc')
+      .limit(1)
+      .executeTakeFirstOrThrow();
+    expect(lines).toContain(
+      `AUDIT CHAIN HEAD college=${b.id} seq=${head.seq} hash=${head.hash.toString('hex')}`,
+    );
   });
 });

@@ -264,3 +264,9 @@ First-load JavaScript: 169.8 KB compressed (budget 170 KB): the audit screen loa
 
 - The operator's alert on the logged break: alerts are wired on dev with Phase 0B (PLAN.md: "Alerts complete and tested by causing each one").
 - A chain of millions of entries: the check reads the whole chain each time; at a college's size that is seconds at most.
+
+### Review
+
+| Round | Result | Findings and what was done |
+|---|---|---|
+| 1 | FAIL | 2, each with a failing test first. (1) The view showed entries' before and after as stored, and some keep free text (block and deletion reasons, return notes, feedback, correction reasons, captions) that may name someone, an erased person too: the API now shows ids, dates, numbers and short codes and "(text)" for any other text; whether new entries should stop storing free text at all is for Kishan (PRIVACY.md question 6). (2) The docs said the check finds a change by the table's owner; a careful owner could rewrite every hash after the change, or cut the newest entries: the nightly job now logs the chain's head, the limit is stated in SECURITY.md, and a keyed hash or an outside copy of the head is listed for Kishan. Also: the person filter is tested, and the chain check runs apart from retention, so a failure never skips a college's retention |

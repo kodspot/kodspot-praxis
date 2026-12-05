@@ -168,12 +168,15 @@ await queue.work(QUEUES.retention, async () => {
   const failed: string[] = [];
   for (const tenantId of await collegeIds(db)) {
     try {
-      // The chain first: retention writes audit entries, and a broken chain must be seen as is.
-      const chain = await runWithTenant(tenantId, () => auditChainNightly(db));
+      // The chain first: retention writes audit entries, and a broken chain must be seen as is. On
+      // its own: a failure here never skips the college's retention.
+      await runWithTenant(tenantId, () => auditChainNightly(db)).catch((error: unknown) => {
+        console.error(
+          `Audit chain check for ${tenantId} failed: ${error instanceof Error ? error.name : 'error'}`,
+        );
+      });
       const report = await runWithTenant(tenantId, () => runRetention({ db, storage }, new Date()));
-      console.log(
-        `Retention for ${tenantId}: ${JSON.stringify(report)}; audit chain ${chain.brokenAt === null ? 'intact' : 'BROKEN'} (${chain.checked})`,
-      );
+      console.log(`Retention for ${tenantId}: ${JSON.stringify(report)}`);
     } catch (error) {
       failed.push(tenantId);
       console.error(
