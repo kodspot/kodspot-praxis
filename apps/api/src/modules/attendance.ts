@@ -171,6 +171,9 @@ export function registerAttendance(router: Router, db: Db, storage: Storage | un
       boundAt: z.string().nullable(),
       userVerification: z.boolean(),
       verifiedRecently: z.boolean(),
+      /** What the college asks for at a scan, so the phone asks only when it is needed. */
+      location: z.boolean(),
+      selfie: z.boolean(),
     }),
     handler: async ({ user }) => {
       const device = await db
@@ -184,6 +187,8 @@ export function registerAttendance(router: Router, db: Db, storage: Storage | un
         thumbprint: device?.key_thumbprint ?? null,
         boundAt: device?.bound_at.toISOString() ?? null,
         userVerification: await setting(db, 'attendance.user_verification'),
+        location: await setting(db, 'attendance.location'),
+        selfie: await setting(db, 'attendance.selfie'),
         verifiedRecently:
           !!user.strongAuthAt && Date.now() - user.strongAuthAt.getTime() < STRONG_AUTH_WINDOW_MS,
       };

@@ -12,6 +12,7 @@ import {
   Lock,
   ClipboardCheck,
   BookOpen,
+  QrCode,
   Inbox,
   Settings,
 } from 'lucide-react';
@@ -64,6 +65,9 @@ export function Shell({
       : []),
     ...(can(me, 'catalogue.read')
       ? [{ key: 'catalogue', label: t.nav.catalogue, icon: <ChefHat />, href: '/catalogue' }]
+      : []),
+    ...(can(me, 'attendance.scan')
+      ? [{ key: 'attendance', label: t.nav.attendance, icon: <QrCode />, href: '/attendance' }]
       : []),
     ...(can(me, 'journal.export')
       ? [{ key: 'journal', label: t.nav.journal, icon: <BookOpen />, href: '/journal' }]

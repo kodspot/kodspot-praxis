@@ -51,6 +51,7 @@ The field-by-field inventory with class, retention and basis is in `docs/DATA_MO
 ## 4. Consent ledger
 
 - `consent_entries` is append-only. For an adult, a purpose is on when their own newest entry gives consent. For a minor, it is on only when the newest parent entry gives consent and the student has not switched it off themselves: a later parent letter never overrides the student's own choice to say no.
+- Attendance (Phase 8): `selfie_attendance` and `location_check` apply only when the college switches the option on. Without consent the student is marked without a selfie, or with an unknown location, and flagged (J6.7, J6.8). The phone sends its position once per scan; only inside, outside or unknown is kept.
 - Purpose keys: `privacy_notice` (acknowledged), `social_sharing`, `showcase_name`, `selfie_attendance`, `location_check`, and `core_use_minor` (used only if the tenant requires a parent letter for core use).
 - Each entry records who gave it (self or parent), how (in app or paper letter), which notice version was shown, and who recorded it.
 - Every gated feature asks one function, `hasConsent(user, purpose)`. That function is called from `can()`.

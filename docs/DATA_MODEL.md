@@ -55,7 +55,7 @@ create policy tenant_isolation on work_records to praxis_app
 | `tenants` | One row per college, plus one `platform` row for KodSpot | `kind`, `name`, `short_name`, `slug`, `status`, `timezone` |
 | `tenant_domains` | Host names that map to a tenant | `host` unique, `is_primary` |
 | `tenant_branding` | Logo, header, icons, app name, accent colour, PDF header text. One row per tenant; `tenant_id` is the key. | `logo_media_id`, `header_media_id`, `app_name`, `accent_color`, `pdf_header_text` |
-| `tenant_settings` | Module toggles and every configurable default. Keys in use: `ai.enabled`, `ai.daily_limit`, `ai.monthly_stop_paise`, `marking.enabled`, `marking.show_rating`, `marking.show_marks`, `marking.marks_max` (defaults in `packages/db/src/settings.ts`) and `records.photos_per_dish` (in the photos module) | `key`, `value jsonb`, `updated_by`; primary key `(tenant_id, key)` |
+| `tenant_settings` | Module toggles and every configurable default. Keys in use: `ai.enabled`, `ai.daily_limit`, `ai.monthly_stop_paise`, `marking.enabled`, `marking.show_rating`, `marking.show_marks`, `marking.marks_max`, `attendance.window_minutes`, `attendance.user_verification`, `attendance.location`, `attendance.latitude`, `attendance.longitude`, `attendance.radius_m`, `attendance.selfie` (defaults in `packages/db/src/settings.ts`) and `records.photos_per_dish` (in the photos module) | `key`, `value jsonb`, `updated_by`; primary key `(tenant_id, key)` |
 
 ### People and access
 
@@ -64,7 +64,7 @@ create policy tenant_isolation on work_records to praxis_app
 | `users` | Every person in a tenant | `email`, `name`, `urn`, `date_of_birth`, `minor_until` (computed from the date of birth), `status`, `must_change_password`, `deletion_scheduled_for`, `last_processed_at`; for the auth library: `email_verified`, `image` (never used), `two_factor_enabled` |
 | `auth_sessions`, `auth_accounts`, `auth_verifications`, `auth_passkeys`, `auth_two_factors` | Tables owned by the auth library, renamed with the `auth_` prefix and snake_case columns | `auth_sessions.last_seen_at` and `last_strong_auth_at` are ours |
 | `auth_sign_in_attempts` | Failed sign-ins per email, for delays and the temporary lock | `email_hash` (SHA-256 of the lower-cased email), `window_started_at`, `window_failures`, `consecutive_failures`, `locked_until` |
-| `user_devices` | The one device bound to a student for attendance | `public_key`, `key_thumbprint`, `bound_at`, `revoked_at` |
+| `user_devices` | The one phone a student marks attendance from (J6.4): the public half of a key made on the phone (ECDSA P-256, the private half never leaves it). One active per student and one student per key; a release by staff sets `revoked_at` | `user_id`, `public_key` (JWK), `key_thumbprint` (RFC 7638), `label`, `bound_at`, `revoked_at`, `revoked_by` |
 | `push_subscriptions` | Web push endpoints per device | `endpoint`, `p256dh`, `auth`, `revoked_at` |
 | `permissions` | Global list of action keys, synced from code at deploy | `key` primary key, `module`, `description` |
 | `roles` | Roles per tenant: principal, professor, student, later more | `key`, `name`, `is_system` |
@@ -119,8 +119,8 @@ create policy tenant_isolation on work_records to praxis_app
 
 | Table | Holds | Key columns |
 |---|---|---|
-| `attendance_windows` | One live QR window | `session_id`, `opened_by`, `opened_at`, `closed_at`, `secret_encrypted`, `step_seconds`, `options jsonb` |
-| `attendance_entries` | One student's attendance for a session | `session_id`, `window_id`, `student_id`, `status`, `method`, `marked_at`, `device_id`, `is_user_verified`, `location_result`, `selfie_media_id`, `flags text[]`, `corrected_by`, `correction_reason` |
+| `attendance_windows` | One live QR window; one open per session. The secret is stored as it is (it lives only while the window is open, minutes, and is cleared on closing; anyone who can read the table could mark attendance directly anyway) | `session_id`, `opened_by`, `opened_at`, `closes_at`, `closed_at`, `secret`, `step_seconds`, `options jsonb` (`userVerification`, `location`, `selfie`, from the college's settings at opening) |
+| `attendance_entries` | One student's attendance for a session. A scan makes it once; a correction by hand needs a reason, and every change is in `status_events`. `flags`: `not_verified`, `location_outside`, `location_unknown`, `no_selfie_consent`, `no_selfie`, `device_rebound` | `session_id`, `window_id`, `student_id`, `status`, `method`, `marked_at`, `device_id`, `is_user_verified`, `location_result`, `selfie_media_id`, `flags text[]`, `corrected_by`, `correction_reason` |
 
 `attendance_entries` is unique on `(tenant_id, session_id, student_id)`.
 

@@ -95,6 +95,7 @@ describe('signing in', () => {
       email: student.email,
       roles: ['student'],
       permissions: [
+        'attendance.scan',
         'catalogue.read',
         'journal.export',
         'profile.read',

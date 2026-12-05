@@ -1,0 +1,344 @@
+// Scanning attendance (J6.2 to J6.4, J6.7, J6.8), for students: set up this phone once, then scan the
+// code on the professor's screen, or type the six digits under it. Optional steps follow the college's
+// settings: a fingerprint or face check, a selfie for those who agreed, the location for those who
+// agreed (only inside or outside is kept). Loaded when first opened.
+import { authClient } from '@praxis/auth/client';
+import {
+  Button,
+  Card,
+  ErrorState,
+  LoadingList,
+  NoPermissionState,
+  PageHeader,
+  TextField,
+} from '@praxis/ui';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useEffect, useRef, useState } from 'react';
+import { Notice, Problem, useAction } from '../action.tsx';
+import { ApiError, apiJson, type Bootstrap, type Me } from '../api.ts';
+import { deviceKey, makeDeviceKey, readCode, signScan, type DeviceKey } from '../attendance.ts';
+import { at } from '../messages-attendance.ts';
+import { t } from '../messages.ts';
+import { useOnline } from '../online.ts';
+import { compressPhoto } from '../photo.ts';
+import { Shell } from '../shell.tsx';
+
+interface Device {
+  bound: boolean;
+  thumbprint: string | null;
+  userVerification: boolean;
+  verifiedRecently: boolean;
+  location: boolean;
+  selfie: boolean;
+}
+interface Marked {
+  status: string;
+  markedAt: string;
+  flags: string[];
+  already: boolean;
+}
+
+const time = (iso: string) =>
+  new Intl.DateTimeFormat('en-IN', { timeStyle: 'short' }).format(new Date(iso));
+
+/** The phone's position, once, for the inside-or-outside check. Null when it is not given. */
+function position(): Promise<{ latitude: number; longitude: number; accuracy: number } | null> {
+  return new Promise((resolve) => {
+    if (!('geolocation' in navigator)) {
+      resolve(null);
+      return;
+    }
+    navigator.geolocation.getCurrentPosition(
+      (p) =>
+        resolve({
+          latitude: p.coords.latitude,
+          longitude: p.coords.longitude,
+          accuracy: p.coords.accuracy,
+        }),
+      () => resolve(null),
+      { enableHighAccuracy: true, timeout: 8000, maximumAge: 60_000 },
+    );
+  });
+}
+
+const asBase64 = (blob: Blob) =>
+  new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.addEventListener('load', () =>
+      resolve(typeof reader.result === 'string' ? (reader.result.split(',')[1] ?? '') : ''),
+    );
+    reader.addEventListener('error', () => reject(reader.error ?? new Error('read')));
+    reader.readAsDataURL(blob);
+  });
+
+export default function AttendanceScreen({ data, me }: { data: Bootstrap; me: Me }) {
+  const online = useOnline();
+  const device = useQuery({
+    queryKey: ['attendance', 'device'],
+    queryFn: () => apiJson<Device>('/api/attendance/device'),
+  });
+  const key = useQuery({
+    queryKey: ['attendance', 'key'],
+    queryFn: async () => (await deviceKey()) ?? null,
+  });
+  const privacy = useQuery({
+    queryKey: ['privacy'],
+    queryFn: () => apiJson<{ purposes: { key: string; on: boolean }[] }>('/api/me/privacy'),
+  });
+  let body;
+  if (device.error instanceof ApiError && device.error.status === 403)
+    body = <NoPermissionState title={at.scan.noPermission} />;
+  else if (!online) body = <ErrorState title={at.scan.offline} />;
+  else if (device.error)
+    body = (
+      <ErrorState
+        title={at.scan.unreachable}
+        onRetry={() => void device.refetch()}
+        retryLabel={t.app.retry}
+      />
+    );
+  else if (!device.data || key.isPending || !privacy.data)
+    body = <LoadingList rows={2} label={at.scan.loading} />;
+  else if (!device.data.bound) body = <SetUp existing={key.data ?? null} />;
+  else if (key.data?.thumbprint !== device.data.thumbprint)
+    body = (
+      <Card className="flex flex-col gap-2 p-5">
+        <h2 className="font-display text-lg font-semibold">{at.scan.otherPhoneTitle}</h2>
+        <p className="text-text-muted">{at.scan.otherPhone}</p>
+      </Card>
+    );
+  else {
+    const consent = new Map(privacy.data.purposes.map((p) => [p.key, p.on]));
+    body = (
+      <Scanner
+        device={device.data}
+        phone={key.data}
+        wantsLocation={device.data.location && consent.get('location_check') === true}
+        wantsSelfie={device.data.selfie && consent.get('selfie_attendance') === true}
+      />
+    );
+  }
+  return (
+    <Shell data={data} me={me} active="attendance">
+      <PageHeader title={at.scan.title}>{at.scan.lead}</PageHeader>
+      {body}
+    </Shell>
+  );
+}
+
+function SetUp({ existing }: { existing: DeviceKey | null }) {
+  const queryClient = useQueryClient();
+  const action = useAction();
+  return (
+    <Card className="flex flex-col gap-3 p-5">
+      <h2 className="font-display text-lg font-semibold">{at.scan.setUpTitle}</h2>
+      <p className="text-text-muted">{at.scan.setUp}</p>
+      <Problem>{action.error}</Problem>
+      <Button
+        size="lg"
+        loading={action.busy}
+        onClick={() =>
+          void action.run(async () => {
+            const phone = existing ?? (await makeDeviceKey());
+            await apiJson('/api/attendance/device', 'POST', {
+              publicKey: phone.publicKey,
+              label: navigator.userAgent.slice(0, 120),
+            });
+            await queryClient.invalidateQueries({ queryKey: ['attendance'] });
+          })
+        }
+      >
+        {at.scan.setUpAction}
+      </Button>
+    </Card>
+  );
+}
+
+function Scanner({
+  device,
+  phone,
+  wantsLocation,
+  wantsSelfie,
+}: {
+  device: Device;
+  phone: DeviceKey;
+  wantsLocation: boolean;
+  wantsSelfie: boolean;
+}) {
+  const queryClient = useQueryClient();
+  const action = useAction();
+  const verify = useAction();
+  const video = useRef<HTMLVideoElement>(null);
+  const [scanning, setScanning] = useState(false);
+  const [cameraFailed, setCameraFailed] = useState(false);
+  const [typed, setTyped] = useState('');
+  const [selfie, setSelfie] = useState<string>();
+  const [marked, setMarked] = useState<Marked>();
+  const picker = useRef<HTMLInputElement>(null);
+
+  const send = (code: string) =>
+    action.run(async () => {
+      const where = wantsLocation ? await position() : null;
+      const { signature, signedAt } = await signScan(phone, code);
+      const result = await apiJson<Marked>('/api/attendance/scan', 'POST', {
+        code,
+        thumbprint: phone.thumbprint,
+        signature,
+        signedAt,
+        ...(where ? { location: where } : {}),
+        ...(selfie ? { selfie } : {}),
+      });
+      setMarked(result);
+      setTyped('');
+    });
+
+  // The camera runs while scanning; a code read is sent at once.
+  useEffect(() => {
+    if (!scanning) return undefined;
+    const stop = new AbortController();
+    let stream: MediaStream | undefined;
+    void (async () => {
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: 'environment' },
+          audio: false,
+        });
+        if (!video.current) return;
+        video.current.srcObject = stream;
+        await video.current.play();
+        const code = await readCode(video.current, stop.signal);
+        setScanning(false);
+        await send(code);
+      } catch (error) {
+        if (!(error instanceof DOMException && error.name === 'AbortError')) {
+          setCameraFailed(true);
+          setScanning(false);
+        }
+      }
+    })();
+    return () => {
+      stop.abort();
+      for (const track of stream?.getTracks() ?? []) track.stop();
+    };
+    // send reads the latest state when it runs.
+    // oxlint-disable-next-line react-hooks/exhaustive-deps
+  }, [scanning]);
+
+  return (
+    <div className="flex flex-col gap-4">
+      {device.userVerification ? (
+        <Card className="flex flex-col gap-2 p-5">
+          <h2 className="font-display text-lg font-semibold">{at.scan.verifyTitle}</h2>
+          {device.verifiedRecently ? (
+            <p className="text-success">{at.scan.verified}</p>
+          ) : (
+            <>
+              <p className="text-sm text-text-muted">{at.scan.verify}</p>
+              <Problem>{verify.error}</Problem>
+              <Button
+                variant="secondary"
+                loading={verify.busy}
+                onClick={() =>
+                  void verify.run(async () => {
+                    const result = await authClient.signIn.passkey();
+                    if (result?.error) {
+                      verify.setError(t.signIn.passkeyFailed);
+                      return;
+                    }
+                    await queryClient.invalidateQueries({ queryKey: ['attendance', 'device'] });
+                  })
+                }
+              >
+                {at.scan.verifyAction}
+              </Button>
+            </>
+          )}
+        </Card>
+      ) : null}
+      {wantsSelfie ? (
+        <Card className="flex flex-col gap-2 p-5">
+          <h2 className="font-display text-lg font-semibold">{at.scan.selfieTitle}</h2>
+          <p className="text-sm text-text-muted">{at.scan.selfie}</p>
+          {selfie ? <p className="text-success">{at.scan.selfieTaken}</p> : null}
+          <Button variant="secondary" onClick={() => picker.current?.click()}>
+            {at.scan.selfieAction}
+          </Button>
+          <input
+            ref={picker}
+            type="file"
+            accept="image/*"
+            capture="user"
+            className="sr-only"
+            tabIndex={-1}
+            aria-label={at.scan.selfieAction}
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              e.target.value = '';
+              if (file) void compressPhoto(file).then(asBase64).then(setSelfie);
+            }}
+          />
+        </Card>
+      ) : null}
+      <Card className="flex flex-col gap-3 p-5">
+        <Notice>
+          {marked
+            ? (marked.already ? at.scan.already : at.scan.present)(time(marked.markedAt))
+            : undefined}
+        </Notice>
+        {marked && marked.flags.length > 0 ? (
+          <ul className="list-disc pl-5 text-sm text-text-muted">
+            {marked.flags.map((flag) => (
+              <li key={flag}>{at.scan.notes[flag] ?? flag}</li>
+            ))}
+          </ul>
+        ) : null}
+        <Problem>{action.error}</Problem>
+        {scanning ? (
+          <>
+            <p className="text-sm text-text-muted">{at.scan.camera}</p>
+            <video
+              ref={video}
+              className="aspect-square w-full rounded-md bg-black object-cover"
+              muted
+              playsInline
+            />
+            <Button variant="secondary" onClick={() => setScanning(false)}>
+              {at.scan.stop}
+            </Button>
+          </>
+        ) : (
+          <Button size="lg" loading={action.busy} onClick={() => setScanning(true)}>
+            {at.scan.start}
+          </Button>
+        )}
+        {cameraFailed ? <p className="text-sm text-danger">{at.scan.noCamera}</p> : null}
+        <form
+          className="flex items-end gap-2"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (/^\d{6}$/.test(typed)) void send(typed);
+          }}
+        >
+          <TextField
+            className="min-w-0 flex-1"
+            label={at.scan.typed}
+            inputMode="numeric"
+            autoComplete="one-time-code"
+            pattern="\d{6}"
+            maxLength={6}
+            value={typed}
+            onChange={(e) => setTyped(e.target.value.replaceAll(/\D/g, ''))}
+          />
+          <Button
+            type="submit"
+            variant="secondary"
+            disabled={!/^\d{6}$/.test(typed)}
+            loading={action.busy}
+          >
+            {at.scan.send}
+          </Button>
+        </form>
+      </Card>
+    </div>
+  );
+}

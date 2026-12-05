@@ -107,6 +107,7 @@ export const t = {
     inbox: (unread: number) => (unread > 0 ? `Inbox (${unread})` : 'Inbox'),
     settings: 'Settings',
     journal: 'Journal',
+    attendance: 'Attendance',
   },
   home: {
     greeting: (name: string) => `Good to see you, ${name.split(' ')[0] ?? name}`,
