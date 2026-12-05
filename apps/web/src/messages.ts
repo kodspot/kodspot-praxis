@@ -5,6 +5,14 @@ export const t = {
   app: {
     loading: 'Opening Praxis',
     offline: 'You are offline. Your work is saved on this phone.',
+    sending: 'Sending what waited on this phone…',
+    waiting: (changes: number, photos: number) =>
+      [
+        changes ? (changes === 1 ? '1 change' : `${changes} changes`) : '',
+        photos ? (photos === 1 ? '1 photo' : `${photos} photos`) : '',
+      ]
+        .filter(Boolean)
+        .join(', '),
     unknownHost: 'There is no college at this address.',
     unreachable: 'Praxis could not be reached.',
     offlineStart:
@@ -114,5 +122,12 @@ export const t = {
     security: 'Account security',
     signOut: 'Sign out',
     devUi: 'Design preview',
+  },
+  signOut: {
+    title: 'Work is still on this phone',
+    lead: 'Some changes or photos have not reached Praxis yet, or were turned down and are kept for you to read. Signing out deletes them from this phone.',
+    stay: 'Stay signed in',
+    anyway: 'Sign out and delete them',
+    failed: 'You are still signed in: Praxis could not be reached. Try again.',
   },
 } as const;

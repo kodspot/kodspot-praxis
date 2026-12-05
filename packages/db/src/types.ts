@@ -42,7 +42,30 @@ export interface ActivitySessions {
   tenant_id: Generated<string>;
   term_id: string | null;
   updated_at: Generated<Timestamp>;
+  upload_extended_until: Timestamp | null;
   upload_window_minutes: Generated<number>;
+}
+
+export interface AiCache {
+  expires_at: Timestamp;
+  id: Generated<string>;
+  input_hash: Buffer;
+  output: string;
+  tenant_id: Generated<string>;
+}
+
+export interface AiUsage {
+  cost_paise: Generated<Numeric>;
+  created_at: Generated<Timestamp>;
+  feature: string;
+  id: Generated<string>;
+  input_hash: Buffer;
+  input_tokens: Generated<number>;
+  is_cache_hit: Generated<boolean>;
+  model: string;
+  output_tokens: Generated<number>;
+  tenant_id: Generated<string>;
+  user_id: string;
 }
 
 export interface AuditLog {
@@ -285,6 +308,7 @@ export interface Media {
   position: number | null;
   sha256: Buffer | null;
   status: Generated<string>;
+  synced_late: Generated<boolean>;
   tenant_id: Generated<string>;
   updated_at: Generated<Timestamp>;
   variants: Generated<Json>;
@@ -322,6 +346,16 @@ export interface RecordIngredientLines {
   tenant_id: Generated<string>;
   unit_id: string | null;
   version: Generated<number>;
+}
+
+export interface RecordRevisions {
+  content: string;
+  created_at: Generated<Timestamp>;
+  id: Generated<string>;
+  reason: string;
+  record_id: string;
+  section: string;
+  tenant_id: Generated<string>;
 }
 
 export interface RolePermissions {
@@ -513,6 +547,8 @@ export interface WorkRecords {
 
 export interface DB {
   activity_sessions: ActivitySessions;
+  ai_cache: AiCache;
+  ai_usage: AiUsage;
   audit_log: AuditLog;
   auth_accounts: AuthAccounts;
   auth_passkeys: AuthPasskeys;
@@ -534,6 +570,7 @@ export interface DB {
   permissions: Permissions;
   programmes: Programmes;
   record_ingredient_lines: RecordIngredientLines;
+  record_revisions: RecordRevisions;
   role_permissions: RolePermissions;
   roles: Roles;
   session_items: SessionItems;

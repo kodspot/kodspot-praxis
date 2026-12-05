@@ -1,6 +1,5 @@
-import { authClient } from '@praxis/auth/client';
 import { Button, Card, LoadingList, PageHeader } from '@praxis/ui';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
 import { FileUp, GraduationCap, ShieldCheck, UserPlus } from 'lucide-react';
 import { lazy, Suspense } from 'react';
@@ -8,17 +7,13 @@ import { can, type Bootstrap, type Me } from '../api.ts';
 import { t } from '../messages.ts';
 import { sessionsQuery } from '../sessions-data.ts';
 import { Shell } from '../shell.tsx';
+import { SignOut } from '../sign-out.tsx';
 
 const Today = lazy(() => import('./today.tsx'));
 
 /** The first screen: the principal's dashboard, or the student's day. */
 export function HomeScreen({ data, me }: { data: Bootstrap; me: Me }) {
   const navigate = useNavigate();
-  const queryClient = useQueryClient();
-  async function signOut() {
-    await authClient.signOut();
-    await queryClient.invalidateQueries({ queryKey: ['bootstrap'] });
-  }
   const go = (to: string) => () => void navigate({ to });
   // Asked for now, while the today chunk loads, not after it.
   useQuery({ ...sessionsQuery('today'), enabled: can(me, 'sessions.read') });
@@ -68,9 +63,7 @@ export function HomeScreen({ data, me }: { data: Bootstrap; me: Me }) {
               <ShieldCheck aria-hidden className="size-4" />
               {t.home.security}
             </Button>
-            <Button variant="ghost" onClick={() => void signOut()}>
-              {t.home.signOut}
-            </Button>
+            <SignOut />
           </div>
         </Card>
       </div>

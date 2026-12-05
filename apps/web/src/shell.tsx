@@ -11,10 +11,12 @@ import {
   UsersRound,
   Lock,
 } from 'lucide-react';
-import type { ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { can, type Bootstrap, type Me } from './api.ts';
 import { CollegeMark } from './brand.tsx';
 import { t } from './messages.ts';
+import { onChange } from './offline/store.ts';
+import { syncAll, waiting } from './offline/sync.ts';
 import { useOnline } from './online.ts';
 
 const ROLE_NAMES: Record<string, string> = {
@@ -63,10 +65,36 @@ export function Shell({
       nav={nav}
       active={active}
       user={{ name: me.name, role: me.roles.map((r) => ROLE_NAMES[r] ?? r).join(', ') }}
-      banner={online ? null : <OfflineBanner message={t.app.offline} />}
+      banner={<SyncBanner online={online} />}
       onNavigate={(href) => void navigate({ to: href })}
     >
       {children}
     </AppShell>
   );
+}
+
+/**
+ * Offline, and how many changes and photos wait on this device (J5.7). Sends them while someone
+ * is signed in: on opening a screen and when the network is back.
+ */
+function SyncBanner({ online }: { online: boolean }) {
+  const [count, setCount] = useState({ changes: 0, photos: 0 });
+  useEffect(() => {
+    const update = () =>
+      void waiting()
+        .then(setCount)
+        .catch(() => undefined);
+    update();
+    const send = () => void syncAll().catch(() => undefined);
+    send();
+    window.addEventListener('online', send);
+    const stop = onChange(update);
+    return () => {
+      stop();
+      window.removeEventListener('online', send);
+    };
+  }, []);
+  const parts = t.app.waiting(count.changes, count.photos);
+  if (!online) return <OfflineBanner message={t.app.offline} waiting={parts || undefined} />;
+  return parts ? <OfflineBanner message={t.app.sending} waiting={parts} /> : null;
 }

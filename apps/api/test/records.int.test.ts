@@ -649,3 +649,152 @@ describe('review fixes', () => {
     ).toBe(400);
   });
 });
+
+/** A session today whose upload window is open for another hour, or one from yesterday. */
+async function sessionFor(when: 'open' | 'closed'): Promise<string> {
+  const yesterday = todayIn('Asia/Kolkata', new Date(Date.now() - 86_400_000));
+  const id = (
+    await call('POST', '/api/sessions', boss, {
+      kind: 'kitchen_lab',
+      batchId: taughtBatch,
+      scheduledOn: when === 'open' ? today() : yesterday,
+      startTime: '08:00',
+      dishIds: [dish],
+    })
+  ).json<{ id: string }>().id;
+  if (when === 'open')
+    await call('POST', `/api/sessions/${id}/upload-window`, boss, { minutes: 60 });
+  return id;
+}
+const submit = (cookie: string, id: string) => call('POST', `/api/records/${id}/submit`, cookie);
+
+describe('J5.5: submit', () => {
+  it('names what is missing, then signs off, locks and records the change', async () => {
+    const sessionId = await sessionFor('open');
+    const { id } = await created(pupil, { sessionId, dishId: dish });
+    const lines = (await read(pupil, id)).lines;
+    // No method yet, and one quantity cleared.
+    await put(
+      pupil,
+      id,
+      payload(
+        lines.map((l, i) => (i === 1 ? { ...l, quantity: null, unitId: null, isManual: true } : l)),
+      ),
+    );
+    const missing = await submit(pupil, id);
+    expect(missing.statusCode).toBe(400);
+    expect(
+      Object.keys(
+        missing
+          .json<{ issues: { path: string }[] }>()
+          .issues.reduce((m, i) => ({ ...m, [i.path]: 1 }), {}),
+      ),
+    ).toEqual(['method', 'lines.1.quantity']);
+
+    await put(pupil, id, payload(lines));
+    await call('PATCH', `/api/records/${id}`, pupil, { method: 'Wash, soak, cook.' });
+    expect((await submit(classmate, id)).statusCode).toBe(404);
+    expect((await submit(teacher, id)).statusCode).toBe(403);
+    const done = await submit(pupil, id);
+    expect(done.statusCode).toBe(200);
+    expect(
+      done.json<
+        RecordView & { status: string; signoffName: string; submittedAt: string; isLate: boolean }
+      >(),
+    ).toMatchObject({
+      status: 'submitted',
+      signoffName: 'Synthetic Person',
+      isLate: false,
+      canEdit: false,
+    });
+    expect((await call('PATCH', `/api/records/${id}`, pupil, { pax: 3 })).statusCode).toBe(409);
+    expect((await submit(pupil, id)).statusCode).toBe(409);
+    const history = await runWithTenant(a.id, () =>
+      db
+        .selectFrom('status_events')
+        .select(['from_status', 'to_status'])
+        .where('entity_id', '=', id)
+        .execute(),
+    );
+    expect(history).toEqual([{ from_status: 'draft', to_status: 'submitted' }]);
+  });
+
+  it('accepts work after the upload window closed, and flags it late', async () => {
+    const sessionId = await sessionFor('closed');
+    const { id } = await created(classmate, { sessionId, dishId: dish });
+    await call('PATCH', `/api/records/${id}`, classmate, { method: 'Cooked at home.' });
+    const done = await submit(classmate, id);
+    expect(done.statusCode).toBe(200);
+    expect(done.json<{ isLate: boolean }>().isLate).toBe(true);
+  });
+});
+
+describe('J5.4: the upload window', () => {
+  it('lets the professor who teaches the batch extend or reopen it, and audits it', async () => {
+    const yesterday = todayIn('Asia/Kolkata', new Date(Date.now() - 86_400_000));
+    const id = (
+      await call('POST', '/api/sessions', boss, {
+        kind: 'kitchen_lab',
+        batchId: taughtBatch,
+        scheduledOn: yesterday,
+        startTime: '08:00',
+        dishIds: [dish],
+      })
+    ).json<{ id: string }>().id;
+    const closedAt = Date.parse(
+      (await call('GET', `/api/sessions/${id}`, teacher)).json<{ uploadClosesAt: string }>()
+        .uploadClosesAt,
+    );
+    expect(closedAt).toBeLessThan(Date.now());
+    expect(
+      (await call('POST', `/api/sessions/${id}/upload-window`, pupil, { minutes: 30 })).statusCode,
+    ).toBe(403);
+    expect(
+      (await call('POST', `/api/sessions/${id}/upload-window`, outsiderTeacher, { minutes: 30 }))
+        .statusCode,
+    ).toBe(404);
+    expect(
+      (await call('POST', `/api/sessions/${id}/upload-window`, teacher, { minutes: 5 })).statusCode,
+    ).toBe(400);
+    const opened = await call('POST', `/api/sessions/${id}/upload-window`, teacher, {
+      minutes: 30,
+    });
+    expect(opened.statusCode).toBe(200);
+    const closes = Date.parse(opened.json<{ uploadClosesAt: string }>().uploadClosesAt);
+    expect(closes - Date.now()).toBeGreaterThan(25 * 60_000);
+    expect(closes - Date.now()).toBeLessThan(31 * 60_000);
+    const audit = await runWithTenant(a.id, () =>
+      db
+        .selectFrom('audit_log')
+        .select('action')
+        .where('entity_id', '=', id)
+        .orderBy('seq')
+        .execute(),
+    );
+    expect(audit.map((x) => x.action)).toEqual([
+      'session.created',
+      'session.upload_window_extended',
+    ]);
+  });
+});
+
+describe('review fixes: sign-off', () => {
+  it('signs off however long the account name, cut to the sheet’s field', async () => {
+    const sessionId = await sessionFor('open');
+    const { id } = await created(classmate, { sessionId, dishId: dish });
+    await call('PATCH', `/api/records/${id}`, classmate, { method: 'Simmer.' });
+    const peerId = (await call('GET', `/api/records/${id}`, classmate)).json<{
+      studentId: string;
+    }>().studentId;
+    await runWithTenant(a.id, () =>
+      db
+        .updateTable('users')
+        .set({ name: 'N'.repeat(200) })
+        .where('id', '=', peerId)
+        .execute(),
+    );
+    const done = await call('POST', `/api/records/${id}/submit`, classmate);
+    expect(done.statusCode).toBe(200);
+    expect(done.json<{ signoffName: string }>().signoffName).toHaveLength(120);
+  });
+});

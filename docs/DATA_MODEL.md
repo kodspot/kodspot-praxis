@@ -99,15 +99,14 @@ create policy tenant_isolation on work_records to praxis_app
 
 | Table | Holds | Key columns |
 |---|---|---|
-| `activity_sessions` | One class activity for a batch. The one "session" concept. `scheduled_on` is the college's day and `starts_at` the instant; `term_id` is the batch's term covering the day, if any. Made `open`; cancelling archives it. The kind and batch never change. | `kind`, `batch_id`, `subject_id`, `term_id`, `scheduled_on`, `starts_at`, `upload_window_minutes`, `allow_alternate_dish`, `copied_from_session_id`, `status`, `created_by` |
+| `activity_sessions` | One class activity for a batch. The one "session" concept. `scheduled_on` is the college's day and `starts_at` the instant; `term_id` is the batch's term covering the day, if any. Made `open`; cancelling archives it. The kind and batch never change. Photos are accepted until `starts_at` plus `upload_window_minutes`, or until `upload_extended_until` when a professor extends or reopens it (J5.4). | `kind`, `batch_id`, `subject_id`, `term_id`, `scheduled_on`, `starts_at`, `upload_window_minutes`, `upload_extended_until`, `allow_alternate_dish`, `copied_from_session_id`, `status`, `created_by` |
 | `session_items` | The session's menu: 1 to 6 dishes for a kitchen lab, none for an outside activity. Replaced as a whole. | `session_id`, `dish_id`, `position` |
 | `work_records` | One student's sheet for one dish. The one "record" concept. | `kind`, `session_id`, `student_id`, `dish_id`, `sheet_no`, `record_on`, `semester_no`, `pax`, `cooking_time_min`, `temperature_c`, `dish_name`, `method`, `notes`, `yield_portions`, `portion_size`, `portion_unit_id`, `status`, `submitted_at`, `signoff_name`, `is_late`, `base_pax`, section versions `header_version`, `lines_version`, `method_version`, `notes_version` |
 | `record_ingredient_lines` | The student's own copy of the ingredient table. `base_quantity` is the dish's quantity at its base pax, which scaling starts from; a line the student changed by hand (`is_manual`) is left alone. A free-text line is typed text, or waits on a request (`request_id`) until it links to a catalogue item; deleting a decided request leaves the text. A quantity always has its unit. A removed line is a tombstone. | `record_id`, `ingredient_id`, `ingredient_name`, `request_id`, `quantity`, `base_quantity`, `unit_id`, `mise_en_place`, `position`, `is_manual`, `version`, `removed_at` |
-| `record_revisions` | Older text kept after a conflict or a return | `record_id`, `section`, `content`, `reason` |
-| `sync_commands` | Ids of offline commands already applied, so retries do nothing | `id` (client UUIDv7), `user_id`, `type`, `result` |
-| `media` | Every upload and generated file. The one media table. | `kind`, `owner_user_id`, `entity_type`, `entity_id`, `object_key`, `content_type`, `byte_size`, `sha256`, `variants jsonb`, `credit_text`, `position`, `captured_at`, `status`, `delete_after` |
+| `record_revisions` | Older text kept after a conflict (two devices changed the same method or notes: the newest wins, ADR-0004 rule 4), and later after a return | `record_id`, `section`, `content`, `reason` |
+| `media` | Every upload and generated file. The one media table. | `kind`, `owner_user_id`, `entity_type`, `entity_id`, `object_key`, `content_type`, `byte_size`, `sha256`, `variants jsonb`, `credit_text`, `position`, `captured_at`, `synced_late`, `status`, `delete_after` |
 
-`work_records` is unique on `(tenant_id, student_id, session_id, dish_id)`. `media.kind` is one of `dish_photo`, `selfie`, `consent_scan`, `pdf_export`, `share_image`, `tenant_logo`, `tenant_icon`, `data_export`. The kind decides the key prefix and the lifecycle rule. All files are in S3 Mumbai (ADR-0017).
+`work_records` is unique on `(tenant_id, student_id, session_id, dish_id)`. `media.kind` is one of `dish_photo`, `selfie`, `consent_scan`, `pdf_export`, `share_image`, `tenant_logo`, `tenant_icon`, `data_export`. The kind decides the key prefix and the lifecycle rule. All files are in S3 Mumbai (ADR-0017). A dish photo taken inside the upload window but synced after it is kept with `synced_late` set, for the professor. For a `pending` photo, `created_at` is when its upload was last asked for: it counts toward the dish's limit for the 15 minutes its upload address lives, and asking again for an expired one checks the limit and moves `created_at` to that moment.
 
 ### Assessment
 
@@ -151,7 +150,7 @@ create policy tenant_isolation on work_records to praxis_app
 | `rights_requests` | Access, correction, erasure and grievance requests | `user_id`, `type`, `details`, `status`, `due_at`, `resolved_at`, `handled_by` |
 | `audit_log` | Append-only, hash-chained record of admin, permission, catalogue, marks and attendance changes. A trigger sets `seq`, `at`, `prev_hash` and `hash`; one writer per tenant at a time, so the chain never forks. | `seq`, `at`, `actor_kind` (`user`, `platform` for the super-admin tools, `system` for jobs; `user` entries always carry an `actor_id` and the others never do), `actor_id`, `action`, `entity_type`, `entity_id`, `before jsonb`, `after jsonb`, `request_id`, `prev_hash`, `hash` (SHA-256 over the previous hash and the row as one JSON array) |
 | `status_events` | Every status change of any entity. The one status history. | `entity_type`, `entity_id`, `from_status`, `to_status`, `actor_id`, `reason`, `at` |
-| `ai_usage` | AI budget ledger. No text is stored. | `user_id`, `feature`, `model`, `input_tokens`, `output_tokens`, `cost_paise`, `is_cache_hit`, `input_hash` |
+| `ai_usage` | AI budget ledger, one row per use. No text is stored. A cache hit costs nothing and does not count against the daily limit. | `user_id`, `feature`, `model`, `input_tokens`, `output_tokens`, `cost_paise` (with fractions of a paisa), `is_cache_hit`, `input_hash` |
 | `ai_cache` | Recent AI results by input hash | `input_hash`, `output`, `expires_at` |
 | `import_runs` | Bookkeeping for bulk imports, kept even for a dry run | `kind`, `file_sha256`, `status` (dry_run, done, failed), `stats jsonb`, `errors jsonb` (row numbers and messages), `started_by` (null from the super-admin tools) |
 
@@ -286,7 +285,6 @@ Legal basis codes, all for the lawyer to confirm:
 | `pdf_exports` file | Academic document | 30 days, then regenerated on request | EDU |
 | `ai_usage` | Usage | 13 months | EDU |
 | `ai_cache.output` | Student's method text | 30 days | EDU |
-| `sync_commands` | Usage | 30 days | EDU |
 | Application logs: request id, user id, IP | Device and usage | 400 days | SEC |
 | Database backups | Everything above | 35 days | SEC |
 

@@ -6,6 +6,7 @@ import { useNavigate } from '@tanstack/react-router';
 import { useState } from 'react';
 import { Problem, useAction } from '../action.tsx';
 import { apiJson } from '../api.ts';
+import { offlineFirst } from '../offline/sync.ts';
 import { r } from '../messages-records.ts';
 import { t } from '../messages.ts';
 import type { Session } from '../sessions-data.ts';
@@ -21,10 +22,9 @@ export function OpenDish({ session }: { session: Session }) {
   const navigate = useNavigate();
   const action = useAction();
   const [another, setAnother] = useState(false);
-  const started = useQuery({
-    queryKey: ['records', session.id],
-    queryFn: () => apiJson<Started[]>(`/api/records?sessionId=${session.id}`),
-  });
+  const started = useQuery(
+    offlineFirst<Started[]>(['records', session.id], `/api/records?sessionId=${session.id}`),
+  );
   const open = (dishId: string) =>
     void action.run(async () => {
       const { id } = await apiJson<{ id: string }>('/api/records', 'POST', {

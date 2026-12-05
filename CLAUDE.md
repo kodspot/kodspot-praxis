@@ -2,7 +2,7 @@
 
 White-label PWA that replaces the paper Food Production Journal Sheet for a hotel-management college. Multi-tenant from the first migration: tenant = one college. Owner: Kishan (KodSpot). AI writes, reviews and tests the code. Kishan reviews and approves.
 
-**Status:** Phases 0A and 1 are done (`docs/qa/phase-0a.md`, `docs/qa/phase-1.md`). Phase 0B (cloud) waits for Kishan. Phases 2 and 3 are done (`docs/qa/phase-2.md`, `docs/qa/phase-3.md`). Phase 4 (records) is built and in review (`docs/qa/phase-4.md`). Phase 5 is next.
+**Status:** Phases 0A and 1 are done (`docs/qa/phase-0a.md`, `docs/qa/phase-1.md`). Phase 0B (cloud) waits for Kishan. Phases 2 to 4 are done (`docs/qa/phase-2.md` to `phase-4.md`). Phase 5 (writing, photos, submit, offline) is done (`docs/qa/phase-5.md`). Phase 6 is next.
 
 ## Hard rules
 

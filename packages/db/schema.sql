@@ -624,56 +624,6 @@ PARTITION BY RANGE (captured_on);
 
 
 --
--- Name: queue_stats_20261204; Type: TABLE; Schema: pgboss; Owner: -
---
-
-CREATE TABLE pgboss.queue_stats_20261204 (
-    id uuid DEFAULT gen_random_uuid() CONSTRAINT queue_stats_id_not_null NOT NULL,
-    name text CONSTRAINT queue_stats_name_not_null NOT NULL,
-    deferred_count integer DEFAULT 0 CONSTRAINT queue_stats_deferred_count_not_null NOT NULL,
-    queued_count integer DEFAULT 0 CONSTRAINT queue_stats_queued_count_not_null NOT NULL,
-    ready_count integer DEFAULT 0 CONSTRAINT queue_stats_ready_count_not_null NOT NULL,
-    active_count integer DEFAULT 0 CONSTRAINT queue_stats_active_count_not_null NOT NULL,
-    failed_count integer DEFAULT 0 CONSTRAINT queue_stats_failed_count_not_null NOT NULL,
-    total_count integer DEFAULT 0 CONSTRAINT queue_stats_total_count_not_null NOT NULL,
-    created_delta integer,
-    completed_delta integer,
-    failed_delta integer,
-    delta_seconds integer,
-    delta_on timestamp with time zone,
-    wait_bins integer[],
-    run_bins integer[],
-    ready_oldest_seconds integer,
-    captured_on timestamp with time zone DEFAULT now() CONSTRAINT queue_stats_captured_on_not_null NOT NULL
-);
-
-
---
--- Name: queue_stats_20261205; Type: TABLE; Schema: pgboss; Owner: -
---
-
-CREATE TABLE pgboss.queue_stats_20261205 (
-    id uuid DEFAULT gen_random_uuid() CONSTRAINT queue_stats_id_not_null NOT NULL,
-    name text CONSTRAINT queue_stats_name_not_null NOT NULL,
-    deferred_count integer DEFAULT 0 CONSTRAINT queue_stats_deferred_count_not_null NOT NULL,
-    queued_count integer DEFAULT 0 CONSTRAINT queue_stats_queued_count_not_null NOT NULL,
-    ready_count integer DEFAULT 0 CONSTRAINT queue_stats_ready_count_not_null NOT NULL,
-    active_count integer DEFAULT 0 CONSTRAINT queue_stats_active_count_not_null NOT NULL,
-    failed_count integer DEFAULT 0 CONSTRAINT queue_stats_failed_count_not_null NOT NULL,
-    total_count integer DEFAULT 0 CONSTRAINT queue_stats_total_count_not_null NOT NULL,
-    created_delta integer,
-    completed_delta integer,
-    failed_delta integer,
-    delta_seconds integer,
-    delta_on timestamp with time zone,
-    wait_bins integer[],
-    run_bins integer[],
-    ready_oldest_seconds integer,
-    captured_on timestamp with time zone DEFAULT now() CONSTRAINT queue_stats_captured_on_not_null NOT NULL
-);
-
-
---
 -- Name: schedule; Type: TABLE; Schema: pgboss; Owner: -
 --
 
@@ -752,6 +702,7 @@ CREATE TABLE public.activity_sessions (
     created_by uuid NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    upload_extended_until timestamp with time zone,
     CONSTRAINT activity_sessions_check CHECK (((NOT allow_alternate_dish) OR (subject_id IS NOT NULL))),
     CONSTRAINT activity_sessions_kind_check CHECK ((kind = ANY (ARRAY['kitchen_lab'::text, 'outside_activity'::text]))),
     CONSTRAINT activity_sessions_status_check CHECK ((status = ANY (ARRAY['draft'::text, 'open'::text, 'closed'::text, 'archived'::text]))),
@@ -759,6 +710,50 @@ CREATE TABLE public.activity_sessions (
 );
 
 ALTER TABLE ONLY public.activity_sessions FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: ai_cache; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.ai_cache (
+    id uuid DEFAULT uuidv7() NOT NULL,
+    tenant_id uuid DEFAULT public.current_tenant_id() NOT NULL,
+    input_hash bytea NOT NULL,
+    output text NOT NULL,
+    expires_at timestamp with time zone NOT NULL,
+    CONSTRAINT ai_cache_input_hash_check CHECK ((length(input_hash) = 32)),
+    CONSTRAINT ai_cache_output_check CHECK ((length(output) <= 20000))
+);
+
+ALTER TABLE ONLY public.ai_cache FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: ai_usage; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.ai_usage (
+    id uuid DEFAULT uuidv7() NOT NULL,
+    tenant_id uuid DEFAULT public.current_tenant_id() NOT NULL,
+    user_id uuid NOT NULL,
+    feature text NOT NULL,
+    model text NOT NULL,
+    input_tokens integer DEFAULT 0 NOT NULL,
+    output_tokens integer DEFAULT 0 NOT NULL,
+    cost_paise numeric(12,4) DEFAULT 0 NOT NULL,
+    is_cache_hit boolean DEFAULT false NOT NULL,
+    input_hash bytea NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT ai_usage_cost_paise_check CHECK ((cost_paise >= (0)::numeric)),
+    CONSTRAINT ai_usage_feature_check CHECK ((feature = 'improve_method'::text)),
+    CONSTRAINT ai_usage_input_hash_check CHECK ((length(input_hash) = 32)),
+    CONSTRAINT ai_usage_input_tokens_check CHECK ((input_tokens >= 0)),
+    CONSTRAINT ai_usage_model_check CHECK (((length(model) >= 1) AND (length(model) <= 100))),
+    CONSTRAINT ai_usage_output_tokens_check CHECK ((output_tokens >= 0))
+);
+
+ALTER TABLE ONLY public.ai_usage FORCE ROW LEVEL SECURITY;
 
 
 --
@@ -1141,6 +1136,7 @@ CREATE TABLE public.media (
     delete_after timestamp with time zone,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    synced_late boolean DEFAULT false NOT NULL,
     CONSTRAINT media_byte_size_check CHECK ((byte_size > 0)),
     CONSTRAINT media_check CHECK (((entity_type IS NULL) = (entity_id IS NULL))),
     CONSTRAINT media_credit_text_check CHECK ((length(credit_text) <= 200)),
@@ -1214,6 +1210,26 @@ CREATE TABLE public.record_ingredient_lines (
 );
 
 ALTER TABLE ONLY public.record_ingredient_lines FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: record_revisions; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.record_revisions (
+    id uuid DEFAULT uuidv7() NOT NULL,
+    tenant_id uuid DEFAULT public.current_tenant_id() NOT NULL,
+    record_id uuid NOT NULL,
+    section text NOT NULL,
+    content text NOT NULL,
+    reason text NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT record_revisions_content_check CHECK ((length(content) <= 20000)),
+    CONSTRAINT record_revisions_reason_check CHECK ((reason = 'conflict'::text)),
+    CONSTRAINT record_revisions_section_check CHECK ((section = ANY (ARRAY['method'::text, 'notes'::text])))
+);
+
+ALTER TABLE ONLY public.record_revisions FORCE ROW LEVEL SECURITY;
 
 
 --
@@ -1579,20 +1595,6 @@ ALTER TABLE ONLY pgboss.job ATTACH PARTITION pgboss.job_common DEFAULT;
 
 
 --
--- Name: queue_stats_20261204; Type: TABLE ATTACH; Schema: pgboss; Owner: -
---
-
-ALTER TABLE ONLY pgboss.queue_stats ATTACH PARTITION pgboss.queue_stats_20261204 FOR VALUES FROM ('2026-12-04 00:00:00+00') TO ('2026-12-05 00:00:00+00');
-
-
---
--- Name: queue_stats_20261205; Type: TABLE ATTACH; Schema: pgboss; Owner: -
---
-
-ALTER TABLE ONLY pgboss.queue_stats ATTACH PARTITION pgboss.queue_stats_20261205 FOR VALUES FROM ('2026-12-05 00:00:00+00') TO ('2026-12-06 00:00:00+00');
-
-
---
 -- Name: bam bam_pkey; Type: CONSTRAINT; Schema: pgboss; Owner: -
 --
 
@@ -1649,22 +1651,6 @@ ALTER TABLE ONLY pgboss.queue_stats
 
 
 --
--- Name: queue_stats_20261204 queue_stats_20261204_pkey; Type: CONSTRAINT; Schema: pgboss; Owner: -
---
-
-ALTER TABLE ONLY pgboss.queue_stats_20261204
-    ADD CONSTRAINT queue_stats_20261204_pkey PRIMARY KEY (id, captured_on);
-
-
---
--- Name: queue_stats_20261205 queue_stats_20261205_pkey; Type: CONSTRAINT; Schema: pgboss; Owner: -
---
-
-ALTER TABLE ONLY pgboss.queue_stats_20261205
-    ADD CONSTRAINT queue_stats_20261205_pkey PRIMARY KEY (id, captured_on);
-
-
---
 -- Name: schedule schedule_pkey; Type: CONSTRAINT; Schema: pgboss; Owner: -
 --
 
@@ -1710,6 +1696,46 @@ ALTER TABLE ONLY public.activity_sessions
 
 ALTER TABLE ONLY public.activity_sessions
     ADD CONSTRAINT activity_sessions_tenant_id_id_key UNIQUE (tenant_id, id);
+
+
+--
+-- Name: ai_cache ai_cache_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ai_cache
+    ADD CONSTRAINT ai_cache_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: ai_cache ai_cache_tenant_id_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ai_cache
+    ADD CONSTRAINT ai_cache_tenant_id_id_key UNIQUE (tenant_id, id);
+
+
+--
+-- Name: ai_cache ai_cache_tenant_id_input_hash_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ai_cache
+    ADD CONSTRAINT ai_cache_tenant_id_input_hash_key UNIQUE (tenant_id, input_hash);
+
+
+--
+-- Name: ai_usage ai_usage_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ai_usage
+    ADD CONSTRAINT ai_usage_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: ai_usage ai_usage_tenant_id_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ai_usage
+    ADD CONSTRAINT ai_usage_tenant_id_id_key UNIQUE (tenant_id, id);
 
 
 --
@@ -2110,6 +2136,22 @@ ALTER TABLE ONLY public.record_ingredient_lines
 
 ALTER TABLE ONLY public.record_ingredient_lines
     ADD CONSTRAINT record_ingredient_lines_tenant_id_id_key UNIQUE (tenant_id, id);
+
+
+--
+-- Name: record_revisions record_revisions_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.record_revisions
+    ADD CONSTRAINT record_revisions_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: record_revisions record_revisions_tenant_id_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.record_revisions
+    ADD CONSTRAINT record_revisions_tenant_id_id_key UNIQUE (tenant_id, id);
 
 
 --
@@ -2567,20 +2609,6 @@ CREATE INDEX queue_stats_i1 ON ONLY pgboss.queue_stats USING btree (name, captur
 
 
 --
--- Name: queue_stats_20261204_name_captured_on_deferred_count_queued_idx; Type: INDEX; Schema: pgboss; Owner: -
---
-
-CREATE INDEX queue_stats_20261204_name_captured_on_deferred_count_queued_idx ON pgboss.queue_stats_20261204 USING btree (name, captured_on DESC) INCLUDE (deferred_count, queued_count, ready_count, active_count, failed_count, total_count);
-
-
---
--- Name: queue_stats_20261205_name_captured_on_deferred_count_queued_idx; Type: INDEX; Schema: pgboss; Owner: -
---
-
-CREATE INDEX queue_stats_20261205_name_captured_on_deferred_count_queued_idx ON pgboss.queue_stats_20261205 USING btree (name, captured_on DESC) INCLUDE (deferred_count, queued_count, ready_count, active_count, failed_count, total_count);
-
-
---
 -- Name: warning_i1; Type: INDEX; Schema: pgboss; Owner: -
 --
 
@@ -2599,6 +2627,20 @@ CREATE INDEX activity_sessions_batch_day ON public.activity_sessions USING btree
 --
 
 CREATE INDEX activity_sessions_day ON public.activity_sessions USING btree (tenant_id, scheduled_on);
+
+
+--
+-- Name: ai_usage_month; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ai_usage_month ON public.ai_usage USING btree (tenant_id, created_at);
+
+
+--
+-- Name: ai_usage_user_day; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ai_usage_user_day ON public.ai_usage USING btree (tenant_id, user_id, created_at);
 
 
 --
@@ -2728,6 +2770,13 @@ CREATE INDEX record_lines_request ON public.record_ingredient_lines USING btree 
 
 
 --
+-- Name: record_revisions_record; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX record_revisions_record ON public.record_revisions USING btree (tenant_id, record_id, created_at);
+
+
+--
 -- Name: status_events_entity; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -2774,34 +2823,6 @@ CREATE INDEX work_records_session ON public.work_records USING btree (tenant_id,
 --
 
 ALTER INDEX pgboss.job_pkey ATTACH PARTITION pgboss.job_common_pkey;
-
-
---
--- Name: queue_stats_20261204_name_captured_on_deferred_count_queued_idx; Type: INDEX ATTACH; Schema: pgboss; Owner: -
---
-
-ALTER INDEX pgboss.queue_stats_i1 ATTACH PARTITION pgboss.queue_stats_20261204_name_captured_on_deferred_count_queued_idx;
-
-
---
--- Name: queue_stats_20261204_pkey; Type: INDEX ATTACH; Schema: pgboss; Owner: -
---
-
-ALTER INDEX pgboss.queue_stats_pkey ATTACH PARTITION pgboss.queue_stats_20261204_pkey;
-
-
---
--- Name: queue_stats_20261205_name_captured_on_deferred_count_queued_idx; Type: INDEX ATTACH; Schema: pgboss; Owner: -
---
-
-ALTER INDEX pgboss.queue_stats_i1 ATTACH PARTITION pgboss.queue_stats_20261205_name_captured_on_deferred_count_queued_idx;
-
-
---
--- Name: queue_stats_20261205_pkey; Type: INDEX ATTACH; Schema: pgboss; Owner: -
---
-
-ALTER INDEX pgboss.queue_stats_pkey ATTACH PARTITION pgboss.queue_stats_20261205_pkey;
 
 
 --
@@ -3002,6 +3023,30 @@ ALTER TABLE ONLY public.activity_sessions
 
 ALTER TABLE ONLY public.activity_sessions
     ADD CONSTRAINT activity_sessions_tenant_id_term_id_fkey FOREIGN KEY (tenant_id, term_id) REFERENCES public.terms(tenant_id, id);
+
+
+--
+-- Name: ai_cache ai_cache_tenant_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ai_cache
+    ADD CONSTRAINT ai_cache_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES public.tenants(id);
+
+
+--
+-- Name: ai_usage ai_usage_tenant_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ai_usage
+    ADD CONSTRAINT ai_usage_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES public.tenants(id);
+
+
+--
+-- Name: ai_usage ai_usage_tenant_id_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ai_usage
+    ADD CONSTRAINT ai_usage_tenant_id_user_id_fkey FOREIGN KEY (tenant_id, user_id) REFERENCES public.users(tenant_id, id);
 
 
 --
@@ -3405,6 +3450,22 @@ ALTER TABLE ONLY public.record_ingredient_lines
 
 
 --
+-- Name: record_revisions record_revisions_tenant_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.record_revisions
+    ADD CONSTRAINT record_revisions_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES public.tenants(id);
+
+
+--
+-- Name: record_revisions record_revisions_tenant_id_record_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.record_revisions
+    ADD CONSTRAINT record_revisions_tenant_id_record_id_fkey FOREIGN KEY (tenant_id, record_id) REFERENCES public.work_records(tenant_id, id) ON DELETE CASCADE;
+
+
+--
 -- Name: role_permissions role_permissions_permission_key_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -3699,6 +3760,18 @@ ALTER TABLE ONLY public.work_records
 ALTER TABLE public.activity_sessions ENABLE ROW LEVEL SECURITY;
 
 --
+-- Name: ai_cache; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.ai_cache ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: ai_usage; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.ai_usage ENABLE ROW LEVEL SECURITY;
+
+--
 -- Name: audit_log; Type: ROW SECURITY; Schema: public; Owner: -
 --
 
@@ -3819,6 +3892,12 @@ ALTER TABLE public.programmes ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.record_ingredient_lines ENABLE ROW LEVEL SECURITY;
 
 --
+-- Name: record_revisions; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.record_revisions ENABLE ROW LEVEL SECURITY;
+
+--
 -- Name: role_permissions; Type: ROW SECURITY; Schema: public; Owner: -
 --
 
@@ -3871,6 +3950,20 @@ ALTER TABLE public.tenant_domains ENABLE ROW LEVEL SECURITY;
 --
 
 CREATE POLICY tenant_isolation ON public.activity_sessions TO praxis_app USING ((tenant_id = public.current_tenant_id())) WITH CHECK ((tenant_id = public.current_tenant_id()));
+
+
+--
+-- Name: ai_cache tenant_isolation; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY tenant_isolation ON public.ai_cache TO praxis_app USING ((tenant_id = public.current_tenant_id())) WITH CHECK ((tenant_id = public.current_tenant_id()));
+
+
+--
+-- Name: ai_usage tenant_isolation; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY tenant_isolation ON public.ai_usage TO praxis_app USING ((tenant_id = public.current_tenant_id())) WITH CHECK ((tenant_id = public.current_tenant_id()));
 
 
 --
@@ -4011,6 +4104,13 @@ CREATE POLICY tenant_isolation ON public.programmes TO praxis_app USING ((tenant
 --
 
 CREATE POLICY tenant_isolation ON public.record_ingredient_lines TO praxis_app USING ((tenant_id = public.current_tenant_id())) WITH CHECK ((tenant_id = public.current_tenant_id()));
+
+
+--
+-- Name: record_revisions tenant_isolation; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY tenant_isolation ON public.record_revisions TO praxis_app USING ((tenant_id = public.current_tenant_id())) WITH CHECK ((tenant_id = public.current_tenant_id()));
 
 
 --
@@ -4197,4 +4297,8 @@ INSERT INTO public.schema_migrations (version) VALUES
     ('20261204120300'),
     ('20261205090000'),
     ('20261205100000'),
-    ('20261205110000');
+    ('20261205110000'),
+    ('20261205120000'),
+    ('20261205120100'),
+    ('20261205120200'),
+    ('20261205120300');

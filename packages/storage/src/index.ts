@@ -1,0 +1,77 @@
+// Files (ADR-0017): one place builds object keys, so code never writes a key by hand, and one
+// interface hides where the bytes live. Disk for the PC and CI; S3 Mumbai for dev and prod, added
+// with Phase 0B behind the same interface.
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { dirname, join, resolve, sep } from 'node:path';
+
+export { cleanJpeg, type CleanJpeg } from './jpeg.ts';
+
+/** What each kind of file is for decides its key prefix and, on S3, its lifecycle rule. */
+export const MEDIA_PREFIX = {
+  dish_photo: 'photos',
+  selfie: 'selfies',
+  consent_scan: 'consent',
+  pdf_export: 'exports',
+  share_image: 'shares',
+  tenant_logo: 'branding',
+  tenant_icon: 'branding',
+  data_export: 'data-exports',
+} as const;
+export type MediaKind = keyof typeof MEDIA_PREFIX;
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const VARIANT = /^[a-z]{1,16}$/;
+
+/** The key of a stored file: per college, then by kind, then the media row. */
+export function keyFor(
+  kind: MediaKind,
+  tenantId: string,
+  mediaId: string,
+  variant: string,
+): string {
+  if (!UUID.test(tenantId) || !UUID.test(mediaId) || !VARIANT.test(variant))
+    throw new Error('Bad key part');
+  return `${tenantId}/${MEDIA_PREFIX[kind]}/${mediaId}/${variant}.jpg`;
+}
+
+/** Where an upload lands before it is checked. On S3, objects here expire in 2 days. */
+export function incomingKey(tenantId: string, mediaId: string): string {
+  if (!UUID.test(tenantId) || !UUID.test(mediaId)) throw new Error('Bad key part');
+  return `incoming/${tenantId}/${mediaId}`;
+}
+
+export interface Storage {
+  put(key: string, bytes: Uint8Array): Promise<void>;
+  /** The bytes, or null when there is no such file. */
+  get(key: string): Promise<Buffer | null>;
+  remove(key: string): Promise<void>;
+}
+
+/** Files under one folder. For the PC and CI only: the app refuses it outside local and test. */
+export function createDiskStorage(root: string): Storage {
+  const base = resolve(root);
+  const pathOf = (key: string) => {
+    const path = resolve(join(base, key));
+    // Keys come from keyFor, but a path must never leave the folder whatever it is given.
+    if (!path.startsWith(base + sep)) throw new Error('Key outside the storage folder');
+    return path;
+  };
+  return {
+    async put(key, bytes) {
+      const path = pathOf(key);
+      await mkdir(dirname(path), { recursive: true });
+      await writeFile(path, bytes);
+    },
+    async get(key) {
+      try {
+        return await readFile(pathOf(key));
+      } catch (error) {
+        if (Reflect.get(Object(error), 'code') === 'ENOENT') return null;
+        throw error;
+      }
+    },
+    async remove(key) {
+      await rm(pathOf(key), { force: true });
+    },
+  };
+}

@@ -35,3 +35,7 @@ One object store: Amazon S3 in `ap-south-1` (Mumbai), in the company AWS account
 - Estimate for one college, assuming 150 students, 45 records a year each and 6 photos a record: about 45 GB of new files a year. That is about $1 a month after the first year, rising by about $1 a month each year until retention removes old batches. Requests cost a few cents.
 - Watch data out. The service worker caches photos, so use should stay far below 100 GB a month. If it passes 50 GB, shrink the screen size or lengthen caching before paying for transfer.
 - Offered and not yet accepted: a second encrypted backup copy in the other AWS account, in Hyderabad, to survive an account lockout.
+
+## Amendment, 5 Dec 2026: no Docker emulator on the PC
+
+Docker Desktop is not used on the development PC (it is shared and short of memory), so the "S3 emulator in Docker" for local work and CI is replaced by a disk folder behind the same storage interface (`packages/storage`). One function builds every key from `media.kind`, as decided above. Uploads go to an address the server gives: on disk a signed route of the API, on S3 a presigned URL, so the app does the same thing either way. The S3 adapter is written and tested against the real bucket with Phase 0B; until then dev and prod run without file storage and the photo routes say so. The server checks every photo (a JPEG, within a pixel limit) and keeps only the picture, without EXIF, GPS or other metadata; re-encoding on the server with an image library is a later hardening step.

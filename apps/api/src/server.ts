@@ -2,7 +2,9 @@
 import { createAuthFactory } from '@praxis/auth';
 import { createDb, createQueue, ensureQueues } from '@praxis/db';
 import { parseEnv } from '@praxis/shared';
+import { createDiskStorage } from '@praxis/storage';
 import { buildApp } from './app.ts';
+import { anthropicProvider } from './writing.ts';
 
 const env = parseEnv(process.env);
 const db = createDb(env.DATABASE_URL_APP);
@@ -44,6 +46,11 @@ const { app } = await buildApp({
   breachCheck: true,
   version: process.env.APP_VERSION ?? 'local',
   ...(process.env.WEB_DIST ? { webDist: process.env.WEB_DIST } : {}),
+  ...(env.ANTHROPIC_API_KEY ? { writing: anthropicProvider(env.ANTHROPIC_API_KEY) } : {}),
+  // shortcut: files on disk on the PC only; dev and prod get S3 Mumbai with Phase 0B (ADR-0017).
+  ...(env.APP_ENV === 'local'
+    ? { storage: createDiskStorage(process.env.STORAGE_DIR ?? '.local/storage') }
+    : {}),
 });
 
 const port = Number(process.env.PORT ?? 3000);

@@ -1,7 +1,8 @@
 // A student's record (J4): one sheet for one dish in one session. The header and ingredient lines
 // are copied from the catalogue when it is made, so the catalogue never changes it (J2.4) and it
 // never changes the catalogue (J4.3). Only its student writes it; the professors who teach the
-// batch and the principal read it. Online only in this phase; the sync rules come in Phase 5.
+// batch and the principal read it. Saves follow the offline sync rules of ADR-0004.
+import { createHash } from 'node:crypto';
 import { recordStatus, sql, writeAudit, type Db } from '@praxis/db';
 import {
   can,
@@ -17,7 +18,8 @@ import {
 import { z } from 'zod';
 import { createIngredient, IngredientInput, lockNames, nameClash } from '../catalogue.ts';
 import { HttpError, type Router } from '../routes.ts';
-import { LabDay } from './sessions.ts';
+import { photosOf, PhotoView } from './photos.ts';
+import { LabDay, uploadClosesAt } from './sessions.ts';
 
 setResourceRule(
   'records.read',
@@ -47,6 +49,7 @@ const LineView = z.object({
   request: z.object({ id: z.string(), status: z.string() }).nullable(),
   quantity: z.number().nullable(),
   baseQuantity: z.number().nullable(),
+  version: z.number(),
   unitId: z.string().nullable(),
   miseEnPlace: z.string().nullable(),
   isManual: z.boolean(),
@@ -54,6 +57,10 @@ const LineView = z.object({
 const RecordView = z.object({
   /** Something the student should know about the save, such as a request not made. */
   notice: z.string().nullable().optional(),
+  /** Text sections another device had changed: kept as revisions (ADR-0004 rule 4). */
+  conflicts: z.array(z.enum(['method', 'notes'])).optional(),
+  methodVersion: z.number(),
+  notesVersion: z.number(),
   id: z.string(),
   sessionId: z.string(),
   dishId: z.string(),
@@ -72,8 +79,14 @@ const RecordView = z.object({
   portionSize: z.number().nullable(),
   portionUnitId: z.string().nullable(),
   status: z.string(),
+  /** The student's sign-off (J5.5): set on submitting. */
+  submittedAt: z.string().nullable(),
+  signoffName: z.string().nullable(),
+  /** Submitted after the session's upload window closed: the professor decides (ADR-0004). */
+  isLate: z.boolean(),
   canEdit: z.boolean(),
   lines: z.array(LineView),
+  photos: z.array(PhotoView),
 });
 
 const notFound = () => new HttpError(404, 'not_found', 'There is no such record.');
@@ -134,6 +147,7 @@ async function linesOf(db: Db, recordId: string) {
       'l.mise_en_place',
       'l.position',
       'l.is_manual',
+      'l.version',
     ])
     .where('l.record_id', '=', recordId)
     .where('l.removed_at', 'is', null)
@@ -143,8 +157,11 @@ async function linesOf(db: Db, recordId: string) {
 
 async function view(db: Db, user: RequestUser, id: string): Promise<z.input<typeof RecordView>> {
   const { record: r, canEdit } = await findRecord(db, user, id, 'records.read');
-  const lines = await linesOf(db, r.id);
+  const [lines, photos] = await Promise.all([linesOf(db, r.id), photosOf(db, r.id)]);
   return {
+    photos,
+    methodVersion: r.method_version,
+    notesVersion: r.notes_version,
     id: r.id,
     sessionId: r.session_id,
     dishId: r.dish_id,
@@ -163,6 +180,9 @@ async function view(db: Db, user: RequestUser, id: string): Promise<z.input<type
     portionSize: r.portion_size === null ? null : Number(r.portion_size),
     portionUnitId: r.portion_unit_id,
     status: r.status,
+    submittedAt: r.submitted_at?.toISOString() ?? null,
+    signoffName: r.signoff_name,
+    isLate: r.is_late,
     canEdit: canEdit && r.status === RECORD_STATUS.draft,
     lines: lines.map((l) => ({
       id: l.id,
@@ -171,6 +191,7 @@ async function view(db: Db, user: RequestUser, id: string): Promise<z.input<type
       request: l.request_id ? { id: l.request_id, status: l.request_status ?? '' } : null,
       quantity: l.quantity === null ? null : Number(l.quantity),
       baseQuantity: l.base_quantity === null ? null : Number(l.base_quantity),
+      version: l.version,
       unitId: l.unit_id,
       miseEnPlace: l.mise_en_place,
       isManual: l.is_manual,
@@ -256,7 +277,25 @@ const Header = z
     notes: z.string().max(4000),
   })
   .partial()
-  .refine((patch) => Object.keys(patch).length > 0, 'Nothing to change');
+  .extend({
+    /** The text versions the device started from (ADR-0004 rule 4). */
+    baseVersions: z
+      .object({ method: z.number().int().min(1), notes: z.number().int().min(1) })
+      .partial()
+      .optional(),
+    /** SHA-256 (hex) of text this device sent in a try it never heard back from. */
+    sentBefore: z
+      .object({
+        method: z.string().regex(/^[0-9a-f]{64}$/),
+        notes: z.string().regex(/^[0-9a-f]{64}$/),
+      })
+      .partial()
+      .optional(),
+  })
+  .refine(
+    (patch) => Object.keys(patch).some((key) => key !== 'baseVersions' && key !== 'sentBefore'),
+    'Nothing to change',
+  );
 
 const Line = z
   .object({
@@ -270,6 +309,9 @@ const Line = z
     /** The student typed this quantity: pax changes leave it alone. The client knows; the server
      * cannot tell a typed value from one scaled on the screen. */
     isManual: z.boolean().default(false),
+    /** The version the device started from, and whether it changed the line since (rule 5). */
+    version: z.number().int().min(1).optional(),
+    edited: z.boolean().default(true),
     /** Ask the catalogue for this free-text name (sent when the student leaves the field). */
     requestIt: z.boolean().default(false),
   })
@@ -323,7 +365,18 @@ async function keptLink(
 async function lockDraft(trx: Db, id: string) {
   const row = await trx
     .selectFrom('work_records')
-    .select(['status', 'pax', 'base_pax', 'portion_size', 'portion_unit_id'])
+    .select([
+      'status',
+      'pax',
+      'base_pax',
+      'portion_size',
+      'portion_unit_id',
+      'method',
+      'notes',
+      'method_version',
+      'notes_version',
+      'session_id',
+    ])
     .where('id', '=', id)
     .forUpdate()
     .executeTakeFirstOrThrow();
@@ -549,6 +602,7 @@ export function registerRecords(router: Router, db: Db): void {
     response: RecordView,
     handler: async ({ user, params, body }) => {
       const { record } = await findRecord(db, user, params.id, 'records.write');
+      const conflicts: ('method' | 'notes')[] = [];
       if (body.portionUnitId) {
         const unit = await db
           .selectFrom('units')
@@ -565,6 +619,29 @@ export function registerRecords(router: Router, db: Db): void {
         const nextUnit = unitId === undefined ? current.portion_unit_id : unitId;
         if ((nextSize === null) !== (nextUnit === null))
           throw invalid('portionUnitId', 'Give the portion size and its unit together.');
+        // Two devices changed the same text: the newest edit (this one) wins, and the text it
+        // replaces is kept as a recoverable revision; the answer says which sections.
+        for (const section of ['method', 'notes'] as const) {
+          const incoming = body[section];
+          const base = body.baseVersions?.[section];
+          const stored = current[section];
+          const version = section === 'method' ? current.method_version : current.notes_version;
+          const own = body.sentBefore?.[section];
+          if (
+            incoming !== undefined &&
+            base !== undefined &&
+            base !== version &&
+            stored !== incoming &&
+            stored.trim() !== '' &&
+            !(own && createHash('sha256').update(stored).digest('hex') === own)
+          ) {
+            await trx
+              .insertInto('record_revisions')
+              .values({ record_id: record.id, section, content: stored, reason: 'conflict' })
+              .execute();
+            conflicts.push(section);
+          }
+        }
         const header = [
           'pax',
           'recordOn',
@@ -625,18 +702,85 @@ export function registerRecords(router: Router, db: Db): void {
               .execute();
         }
       });
-      return view(db, user, record.id);
+      const saved = await view(db, user, record.id);
+      return conflicts.length > 0 ? { ...saved, conflicts } : saved;
     },
   });
 
   // The ingredient table as a whole, in order (J4.3). Lines keep their ids; a line left out is
   // removed (kept as a tombstone for the sync rules); a quantity changed by hand is marked.
+  // Submit (J5.5): the required parts are checked, the student's sign-off (name and time) is
+  // recorded, and the record is locked for them. Late work is accepted and flagged.
+  router.guarded({
+    method: 'POST',
+    url: '/api/records/:id/submit',
+    permission: 'records.write',
+    params: IdParams,
+    response: RecordView,
+    handler: async ({ user, params, req }) => {
+      const { record } = await findRecord(db, user, params.id, 'records.write');
+      await db.transaction().execute(async (trx) => {
+        const current = await lockDraft(trx, record.id);
+        const lines = await linesOf(trx, record.id);
+        const issues: { path: string; message: string }[] = [];
+        if (current.method.trim() === '')
+          issues.push({ path: 'method', message: 'Write the method before submitting.' });
+        if (lines.length === 0)
+          issues.push({ path: 'lines', message: 'Add at least one ingredient.' });
+        for (const [i, l] of lines.entries())
+          if (l.quantity === null)
+            issues.push({ path: `lines.${i}.quantity`, message: 'Give a quantity.' });
+        if (issues.length > 0)
+          throw new HttpError(400, 'incomplete', 'Some parts are missing.', issues);
+        const { late } = await trx
+          .selectFrom('activity_sessions as s')
+          .select(sql<boolean>`now() > ${uploadClosesAt}`.as('late'))
+          .where('s.id', '=', current.session_id)
+          .executeTakeFirstOrThrow();
+        await trx
+          .updateTable('work_records')
+          .set({
+            status: RECORD_STATUS.submitted,
+            submitted_at: new Date(),
+            signoff_name: user.name.slice(0, 120),
+            is_late: late,
+          })
+          .where('id', '=', record.id)
+          .execute();
+        await recordStatus(trx, {
+          entityType: 'work_record',
+          entityId: record.id,
+          from: RECORD_STATUS.draft,
+          to: RECORD_STATUS.submitted,
+          actorId: user.id,
+        });
+        await writeAudit(trx, {
+          actorId: user.id,
+          action: 'record.submitted',
+          entityType: 'work_record',
+          entityId: record.id,
+          before: { status: RECORD_STATUS.draft },
+          after: { status: RECORD_STATUS.submitted, isLate: late },
+          requestId: req.id,
+        });
+      });
+      return view(db, user, record.id);
+    },
+  });
+
   router.guarded({
     method: 'PUT',
     url: '/api/records/:id/lines',
     permission: 'records.write',
     params: IdParams,
-    body: z.object({ lines: z.array(Line).max(MAX_LINES) }),
+    body: z.object({
+      lines: z.array(Line).max(MAX_LINES),
+      /** The lines the device had: only these can it remove (ADR-0004 rule 5). */
+      knownIds: z
+        .array(z.uuid())
+        .max(MAX_LINES * 2)
+        .optional(),
+    }),
     response: RecordView,
     handler: async ({ user, params, body }) => {
       const { record } = await findRecord(db, user, params.id, 'records.write');
@@ -644,15 +788,38 @@ export function registerRecords(router: Router, db: Db): void {
       await db.transaction().execute(async (trx) => {
         const current = await lockDraft(trx, record.id);
         const existing = new Map((await linesOf(trx, record.id)).map((l) => [l.id, l]));
-        const ids = body.lines.flatMap((l) => (l.id ? [l.id] : []));
+        // A line another device removed stays removed (ADR-0004 rule 5): it is left out here,
+        // not refused, so the rest of this device's table still saves.
+        const tombstones = new Set(
+          (
+            await trx
+              .selectFrom('record_ingredient_lines')
+              .select('id')
+              .where('record_id', '=', record.id)
+              .where('removed_at', 'is not', null)
+              .execute()
+          ).map((r) => r.id),
+        );
+        const lines = body.lines.filter((l) => !(l.id && tombstones.has(l.id)));
+        const ids = lines.flatMap((l) => (l.id ? [l.id] : []));
         if (new Set(ids).size !== ids.length) throw invalid('lines', 'A line is listed twice.');
-        for (const [i, l] of body.lines.entries())
-          if (l.id && !existing.has(l.id))
-            throw invalid(`lines.${i}.id`, 'This line is not on the record.');
-        const names = await checkRefs(trx, body.lines, existing);
+        const names = await checkRefs(trx, lines, existing);
         let changed = false;
-        for (const [position, l] of body.lines.entries()) {
+        for (const [position, l] of lines.entries()) {
           const old = l.id ? existing.get(l.id) : undefined;
+          // Changed on another device since this one loaded it, and not changed here: the other
+          // device's edit stands; only the order this device shows is taken.
+          if (old && !l.edited && l.version !== undefined && l.version !== old.version) {
+            if (old.position !== position) {
+              await trx
+                .updateTable('record_ingredient_lines')
+                .set((eb) => ({ position, version: eb('version', '+', 1) }))
+                .where('id', '=', old.id)
+                .execute();
+              changed = true;
+            }
+            continue;
+          }
           const named = l.ingredientId
             ? {
                 ingredientId: l.ingredientId,
@@ -680,10 +847,20 @@ export function registerRecords(router: Router, db: Db): void {
             position,
           };
           if (!old) {
-            await trx
+            // A new line, under the id the device gave it (ADR-0004 rule 1). An id already used
+            // elsewhere is refused.
+            const inserted = await trx
               .insertInto('record_ingredient_lines')
-              .values({ ...row, record_id: record.id, is_manual: true })
-              .execute();
+              .values({
+                ...row,
+                ...(l.id ? { id: l.id } : {}),
+                record_id: record.id,
+                is_manual: true,
+              })
+              .onConflict((oc) => oc.column('id').doNothing())
+              .returning('id')
+              .executeTakeFirst();
+            if (!inserted) throw invalid(`lines.${position}.id`, 'This line is not on the record.');
             changed = true;
             continue;
           }
@@ -710,7 +887,23 @@ export function registerRecords(router: Router, db: Db): void {
           changed = true;
         }
         const kept = new Set(ids);
-        const removed = [...existing.keys()].filter((id) => !kept.has(id));
+        // Only a line this device knew can it remove; one added on another device meanwhile is
+        // kept, after this device's lines.
+        const known = body.knownIds ? new Set(body.knownIds) : null;
+        const removed = [...existing.keys()].filter(
+          (id) => !kept.has(id) && (known === null || known.has(id)),
+        );
+        let after = lines.length;
+        for (const [id, line] of existing) {
+          if (kept.has(id) || removed.includes(id)) continue;
+          if (line.position !== after)
+            await trx
+              .updateTable('record_ingredient_lines')
+              .set({ position: after })
+              .where('id', '=', id)
+              .execute();
+          after += 1;
+        }
         if (removed.length > 0) {
           await trx
             .updateTable('record_ingredient_lines')

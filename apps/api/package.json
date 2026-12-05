@@ -10,12 +10,14 @@
     "start": "node src/server.ts"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "1.14.0",
     "@fastify/helmet": "13.2.0",
     "@fastify/rate-limit": "11.3.0",
     "@fastify/static": "11.0.0",
     "@praxis/auth": "workspace:*",
     "@praxis/db": "workspace:*",
     "@praxis/shared": "workspace:*",
+    "@praxis/storage": "workspace:*",
     "fastify": "5.12.8",
     "fastify-type-provider-zod": "7.0.0",
     "zod": "catalog:"

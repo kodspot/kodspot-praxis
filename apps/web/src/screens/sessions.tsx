@@ -401,6 +401,7 @@ function SessionForm({
           description={s.form.windowHint}
           error={issues.uploadWindowMinutes}
         />
+        {editing && manage ? <UploadWindow session={editing} /> : null}
         {lab ? (
           <>
             <Switch label={s.form.alternate} checked={alternate} onCheckedChange={setAlternate} />
@@ -479,3 +480,54 @@ function SessionForm({
     </form>
   );
 }
+
+/** When photos are accepted until, and opening uploads again for a while (J5.4). */
+function UploadWindow({ session }: { session: Session }) {
+  const queryClient = useQueryClient();
+  const action = useAction();
+  const [minutes, setMinutes] = useState('60');
+  const [closesAt, setClosesAt] = useState(session.uploadClosesAt);
+  const open = Date.parse(closesAt) > Date.now();
+  return (
+    <div className="flex flex-col gap-2 rounded-md border border-border p-3">
+      <p className="text-sm font-medium">
+        {open ? s.window.openUntil(timeOf(closesAt)) : s.window.closedAt(timeOf(closesAt))}
+      </p>
+      <div className="flex items-end gap-2">
+        <SelectField
+          className="min-w-0 flex-1"
+          label={s.window.forHowLong}
+          value={minutes}
+          onChange={(e) => setMinutes(e.target.value)}
+          options={[30, 60, 120, 240].map((m) => ({
+            value: String(m),
+            label: s.form.hours(m / 60),
+          }))}
+        />
+        <Button
+          variant="secondary"
+          loading={action.busy}
+          onClick={() =>
+            void action.run(async () => {
+              const done = await apiJson<{ uploadClosesAt: string }>(
+                `/api/sessions/${session.id}/upload-window`,
+                'POST',
+                { minutes: Number(minutes) },
+              );
+              setClosesAt(done.uploadClosesAt);
+              await queryClient.invalidateQueries({ queryKey: ['sessions'] });
+            })
+          }
+        >
+          {s.window.open}
+        </Button>
+      </div>
+      <Problem>{action.error}</Problem>
+    </div>
+  );
+}
+
+const timeOf = (iso: string) =>
+  new Intl.DateTimeFormat('en-IN', { dateStyle: 'medium', timeStyle: 'short' }).format(
+    new Date(iso),
+  );

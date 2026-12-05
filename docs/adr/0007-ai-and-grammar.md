@@ -50,3 +50,7 @@ Prices compared on 3 Dec 2026, for a call of about 700 input and 500 output toke
 ## Measurement, 4 Dec 2026
 
 Harper's WebAssembly (harper.js 3.2.0) is 19.7 MB, 8.1 MB with gzip and 6.9 MB with Brotli. That is too much to download every time a student opens the editor on mobile data. **Decision for Phase 5:** Harper loads only when the student taps "Check spelling and grammar", is cached by the service worker after the first time, and the screen says how large the download is. The keyboard's own spellcheck stays on everywhere. Its checking speed on arm64 is in the CI job "Render and grammar measurements".
+
+## Amendment, 5 Dec 2026: how names are kept out (Phase 5)
+
+What "never sent" means in the build. Before the method leaves the server it loses emails, phone numbers, the student's full name, their URN, and the college's name, short name, app name and host, in any case, as whole words. Each part of the student's name (3 or more letters) goes too, **except a part that is also a word of the college's catalogue**: a student named Basil or Kesar would otherwise have "basil leaves" sent as "[name] leaves" and get that back in the rewrite. So a first name that is a cooking word, written on its own, can reach the provider; the full name and every other part cannot. Decision for Kishan: keep this trade-off (and say so in the privacy notice), or strip every name part and accept damaged cooking words.

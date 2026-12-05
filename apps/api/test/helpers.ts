@@ -1,3 +1,7 @@
+import { mkdtemp } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { createDiskStorage } from '@praxis/storage';
 // Builds the real app on the test database and talks to it through Fastify's inject (no network).
 import { createHmac, randomBytes, randomUUID } from 'node:crypto';
 import { createAuthFactory, createPerson, type AuthOptions } from '@praxis/auth';
@@ -49,7 +53,12 @@ function nextIp(): string {
 }
 
 export async function startApp(
-  options: { env?: Partial<AppOptions['env']>; auth?: Partial<AuthOptions>; webDist?: string } = {},
+  options: {
+    env?: Partial<AppOptions['env']>;
+    auth?: Partial<AuthOptions>;
+    webDist?: string;
+    writing?: AppOptions['writing'];
+  } = {},
 ): Promise<TestApp> {
   const waits: number[] = [];
   const resetMails: { to: string; url: string }[] = [];
@@ -78,6 +87,8 @@ export async function startApp(
     db,
     authFor,
     queue,
+    storage: createDiskStorage(await mkdtemp(join(tmpdir(), 'praxis-files-'))),
+    ...(options.writing ? { writing: options.writing } : {}),
     breachCheck: false,
     logger: false,
     ...(options.webDist ? { webDist: options.webDist } : {}),
