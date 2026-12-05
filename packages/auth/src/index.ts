@@ -12,7 +12,7 @@ export {
   PASSWORD_MIN,
   verifyPassword,
 } from './password.ts';
-export { createPerson, setPassword, type NewPerson } from './people.ts';
+export { createPerson, endResetLinks, setPassword, type NewPerson } from './people.ts';
 export {
   sessionExpired,
   sessionLimits,

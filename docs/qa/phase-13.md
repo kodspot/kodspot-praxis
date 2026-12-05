@@ -46,6 +46,12 @@ Then the audit entries were added (`pnpm test:int` on the auth and people suites
 
 First-load JavaScript: 170.0 KB compressed (budget 170 KB; main was 168.9 KB). The sign-in page now carries the Turnstile hook and the "Forgot your password?" link; the reset screens and their words load as their own chunk. The budget has no room left: the performance slice of this phase looks for savings before anything else is added to the first load.
 
+### Review
+
+| Round | Result | Findings and what was done |
+|---|---|---|
+| 1 | FAIL | 2. A reset link sent to an old address kept working for up to an hour after the principal changed the email (the library ties a token to the person, not the address): an email change, a one-time password, a block and a deletion now end the person's unused reset links, with failing-first tests for each. The sealed token in the job payload was not documented: DATA_MODEL (the rule and a retention row), ADR-0014 (amended) and ARCHITECTURE now say so |
+
 ### What this slice did not check
 
 - The real Turnstile widget, and a real reset email to a real inbox: dev (Phase 0B).

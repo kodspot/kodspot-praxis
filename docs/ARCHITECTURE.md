@@ -108,7 +108,7 @@ Code is organised by module inside `apps/api/src/modules/<name>` and `apps/web/s
 5. The route's declared permission is checked with `can(user, action, resource)`. A route without a declared permission cannot be registered.
 6. The handler runs queries through the tenant-aware pool. Every connection checkout sets `app.tenant_id`, and row-level security does the rest.
 7. Changes to marks, attendance, permissions, catalogue or admin data write an audit entry in the same transaction.
-8. Slow work (images, PDFs, email, push) is queued as a job. Job payloads carry ids only.
+8. Slow work (images, PDFs, email, push) is queued as a job. Job payloads carry ids only; a reset email's job also carries its token, sealed (ADR-0014).
 
 ## 5. Environments
 

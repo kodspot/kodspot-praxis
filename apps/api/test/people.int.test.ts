@@ -515,6 +515,45 @@ describe('review fixes', () => {
     }
   });
 
+  it('ends reset links already sent when the email changes or a one-time password is given (review, 5 Dec 2026)', async () => {
+    /** A reset link emailed to this person now, as the auth library made it. */
+    const resetLink = async (person: { id: string; email: string }) => {
+      await app.inject(a.host, {
+        method: 'POST',
+        url: '/api/auth/request-password-reset',
+        payload: { email: person.email },
+      });
+      await app.noticesQueued();
+      const notice = app.notices.findLast(
+        (n) => n.kind === 'password_reset' && n.userId === person.id,
+      );
+      if (notice?.kind !== 'password_reset') throw new Error('no reset link');
+      return notice.token;
+    };
+    const use = (token: string) =>
+      app.inject(a.host, {
+        method: 'POST',
+        url: '/api/auth/reset-password',
+        payload: { token, newPassword: `taken-over-${randomBytes(6).toString('hex')}` },
+      });
+
+    // The old mailbox keeps a link: once the email is fixed, it no longer works.
+    const moved = await newPerson(a, 'student');
+    const old = await resetLink(moved);
+    const fixed = await call('PATCH', `/api/people/${moved.id}`, boss, {
+      email: `fixed-${randomBytes(4).toString('hex')}@example.com`,
+    });
+    expect(fixed.statusCode).toBe(200);
+    expect((await use(old)).statusCode).toBe(400);
+
+    const replaced = await newPerson(a, 'student');
+    const earlier = await resetLink(replaced);
+    expect(
+      (await call('POST', `/api/people/${replaced.id}/one-time-password`, boss)).statusCode,
+    ).toBe(200);
+    expect((await use(earlier)).statusCode).toBe(400);
+  });
+
   it('tells an active person that a one-time password replaced theirs', async () => {
     const pupil = await newPerson(a, 'student');
     expect((await call('POST', `/api/people/${pupil.id}/one-time-password`, boss)).statusCode).toBe(

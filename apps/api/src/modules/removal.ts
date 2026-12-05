@@ -4,6 +4,7 @@
 // cannot sign in, and the principal can undo it until the worker's nightly retention erases them
 // (J12.2, J12.3). More than 5 people in one action needs a fresh passkey or code check and a typed
 // confirmation (J12.4). Every action is audited and in the person's status history (J12.5).
+import { endResetLinks } from '@praxis/auth';
 import {
   inTransaction,
   QUEUES,
@@ -99,6 +100,8 @@ async function apply(
     .execute();
   // Every session ends at once (J12.1): the next tap is signed out.
   await trx.deleteFrom('auth_sessions').where('user_id', '=', userId).execute();
+  // An undo must not hand the account to whoever holds a reset link sent before.
+  await endResetLinks(trx, userId);
   await recordStatus(trx, {
     entityType: 'user',
     entityId: userId,

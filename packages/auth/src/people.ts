@@ -1,7 +1,33 @@
 // Creating people is our own code, not the auth library's admin plugin (ADR-0005): a user row
 // and its credential row, in the tenant in context.
+import { createHash } from 'node:crypto';
 import type { Db } from '@praxis/db';
 import { hashPassword, PASSWORD_MAX, PASSWORD_MIN } from './password.ts';
+
+const RESET_PREFIX = 'reset-password:';
+
+/**
+ * How the auth library stores a reset token's row: the SHA-256 of the token, behind a readable
+ * prefix, so a person's open links can be found and ended. A copy of the database resets no one.
+ */
+export const resetIdentifier = {
+  prefix: RESET_PREFIX,
+  hash: async (identifier: string) =>
+    `${RESET_PREFIX}${createHash('sha256').update(identifier).digest('base64url')}`,
+};
+
+/**
+ * Ends a person's unused reset links. Called when a link may have gone to the wrong hands: their
+ * email changes, a one-time password replaces theirs, or they are blocked or deleted (an undo
+ * must not hand the account to whoever holds an old link).
+ */
+export async function endResetLinks(db: Db, userId: string): Promise<void> {
+  await db
+    .deleteFrom('auth_verifications')
+    .where('value', '=', userId)
+    .where('identifier', 'like', `${RESET_PREFIX}%`)
+    .execute();
+}
 
 export interface NewPerson {
   email: string;

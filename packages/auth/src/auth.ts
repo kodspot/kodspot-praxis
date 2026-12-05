@@ -10,6 +10,7 @@ import { betterAuth } from 'better-auth';
 import { APIError, createAuthMiddleware, getSessionFromCtx, isAPIError } from 'better-auth/api';
 import { captcha, haveIBeenPwned, twoFactor } from 'better-auth/plugins';
 import { hashPassword, PASSWORD_MAX, PASSWORD_MIN, verifyPassword } from './password.ts';
+import { resetIdentifier } from './people.ts';
 import {
   clearAttempts,
   clearCodeChecks,
@@ -258,7 +259,10 @@ function buildAuth(o: AuthOptions, origin: string, appName: string) {
       modelName: 'auth_verifications',
       // A reset token is stored as its SHA-256 only, like an invite link: a copy of the database
       // cannot reset anyone's password.
-      storeIdentifier: { default: 'plain', overrides: { 'reset-password:': 'hashed' } },
+      storeIdentifier: {
+        default: 'plain',
+        overrides: { [resetIdentifier.prefix]: { hash: resetIdentifier.hash } },
+      },
       fields: { expiresAt: 'expires_at', createdAt: 'created_at', updatedAt: 'updated_at' },
     },
     rateLimit: {
