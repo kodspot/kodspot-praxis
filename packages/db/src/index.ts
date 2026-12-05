@@ -154,6 +154,7 @@ export {
   inTransaction,
   QUEUES,
   type EmailJob,
+  type PdfJob,
   type Queue,
   type TenantJob,
 } from './queue.ts';
@@ -191,3 +192,4 @@ export async function syncSystemRoles(
       on conflict do nothing`.execute(db);
   }
 }
+export { SETTING_DEFAULTS, setSettings, setting, type SettingKey } from './settings.ts';

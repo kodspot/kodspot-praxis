@@ -20,7 +20,7 @@ How to set up, deploy and operate KodSpot Praxis. Written before the system exis
 1. Install Node 24 or later and pnpm 9 or later. The project pins its own Node and pnpm versions (`package.json`) and pnpm downloads them. Docker is not needed.
 2. `pnpm install`
 3. `pnpm setup:local` creates `.env.local` with random local secrets. Do not edit or print it by hand.
-4. `pnpm stack:up` starts PostgreSQL 18 from the project folder. The first run downloads the portable Windows build (about 390 MB, checked against a pinned SHA-256) into the ignored `.local/` folder. No install and no admin rights. `pnpm stack:down` stops it.
+4. `pnpm stack:up` starts PostgreSQL 18 from the project folder. The first run downloads the portable Windows build (about 390 MB, checked against a pinned SHA-256) into the ignored `.local/` folder. No install and no admin rights. `pnpm stack:down` stops it. The same command puts Typst 0.15.1 (the PDF journal) in `.local/typst`, checked against its pinned SHA-256; the worker finds it there, or at `TYPST_BIN`.
 5. `pnpm db:migrate`, then `pnpm db:seed`.
 6. `pnpm dev` starts the API, worker and web app. Open `http://demo.localhost:5173`.
 

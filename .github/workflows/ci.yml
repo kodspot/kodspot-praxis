@@ -189,6 +189,11 @@ jobs:
           sudo systemd-run --scope --quiet -p MemoryMax=768M -p MemorySwapMax=0 --uid="$(id -u)" --gid="$(id -g)" \
             ./typst compile --root work/print work/print/journal.typ work/print/journal-capped.pdf
           echo 'Print-size journal compiled inside a 768 MB limit.' | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: The three journal designs, 30 dishes and 90 photos, within the J8.6 budget
+        run: |
+          { echo; echo '### Journal designs (J8.6: under 10 s, under 25 MB)'; echo; } | tee -a "$GITHUB_STEP_SUMMARY"
+          TYPST_BIN=./typst pnpm exec node scripts/journal-samples.ts work/designs 30 --budget | sed 's/^/- /' | tee -a "$GITHUB_STEP_SUMMARY"
+          test "${PIPESTATUS[0]}" -eq 0
           { echo; echo '### Harper'; echo; sed 's/^/- /' harper.txt; } | tee -a "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()

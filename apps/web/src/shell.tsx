@@ -11,6 +11,7 @@ import {
   UsersRound,
   Lock,
   ClipboardCheck,
+  BookOpen,
   Inbox,
   Settings,
 } from 'lucide-react';
@@ -63,6 +64,9 @@ export function Shell({
       : []),
     ...(can(me, 'catalogue.read')
       ? [{ key: 'catalogue', label: t.nav.catalogue, icon: <ChefHat />, href: '/catalogue' }]
+      : []),
+    ...(can(me, 'journal.export')
+      ? [{ key: 'journal', label: t.nav.journal, icon: <BookOpen />, href: '/journal' }]
       : []),
     ...(can(me, 'records.review')
       ? [{ key: 'reviews', label: t.nav.reviews, icon: <ClipboardCheck />, href: '/reviews' }]

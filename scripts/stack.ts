@@ -1,7 +1,8 @@
 // Local services without Docker: PostgreSQL 18 and Mailpit (catches every email; inbox at
 // http://127.0.0.1:18025). `pnpm stack:up` starts them, `pnpm stack:down` stops them.
 // PostgreSQL: EDB's portable build on Windows, the PGDG packages (or PG_BIN) on Linux.
-// Mailpit: the release binary. Every download is checked against a pinned SHA-256.
+// Mailpit: the release binary. Typst (the PDF journal, Phase 7): the release binary, used by the
+// worker. Every download is checked against a pinned SHA-256.
 import { createHash } from 'node:crypto';
 import {
   appendFileSync,
@@ -58,6 +59,27 @@ const MAILPIT =
         sha256: 'af236b42f171b1c74f0ac5ff444f44d36f2f2ecc0134f5a2f1d4e307e56a0d2c',
         binary: 'mailpit',
       };
+// Typst 0.15.1 (ADR-0011). Digests as GitHub publishes them for the release.
+const TYPST =
+  process.platform === 'win32'
+    ? {
+        url: 'https://github.com/typst/typst/releases/download/v0.15.1/typst-x86_64-pc-windows-msvc.zip',
+        sha256: '19ce3551153c2fe7ee9fa2f95208310c8f4d3209fedb699e0333faf8913f6736',
+      }
+    : process.arch === 'arm64'
+      ? {
+          url: 'https://github.com/typst/typst/releases/download/v0.15.1/typst-aarch64-unknown-linux-musl.tar.xz',
+          sha256: '5aa8d74a3d906e60ea12a66ac2f37f8eef1b14cbad7182a745e393a10c23dcee',
+        }
+      : {
+          url: 'https://github.com/typst/typst/releases/download/v0.15.1/typst-x86_64-unknown-linux-musl.tar.xz',
+          sha256: 'a6d077d0a95eed5a2eba715b2dae06be954f624ccbf85758a03f389ded33118c',
+        };
+export const typstBinary = join(
+  localDir,
+  'typst',
+  process.platform === 'win32' ? 'typst.exe' : 'typst',
+);
 const MAIL_SMTP_PORT = 11025;
 const MAIL_WEB_PORT = 18025;
 const mailpitDir = join(localDir, 'mailpit');
@@ -111,6 +133,17 @@ function portOpen(port: number): Promise<boolean> {
     socket.once('error', () => resolve(false));
     socket.once('timeout', () => resolve(socket.destroy() && false));
   });
+}
+
+/** Puts the pinned Typst next to the other local tools, once. */
+async function installTypst(): Promise<void> {
+  if (existsSync(typstBinary)) return;
+  const archive = join(localDir, basename(new URL(TYPST.url).pathname));
+  console.log('Downloading Typst 0.15.1 for the PDF journal (about 20 MB, once)...');
+  await download(TYPST.url, archive, TYPST.sha256);
+  mkdirSync(join(localDir, 'typst'), { recursive: true });
+  run(tar, ['-xf', archive, '-C', join(localDir, 'typst'), '--strip-components=1']);
+  rmSync(archive);
 }
 
 async function startMailpit(): Promise<void> {
@@ -205,6 +238,7 @@ async function up(): Promise<void> {
     ['praxis', 'praxis_test'],
   );
   await startMailpit();
+  await installTypst();
   console.log(`PostgreSQL 18 is running on 127.0.0.1:${PORT}.`);
   console.log(
     `Mailpit catches email on 127.0.0.1:${MAIL_SMTP_PORT}; read it at http://127.0.0.1:${MAIL_WEB_PORT}.`,
