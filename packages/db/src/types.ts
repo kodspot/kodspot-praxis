@@ -286,6 +286,7 @@ export interface Media {
   position: number | null;
   sha256: Buffer | null;
   status: Generated<string>;
+  synced_late: Generated<boolean>;
   tenant_id: Generated<string>;
   updated_at: Generated<Timestamp>;
   variants: Generated<Json>;

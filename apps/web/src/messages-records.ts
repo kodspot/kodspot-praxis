@@ -63,6 +63,16 @@ export const r = {
     unit: 'Choose the unit for this quantity.',
   },
   full: 'A record holds up to 200 ingredients.',
+  photos: {
+    title: 'Dish photos',
+    add: 'Add a photo',
+    adding: 'Adding…',
+    count: (n: number) => (n === 1 ? '1 photo' : `${n} photos`),
+    name: (n: number) => `Photo ${n}`,
+    remove: (name: string) => `Remove ${name.toLowerCase()}`,
+    credit: 'Courtesy credit (optional)',
+    creditHint: 'Shown with the next photo you add, for example who plated it.',
+  },
   submit: {
     action: 'Submit',
     title: 'Submit this record?',

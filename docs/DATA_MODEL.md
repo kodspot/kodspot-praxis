@@ -105,9 +105,9 @@ create policy tenant_isolation on work_records to praxis_app
 | `record_ingredient_lines` | The student's own copy of the ingredient table. `base_quantity` is the dish's quantity at its base pax, which scaling starts from; a line the student changed by hand (`is_manual`) is left alone. A free-text line is typed text, or waits on a request (`request_id`) until it links to a catalogue item; deleting a decided request leaves the text. A quantity always has its unit. A removed line is a tombstone. | `record_id`, `ingredient_id`, `ingredient_name`, `request_id`, `quantity`, `base_quantity`, `unit_id`, `mise_en_place`, `position`, `is_manual`, `version`, `removed_at` |
 | `record_revisions` | Older text kept after a conflict or a return | `record_id`, `section`, `content`, `reason` |
 | `sync_commands` | Ids of offline commands already applied, so retries do nothing | `id` (client UUIDv7), `user_id`, `type`, `result` |
-| `media` | Every upload and generated file. The one media table. | `kind`, `owner_user_id`, `entity_type`, `entity_id`, `object_key`, `content_type`, `byte_size`, `sha256`, `variants jsonb`, `credit_text`, `position`, `captured_at`, `status`, `delete_after` |
+| `media` | Every upload and generated file. The one media table. | `kind`, `owner_user_id`, `entity_type`, `entity_id`, `object_key`, `content_type`, `byte_size`, `sha256`, `variants jsonb`, `credit_text`, `position`, `captured_at`, `synced_late`, `status`, `delete_after` |
 
-`work_records` is unique on `(tenant_id, student_id, session_id, dish_id)`. `media.kind` is one of `dish_photo`, `selfie`, `consent_scan`, `pdf_export`, `share_image`, `tenant_logo`, `tenant_icon`, `data_export`. The kind decides the key prefix and the lifecycle rule. All files are in S3 Mumbai (ADR-0017).
+`work_records` is unique on `(tenant_id, student_id, session_id, dish_id)`. `media.kind` is one of `dish_photo`, `selfie`, `consent_scan`, `pdf_export`, `share_image`, `tenant_logo`, `tenant_icon`, `data_export`. The kind decides the key prefix and the lifecycle rule. All files are in S3 Mumbai (ADR-0017). A dish photo taken inside the upload window but synced after it is kept with `synced_late` set, for the professor.
 
 ### Assessment
 

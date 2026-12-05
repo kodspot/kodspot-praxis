@@ -3,6 +3,7 @@ import helmet from '@fastify/helmet';
 import rateLimit from '@fastify/rate-limit';
 import { signedSessionToken, toHeaders, type Auth } from '@praxis/auth';
 import type { Db, Queue } from '@praxis/db';
+import type { Storage } from '@praxis/storage';
 import type { Env, RequestUser } from '@praxis/shared';
 import Fastify, {
   type FastifyReply,
@@ -17,6 +18,7 @@ import { registerBranding } from './modules/branding.ts';
 import { registerCore } from './modules/core.ts';
 import { registerInvites } from './modules/invites.ts';
 import { registerPeople } from './modules/people.ts';
+import { registerPhotos } from './modules/photos.ts';
 import { registerPrivacy } from './modules/privacy.ts';
 import { registerRecords } from './modules/records.ts';
 import { registerSessions } from './modules/sessions.ts';
@@ -38,6 +40,8 @@ export interface AppOptions {
   logger?: FastifyServerOptions['logger'];
   /** The built web app to serve. Locally the Vite dev server serves it instead. */
   webDist?: string;
+  /** Where files live. Absent until set up (S3 comes with Phase 0B): photo routes then say so. */
+  storage?: Storage;
 }
 
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
@@ -134,6 +138,13 @@ export async function buildApp(
     },
   });
 
+  // Photo uploads arrive as the bytes themselves (J5.3), up to 6 MB.
+  app.addContentTypeParser(
+    'image/jpeg',
+    { parseAs: 'buffer', bodyLimit: 6 * 1024 * 1024 },
+    (_req, body, done) => done(null, body),
+  );
+
   app.decorateRequest('tenant', null);
   app.addHook('onRequest', async (req, reply) => {
     if (req.routeOptions.config.noTenant) return undefined;
@@ -188,6 +199,7 @@ export async function buildApp(
   registerCatalogue(router, o.db);
   registerSessions(router, o.db);
   registerRecords(router, o.db);
+  registerPhotos(router, o.db, o.storage, o.env.AUTH_SECRET);
   registerInvites(router, o.db, o.breachCheck);
   registerPrivacy(router, o.db);
   if (o.env.TEST_API_SECRET && o.env.APP_ENV !== 'prod')

@@ -16,6 +16,7 @@
     "@praxis/auth": "workspace:*",
     "@praxis/db": "workspace:*",
     "@praxis/shared": "workspace:*",
+    "@praxis/storage": "workspace:*",
     "fastify": "5.12.8",
     "fastify-type-provider-zod": "7.0.0",
     "zod": "catalog:"

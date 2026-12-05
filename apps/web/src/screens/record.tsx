@@ -11,6 +11,7 @@ import {
   IngredientLine,
   LoadingList,
   PageHeader,
+  PhotoGrid,
   SelectField,
   Sheet,
   TextAreaField,
@@ -24,6 +25,7 @@ import { Notice, Problem, useAction } from '../action.tsx';
 import { ApiError, apiJson, type Bootstrap, type Me } from '../api.ts';
 import { r } from '../messages-records.ts';
 import { t } from '../messages.ts';
+import { uploadPhoto, type Photo } from '../photo.ts';
 import { Shell } from '../shell.tsx';
 
 interface ServerLine {
@@ -70,6 +72,7 @@ export interface RecordData {
   submittedAt: string | null;
   signoffName: string | null;
   isLate: boolean;
+  photos: Photo[];
 }
 interface Unit {
   id: string;
@@ -100,6 +103,8 @@ type FieldErrors = Partial<Record<keyof Header, string>>;
 const SAVE_AFTER_MS = 800;
 const SAVE_WITHIN_MS = 1500;
 const LEAVE_WAIT_MS = 4000;
+// The most a college can allow per dish; the server holds each college to its own limit.
+const MAX_PHOTOS = 10;
 const MAX_LINES = 200;
 const HEADER_KEYS = new Set<string>([
   'recordOn',
@@ -694,6 +699,7 @@ function Editor({
         units={units}
         actions={fieldActions}
       />
+      <Photos recordId={record.id} initial={record.photos} />
       <Button size="lg" wide onClick={() => setConfirming(true)}>
         <Send aria-hidden className="size-4" />
         {r.submit.action}
@@ -1227,6 +1233,22 @@ function ReadOnly({ record, units }: { record: RecordData; units: Unit[] }) {
           ))}
         </ul>
       </Card>
+      {record.photos.length > 0 ? (
+        <Card className="p-5">
+          <h2 className="mb-3 font-display text-lg font-semibold">{r.photos.title}</h2>
+          <PhotoGrid
+            photos={record.photos.map((p, i) => ({
+              id: p.id,
+              name: r.photos.name(i + 1),
+              src: `/api/media/${p.id}`,
+              ...(p.credit ? { credit: p.credit } : {}),
+            }))}
+            max={record.photos.length}
+            addLabel=""
+            countLabel={r.photos.count(record.photos.length)}
+          />
+        </Card>
+      ) : null}
       {record.method ? (
         <Card className="whitespace-pre-wrap p-5">
           <h2 className="mb-2 font-display text-lg font-semibold">{r.method}</h2>
@@ -1234,5 +1256,66 @@ function ReadOnly({ record, units }: { record: RecordData; units: Unit[] }) {
         </Card>
       ) : null}
     </div>
+  );
+}
+
+/** The dish's photos: taken with the camera, prepared on the phone, uploaded one at a time. */
+function Photos({ recordId, initial }: { recordId: string; initial: Photo[] }) {
+  const [photos, setPhotos] = useState(initial);
+  const [credit, setCredit] = useState('');
+  const action = useAction();
+  const picker = useRef<HTMLInputElement>(null);
+  const add = (file: File) =>
+    void action.run(async () => {
+      const photo = await uploadPhoto(recordId, file, credit);
+      setPhotos((all) => [...all, photo]);
+      setCredit('');
+    });
+  const remove = (id: string) =>
+    void action.run(async () => {
+      await apiJson(`/api/media/${id}/remove`, 'POST');
+      setPhotos((all) => all.filter((p) => p.id !== id));
+    });
+  return (
+    <Card className="flex flex-col gap-4 p-5">
+      <h2 className="font-display text-lg font-semibold">{r.photos.title}</h2>
+      <TextField
+        label={r.photos.credit}
+        description={r.photos.creditHint}
+        value={credit}
+        maxLength={200}
+        onChange={(e) => setCredit(e.target.value)}
+      />
+      <PhotoGrid
+        photos={photos.map((p, i) => ({
+          id: p.id,
+          name: r.photos.name(i + 1),
+          src: `/api/media/${p.id}`,
+          ...(p.credit ? { credit: p.credit } : {}),
+        }))}
+        max={MAX_PHOTOS}
+        addLabel={action.busy ? r.photos.adding : r.photos.add}
+        countLabel={r.photos.count(photos.length)}
+        onAdd={() => picker.current?.click()}
+        onRemove={remove}
+        removeLabel={r.photos.remove}
+        busy={action.busy}
+      />
+      <input
+        ref={picker}
+        type="file"
+        accept="image/*"
+        capture="environment"
+        className="sr-only"
+        tabIndex={-1}
+        aria-label={r.photos.add}
+        onChange={(e) => {
+          const file = e.target.files?.[0];
+          e.target.value = '';
+          if (file) add(file);
+        }}
+      />
+      <Problem>{action.error}</Problem>
+    </Card>
   );
 }

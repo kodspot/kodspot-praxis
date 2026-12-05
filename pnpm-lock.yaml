@@ -290,6 +290,9 @@ importers:
       '@praxis/shared':
         specifier: workspace:*
         version: link:../../packages/shared
+      '@praxis/storage':
+        specifier: workspace:*
+        version: link:../../packages/storage
       fastify:
         specifier: 5.12.8
         version: 5.12.8
@@ -459,6 +462,15 @@ importers:
       zod:
         specifier: 'catalog:'
         version: 4.6.7
+    devDependencies:
+      '@types/node':
+        specifier: 'catalog:'
+        version: 26.6.11
+      typescript:
+        specifier: 'catalog:'
+        version: 7.0.2
+
+  packages/storage:
     devDependencies:
       '@types/node':
         specifier: 'catalog:'

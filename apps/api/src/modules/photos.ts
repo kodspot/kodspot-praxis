@@ -1,0 +1,378 @@
+// Dish photos on a record (J5.3, J5.4). A photo is a media row: made with an upload address, the
+// bytes go there, then the server checks them (a JPEG, within a pixel limit) and keeps only the
+// picture, with no EXIF or GPS. On disk (PC and CI) the address is a signed route here; on S3
+// (Phase 0B) it is a presigned URL, so the screen does the same thing either way.
+import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
+import { createHash } from 'node:crypto';
+import { recordStatus, sql, writeAudit, type Db } from '@praxis/db';
+import { can, RECORD_STATUS, type RequestUser } from '@praxis/shared';
+import { cleanJpeg, incomingKey, keyFor, type Storage } from '@praxis/storage';
+import { z } from 'zod';
+import { HttpError, type Router } from '../routes.ts';
+import { uploadClosesAt } from './sessions.ts';
+
+const MAX_BYTES = 6 * 1024 * 1024;
+// The screen sends at most 2048 px on the long side; a little room for odd aspect ratios.
+const MAX_PIXELS = 12_000_000;
+const UPLOAD_MS = 15 * 60_000;
+const SETTING = 'records.photos_per_dish';
+const DEFAULT_PER_DISH = 6;
+const MAX_PER_DISH = 10;
+
+const IdParams = z.object({ id: z.uuid() });
+export const PhotoView = z.object({
+  id: z.string(),
+  credit: z.string().nullable(),
+  capturedAt: z.string().nullable(),
+  late: z.boolean(),
+});
+
+const notFound = () => new HttpError(404, 'not_found', 'There is no such photo.');
+const unavailable = () =>
+  new HttpError(503, 'storage_unavailable', 'Photos are not set up on this server yet.');
+
+/** The record's photos that are ready, oldest first. */
+export async function photosOf(db: Db, recordId: string): Promise<z.input<typeof PhotoView>[]> {
+  const rows = await db
+    .selectFrom('media')
+    .select(['id', 'credit_text', 'captured_at', 'synced_late'])
+    .where('entity_type', '=', 'work_record')
+    .where('entity_id', '=', recordId)
+    .where('kind', '=', 'dish_photo')
+    .where('status', '=', 'ready')
+    .orderBy('created_at')
+    .execute();
+  return rows.map((p) => ({
+    id: p.id,
+    credit: p.credit_text,
+    capturedAt: p.captured_at?.toISOString() ?? null,
+    late: p.synced_late,
+  }));
+}
+
+/** The college's limit per dish (J5.3): 6 unless set, never above 10. */
+async function photosPerDish(db: Db): Promise<number> {
+  const row = await db
+    .selectFrom('tenant_settings')
+    .select('value')
+    .where('key', '=', SETTING)
+    .executeTakeFirst();
+  const value = Number(row?.value);
+  return Number.isInteger(value) && value >= 1 ? Math.min(value, MAX_PER_DISH) : DEFAULT_PER_DISH;
+}
+
+/** The record a photo belongs to, with what the access rules need; a 404 that says nothing else. */
+async function recordFor(db: Db, user: RequestUser, recordId: string) {
+  const record = await db
+    .selectFrom('work_records as r')
+    .innerJoin('activity_sessions as s', 's.id', 'r.session_id')
+    .select(['r.id', 'r.student_id', 'r.status', 'r.session_id', 's.batch_id'])
+    .where('r.id', '=', recordId)
+    .executeTakeFirst();
+  if (!record) throw new HttpError(404, 'not_found', 'There is no such record.');
+  const faculty = await db
+    .selectFrom('batch_members')
+    .select('user_id')
+    .where('batch_id', '=', record.batch_id)
+    .where('member_kind', '=', 'faculty')
+    .where('left_on', 'is', null)
+    .execute();
+  const resource = { studentId: record.student_id, facultyIds: faculty.map((f) => f.user_id) };
+  if (!can(user, 'records.read', resource))
+    throw new HttpError(404, 'not_found', 'There is no such record.');
+  return { record, canWrite: can(user, 'records.write', resource) };
+}
+
+async function mediaFor(db: Db, id: string) {
+  return db
+    .selectFrom('media')
+    .select(['id', 'entity_id', 'owner_user_id', 'status', 'object_key', 'tenant_id'])
+    .where('id', '=', id)
+    .where('kind', '=', 'dish_photo')
+    .executeTakeFirst();
+}
+
+/** A signature for a disk upload address: which media row, until when. */
+function sign(secret: string, mediaId: string, expires: number): string {
+  return createHmac('sha256', secret).update(`upload:${mediaId}:${expires}`).digest('base64url');
+}
+
+export function registerPhotos(
+  router: Router,
+  db: Db,
+  storage: Storage | undefined,
+  secret: string,
+): void {
+  // Asks for a place to put one photo. Counted against the dish's limit, and only while the
+  // upload window is open, or for a photo taken while it was (then flagged late).
+  router.guarded({
+    method: 'POST',
+    url: '/api/records/:id/photos',
+    permission: 'records.write',
+    params: IdParams,
+    body: z.object({
+      byteSize: z.number().int().min(1).max(MAX_BYTES),
+      capturedAt: z.iso.datetime().optional(),
+      credit: z.string().trim().max(200).optional(),
+    }),
+    response: z.object({
+      mediaId: z.string(),
+      upload: z.object({ url: z.string(), method: z.literal('PUT'), contentType: z.string() }),
+    }),
+    handler: async ({ user, params, body, req }) => {
+      if (!storage) throw unavailable();
+      const { record, canWrite } = await recordFor(db, user, params.id);
+      if (!canWrite)
+        throw new HttpError(403, 'forbidden', 'Only the student who owns a record changes it.');
+      const id = randomUUID();
+      await db.transaction().execute(async (trx) => {
+        const locked = await trx
+          .selectFrom('work_records')
+          .select('status')
+          .where('id', '=', record.id)
+          .forUpdate()
+          .executeTakeFirstOrThrow();
+        if (locked.status !== RECORD_STATUS.draft)
+          throw new HttpError(
+            409,
+            'locked',
+            'This record is submitted and can no longer be changed.',
+          );
+        const { count } = await trx
+          .selectFrom('media')
+          .select((eb) => eb.fn.countAll<string>().as('count'))
+          .where('entity_type', '=', 'work_record')
+          .where('entity_id', '=', record.id)
+          .where('kind', '=', 'dish_photo')
+          .where('status', 'in', ['pending', 'processing', 'ready'])
+          .executeTakeFirstOrThrow();
+        const limit = await photosPerDish(trx);
+        if (Number(count) >= limit)
+          throw new HttpError(409, 'photo_limit', `A dish takes up to ${limit} photos.`);
+        const { closes } = await trx
+          .selectFrom('activity_sessions as s')
+          .select(uploadClosesAt.as('closes'))
+          .where('s.id', '=', record.session_id)
+          .executeTakeFirstOrThrow();
+        const now = Date.now();
+        const captured = body.capturedAt ? Date.parse(body.capturedAt) : now;
+        // The device clock is not trusted for the deadline (ADR-0004): a capture time in the
+        // future counts as now, and a photo synced late is flagged, never silently accepted.
+        if (now > closes.getTime() && Math.min(captured, now) > closes.getTime())
+          throw new HttpError(
+            409,
+            'window_closed',
+            'Photos for this session are closed. Ask your professor to reopen them.',
+          );
+        await trx
+          .insertInto('media')
+          .values({
+            id,
+            kind: 'dish_photo',
+            owner_user_id: user.id,
+            entity_type: 'work_record',
+            entity_id: record.id,
+            object_key: keyFor('dish_photo', user.tenantId, id, 'screen'),
+            content_type: 'image/jpeg',
+            byte_size: body.byteSize,
+            credit_text: body.credit || null,
+            captured_at: body.capturedAt ? new Date(Math.min(captured, now)) : null,
+            synced_late: now > closes.getTime(),
+          })
+          .execute();
+        await writeAudit(trx, {
+          actorId: user.id,
+          action: 'photo.requested',
+          entityType: 'media',
+          entityId: id,
+          after: { recordId: record.id },
+          requestId: req.id,
+        });
+      });
+      const expires = Date.now() + UPLOAD_MS;
+      return {
+        mediaId: id,
+        upload: {
+          url: `/api/media/${id}/content?expires=${expires}&token=${sign(secret, id, expires)}`,
+          method: 'PUT' as const,
+          contentType: 'image/jpeg',
+        },
+      };
+    },
+  });
+
+  // The upload address on disk: the signature stands in for a session, as a presigned S3 URL does.
+  router.open({
+    method: 'PUT',
+    url: '/api/media/:id/content',
+    params: IdParams,
+    query: z.object({ expires: z.coerce.number().int(), token: z.string().max(100) }),
+    handler: async ({ params, query, req, reply }) => {
+      if (!storage) throw unavailable();
+      const expected = Buffer.from(sign(secret, params.id, query.expires));
+      const given = Buffer.from(query.token);
+      if (
+        query.expires < Date.now() ||
+        given.length !== expected.length ||
+        !timingSafeEqual(given, expected)
+      )
+        return reply
+          .code(403)
+          .send({ error: 'bad_upload', message: 'This upload address is not valid.' });
+      const media = await mediaFor(db, params.id);
+      if (!media || media.status !== 'pending') return reply.code(404).send({ error: 'not_found' });
+      const body: unknown = req.body;
+      if (!(body instanceof Buffer) || body.length === 0 || body.length > MAX_BYTES)
+        throw new HttpError(400, 'bad_upload', 'Send one JPEG of at most 6 MB.');
+      await storage.put(incomingKey(media.tenant_id, media.id), body);
+      return { ok: true };
+    },
+  });
+
+  // The upload is done: check it, keep only the picture, and show it on the record.
+  router.guarded({
+    method: 'POST',
+    url: '/api/media/:id/uploaded',
+    permission: 'records.write',
+    params: IdParams,
+    response: PhotoView,
+    handler: async ({ user, params, req }) => {
+      if (!storage) throw unavailable();
+      const media = await mediaFor(db, params.id);
+      if (!media || media.owner_user_id !== user.id || !media.entity_id) throw notFound();
+      if (media.status !== 'pending')
+        throw new HttpError(409, 'done', 'This photo is already saved.');
+      const incoming = incomingKey(media.tenant_id, media.id);
+      const bytes = await storage.get(incoming);
+      if (!bytes) throw new HttpError(400, 'not_uploaded', 'The photo has not arrived yet.');
+      const clean = cleanJpeg(bytes, MAX_PIXELS);
+      await storage.remove(incoming);
+      if (!clean.ok) {
+        await db.transaction().execute(async (trx) => {
+          await trx
+            .updateTable('media')
+            .set({ status: 'rejected' })
+            .where('id', '=', media.id)
+            .execute();
+          await recordStatus(trx, {
+            entityType: 'media',
+            entityId: media.id,
+            from: 'pending',
+            to: 'rejected',
+            actorId: user.id,
+            reason: clean.reason,
+          });
+        });
+        throw new HttpError(
+          400,
+          'bad_photo',
+          clean.reason === 'too_large'
+            ? 'This photo is too large.'
+            : 'This file is not a JPEG photo.',
+        );
+      }
+      await storage.put(media.object_key, clean.bytes);
+      await db.transaction().execute(async (trx) => {
+        await trx
+          .updateTable('media')
+          .set({
+            status: 'ready',
+            byte_size: clean.bytes.length,
+            sha256: createHash('sha256').update(clean.bytes).digest(),
+            variants: sql`${JSON.stringify({ screen: { width: clean.width, height: clean.height } })}::jsonb`,
+          })
+          .where('id', '=', media.id)
+          .execute();
+        await recordStatus(trx, {
+          entityType: 'media',
+          entityId: media.id,
+          from: 'pending',
+          to: 'ready',
+          actorId: user.id,
+        });
+        await writeAudit(trx, {
+          actorId: user.id,
+          action: 'photo.added',
+          entityType: 'media',
+          entityId: media.id,
+          after: { recordId: media.entity_id },
+          requestId: req.id,
+        });
+      });
+      const [photo] = (await photosOf(db, media.entity_id)).filter((p) => p.id === media.id);
+      if (!photo) throw notFound();
+      return photo;
+    },
+  });
+
+  // A photo, for whoever may read its record. The bytes never change, so browsers may keep them.
+  router.guarded({
+    method: 'GET',
+    url: '/api/media/:id',
+    permission: 'records.read',
+    params: IdParams,
+    handler: async ({ user, params, reply }) => {
+      if (!storage) throw unavailable();
+      const media = await mediaFor(db, params.id);
+      if (!media || media.status !== 'ready' || !media.entity_id) throw notFound();
+      await recordFor(db, user, media.entity_id);
+      const bytes = await storage.get(media.object_key);
+      if (!bytes) throw notFound();
+      return reply
+        .header('content-type', 'image/jpeg')
+        .header('cache-control', 'private, max-age=86400, immutable')
+        .send(bytes);
+    },
+  });
+
+  router.guarded({
+    method: 'POST',
+    url: '/api/media/:id/remove',
+    permission: 'records.write',
+    params: IdParams,
+    response: z.object({ ok: z.literal(true) }),
+    handler: async ({ user, params, req }) => {
+      if (!storage) throw unavailable();
+      const media = await mediaFor(db, params.id);
+      if (!media || media.owner_user_id !== user.id || !media.entity_id || media.status !== 'ready')
+        throw notFound();
+      const recordId = media.entity_id;
+      await db.transaction().execute(async (trx) => {
+        const record = await trx
+          .selectFrom('work_records')
+          .select('status')
+          .where('id', '=', recordId)
+          .forUpdate()
+          .executeTakeFirstOrThrow();
+        if (record.status !== RECORD_STATUS.draft)
+          throw new HttpError(
+            409,
+            'locked',
+            'This record is submitted and can no longer be changed.',
+          );
+        await trx
+          .updateTable('media')
+          .set({ status: 'deleted' })
+          .where('id', '=', media.id)
+          .execute();
+        await recordStatus(trx, {
+          entityType: 'media',
+          entityId: media.id,
+          from: 'ready',
+          to: 'deleted',
+          actorId: user.id,
+        });
+        await writeAudit(trx, {
+          actorId: user.id,
+          action: 'photo.removed',
+          entityType: 'media',
+          entityId: media.id,
+          after: { recordId },
+          requestId: req.id,
+        });
+      });
+      await storage.remove(media.object_key);
+      return { ok: true as const };
+    },
+  });
+}

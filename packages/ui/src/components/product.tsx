@@ -1,6 +1,6 @@
 // Pieces specific to a food-production lab: dish art, the lab ticket, ingredient lines, photos,
 // the attendance code, the roster and the rating.
-import { Camera, Clock, GripVertical, PencilLine, Star, Users } from 'lucide-react';
+import { Camera, Clock, GripVertical, PencilLine, Star, Users, X } from 'lucide-react';
 import { useEffect, useId, useState, type ReactNode } from 'react';
 import { Avatar, Badge, cn, StatusPill } from './basics.tsx';
 
@@ -197,11 +197,20 @@ export function PhotoGrid({
   max,
   addLabel,
   countLabel,
+  onAdd,
+  onRemove,
+  removeLabel,
+  busy = false,
 }: {
-  photos: { id: string; name: string; credit?: string }[];
+  /** With a src, the photo itself; without, the dish's drawing (the design preview). */
+  photos: { id: string; name: string; credit?: string; src?: string }[];
   max: number;
   addLabel: string;
   countLabel: string;
+  onAdd?: () => void;
+  onRemove?: (id: string) => void;
+  removeLabel?: (name: string) => string;
+  busy?: boolean;
 }) {
   return (
     <div>
@@ -211,7 +220,27 @@ export function PhotoGrid({
             key={photo.id}
             className="relative aspect-square overflow-hidden rounded-md bg-surface-sunken"
           >
-            <DishArt name={photo.name} className="size-full scale-110" />
+            {photo.src ? (
+              <img
+                src={photo.src}
+                alt={photo.name}
+                loading="lazy"
+                className="size-full object-cover"
+              />
+            ) : (
+              <DishArt name={photo.name} className="size-full scale-110" />
+            )}
+            {onRemove ? (
+              <button
+                type="button"
+                onClick={() => onRemove(photo.id)}
+                disabled={busy}
+                aria-label={removeLabel ? removeLabel(photo.name) : photo.name}
+                className="absolute right-1 top-1 inline-flex size-9 items-center justify-center rounded-full bg-black/55 text-white disabled:opacity-50"
+              >
+                <X aria-hidden className="size-4" />
+              </button>
+            ) : null}
             {photo.credit ? (
               <figcaption className="absolute inset-x-0 bottom-0 truncate bg-black/45 px-2 py-1 text-[11px] font-medium text-white">
                 {photo.credit}
@@ -222,6 +251,8 @@ export function PhotoGrid({
         {photos.length < max ? (
           <button
             type="button"
+            onClick={onAdd}
+            disabled={busy}
             className="flex aspect-square flex-col items-center justify-center gap-1 rounded-md border-2 border-dashed border-border text-sm font-semibold text-text-muted transition-colors hover:border-accent hover:text-accent-ink"
           >
             <Camera aria-hidden className="size-6" />

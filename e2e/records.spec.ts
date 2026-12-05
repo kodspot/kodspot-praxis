@@ -76,13 +76,17 @@ test('a student fills a sheet from the catalogue, rescales it and requests an in
   );
   await api(boss, 'POST', `/api/people/${student.id}/batch`, { batchId });
   await api(boss, 'POST', `/api/people/${other.id}/batch`, { batchId });
-  await api(boss, 'POST', '/api/sessions', {
-    kind: 'kitchen_lab',
-    batchId,
-    scheduledOn: today(),
-    startTime: '09:30',
-    dishIds: [dishId],
-  });
+  const sessionId = idOf(
+    await api(boss, 'POST', '/api/sessions', {
+      kind: 'kitchen_lab',
+      batchId,
+      scheduledOn: today(),
+      startTime: '09:30',
+      dishIds: [dishId],
+    }),
+  );
+  // Photos are taken whatever the time of day the tests run.
+  await api(boss, 'POST', `/api/sessions/${sessionId}/upload-window`, { minutes: 240 });
 
   // The student opens the dish from the home screen: a filled sheet.
   const pupil = await newPage();
@@ -200,6 +204,39 @@ test('a student fills a sheet from the catalogue, rescales it and requests an in
   await expect(peer.getByRole('heading', { name: /Good to see you/ })).toBeVisible();
   await peer.goto(url);
   await expect(peer.getByText('There is no such record, or it is not yours to see.')).toBeVisible();
+
+  // A photo from the camera, with a GPS position in it: prepared on the phone and stored without
+  // EXIF or GPS (J5.3).
+  const jpeg = await pupil.evaluate(async () => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 640;
+    canvas.height = 480;
+    const context = canvas.getContext('2d');
+    if (context) {
+      context.fillStyle = '#c84';
+      context.fillRect(0, 0, 640, 480);
+    }
+    const blob = await new Promise<Blob | null>((done) => canvas.toBlob(done, 'image/jpeg', 0.9));
+    return Array.from(new Uint8Array((await blob?.arrayBuffer()) ?? new ArrayBuffer(0)));
+  });
+  const gps = Buffer.from('Exif\0\0GPSLatitude 15.85 N GPSLongitude 74.50 E', 'latin1');
+  const app1 = Buffer.concat([Buffer.from([0xff, 0xe1, 0, gps.length + 2]), gps]);
+  const camera = Buffer.concat([Buffer.from(jpeg.slice(0, 2)), app1, Buffer.from(jpeg.slice(2))]);
+  await pupil.getByLabel('Courtesy credit (optional)').fill('Chef Asha');
+  await pupil.locator('input[type="file"]').setInputFiles({
+    name: 'dal.jpg',
+    mimeType: 'image/jpeg',
+    buffer: camera,
+  });
+  const photo = pupil.getByRole('img', { name: 'Photo 1' });
+  await expect(photo).toBeVisible();
+  await expect(pupil.getByText('Chef Asha', { exact: true })).toBeVisible();
+  const storedHasGps = await pupil.evaluate(async () => {
+    const src = document.querySelector('img[alt="Photo 1"]')?.getAttribute('src') ?? '';
+    const bytes = new Uint8Array(await (await fetch(src)).arrayBuffer());
+    return new TextDecoder('latin1').decode(bytes).includes('GPS');
+  });
+  expect(storedHasGps).toBe(false);
 
   // Submitting signs the record off and locks it (J5.5).
   await pupil.getByRole('button', { name: 'Submit', exact: true }).click();

@@ -17,6 +17,7 @@ import {
 import { z } from 'zod';
 import { createIngredient, IngredientInput, lockNames, nameClash } from '../catalogue.ts';
 import { HttpError, type Router } from '../routes.ts';
+import { photosOf, PhotoView } from './photos.ts';
 import { LabDay, uploadClosesAt } from './sessions.ts';
 
 setResourceRule(
@@ -79,6 +80,7 @@ const RecordView = z.object({
   isLate: z.boolean(),
   canEdit: z.boolean(),
   lines: z.array(LineView),
+  photos: z.array(PhotoView),
 });
 
 const notFound = () => new HttpError(404, 'not_found', 'There is no such record.');
@@ -148,8 +150,9 @@ async function linesOf(db: Db, recordId: string) {
 
 async function view(db: Db, user: RequestUser, id: string): Promise<z.input<typeof RecordView>> {
   const { record: r, canEdit } = await findRecord(db, user, id, 'records.read');
-  const lines = await linesOf(db, r.id);
+  const [lines, photos] = await Promise.all([linesOf(db, r.id), photosOf(db, r.id)]);
   return {
+    photos,
     id: r.id,
     sessionId: r.session_id,
     dishId: r.dish_id,

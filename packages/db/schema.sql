@@ -1142,6 +1142,7 @@ CREATE TABLE public.media (
     delete_after timestamp with time zone,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    synced_late boolean DEFAULT false NOT NULL,
     CONSTRAINT media_byte_size_check CHECK ((byte_size > 0)),
     CONSTRAINT media_check CHECK (((entity_type IS NULL) = (entity_id IS NULL))),
     CONSTRAINT media_credit_text_check CHECK ((length(credit_text) <= 200)),
@@ -4199,4 +4200,5 @@ INSERT INTO public.schema_migrations (version) VALUES
     ('20261205090000'),
     ('20261205100000'),
     ('20261205110000'),
-    ('20261205120000');
+    ('20261205120000'),
+    ('20261205120100');
