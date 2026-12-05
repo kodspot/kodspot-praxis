@@ -35,6 +35,10 @@ export const PERMISSIONS = {
     description: 'See lab records: all, the batches you teach, or your own',
   },
   'records.write': { module: 'records', description: 'Fill in your own lab records' },
+  'journal.export': {
+    module: 'journal',
+    description: 'Export your own records as a printed journal (PDF)',
+  },
   'records.review': {
     module: 'marking',
     description: 'Review, mark and return the lab records of the batches you teach',
@@ -95,6 +99,7 @@ export const DEFAULT_ROLES: Record<RoleKey, { name: string; permissions: Permiss
       'sessions.read',
       'records.read',
       'records.write',
+      'journal.export',
     ],
   },
   super_admin: { name: 'Super-admin', permissions: ['profile.read'] },

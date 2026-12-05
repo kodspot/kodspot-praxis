@@ -6,14 +6,18 @@ import {
   QUEUES,
   runWithTenant,
   type EmailJob,
+  type PdfJob,
 } from '@praxis/db';
 import { parseWorkerEnv } from '@praxis/shared';
 import { createTransport } from 'nodemailer';
 import { z } from 'zod';
+import { createDiskStorage } from '@praxis/storage';
 import { markFailed, sendEmail, type Mailer } from './email.ts';
+import { markExportFailed, renderExport } from './journal.ts';
 
 // Job payloads are input like any other: checked before use (SECURITY.md section 6).
 const EmailJobData = z.object({ tenantId: z.uuid(), emailId: z.uuid() });
+const PdfJobData = z.object({ tenantId: z.uuid(), exportId: z.uuid() });
 
 const env = parseWorkerEnv(process.env);
 const db = createDb(env.DATABASE_URL_APP, { max: 4 });
@@ -56,6 +60,40 @@ await queue.work<EmailJob, unknown, { includeMetadata: true }>(
       } catch (error) {
         console.error(`Email ${emailId} not sent (try ${job.retryCount + 1}).`);
         if (job.retryCount >= job.retryLimit) await markFailed(db, emailId);
+        throw error;
+      }
+    });
+  },
+);
+// shortcut: files on disk on the PC only; dev and prod get S3 Mumbai with Phase 0B (ADR-0017).
+const storage =
+  env.APP_ENV === 'local'
+    ? createDiskStorage(process.env.STORAGE_DIR ?? '.local/storage')
+    : undefined;
+// `pnpm stack:up` puts Typst in .local/typst on the PC; the image has it on the PATH.
+const typst =
+  process.env.TYPST_BIN ??
+  (env.APP_ENV === 'local'
+    ? `.local/typst/${process.platform === 'win32' ? 'typst.exe' : 'typst'}`
+    : 'typst');
+await queue.work<PdfJob, unknown, { includeMetadata: true }>(
+  QUEUES.pdf,
+  { includeMetadata: true },
+  async ([job]) => {
+    if (!job) return;
+    const parsed = PdfJobData.safeParse(job.data);
+    if (!parsed.success) {
+      console.error(`PDF job ${job.id} has a bad payload; dropped.`);
+      return;
+    }
+    const { tenantId, exportId } = parsed.data;
+    await runWithTenant(tenantId, async () => {
+      try {
+        if (!storage) throw new Error('No file storage on this server yet');
+        await renderExport({ db, storage, typst, tenantId }, exportId);
+      } catch (error) {
+        console.error(`Journal ${exportId} not made (try ${job.retryCount + 1}).`);
+        if (job.retryCount >= job.retryLimit) await markExportFailed(db, exportId);
         throw error;
       }
     });

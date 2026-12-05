@@ -55,7 +55,7 @@ create policy tenant_isolation on work_records to praxis_app
 | `tenants` | One row per college, plus one `platform` row for KodSpot | `kind`, `name`, `short_name`, `slug`, `status`, `timezone` |
 | `tenant_domains` | Host names that map to a tenant | `host` unique, `is_primary` |
 | `tenant_branding` | Logo, header, icons, app name, accent colour, PDF header text. One row per tenant; `tenant_id` is the key. | `logo_media_id`, `header_media_id`, `app_name`, `accent_color`, `pdf_header_text` |
-| `tenant_settings` | Module toggles and every configurable default. Keys in use: `ai.enabled`, `ai.daily_limit`, `ai.monthly_stop_paise`, `marking.enabled`, `marking.show_rating`, `marking.show_marks`, `marking.marks_max` (defaults in `apps/api/src/settings.ts`) and `records.photos_per_dish` (in the photos module) | `key`, `value jsonb`, `updated_by`; primary key `(tenant_id, key)` |
+| `tenant_settings` | Module toggles and every configurable default. Keys in use: `ai.enabled`, `ai.daily_limit`, `ai.monthly_stop_paise`, `marking.enabled`, `marking.show_rating`, `marking.show_marks`, `marking.marks_max` (defaults in `packages/db/src/settings.ts`) and `records.photos_per_dish` (in the photos module) | `key`, `value jsonb`, `updated_by`; primary key `(tenant_id, key)` |
 
 ### People and access
 
@@ -129,7 +129,7 @@ create policy tenant_isolation on work_records to praxis_app
 | Table | Holds | Key columns |
 |---|---|---|
 | `announcements` | What the principal publishes | `author_id`, `title`, `body`, `audience_type`, `audience_id`, `published_at` |
-| `notifications` | Each person's inbox. A read receipt is `read_at` on the row. `type` is `record_reviewed` or `record_returned` today; announcements (Phase 10) add theirs and the foreign key for `source_announcement_id`. | `user_id`, `type`, `title`, `body`, `link`, `source_announcement_id`, `pushed_at`, `read_at` |
+| `notifications` | Each person's inbox. A read receipt is `read_at` on the row. `type` is `record_reviewed`, `record_returned`, `export_ready` or `export_failed` today; announcements (Phase 10) add theirs and the foreign key for `source_announcement_id`. | `user_id`, `type`, `title`, `body`, `link`, `source_announcement_id`, `pushed_at`, `read_at` |
 | `email_messages` | Delivery state of sent mail. No body is stored. | `user_id`, `requested_by`, `template`, `status`, `provider_message_id`, `error`, `sent_at`, `bounced_at` |
 | `invites` | A single-use invite link for a new person (J1.2). Only a SHA-256 hash of the token is stored; the link lives 7 days. | `user_id`, `token_hash`, `expires_at`, `used_at`, `created_by` |
 
@@ -138,7 +138,7 @@ create policy tenant_isolation on work_records to praxis_app
 | Table | Holds | Key columns |
 |---|---|---|
 | `showcase_picks` | Records chosen for the showcase | `record_id`, `dish_id`, `picked_by`, `source_batch_id`, `caption`, `position`, `status` |
-| `pdf_exports` | A journal export job and its file | `user_id`, `template_key`, `options jsonb`, `status`, `media_id`, `sha256`, `page_count`, `expires_at` |
+| `pdf_exports` | A journal export job and its file (J8). `template_key` is `mise`, `pass` or `glasshouse`; a ready file is kept 30 days, and a file past `expires_at` is shown as expired whether or not the clean-up has run | `user_id`, `template_key`, `options jsonb`, `status`, `media_id`, `sha256`, `page_count`, `byte_size`, `error` (words for the student, never a stack trace), `expires_at` |
 | `pdf_export_items` | The records in an export | `export_id`, `record_id`, `position` |
 | `share_events` | One share to a platform | `user_id`, `record_id`, `platform`, `template_key`, `method`, `media_id` |
 
@@ -285,6 +285,7 @@ Legal basis codes, all for the lawyer to confirm:
 | `invites.user_id`, `created_by`, `used_at`, `expires_at` | Usage: who invited whom, and when the link was used | 30 days after use or expiry, then deleted by the retention job | SEC |
 | `share_events` | Usage | 1 year | CONSENT |
 | `pdf_exports` file | Academic document | 30 days, then regenerated on request | EDU |
+| `pdf_exports` and `pdf_export_items` rows (who exported which records, when, and why one failed) | Usage | 1 year, or with the account; the retention engine (Phase 12) applies it | EDU |
 | `ai_usage` | Usage | 13 months | EDU |
 | `ai_cache.output` | Student's method text | 30 days | EDU |
 | Application logs: request id, user id, IP | Device and usage | 400 days | SEC |

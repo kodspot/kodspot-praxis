@@ -8,6 +8,8 @@ import type { Db } from './index.ts';
 export const QUEUES = {
   /** Sends one email_messages row. Payload: { tenantId, emailId }. */
   email: 'email-send',
+  /** Renders one pdf_exports row (J8). Payload: { tenantId, exportId }. */
+  pdf: 'pdf-render',
 } as const;
 
 export type Queue = PgBoss;
@@ -18,6 +20,10 @@ export interface TenantJob {
 
 export interface EmailJob extends TenantJob {
   emailId: string;
+}
+
+export interface PdfJob extends TenantJob {
+  exportId: string;
 }
 
 /**
@@ -42,6 +48,8 @@ export function createQueue(db: Db, role: 'sender' | 'worker'): PgBoss {
 export async function ensureQueues(boss: PgBoss): Promise<void> {
   // A mail server that is down for a while: 6 tries over about an hour.
   await boss.createQueue(QUEUES.email, { retryLimit: 5, retryDelay: 60, retryBackoff: true });
+  // A render either works or fails the same way again: one retry, for a worker that restarted.
+  await boss.createQueue(QUEUES.pdf, { retryLimit: 1, retryDelay: 30, expireInSeconds: 300 });
 }
 
 /** The adapter for sending a job inside an open transaction: the job exists only if it commits. */

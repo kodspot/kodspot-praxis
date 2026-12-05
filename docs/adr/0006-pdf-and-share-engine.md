@@ -43,3 +43,10 @@ A 30-dish journal (32 A4 pages, an ingredient table, method and three photos per
 Local numbers are from the Windows dev PC; the arm64 numbers for both sizes are in the CI job "Render and grammar measurements" and `docs/qa/phase-0a.md`.
 
 **Decision:** Typst stays. PDFs embed a 1200 px print variant made by the photo pipeline (about 500 dpi at the printed width of 60 mm), never the screen size. The worker keeps its 768 MB limit. Budgets for J8.6: a 30-dish journal renders in under 10 s inside 768 MB, and the PDF stays under 25 MB.
+
+## Amendment, 5 Dec 2026: the journal built (Phase 7)
+
+- **Three designs** (`packages/render-templates/journal`): Mise, Pass and Glasshouse, matching the visual directions, on one shared layout (`lib.typ`). Fonts are files in `packages/render-templates/fonts` under the SIL Open Font License: Fraunces, Bricolage Grotesque and Instrument Sans, with Typst's own Libertinus Serif. No system font is used (`--ignore-system-fonts`), so the PC, CI and the server print the same.
+- **Photos** go in at 1000 px on the long side, JPEG quality 80, made by the worker with sharp. A photo prints about 85 mm wide, so that is about 300 dpi. At the earlier 1200 px and quality 82, 30 dishes with 90 hard-to-compress photos came to 25.5 MB, over the 25 MB budget; at 1000 px they come to 16.6 MB.
+- **Measured** on the Windows PC: 30 dishes, 90 photos, each design in under 1 s. CI renders all three on arm64 in the job "Render and grammar measurements" and fails above 10 s or 25 MB.
+- **Typst** is pinned by SHA-256 in `pnpm stack:up` (the PC and CI) and in the image.

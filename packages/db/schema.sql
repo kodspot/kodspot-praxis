@@ -1222,10 +1222,56 @@ CREATE TABLE public.notifications (
     CONSTRAINT notifications_body_check CHECK ((length(body) <= 2000)),
     CONSTRAINT notifications_link_check CHECK ((link ~ '^/[A-Za-z0-9/_-]{0,200}$'::text)),
     CONSTRAINT notifications_title_check CHECK (((length(title) >= 1) AND (length(title) <= 200))),
-    CONSTRAINT notifications_type_check CHECK ((type = ANY (ARRAY['record_reviewed'::text, 'record_returned'::text])))
+    CONSTRAINT notifications_type_check CHECK ((type = ANY (ARRAY['record_reviewed'::text, 'record_returned'::text, 'export_ready'::text, 'export_failed'::text])))
 );
 
 ALTER TABLE ONLY public.notifications FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: pdf_export_items; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.pdf_export_items (
+    tenant_id uuid DEFAULT public.current_tenant_id() NOT NULL,
+    export_id uuid NOT NULL,
+    record_id uuid NOT NULL,
+    "position" smallint NOT NULL,
+    CONSTRAINT pdf_export_items_position_check CHECK ((("position" >= 0) AND ("position" <= 99)))
+);
+
+ALTER TABLE ONLY public.pdf_export_items FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: pdf_exports; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.pdf_exports (
+    id uuid DEFAULT uuidv7() NOT NULL,
+    tenant_id uuid DEFAULT public.current_tenant_id() NOT NULL,
+    user_id uuid NOT NULL,
+    template_key text NOT NULL,
+    options jsonb DEFAULT '{}'::jsonb NOT NULL,
+    status text DEFAULT 'queued'::text NOT NULL,
+    media_id uuid,
+    sha256 bytea,
+    page_count integer,
+    byte_size bigint,
+    error text,
+    expires_at timestamp with time zone,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT pdf_exports_byte_size_check CHECK ((byte_size > 0)),
+    CONSTRAINT pdf_exports_check CHECK (((status = 'ready'::text) = ((media_id IS NOT NULL) AND (expires_at IS NOT NULL)))),
+    CONSTRAINT pdf_exports_error_check CHECK ((length(error) <= 300)),
+    CONSTRAINT pdf_exports_page_count_check CHECK ((page_count > 0)),
+    CONSTRAINT pdf_exports_sha256_check CHECK ((length(sha256) = 32)),
+    CONSTRAINT pdf_exports_status_check CHECK ((status = ANY (ARRAY['queued'::text, 'rendering'::text, 'ready'::text, 'failed'::text, 'expired'::text]))),
+    CONSTRAINT pdf_exports_template_key_check CHECK ((template_key = ANY (ARRAY['mise'::text, 'pass'::text, 'glasshouse'::text])))
+);
+
+ALTER TABLE ONLY public.pdf_exports FORCE ROW LEVEL SECURITY;
 
 
 --
@@ -2230,6 +2276,38 @@ ALTER TABLE ONLY public.notifications
 
 
 --
+-- Name: pdf_export_items pdf_export_items_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.pdf_export_items
+    ADD CONSTRAINT pdf_export_items_pkey PRIMARY KEY (tenant_id, export_id, record_id);
+
+
+--
+-- Name: pdf_export_items pdf_export_items_tenant_id_export_id_position_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.pdf_export_items
+    ADD CONSTRAINT pdf_export_items_tenant_id_export_id_position_key UNIQUE (tenant_id, export_id, "position");
+
+
+--
+-- Name: pdf_exports pdf_exports_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.pdf_exports
+    ADD CONSTRAINT pdf_exports_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: pdf_exports pdf_exports_tenant_id_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.pdf_exports
+    ADD CONSTRAINT pdf_exports_tenant_id_id_key UNIQUE (tenant_id, id);
+
+
+--
 -- Name: permissions permissions_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -2902,6 +2980,13 @@ CREATE INDEX notifications_user ON public.notifications USING btree (tenant_id, 
 
 
 --
+-- Name: pdf_exports_user; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX pdf_exports_user ON public.pdf_exports USING btree (tenant_id, user_id, created_at DESC);
+
+
+--
 -- Name: record_lines_record; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -3032,6 +3117,13 @@ CREATE TRIGGER set_updated_at BEFORE UPDATE ON public.ingredients FOR EACH ROW E
 --
 
 CREATE TRIGGER set_updated_at BEFORE UPDATE ON public.media FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
+
+
+--
+-- Name: pdf_exports set_updated_at; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER set_updated_at BEFORE UPDATE ON public.pdf_exports FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
 
 
 --
@@ -3611,6 +3703,54 @@ ALTER TABLE ONLY public.notifications
 
 
 --
+-- Name: pdf_export_items pdf_export_items_tenant_id_export_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.pdf_export_items
+    ADD CONSTRAINT pdf_export_items_tenant_id_export_id_fkey FOREIGN KEY (tenant_id, export_id) REFERENCES public.pdf_exports(tenant_id, id) ON DELETE CASCADE;
+
+
+--
+-- Name: pdf_export_items pdf_export_items_tenant_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.pdf_export_items
+    ADD CONSTRAINT pdf_export_items_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES public.tenants(id);
+
+
+--
+-- Name: pdf_export_items pdf_export_items_tenant_id_record_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.pdf_export_items
+    ADD CONSTRAINT pdf_export_items_tenant_id_record_id_fkey FOREIGN KEY (tenant_id, record_id) REFERENCES public.work_records(tenant_id, id) ON DELETE CASCADE;
+
+
+--
+-- Name: pdf_exports pdf_exports_tenant_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.pdf_exports
+    ADD CONSTRAINT pdf_exports_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES public.tenants(id);
+
+
+--
+-- Name: pdf_exports pdf_exports_tenant_id_media_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.pdf_exports
+    ADD CONSTRAINT pdf_exports_tenant_id_media_id_fkey FOREIGN KEY (tenant_id, media_id) REFERENCES public.media(tenant_id, id);
+
+
+--
+-- Name: pdf_exports pdf_exports_tenant_id_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.pdf_exports
+    ADD CONSTRAINT pdf_exports_tenant_id_user_id_fkey FOREIGN KEY (tenant_id, user_id) REFERENCES public.users(tenant_id, id);
+
+
+--
 -- Name: programmes programmes_tenant_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -4107,6 +4247,18 @@ ALTER TABLE public.media ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.notifications ENABLE ROW LEVEL SECURITY;
 
 --
+-- Name: pdf_export_items; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.pdf_export_items ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: pdf_exports; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.pdf_exports ENABLE ROW LEVEL SECURITY;
+
+--
 -- Name: programmes; Type: ROW SECURITY; Schema: public; Owner: -
 --
 
@@ -4341,6 +4493,20 @@ CREATE POLICY tenant_isolation ON public.notifications TO praxis_app USING ((ten
 
 
 --
+-- Name: pdf_export_items tenant_isolation; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY tenant_isolation ON public.pdf_export_items TO praxis_app USING ((tenant_id = public.current_tenant_id())) WITH CHECK ((tenant_id = public.current_tenant_id()));
+
+
+--
+-- Name: pdf_exports tenant_isolation; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY tenant_isolation ON public.pdf_exports TO praxis_app USING ((tenant_id = public.current_tenant_id())) WITH CHECK ((tenant_id = public.current_tenant_id()));
+
+
+--
 -- Name: programmes tenant_isolation; Type: POLICY; Schema: public; Owner: -
 --
 
@@ -4551,4 +4717,5 @@ INSERT INTO public.schema_migrations (version) VALUES
     ('20261205120200'),
     ('20261205120300'),
     ('20261205130000'),
-    ('20261205130100');
+    ('20261205130100'),
+    ('20261205140000');

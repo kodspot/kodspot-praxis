@@ -67,7 +67,7 @@ Each acceptance criterion in `docs/SPEC.md` has at least one test that names it.
 | J5 Writing, photos, submit, offline | `e2e/records.spec.ts` (grammar, AI unavailable, photo without GPS, submit), `e2e/offline-records.spec.ts` (offline edit, photo and submit on the production build, then one sync) | `apps/api/test/photos.int.test.ts`, `sync.int.test.ts` (ADR-0004 rules), `writing.int.test.ts` (no personal data sent, limit, budget, cache), `records.int.test.ts` (submit, window), `packages/storage` unit tests |
 | J6 Attendance | `j06-attendance.spec.ts` | Code and device-signature unit tests |
 | J7 Review and marking | `e2e/reviews.spec.ts` (a return and ten reviews in a row, Ctrl + Enter on a laptop; the inbox; a change after sign-off; hidden marks absent from the student's network answer; marking off) | `apps/api/test/marking.int.test.ts` (J7.1 to J7.7, the fresh check before sign-off, settings) |
-| J8 PDF journal | `j08-pdf.spec.ts` | PDF layer |
+| J8 PDF journal | `e2e/journal.spec.ts` (choose records and a design, the worker makes it, download a real PDF) | `apps/api/test/journal.int.test.ts` (renders with real Typst; extracted text has every paper-sheet field, the review as allowed, sign-offs and signature spaces; own records only; expiry and making again; failure); `scripts/journal-samples.ts --budget` in CI on arm64 (J8.6) |
 | J9 Social sharing | `j09-share.spec.ts` | Platform-rule unit tests |
 | J10 Announcements | `j10-announcements.spec.ts` | Push job integration tests |
 | J11 Showcase | `j11-showcase.spec.ts` | Consent tests |

@@ -82,7 +82,8 @@ Sessions are server-side rows. The cookie is `__Host-` prefixed, HttpOnly, Secur
 - Action names are typed constants in `packages/shared`. Roles, role-to-action mapping and per-user grants are data.
 - Record-level rules: a student sees only their own records; a professor sees their batches; the principal sees everything in the tenant.
 - A generated test calls every route as every role against another tenant's and another student's resource and expects a refusal.
-- Review (Phase 6): `records.review` (professors, for the batches they teach) and `settings.manage` (the principal). Signing a review off needs a check once per marking run (ADR-0018); changing it afterwards needs a check in the last 10 minutes and a reason. The queue's filter lists are capped at 500 each, and the screen says when one is. A student's own answers leave out the rating and marks when the college hides them: absent, not empty.
+- Review (Phase 6): `records.review` (professors, for the batches they teach) and `settings.manage` (the principal). Signing a review off needs a check once per marking run (ADR-0018); changing it afterwards needs a check in the last 10 minutes and a reason. The queue's filter lists are capped at 500 each, and the screen says when one is.
+- Journal (Phase 7): `journal.export` (students). An export takes only the student's own submitted or reviewed records; the worker checks again that every record is theirs. The file is served only to its student, `private, no-store`; on S3 (Phase 0B) the route redirects to a presigned address that lives five minutes. Typst runs on a copy in a temporary folder with a one-minute limit, and every value reaches it as data, never as markup. A student's own answers leave out the rating and marks when the college hides them: absent, not empty.
 
 Default permissions by role:
 
@@ -143,6 +144,7 @@ A whole class shares the college's one public IP, so per-IP limits stay high and
 | Attendance scan | 10 per minute per student |
 | "Improve my method" | 5 per day per student, 30 per minute per tenant (built in Phase 5; the daily count is checked under a per-college lock) |
 | Photo upload | 60 asks per hour per session (built in Phase 5) |
+| Journal export | 10 per hour per session, new or made again (built in Phase 7) |
 | Any API call | 300 per minute per session |
 
 **Uploads and files**

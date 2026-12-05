@@ -51,6 +51,7 @@
     "prettier": "3.10.1",
     "sharp": "0.35.5",
     "typescript": "catalog:",
+    "unpdf": "2.2.3",
     "vitest": "catalog:"
   }
 }

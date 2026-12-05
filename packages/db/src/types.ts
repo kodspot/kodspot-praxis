@@ -357,6 +357,30 @@ export interface Notifications {
   user_id: string;
 }
 
+export interface PdfExportItems {
+  export_id: string;
+  position: number;
+  record_id: string;
+  tenant_id: Generated<string>;
+}
+
+export interface PdfExports {
+  byte_size: Int8 | null;
+  created_at: Generated<Timestamp>;
+  error: string | null;
+  expires_at: Timestamp | null;
+  id: Generated<string>;
+  media_id: string | null;
+  options: Generated<Json>;
+  page_count: number | null;
+  sha256: Buffer | null;
+  status: Generated<string>;
+  template_key: string;
+  tenant_id: Generated<string>;
+  updated_at: Generated<Timestamp>;
+  user_id: string;
+}
+
 export interface Permissions {
   description: string;
   key: string;
@@ -615,6 +639,8 @@ export interface DB {
   invites: Invites;
   media: Media;
   notifications: Notifications;
+  pdf_export_items: PdfExportItems;
+  pdf_exports: PdfExports;
   permissions: Permissions;
   programmes: Programmes;
   record_ingredient_lines: RecordIngredientLines;

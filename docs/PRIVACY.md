@@ -83,7 +83,7 @@ The retention engine is a nightly job. Every rule below is a tenant setting with
 |---|---|---|
 | Student records, photos, assessments, attendance | Until course end + 1 year | Erased after two warnings (30 days and 48 hours before) |
 | Selfies | 7 days | File and row deleted |
-| PDF export files, share images | 30 days | File deleted; can be made again |
+| PDF export files, share images | 30 days | File deleted; can be made again. From Phase 7 an export past 30 days is refused for download at once; the retention engine (Phase 12) deletes the file |
 | AI cache, offline command ids | 30 days | Deleted |
 | Email delivery rows | 90 days | Deleted |
 | Catalogue import runs (who started them) | 1 year | Deleted |

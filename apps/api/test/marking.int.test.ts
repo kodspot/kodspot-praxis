@@ -47,6 +47,8 @@ async function submitted(cookie = pupil): Promise<string> {
       dishIds: [dish],
     })
   ).json<{ id: string }>().id;
+  // Inside the photo window whatever the time of day, so the work is on time.
+  await call('POST', `/api/sessions/${sessionId}/upload-window`, boss, { minutes: 240 });
   const id = (await call('POST', '/api/records', cookie, { sessionId, dishId: dish })).json<{
     id: string;
   }>().id;
@@ -509,7 +511,7 @@ describe('J7: review and marking', () => {
         .executeTakeFirstOrThrow();
       await db
         .updateTable('activity_sessions')
-        .set({ starts_at: new Date(Date.now() - 86_400_000) })
+        .set({ starts_at: new Date(Date.now() - 86_400_000), upload_extended_until: null })
         .where('id', '=', session_id)
         .execute();
     });

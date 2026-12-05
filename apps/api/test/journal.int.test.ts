@@ -1,0 +1,464 @@
+// The printed journal (J8): a student exports their own records only, the worker renders the PDF
+// with every paper-sheet field (SPEC section 4) and only what the college lets students see of
+// reviews, the student downloads it, and an expired file is made again. Renders with the real
+// Typst that `pnpm stack:up` installs.
+import { randomBytes } from 'node:crypto';
+import { join } from 'node:path';
+import { runWithTenant } from '@praxis/db';
+import { uuidv7 } from '@praxis/shared';
+// By path: the worker depends on the API for its own tests, so the API cannot depend on it.
+import { markExportFailed, renderExport } from '../../worker/src/journal.ts';
+import { extractText, getDocumentProxy } from 'unpdf';
+import sharp from 'sharp';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { todayIn } from '../src/modules/sessions.ts';
+import {
+  closeDbs,
+  db,
+  newCollege,
+  newPerson,
+  signIn,
+  startApp,
+  strongSession,
+  type College,
+  type TestApp,
+} from './helpers.ts';
+
+let app: TestApp;
+let a: College;
+let boss: string;
+let teacher: string;
+let pupil: string;
+let classmate: string;
+let dish = '';
+let batchId = '';
+let rice = '';
+const typst = join('.local', 'typst', process.platform === 'win32' ? 'typst.exe' : 'typst');
+
+type Method = 'GET' | 'POST' | 'PATCH' | 'PUT';
+const call = (method: Method, url: string, cookie: string, payload?: object) =>
+  app.inject(a.host, { method, url, cookie, ...(payload ? { payload } : {}) });
+const tag = () => randomBytes(3).toString('hex');
+
+/** A submitted record with every sheet field filled and one photo with a credit. */
+async function written(cookie: string, method: string): Promise<string> {
+  const sessionId = (
+    await call('POST', '/api/sessions', boss, {
+      kind: 'kitchen_lab',
+      batchId,
+      scheduledOn: todayIn('Asia/Kolkata'),
+      startTime: '08:00',
+      dishIds: [dish],
+    })
+  ).json<{ id: string }>().id;
+  await call('POST', `/api/sessions/${sessionId}/upload-window`, boss, { minutes: 120 });
+  const id = (await call('POST', '/api/records', cookie, { sessionId, dishId: dish })).json<{
+    id: string;
+  }>().id;
+  const units = (await call('GET', '/api/catalogue/units', cookie)).json<
+    { id: string; code: string }[]
+  >();
+  await call('PATCH', `/api/records/${id}`, cookie, {
+    method,
+    notes: 'Rest the rice before plating.',
+    cookingTimeMin: 35,
+    temperatureC: 180,
+    yieldPortions: 4,
+    portionSize: 150,
+    portionUnitId: units.find((u) => u.code === 'g')?.id,
+  });
+  const lines = (await call('GET', `/api/records/${id}`, cookie)).json<{
+    lines: {
+      id: string;
+      ingredientId: string;
+      ingredientName: string;
+      quantity: number;
+      unitId: string;
+      version: number;
+    }[];
+  }>().lines;
+  await call('PUT', `/api/records/${id}/lines`, cookie, {
+    lines: lines.map((l) => ({ ...l, miseEnPlace: 'Washed twice', isManual: false, edited: true })),
+    knownIds: lines.map((l) => l.id),
+  });
+  // A real, decodable photo, as the phone makes them.
+  const bytes = await sharp({
+    create: { width: 1600, height: 1200, channels: 3, background: '#c84' },
+  })
+    .jpeg({ quality: 82 })
+    .toBuffer();
+  const asked = await call('POST', `/api/records/${id}/photos`, cookie, {
+    byteSize: bytes.length,
+    clientId: uuidv7(),
+    credit: 'Chef Asha',
+  });
+  const { mediaId, upload } = asked.json<{ mediaId: string; upload: { url: string } }>();
+  await app.inject(a.host, {
+    method: 'PUT',
+    url: upload.url,
+    payload: bytes,
+    headers: { 'content-type': 'image/jpeg' },
+  });
+  await call('POST', `/api/media/${mediaId}/uploaded`, cookie);
+  const done = await call('POST', `/api/records/${id}/submit`, cookie);
+  if (done.statusCode !== 200) throw new Error(`submit failed: ${done.body}`);
+  return id;
+}
+
+/** Exports, renders as the worker does, and returns the file's text. */
+async function exported(recordIds: string[], template = 'mise') {
+  const created = await call('POST', '/api/journal/exports', pupil, { template, recordIds });
+  expect(created.statusCode).toBe(200);
+  const exportId = created.json<{ id: string }>().id;
+  const started = performance.now();
+  await runWithTenant(a.id, () =>
+    renderExport({ db, storage: app.storage, typst, tenantId: a.id }, exportId),
+  );
+  const seconds = (performance.now() - started) / 1000;
+  const file = await call('GET', `/api/journal/exports/${exportId}/file`, pupil);
+  expect(file.statusCode).toBe(200);
+  expect(file.headers['content-type']).toBe('application/pdf');
+  const pdf = await getDocumentProxy(new Uint8Array(file.rawPayload));
+  const { text } = await extractText(pdf, { mergePages: true });
+  return { exportId, text: text.replaceAll(/\s+/g, ' '), pages: pdf.numPages, seconds };
+}
+
+const setting = (key: string, value: unknown) =>
+  runWithTenant(a.id, () =>
+    db
+      .insertInto('tenant_settings')
+      .values({ key, value: JSON.stringify(value) })
+      .onConflict((oc) =>
+        oc.columns(['tenant_id', 'key']).doUpdateSet({ value: JSON.stringify(value) }),
+      )
+      .execute(),
+  );
+
+let first = '';
+const urn = `URN${tag()}`;
+let second = '';
+
+beforeAll(async () => {
+  app = await startApp();
+  a = await newCollege();
+  const [principal, prof, mine, peer] = await Promise.all([
+    newPerson(a, 'principal'),
+    newPerson(a, 'professor'),
+    newPerson(a, 'student'),
+    newPerson(a, 'student'),
+  ]);
+
+  await runWithTenant(a.id, () =>
+    db.updateTable('users').set({ urn }).where('id', '=', mine.id).execute(),
+  );
+  [boss, teacher] = await Promise.all([
+    strongSession(app, a, principal),
+    strongSession(app, a, prof),
+  ]);
+  [pupil, classmate] = await Promise.all([
+    signIn(app, a, mine).then((s) => s.cookie),
+    signIn(app, a, peer).then((s) => s.cookie),
+  ]);
+  const units = (await call('GET', '/api/catalogue/units', boss)).json<
+    { id: string; code: string }[]
+  >();
+  const grams = units.find((u) => u.code === 'g')?.id;
+  rice = `Basmati ${tag()}`;
+  const riceId = (
+    await call('POST', '/api/catalogue/ingredients', boss, { name: rice, defaultUnitId: grams })
+  ).json<{ id: string }>().id;
+  dish = (
+    await call('POST', '/api/catalogue/dishes', boss, {
+      code: `J-${tag()}`,
+      name: `Jeera rice ${tag()}`,
+      basePax: 4,
+      lines: [{ ingredientId: riceId, quantity: 200, unitId: grams }],
+    })
+  ).json<{ id: string }>().id;
+  const programmeId = (
+    await call('POST', '/api/academic/programmes', boss, {
+      name: 'Hotel management',
+      code: `P-${tag()}`,
+      durationSemesters: 6,
+    })
+  ).json<{ id: string }>().id;
+  batchId = (
+    await call('POST', '/api/academic/batches', boss, {
+      programmeId,
+      name: 'Batch J',
+      startYear: 2026,
+      courseEndsOn: '2029-05-31',
+    })
+  ).json<{ id: string }>().id;
+  await call('POST', `/api/academic/batches/${batchId}/faculty`, boss, { userId: prof.id });
+  await runWithTenant(a.id, () =>
+    db
+      .insertInto('batch_members')
+      .values([
+        { batch_id: batchId, user_id: mine.id, member_kind: 'student' },
+        { batch_id: batchId, user_id: peer.id, member_kind: 'student' },
+      ])
+      .execute(),
+  );
+  first = await written(pupil, 'Rinse the rice.\nTemper the cumin in ghee.');
+  second = await written(pupil, 'Cook on a low flame.');
+  await call('POST', `/api/records/${first}/review/sign-off`, teacher, {
+    rating: 4,
+    marksAwarded: 8.5,
+    feedback: 'Good tempering; season earlier.',
+  });
+});
+afterAll(async () => {
+  await app.close();
+  await closeDbs();
+});
+
+describe('J8: the printed journal', () => {
+  it('lists the student’s own submitted records to choose from (J8.1)', async () => {
+    const list = (await call('GET', '/api/journal/records', pupil)).json<{
+      records: { id: string; photos: number }[];
+    }>().records;
+    expect(list.map((r) => r.id)).toEqual(expect.arrayContaining([first, second]));
+    expect(list.find((r) => r.id === first)?.photos).toBe(1);
+    const theirs = (await call('GET', '/api/journal/records', classmate)).json<{
+      records: { id: string }[];
+    }>().records;
+    expect(theirs.map((r) => r.id)).not.toContain(first);
+  });
+
+  it('prints every paper-sheet field, the review, sign-offs and signature spaces (J8.2)', async () => {
+    const { text, pages, seconds } = await exported([first, second]);
+    const record = (await call('GET', `/api/records/${first}`, pupil)).json<{
+      sheetNo: number;
+      dishName: string;
+    }>();
+    for (const expected of [
+      'Food Production Journal',
+      'Index',
+      'Synthetic Person',
+      urn,
+      `Sheet ${record.sheetNo}`,
+      record.dishName,
+      'Hotel management',
+      'Batch J',
+      'Pax',
+      'Cooking time (min)',
+      '35',
+      'Temperature (°C)',
+      '180',
+      'Sl. No.',
+      rice,
+      'Washed twice',
+      'Mise en place',
+      'Rinse the rice.',
+      'Temper the cumin in ghee.',
+      'Yield (portions)',
+      '150 g',
+      'Rest the rice before plating.',
+      'Courtesy: Chef Asha',
+      "Chef's feedback",
+      'Good tempering; season earlier.',
+      'Rating: 4 of 5',
+      'Marks: 8.5 / 10',
+      'Signed digitally by Synthetic Person',
+      'Signature',
+      'Date',
+      'Cook on a low flame.',
+    ])
+      // Field labels print in capitals.
+      expect(text.toLowerCase()).toContain(expected.toLowerCase());
+    expect(pages).toBeGreaterThanOrEqual(4);
+    // ADR-0006: well inside 10 s for two dishes.
+    expect(seconds).toBeLessThan(10);
+    const list = (await call('GET', '/api/journal/exports', pupil)).json<{
+      exports: { status: string; pageCount: number; records: number }[];
+    }>().exports;
+    expect(list[0]).toMatchObject({ status: 'ready', records: 2, pageCount: pages });
+    const inbox = (await call('GET', '/api/notifications', pupil)).json<{
+      items: { type: string; link: string }[];
+    }>().items;
+    expect(inbox.find((n) => n.type === 'export_ready')?.link).toBe('/journal');
+  });
+
+  it('leaves out marks and ratings the college hides from students (J8.3)', async () => {
+    await setting('marking.show_marks', false);
+    try {
+      const { text } = await exported([first]);
+      expect(text).toContain('Rating: 4 of 5');
+      expect(text).not.toContain('Marks:');
+      expect(text).not.toContain('8.5');
+    } finally {
+      await runWithTenant(a.id, () =>
+        db.deleteFrom('tenant_settings').where('key', '=', 'marking.show_marks').execute(),
+      );
+    }
+  });
+
+  it('renders each of the three designs', async () => {
+    for (const template of ['pass', 'glasshouse']) {
+      const { text } = await exported([second], template);
+      expect(text).toContain('Cook on a low flame.');
+    }
+  });
+
+  it('exports only the student’s own submitted records, and serves the file only to them (J8.5)', async () => {
+    const draft = (
+      await call('POST', '/api/records', classmate, {
+        sessionId: (
+          await call('POST', '/api/sessions', boss, {
+            kind: 'kitchen_lab',
+            batchId,
+            scheduledOn: todayIn('Asia/Kolkata'),
+            startTime: '08:00',
+            dishIds: [dish],
+          })
+        ).json<{ id: string }>().id,
+        dishId: dish,
+      })
+    ).json<{ id: string }>().id;
+    // Another student's record, and the student's own draft: refused.
+    expect(
+      (
+        await call('POST', '/api/journal/exports', classmate, {
+          template: 'mise',
+          recordIds: [first],
+        })
+      ).statusCode,
+    ).toBe(400);
+    expect(
+      (
+        await call('POST', '/api/journal/exports', classmate, {
+          template: 'mise',
+          recordIds: [draft],
+        })
+      ).statusCode,
+    ).toBe(400);
+    const { exportId } = await exported([second]);
+    expect((await call('GET', `/api/journal/exports/${exportId}/file`, classmate)).statusCode).toBe(
+      404,
+    );
+    expect((await call('GET', `/api/journal/exports/${exportId}/file`, teacher)).statusCode).toBe(
+      403,
+    );
+  });
+
+  it('expires a file after its 30 days and makes it again on request (J8.4)', async () => {
+    const { exportId } = await exported([second]);
+    await runWithTenant(a.id, () =>
+      db
+        .updateTable('pdf_exports')
+        .set({ expires_at: new Date(Date.now() - 1000) })
+        .where('id', '=', exportId)
+        .execute(),
+    );
+    const listed = (await call('GET', '/api/journal/exports', pupil)).json<{
+      exports: { id: string; status: string }[];
+    }>().exports;
+    expect(listed.find((e) => e.id === exportId)?.status).toBe('expired');
+    expect((await call('GET', `/api/journal/exports/${exportId}/file`, pupil)).statusCode).toBe(
+      410,
+    );
+    const again = await call('POST', `/api/journal/exports/${exportId}/again`, pupil);
+    expect(again.json<{ status: string }>().status).toBe('queued');
+    await runWithTenant(a.id, () =>
+      renderExport({ db, storage: app.storage, typst, tenantId: a.id }, exportId),
+    );
+    expect((await call('GET', `/api/journal/exports/${exportId}/file`, pupil)).statusCode).toBe(
+      200,
+    );
+    // A ready one is not made again.
+    expect((await call('POST', `/api/journal/exports/${exportId}/again`, pupil)).statusCode).toBe(
+      409,
+    );
+  });
+
+  it('prints only the student’s own submitted records, whatever the export lists', async () => {
+    const theirs = await written(classmate, 'A method from another student.');
+    const draft = (
+      await call('POST', '/api/records', pupil, {
+        sessionId: (
+          await call('POST', '/api/sessions', boss, {
+            kind: 'kitchen_lab',
+            batchId,
+            scheduledOn: todayIn('Asia/Kolkata'),
+            startTime: '08:00',
+            dishIds: [dish],
+          })
+        ).json<{ id: string }>().id,
+        dishId: dish,
+      })
+    ).json<{ id: string }>().id;
+    await call('PATCH', `/api/records/${draft}`, pupil, { method: 'A draft method.' });
+    const created = await call('POST', '/api/journal/exports', pupil, {
+      template: 'mise',
+      recordIds: [second],
+    });
+    const exportId = created.json<{ id: string }>().id;
+    // As if the list had changed after it was checked: a draft and another student's record.
+    await runWithTenant(a.id, () =>
+      db
+        .insertInto('pdf_export_items')
+        .values([
+          { export_id: exportId, record_id: theirs, position: 1 },
+          { export_id: exportId, record_id: draft, position: 2 },
+        ])
+        .execute(),
+    );
+    await runWithTenant(a.id, () =>
+      renderExport({ db, storage: app.storage, typst, tenantId: a.id }, exportId),
+    );
+    const file = await call('GET', `/api/journal/exports/${exportId}/file`, pupil);
+    const { text } = await extractText(await getDocumentProxy(new Uint8Array(file.rawPayload)), {
+      mergePages: true,
+    });
+    expect(text).toContain('Cook on a low flame.');
+    expect(text).not.toContain('A method from another student.');
+    expect(text).not.toContain('A draft method.');
+  });
+
+  it('shows an export that never finished as failed, and makes it again', async () => {
+    const created = await call('POST', '/api/journal/exports', pupil, {
+      template: 'mise',
+      recordIds: [second],
+    });
+    const exportId = created.json<{ id: string }>().id;
+    // The worker never got to it (stopped, killed, out of time): eleven minutes on, it is failed.
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      vi.setSystemTime(Date.now() + 11 * 60_000);
+      const listed = (await call('GET', '/api/journal/exports', pupil)).json<{
+        exports: { id: string; status: string; error: string | null }[];
+      }>().exports;
+      expect(listed.find((e) => e.id === exportId)).toMatchObject({
+        status: 'failed',
+        error: 'The journal took too long to make. Make it again.',
+      });
+      const again = await call('POST', `/api/journal/exports/${exportId}/again`, pupil);
+      expect(again.statusCode).toBe(200);
+    } finally {
+      vi.useRealTimers();
+    }
+    // Back on the real clock: queued again for the worker.
+    const now = (await call('GET', '/api/journal/exports', pupil)).json<{
+      exports: { id: string; status: string }[];
+    }>().exports;
+    expect(now.find((e) => e.id === exportId)?.status).toBe('queued');
+  });
+
+  it('tells the student when a journal cannot be made', async () => {
+    const created = await call('POST', '/api/journal/exports', pupil, {
+      template: 'mise',
+      recordIds: [second],
+    });
+    const exportId = created.json<{ id: string }>().id;
+    await runWithTenant(a.id, () => markExportFailed(db, exportId));
+    const listed = (await call('GET', '/api/journal/exports', pupil)).json<{
+      exports: { id: string; status: string; error: string }[];
+    }>().exports;
+    expect(listed.find((e) => e.id === exportId)).toMatchObject({ status: 'failed' });
+    const inbox = (await call('GET', '/api/notifications', pupil)).json<{
+      items: { type: string }[];
+    }>().items;
+    expect(inbox.some((n) => n.type === 'export_failed')).toBe(true);
+  });
+});

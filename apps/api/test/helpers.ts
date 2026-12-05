@@ -1,7 +1,7 @@
 import { mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createDiskStorage } from '@praxis/storage';
+import { createDiskStorage, type Storage } from '@praxis/storage';
 // Builds the real app on the test database and talks to it through Fastify's inject (no network).
 import { createHmac, randomBytes, randomUUID } from 'node:crypto';
 import { createAuthFactory, createPerson, type AuthOptions } from '@praxis/auth';
@@ -43,6 +43,8 @@ export interface TestApp {
   secret: string;
   /** The job sender: tests find the jobs a request queued. */
   queue: Queue;
+  /** Where this app keeps files, for tests that run the worker's jobs on them. */
+  storage: Storage;
 }
 
 let lastIp = 0;
@@ -82,12 +84,13 @@ export async function startApp(
   const queue = createQueue(db, 'sender');
   await queue.start();
   await ensureQueues(queue);
+  const storage = createDiskStorage(await mkdtemp(join(tmpdir(), 'praxis-files-')));
   const { app, router } = await buildApp({
     env,
     db,
     authFor,
     queue,
-    storage: createDiskStorage(await mkdtemp(join(tmpdir(), 'praxis-files-'))),
+    storage,
     ...(options.writing ? { writing: options.writing } : {}),
     breachCheck: false,
     logger: false,
@@ -101,6 +104,7 @@ export async function startApp(
     resetMails,
     secret,
     queue,
+    storage,
     close: async () => {
       await app.close();
       await queue.stop({ graceful: false });
