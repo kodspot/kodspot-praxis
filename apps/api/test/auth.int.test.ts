@@ -102,6 +102,7 @@ describe('signing in', () => {
         'records.read',
         'records.share',
         'records.write',
+        'rights.raise',
         'sessions.read',
         'showcase.read',
       ],

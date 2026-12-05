@@ -16,6 +16,7 @@ import {
   Inbox,
   Settings,
   Megaphone,
+  Scale,
 } from 'lucide-react';
 import { useEffect, useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
@@ -96,6 +97,9 @@ export function Shell({
             href: '/announcements',
           },
         ]
+      : []),
+    ...(can(me, 'rights.manage')
+      ? [{ key: 'rights', label: t.nav.rights, icon: <Scale />, href: '/rights' }]
       : []),
     ...(can(me, 'settings.manage')
       ? [{ key: 'settings', label: t.nav.settings, icon: <Settings />, href: '/settings' }]

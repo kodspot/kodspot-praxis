@@ -76,6 +76,14 @@ export const PERMISSIONS = {
     module: 'announcements',
     description: 'Publish announcements to everyone, a role or a batch, and see who has read them',
   },
+  'rights.raise': {
+    module: 'people',
+    description: 'Ask to see, correct or erase your own data, or raise a grievance, and follow it',
+  },
+  'rights.manage': {
+    module: 'people',
+    description: "Answer everyone's rights requests, and raise one on a person's behalf",
+  },
 } as const satisfies Record<string, { module: string; description: string }>;
 
 export type PermissionKey = keyof typeof PERMISSIONS;
@@ -105,6 +113,8 @@ export const DEFAULT_ROLES: Record<RoleKey, { name: string; permissions: Permiss
       'announcements.publish',
       'showcase.pick',
       'showcase.read',
+      'rights.raise',
+      'rights.manage',
     ],
   },
   professor: {
@@ -120,6 +130,7 @@ export const DEFAULT_ROLES: Record<RoleKey, { name: string; permissions: Permiss
       'records.review',
       'attendance.manage',
       'showcase.pick',
+      'rights.raise',
     ],
   },
   student: {
@@ -134,6 +145,7 @@ export const DEFAULT_ROLES: Record<RoleKey, { name: string; permissions: Permiss
       'attendance.scan',
       'records.share',
       'showcase.read',
+      'rights.raise',
     ],
   },
   super_admin: { name: 'Super-admin', permissions: ['profile.read'] },

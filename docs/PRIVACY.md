@@ -70,12 +70,13 @@ No face matching is done anywhere. Selfies are looked at only by the class's pro
 
 ## 6. Rights requests
 
-- Anyone can raise a request from their profile: access, correction, erasure or grievance. The principal can raise one on a person's behalf, for example for a parent.
-- Each request has a status, a due date 90 days out, a handler and a resolution. The principal sees an overdue warning at 60 and 80 days.
-- **Access** produces a data-export bundle (JSON and the person's PDFs and photos) in S3 Mumbai behind a short-lived link.
+- Anyone can raise a request from their privacy screen: access, correction, erasure or grievance. The principal can raise one on a person's behalf, for example for a parent. (Built in Phase 13.)
+- Each request has a status, a due date 90 days out, a handler and a resolution. The principal is told in their inbox when one is raised, and warned at 60 and at 80 days; the person is told when it moves, and reads the answer on their privacy screen. Neither the inbox entries nor the audit log hold the person's name or what they wrote.
+- A request is kept a year after it is answered, as the record that it was, also if the person is erased in the meantime; then the nightly job deletes it.
+- **Access** produces a data-export bundle (JSON and the person's PDFs and photos) in S3 Mumbai behind a short-lived link. (Next in Phase 13; until then the principal answers an access request by hand.)
 - **Correction** is done by the principal for identity fields. The audit log keeps the change.
-- **Erasure** follows section 7.
-- **Grievance** goes to the college's named contact, and to KodSpot's contact when it is about the service.
+- **Erasure** follows section 7: the principal deletes the account from the people screen, which starts the 15 days of grace.
+- **Grievance** goes to the college's named contact, and to KodSpot's contact when it is about the service. Until question 8 below is answered, the principal is the college's contact in the app.
 
 ## 7. Retention and erasure
 
@@ -94,10 +95,11 @@ The retention engine is a nightly job. Every rule below is a tenant setting with
 | Logs | 400 days | Deleted |
 | Backups | 35 days | Deleted; erased data leaves the backups within 35 days |
 | Date of birth | Until the 18th birthday | Cleared |
+| Rights requests | A year after the answer; one never answered for a person since erased, 90 days and a year after it was raised | Deleted |
 
-**What "erased" means.** The person's identity fields are wiped and the account becomes an empty tombstone with status `erased`. Their records, lines, photos, assessments, attendance, consent entries, devices and push subscriptions are deleted. Audit rows stay but point at the tombstone, which holds no personal data. Showcase picks built on their records are removed.
+**What "erased" means.** The person's identity fields are wiped and the account becomes an empty tombstone with status `erased`. Their records, lines, photos, assessments, attendance, consent entries, devices and push subscriptions are deleted. Audit rows stay but point at the tombstone, which holds no personal data. Showcase picks built on their records are removed. Their rights requests stay, as the record that they asked and were answered (the kind, the dates, the status), with what was written in them and in the answer replaced by "Erased with the person.", until their time in the table above.
 
-**Account deletion.** A delete starts a 15-day grace period with undo. After it, the person cannot sign in and nothing about them appears anywhere in the app.
+**Account deletion.** A delete starts a 15-day grace period with undo. After it, the person cannot sign in and nothing about them appears anywhere in the app, apart from the bare record of their rights requests above, shown to the principal under "Erased person".
 
 **Open point for the lawyer: Rule 8(3).** The rule says a fiduciary must keep personal data, traffic data and processing logs for at least one year from the date of processing. The kickoff asks for real erasure after the 15-day grace. These can conflict when someone is deleted within a year of their last activity. The engine therefore has one setting, `erasure.statutory_hold_days` (built in Phase 12, ADR-0021; 365 until the lawyer answers):
 

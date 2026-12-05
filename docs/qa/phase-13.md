@@ -110,3 +110,63 @@ First-load JavaScript: 170.0 KB compressed (budget 170 KB), unchanged: the peopl
 ### What this slice did not check
 
 - How a phone feels with a catalogue of several thousand items, or a college of several thousand people: no real phone yet (Phase 0B), and the load test comes later in this phase.
+
+## 13c: rights requests
+
+5 Dec 2026. Branch `phase-13c-rights-requests`. Synthetic data only.
+
+### Result
+
+Anyone can now ask, on their privacy screen, to see, correct or erase the data Praxis keeps about them, or raise a complaint, and follow it there: its status, the date it must be answered by (90 days, Rule 14(3)), and the answer. The principal finds every request on a new "Rights requests" screen, open ones first by date, handles and answers each with a written resolution, and can raise one for a person (for a parent, say). The principal is told in their inbox when a request comes in, and warned at 60 days and again at 80; the person is told when theirs moves. Inbox entries and the audit log hold ids and statuses, never the person's name or words.
+
+An answered request is kept a year as the record that it was answered, also if the person is erased meanwhile, then the nightly job deletes it.
+
+Not yet: the access bundle (13d, next). Until then the principal answers an access request by hand. Correction is done on the people screen and erasure with the delete flow (Phase 12), as PRIVACY.md section 6 says. The grievance contact is the principal until the lawyer names one (PRIVACY.md question 8).
+
+| PRIVACY.md section 6 | Evidence |
+|---|---|
+| Anyone raises a request: access, correction, erasure or grievance | API: a student raises one and sees it with its date 90 days out; too short is refused. Browser (phone, laptop): from the privacy screen |
+| The principal raises one on a person's behalf | API: the person sees it, marked as raised for them; a student cannot raise for someone else (403). Browser: the principal finds the student by search and raises one |
+| Status, due date, handler, resolution | API: open, in progress, resolved; closing needs a resolution; a closed request cannot move again (409); the status history; the person reads the answer. Browser: the principal handles and answers, the student reads it |
+| The principal is warned at 60 and 80 days | API, with the clock moved: nothing at 59 days, one warning at 61, none the same night again, one at 81, none again |
+| Kept a year after the answer | API: kept at 364 days after closing, gone at 366; kept after the person is erased, and the erased person is told nothing |
+| Only the principal answers; each person sees their own; never across colleges | API: a professor and a student refused (403); a professor sees none; another college's principal neither sees nor answers it (404), nor raises one for someone outside their college (404) |
+| Audit without personal data | API: raised and each status change audited with ids and statuses; the person's words and the answer are not in it; the inbox entries carry neither their name nor their words |
+
+The first-load JavaScript went over its budget with the new menu entry (170.2 KB); the security screen's words moved to that screen's own file, which brought it to 169.8 KB.
+
+### Evidence
+
+`pnpm test:all` on 5 Dec 2026, after review round 1:
+
+```
+PASS  Type-check
+PASS  Lint
+PASS  Format
+PASS  Unit            80 tests
+PASS  Integration    262 tests
+PASS  Browser         73 tests (phone, laptop, offline, performance)
+```
+
+After round 2, `pnpm test:int`: 263 passed; the browser layer on CI.
+
+The migration applies, rolls back and applies again. First-load JavaScript: 169.8 KB compressed (budget 170 KB).
+
+### Review
+
+| Round | Result | Findings and what was done |
+|---|---|---|
+| 1 | FAIL | 6, each with a failing test first where it can have one. (1) An erased person's words stayed readable in their requests, against PRIVACY.md section 7: erasure now replaces them with "Erased with the person." (the kind, dates and status stay as the record); an erased person's unanswered request goes 90 days and a year after it was raised; section 7 says so. (2) The ids, the kind and the status had no PII class: DATA_MODEL has the row. (3) The warnings ran last in the night, so a failure earlier (a file it could not remove) stopped them every night: they run first. (4) The principal's inbox entries went to anyone holding the permission through a role, even one that had ended: they now follow the API's own rule (a live role or an allow grant, no deny grant). (5) The privacy screen took one's own requests out of the college's capped list, and the person picker said nothing when capped or when the search failed: the list has a `mine` filter and says when it is capped; the picker shows both. (6) `updated_at` had no trigger: added in the migration (not yet merged or run anywhere shared) |
+| 2 | FAIL | 1. The new clean-up of an erased person's requests also took answered ones 455 days after they were raised, so a request answered late lost its year after the answer: it now takes only requests never answered (a failing test first: answered on day 300, still there at day 456) |
+| 3 | PASS | None |
+
+**Found by CI, fixed before merge: the app could fail to install for a class on one IP.** On CI the offline browser test failed twice: the service worker never became ready. Its trace showed one build file refused with 429. The API's rate limit (300 a minute per IP when signed out) counted the app's own page and files, and a service worker fetches every one of them as it installs. This slice's new screens added files and pushed CI's single IP over the limit. At a college, a class opening the app together behind one public IP on its first day would hit the same wall, and their phones would not work offline. The page and its build files (the web route, which never reaches the database) are no longer counted, and a signed-out address gets 1,200 API calls a minute instead of 300; a session keeps 300, and signing in keeps its own limits. A failing integration test came first, and the reviewer widened it from the build files alone to the whole first visit: 60 phones on one address each open the app and install it, all answered; past 1,200 the API still says 429.
+
+Rate-limit review round 2: the code passed; SECURITY.md listed the college's manifest among the files without a limit, though its own route (branding) keeps the limit. Corrected.
+
+After this fix, `pnpm test:all`: type-check, lint, format, 80 unit and 264 integration passed; in the browser, 72 passed and one (`two-phones.spec.ts` on the laptop) stalled at its sign-in page in a slow run; it passed on both projects when run again (12 s each), and nothing in the fix can refuse more requests than before.
+
+### What this slice did not check
+
+- The access bundle itself (13d).
+- Push for the new inbox entries: like the other inbox entries apart from announcements, they are not pushed.

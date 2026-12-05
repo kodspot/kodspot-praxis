@@ -10,6 +10,7 @@ import { p } from '../messages-people.ts';
 import { t } from '../messages.ts';
 import { Shell } from '../shell.tsx';
 import { useRefreshBootstrap } from './auth.tsx';
+import { YourRights } from './rights.tsx';
 
 interface Privacy {
   minor: boolean;
@@ -127,6 +128,7 @@ export default function PrivacyScreen({ data, me }: { data: Bootstrap; me: Me })
             </p>
           ) : null}
         </Card>
+        <YourRights me={me} />
       </div>
     </Shell>
   );

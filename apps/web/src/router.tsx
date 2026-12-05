@@ -47,6 +47,7 @@ const AttendanceScreen = lazy(() => import('./screens/attendance.tsx'));
 const AttendanceWindowScreen = lazy(() => import('./screens/attendance-window.tsx'));
 // Phase 9: announcements.
 const AnnouncementsScreen = lazy(() => import('./screens/announcements.tsx'));
+const RightsScreen = lazy(() => import('./screens/rights.tsx'));
 // Phase 10: sharing a dish.
 const ShareScreen = lazy(() => import('./screens/share.tsx'));
 
@@ -155,6 +156,8 @@ function Gate({ data, path }: { data: Bootstrap; path: string }) {
       <RecordScreen key={path} data={data} me={me} id={path.split('/')[2] ?? ''} />
     ) : path.startsWith('/reviews') ? (
       <ReviewsScreen key={path} data={data} me={me} id={path.split('/')[2]} />
+    ) : path === '/rights' ? (
+      <RightsScreen data={data} me={me} />
     ) : path.startsWith('/announcements') ? (
       <AnnouncementsScreen key={path} data={data} me={me} id={path.split('/')[2]} />
     ) : path.startsWith('/inbox') ? (
@@ -224,6 +227,7 @@ const routeTree = rootRoute.addChildren(
     '/attendance',
     '/sessions/$id/attendance',
     '/announcements',
+    '/rights',
     '/announcements/$id',
     '/welcome',
     '/forgot',

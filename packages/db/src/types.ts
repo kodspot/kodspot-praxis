@@ -492,6 +492,23 @@ export interface RecordRevisions {
   tenant_id: Generated<string>;
 }
 
+export interface RightsRequests {
+  created_at: Generated<Timestamp>;
+  details: string;
+  due_at: Timestamp;
+  handled_by: string | null;
+  id: Generated<string>;
+  raised_by: string;
+  resolution: string | null;
+  resolved_at: Timestamp | null;
+  status: Generated<string>;
+  tenant_id: Generated<string>;
+  type: string;
+  updated_at: Generated<Timestamp>;
+  user_id: string;
+  warned_days: Generated<number>;
+}
+
 export interface RolePermissions {
   permission_key: string;
   role_id: string;
@@ -752,6 +769,7 @@ export interface DB {
   push_subscriptions: PushSubscriptions;
   record_ingredient_lines: RecordIngredientLines;
   record_revisions: RecordRevisions;
+  rights_requests: RightsRequests;
   role_permissions: RolePermissions;
   roles: Roles;
   session_items: SessionItems;

@@ -17,6 +17,7 @@ import { apiJson, field, isStaff, type Me } from '../api.ts';
 import { AuthLayout } from '../brand.tsx';
 import { t } from '../messages.ts';
 import { codeError, SignOutButton, useAuthAction, useRefreshBootstrap } from './auth.tsx';
+import { sec } from '../messages-security.ts';
 
 export function SecurityScreen({
   college,
@@ -42,10 +43,10 @@ export function SecurityScreen({
       const result = await authClient.passkey.addPasskey();
       if (result?.error) {
         return 'code' in result.error && result.error.code === 'STRONG_AUTH_REQUIRED'
-          ? t.security.reauth
-          : t.security.passkeyFailed;
+          ? sec.reauth
+          : sec.passkeyFailed;
       }
-      setNotice(t.security.passkeyAdded);
+      setNotice(sec.passkeyAdded);
       setAdded((n) => n + 1);
       await refresh();
       return undefined;
@@ -57,7 +58,7 @@ export function SecurityScreen({
     return run(async () => {
       const { data, error: failure } = await authClient.twoFactor.enable({ password });
       if (failure && 'code' in failure && failure.code === 'STRONG_AUTH_REQUIRED')
-        return t.security.reauth;
+        return sec.reauth;
       if (failure || data?.method !== 'totp') return t.password.failed;
       setTotp({ uri: data.totpURI, codes: data.backupCodes });
       return undefined;
@@ -81,10 +82,8 @@ export function SecurityScreen({
       >
         <ShieldCheck className="size-6" />
       </span>
-      <Heading level={2}>{t.security.title}</Heading>
-      <p className="mb-6 mt-2 text-text-muted">
-        {isStaff(me) ? t.security.staffLead : t.security.studentLead}
-      </p>
+      <Heading level={2}>{sec.title}</Heading>
+      <p className="mb-6 mt-2 text-text-muted">{isStaff(me) ? sec.staffLead : sec.studentLead}</p>
       {notice ? (
         <p className="mb-4 rounded-md bg-success-soft px-4 py-3 text-sm font-medium text-success">
           {notice}
@@ -101,8 +100,8 @@ export function SecurityScreen({
 
       {verified && totp ? (
         <div className="flex flex-col gap-4">
-          <Heading level={3}>{t.security.backupTitle}</Heading>
-          <p className="text-text-muted">{t.security.backupLead}</p>
+          <Heading level={3}>{sec.backupTitle}</Heading>
+          <p className="text-text-muted">{sec.backupLead}</p>
           <ul className="tabular grid grid-cols-2 gap-2 rounded-md bg-surface-sunken p-4 font-mono text-sm">
             {totp.codes.map((code) => (
               <li key={code}>{code}</li>
@@ -112,18 +111,18 @@ export function SecurityScreen({
             variant="secondary"
             onClick={() => void navigator.clipboard.writeText(totp.codes.join('\n'))}
           >
-            {t.security.copy}
+            {sec.copy}
           </Button>
           <Button size="lg" wide onClick={() => void refresh().then(onDone)}>
-            {t.security.done}
+            {sec.done}
           </Button>
         </div>
       ) : totp ? (
         <div className="flex flex-col gap-4">
-          <p className="text-text-muted">{t.security.scan}</p>
-          <QrCode value={totp.uri} label={t.security.scan} />
+          <p className="text-text-muted">{sec.scan}</p>
+          <QrCode value={totp.uri} label={sec.scan} />
           <p className="text-sm text-text-muted">
-            {t.security.manual} <code className="break-all font-mono text-text">{secret}</code>
+            {sec.manual} <code className="break-all font-mono text-text">{secret}</code>
           </p>
           <OtpField label={t.signIn.code} onComplete={verify} disabled={busy} />
         </div>
@@ -131,23 +130,23 @@ export function SecurityScreen({
         <div className="flex flex-col gap-3">
           <Button size="lg" wide onClick={addPasskey} disabled={busy}>
             <Fingerprint aria-hidden className="size-5" />
-            {t.security.addPasskey}
+            {sec.addPasskey}
           </Button>
           {isStaff(me) ? (
             <details className="rounded-md border border-border p-4">
               <summary className="flex cursor-pointer items-center gap-2 font-semibold">
                 <Smartphone aria-hidden className="size-5" />
-                {t.security.useApp}
+                {sec.useApp}
               </summary>
               <form onSubmit={startApp} className="mt-4 flex flex-col gap-3">
                 <PasswordField
-                  label={t.security.confirmPassword}
+                  label={sec.confirmPassword}
                   name="password"
                   autoComplete="current-password"
                   required
                 />
                 <Button type="submit" variant="secondary" loading={busy}>
-                  {t.security.showQr}
+                  {sec.showQr}
                 </Button>
               </form>
             </details>
@@ -189,8 +188,8 @@ function Passkeys({ added }: { added: number }) {
       const { error: failure } = await authClient.passkey.deletePasskey({ id });
       if (failure)
         return 'code' in failure && failure.code === 'STRONG_AUTH_REQUIRED'
-          ? t.security.reauth
-          : t.security.removeFailed;
+          ? sec.reauth
+          : sec.removeFailed;
       await load();
       return undefined;
     });
@@ -198,7 +197,7 @@ function Passkeys({ added }: { added: number }) {
   return (
     <section className="mt-8 border-t border-border pt-6" aria-labelledby="passkeys-title">
       <h3 id="passkeys-title" className="font-display text-lg font-semibold">
-        {t.security.passkeys}
+        {sec.passkeys}
       </h3>
       {error ? (
         <p
@@ -215,21 +214,21 @@ function Passkeys({ added }: { added: number }) {
           retryLabel={t.app.retry}
         />
       ) : !keys ? (
-        <LoadingList rows={1} label={t.security.passkeys} />
+        <LoadingList rows={1} label={sec.passkeys} />
       ) : keys.length === 0 ? (
-        <p className="mt-3 text-text-muted">{t.security.noPasskeys}</p>
+        <p className="mt-3 text-text-muted">{sec.noPasskeys}</p>
       ) : (
         <ul className="mt-3 flex flex-col divide-y divide-border">
           {keys.map((k) => (
             <li key={k.id} className="flex items-center gap-3 py-3">
               <span className="min-w-0 flex-1">
-                <span className="block font-semibold">{k.name || t.security.passkeyName}</span>
+                <span className="block font-semibold">{k.name || sec.passkeyName}</span>
                 <span className="block text-sm text-text-muted">
-                  {t.security.addedOn} {when.format(new Date(k.createdAt))}
+                  {sec.addedOn} {when.format(new Date(k.createdAt))}
                 </span>
               </span>
               <Button variant="ghost" disabled={busy} onClick={() => void remove(k.id)}>
-                {t.security.remove}
+                {sec.remove}
               </Button>
             </li>
           ))}
@@ -293,7 +292,7 @@ function Sessions() {
   return (
     <section className="mt-8 border-t border-border pt-6" aria-labelledby="sessions-title">
       <h3 id="sessions-title" className="font-display text-lg font-semibold">
-        {t.security.sessions}
+        {sec.sessions}
       </h3>
       {failed ? (
         <ErrorState
@@ -302,7 +301,7 @@ function Sessions() {
           retryLabel={t.app.retry}
         />
       ) : !sessions ? (
-        <LoadingList rows={2} label={t.security.sessions} />
+        <LoadingList rows={2} label={sec.sessions} />
       ) : (
         <>
           <ul className="mt-3 flex flex-col divide-y divide-border">
@@ -311,16 +310,16 @@ function Sessions() {
                 <span className="min-w-0 flex-1">
                   <span className="block font-semibold">{deviceName(s.userAgent)}</span>
                   <span className="block text-sm text-text-muted">
-                    {t.security.lastActive} {when.format(new Date(s.lastActiveAt))}
+                    {sec.lastActive} {when.format(new Date(s.lastActiveAt))}
                   </span>
                 </span>
-                {s.current ? <Badge tone="success">{t.security.thisDevice}</Badge> : null}
+                {s.current ? <Badge tone="success">{sec.thisDevice}</Badge> : null}
               </li>
             ))}
           </ul>
           {sessions.length > 1 ? (
             <Button variant="secondary" wide className="mt-3" onClick={() => void signOutOthers()}>
-              {t.security.signOutOthers}
+              {sec.signOutOthers}
             </Button>
           ) : null}
         </>

@@ -14,6 +14,9 @@ const escapeHtml = (text: string) =>
     (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c] ?? c,
   );
 
+/** The app's page and build files: not rate limited (app.ts), as they never reach the database. */
+export const WEB_ROUTE = '/*';
+
 export async function registerWeb(
   app: FastifyInstance,
   router: Router,
@@ -33,7 +36,7 @@ export async function registerWeb(
 
   router.open({
     method: 'GET',
-    url: '/*',
+    url: WEB_ROUTE,
     handler: async ({ req, reply }) => {
       const path = decodeURIComponent(req.url.split('?')[0] ?? '/');
       if (path.startsWith('/api/')) return reply.code(404).send({ error: 'not_found' });

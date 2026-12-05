@@ -1355,7 +1355,7 @@ CREATE TABLE public.notifications (
     CONSTRAINT notifications_body_check CHECK ((length(body) <= 2000)),
     CONSTRAINT notifications_link_check CHECK ((link ~ '^/[A-Za-z0-9/_-]{0,200}$'::text)),
     CONSTRAINT notifications_title_check CHECK (((length(title) >= 1) AND (length(title) <= 200))),
-    CONSTRAINT notifications_type_check CHECK ((type = ANY (ARRAY['record_reviewed'::text, 'record_returned'::text, 'export_ready'::text, 'export_failed'::text, 'announcement'::text])))
+    CONSTRAINT notifications_type_check CHECK ((type = ANY (ARRAY['record_reviewed'::text, 'record_returned'::text, 'export_ready'::text, 'export_failed'::text, 'announcement'::text, 'rights_raised'::text, 'rights_updated'::text, 'rights_due'::text])))
 );
 
 ALTER TABLE ONLY public.notifications FORCE ROW LEVEL SECURITY;
@@ -1511,6 +1511,36 @@ CREATE TABLE public.record_revisions (
 );
 
 ALTER TABLE ONLY public.record_revisions FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: rights_requests; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.rights_requests (
+    id uuid DEFAULT uuidv7() NOT NULL,
+    tenant_id uuid DEFAULT public.current_tenant_id() NOT NULL,
+    user_id uuid NOT NULL,
+    raised_by uuid NOT NULL,
+    type text NOT NULL,
+    details text NOT NULL,
+    status text DEFAULT 'open'::text NOT NULL,
+    due_at timestamp with time zone NOT NULL,
+    warned_days smallint DEFAULT 0 NOT NULL,
+    handled_by uuid,
+    resolution text,
+    resolved_at timestamp with time zone,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT rights_requests_check CHECK (((status = ANY (ARRAY['resolved'::text, 'rejected'::text])) = ((resolved_at IS NOT NULL) AND (resolution IS NOT NULL)))),
+    CONSTRAINT rights_requests_details_check CHECK (((length(details) >= 10) AND (length(details) <= 2000))),
+    CONSTRAINT rights_requests_resolution_check CHECK (((length(resolution) >= 3) AND (length(resolution) <= 2000))),
+    CONSTRAINT rights_requests_status_check CHECK ((status = ANY (ARRAY['open'::text, 'in_progress'::text, 'resolved'::text, 'rejected'::text]))),
+    CONSTRAINT rights_requests_type_check CHECK ((type = ANY (ARRAY['access'::text, 'correction'::text, 'erasure'::text, 'grievance'::text]))),
+    CONSTRAINT rights_requests_warned_days_check CHECK ((warned_days = ANY (ARRAY[0, 60, 80])))
+);
+
+ALTER TABLE ONLY public.rights_requests FORCE ROW LEVEL SECURITY;
 
 
 --
@@ -2685,6 +2715,22 @@ ALTER TABLE ONLY public.record_revisions
 
 
 --
+-- Name: rights_requests rights_requests_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.rights_requests
+    ADD CONSTRAINT rights_requests_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: rights_requests rights_requests_tenant_id_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.rights_requests
+    ADD CONSTRAINT rights_requests_tenant_id_id_key UNIQUE (tenant_id, id);
+
+
+--
 -- Name: role_permissions role_permissions_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -3426,6 +3472,20 @@ CREATE INDEX record_revisions_record ON public.record_revisions USING btree (ten
 
 
 --
+-- Name: rights_requests_open; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX rights_requests_open ON public.rights_requests USING btree (tenant_id, status, due_at);
+
+
+--
+-- Name: rights_requests_person; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX rights_requests_person ON public.rights_requests USING btree (tenant_id, user_id, created_at);
+
+
+--
 -- Name: share_events_user; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -3584,6 +3644,13 @@ CREATE TRIGGER set_updated_at BEFORE UPDATE ON public.pdf_exports FOR EACH ROW E
 --
 
 CREATE TRIGGER set_updated_at BEFORE UPDATE ON public.programmes FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
+
+
+--
+-- Name: rights_requests set_updated_at; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER set_updated_at BEFORE UPDATE ON public.rights_requests FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
 
 
 --
@@ -4428,6 +4495,38 @@ ALTER TABLE ONLY public.record_revisions
 
 
 --
+-- Name: rights_requests rights_requests_tenant_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.rights_requests
+    ADD CONSTRAINT rights_requests_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES public.tenants(id);
+
+
+--
+-- Name: rights_requests rights_requests_tenant_id_handled_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.rights_requests
+    ADD CONSTRAINT rights_requests_tenant_id_handled_by_fkey FOREIGN KEY (tenant_id, handled_by) REFERENCES public.users(tenant_id, id);
+
+
+--
+-- Name: rights_requests rights_requests_tenant_id_raised_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.rights_requests
+    ADD CONSTRAINT rights_requests_tenant_id_raised_by_fkey FOREIGN KEY (tenant_id, raised_by) REFERENCES public.users(tenant_id, id);
+
+
+--
+-- Name: rights_requests rights_requests_tenant_id_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.rights_requests
+    ADD CONSTRAINT rights_requests_tenant_id_user_id_fkey FOREIGN KEY (tenant_id, user_id) REFERENCES public.users(tenant_id, id);
+
+
+--
 -- Name: role_permissions role_permissions_permission_key_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -5008,6 +5107,12 @@ ALTER TABLE public.record_ingredient_lines ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.record_revisions ENABLE ROW LEVEL SECURITY;
 
 --
+-- Name: rights_requests; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.rights_requests ENABLE ROW LEVEL SECURITY;
+
+--
 -- Name: role_permissions; Type: ROW SECURITY; Schema: public; Owner: -
 --
 
@@ -5306,6 +5411,13 @@ CREATE POLICY tenant_isolation ON public.record_revisions TO praxis_app USING ((
 
 
 --
+-- Name: rights_requests tenant_isolation; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY tenant_isolation ON public.rights_requests TO praxis_app USING ((tenant_id = public.current_tenant_id())) WITH CHECK ((tenant_id = public.current_tenant_id()));
+
+
+--
 -- Name: role_permissions tenant_isolation; Type: POLICY; Schema: public; Owner: -
 --
 
@@ -5528,4 +5640,5 @@ INSERT INTO public.schema_migrations (version) VALUES
     ('20261205160000'),
     ('20261205170000'),
     ('20261205180000'),
-    ('20261205190000');
+    ('20261205190000'),
+    ('20261205200000');
