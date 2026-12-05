@@ -103,6 +103,7 @@ describe('signing in', () => {
         'records.share',
         'records.write',
         'sessions.read',
+        'showcase.read',
       ],
     });
   });

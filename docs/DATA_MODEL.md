@@ -55,7 +55,7 @@ create policy tenant_isolation on work_records to praxis_app
 | `tenants` | One row per college, plus one `platform` row for KodSpot | `kind`, `name`, `short_name`, `slug`, `status`, `timezone` |
 | `tenant_domains` | Host names that map to a tenant | `host` unique, `is_primary` |
 | `tenant_branding` | Logo, header, icons, app name, accent colour, PDF header text. One row per tenant; `tenant_id` is the key. | `logo_media_id`, `header_media_id`, `app_name`, `accent_color`, `pdf_header_text` |
-| `tenant_settings` | Module toggles and every configurable default. Keys in use: `ai.enabled`, `ai.daily_limit`, `ai.monthly_stop_paise`, `marking.enabled`, `marking.show_rating`, `marking.show_marks`, `marking.marks_max`, `attendance.window_minutes`, `attendance.user_verification`, `attendance.location`, `attendance.latitude`, `attendance.longitude`, `attendance.radius_m`, `attendance.selfie`, `sharing.reviewed_only` (defaults in `packages/db/src/settings.ts`) and `records.photos_per_dish` (in the photos module) | `key`, `value jsonb`, `updated_by`; primary key `(tenant_id, key)` |
+| `tenant_settings` | Module toggles and every configurable default. Keys in use: `ai.enabled`, `ai.daily_limit`, `ai.monthly_stop_paise`, `marking.enabled`, `marking.show_rating`, `marking.show_marks`, `marking.marks_max`, `attendance.window_minutes`, `attendance.user_verification`, `attendance.location`, `attendance.latitude`, `attendance.longitude`, `attendance.radius_m`, `attendance.selfie`, `sharing.reviewed_only`, `showcase.picks_per_dish` (defaults in `packages/db/src/settings.ts`) and `records.photos_per_dish` (in the photos module) | `key`, `value jsonb`, `updated_by`; primary key `(tenant_id, key)` |
 
 ### People and access
 
@@ -137,7 +137,7 @@ create policy tenant_isolation on work_records to praxis_app
 
 | Table | Holds | Key columns |
 |---|---|---|
-| `showcase_picks` | Records chosen for the showcase | `record_id`, `dish_id`, `picked_by`, `source_batch_id`, `caption`, `position`, `status` |
+| `showcase_picks` | A reviewed record chosen as one of the best of its dish in its batch (J11.1), up to `showcase.picks_per_dish` (3). Other batches' students see its ready dish photos and the caption only (J11.5); the student's name only while their `showcase_name` consent is on, read each time (J11.3). Removing a pick deletes the row; erasing the record deletes it too (J11.4) | `record_id` (unique), `dish_id`, `source_batch_id`, `picked_by`, `caption` (200), `position` |
 | `pdf_exports` | A journal export job and its file (J8). `template_key` is `mise`, `pass` or `glasshouse`; a ready file is kept 30 days, and a file past `expires_at` is shown as expired whether or not the clean-up has run | `user_id`, `template_key`, `options jsonb`, `status`, `media_id`, `sha256`, `page_count`, `byte_size`, `error` (words for the student, never a stack trace), `expires_at` |
 | `pdf_export_items` | The records in an export | `export_id`, `record_id`, `position` |
 | `share_events` | One share of a dish (J9.5), logged when the student's phone reports it shared or saved. The caption is never sent or stored; the picture is made on request and not kept (ADR-0020). `platform` is checked against the platform rules in `packages/shared` | `user_id`, `record_id`, `platform`, `template_key` (`mise`, `pass`, `glasshouse`), `method` (`native` or `download`), `with_name` |
@@ -267,6 +267,7 @@ Legal basis codes, all for the lawyer to confirm:
 | `push_subscriptions` endpoint, keys, `last_pushed_at` | Device | While the person keeps notifications on and that sign-in lasts; then deleted | EDU, opted into through the browser's prompt (PRIVACY.md question 10) |
 | `announcements` title and body (may name a person) | Usage | 1 year, with its copies | EDU |
 | `announcements.author_id` | Identity (a staff member's id) | With the announcement | EMP |
+| `showcase_picks.caption` (may name a person), `picked_by` | Usage; Identity (a staff member's id) | With the pick, which goes with its record | EDU, EMP |
 | `auth_sessions` IP address, user agent | Device | Session expiry + 30 days | SEC |
 | `auth_sessions.token` | Secret. Never in an API answer: the session list shows ids only. | Until sign-out, expiry or the per-role limit | SEC |
 | `auth_sessions.last_seen_at`, `last_strong_auth_at` | Usage | With the session | SEC |

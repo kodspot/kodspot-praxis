@@ -28,6 +28,8 @@ export const SETTING_DEFAULTS = {
   // J9.4: only records a professor has reviewed can be shared. Off: submitted ones too, but the
   // card names the college only on reviewed work.
   'sharing.reviewed_only': true,
+  // J11.1: how many records of a dish a batch may have in the showcase.
+  'showcase.picks_per_dish': 3,
 } as const;
 export type SettingKey = keyof typeof SETTING_DEFAULTS;
 type Value<K extends SettingKey> = (typeof SETTING_DEFAULTS)[K] extends boolean ? boolean : number;
