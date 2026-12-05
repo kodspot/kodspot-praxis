@@ -12,7 +12,7 @@ import { codeError, useAuthAction } from './screens/auth.tsx';
 
 type Retry = () => Promise<void>;
 
-export function useRecheck() {
+export function useRecheck(lead: string = p.recheck.lead) {
   const [pending, setPending] = useState<Retry>();
   const { busy, error, run } = useAuthAction();
   const retry = async () => {
@@ -25,7 +25,7 @@ export function useRecheck() {
       open={!!pending}
       onOpenChange={(open) => (open ? undefined : setPending(undefined))}
       title={p.recheck.title}
-      description={p.recheck.lead}
+      description={lead}
     >
       <div className="flex flex-col gap-5">
         {error ? (

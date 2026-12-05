@@ -10,9 +10,13 @@ import {
   ShieldCheck,
   UsersRound,
   Lock,
+  ClipboardCheck,
+  Inbox,
+  Settings,
 } from 'lucide-react';
 import { useEffect, useState, type ReactNode } from 'react';
-import { can, type Bootstrap, type Me } from './api.ts';
+import { useQuery } from '@tanstack/react-query';
+import { apiJson, can, type Bootstrap, type Me } from './api.ts';
 import { CollegeMark } from './brand.tsx';
 import { t } from './messages.ts';
 import { onChange } from './offline/store.ts';
@@ -39,6 +43,13 @@ export function Shell({
 }) {
   const navigate = useNavigate();
   const online = useOnline();
+  // The inbox's unread count, kept fresh for a minute; offline it is simply not shown.
+  const inbox = useQuery({
+    queryKey: ['notifications', 'count'],
+    queryFn: () => apiJson<{ unread: number }>('/api/notifications'),
+    staleTime: 60_000,
+    retry: false,
+  });
   const nav: NavItem[] = [
     { key: 'home', label: t.nav.today, icon: <Home />, href: '/' },
     ...(can(me, 'people.read')
@@ -52,6 +63,18 @@ export function Shell({
       : []),
     ...(can(me, 'catalogue.read')
       ? [{ key: 'catalogue', label: t.nav.catalogue, icon: <ChefHat />, href: '/catalogue' }]
+      : []),
+    ...(can(me, 'records.review')
+      ? [{ key: 'reviews', label: t.nav.reviews, icon: <ClipboardCheck />, href: '/reviews' }]
+      : []),
+    {
+      key: 'inbox',
+      label: t.nav.inbox(inbox.data?.unread ?? 0),
+      icon: <Inbox />,
+      href: '/inbox',
+    },
+    ...(can(me, 'settings.manage')
+      ? [{ key: 'settings', label: t.nav.settings, icon: <Settings />, href: '/settings' }]
       : []),
     { key: 'privacy', label: t.nav.privacy, icon: <Lock />, href: '/privacy' },
     { key: 'security', label: t.nav.security, icon: <ShieldCheck />, href: '/security' },

@@ -149,7 +149,7 @@ async function membersOf(db: Db, batchIds: string[]): Promise<Map<string, Member
   return map;
 }
 
-async function batchMembers(db: Db, batchId: string): Promise<Members> {
+export async function batchMembers(db: Db, batchId: string): Promise<Members> {
   return (await membersOf(db, [batchId])).get(batchId) ?? { facultyIds: [], studentIds: [] };
 }
 

@@ -36,16 +36,35 @@ const PHONE = /\+?\d(?:[\s().-]*\d){9,}/g;
 
 const escape = (word: string) => word.replaceAll(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
+/** Text with what identifies someone swapped for placeholders, and how to put it back. */
+export interface Stripped {
+  text: string;
+  /** The answer with each placeholder back as the student wrote it. */
+  restore: (answer: string) => string;
+}
+
+const PLACEHOLDER = /\[\[P(\d{1,3})\]\]/g;
+
 /**
- * Takes out what could identify someone before any text leaves the server: emails, phone numbers,
- * and the words given (the student's name, URN, the college's names and host), in any case.
+ * Takes out what could identify someone before any text leaves the server (ADR-0007): emails,
+ * phone numbers, and the words given (the student's name and each part of it, their URN, the
+ * college's names and host), in any case, as whole words. Each becomes a numbered placeholder,
+ * [[P1]], the same one for the same text, and the answer gets the student's own words back. So
+ * nothing personal is sent, and a name that is also a cooking word ("Basil") is not lost.
  */
-export function stripPersonal(text: string, known: readonly string[] = []): string {
-  let out = text.replaceAll(EMAIL, '[email]').replaceAll(PHONE, '[phone]');
+export function stripPersonal(text: string, known: readonly string[] = []): Stripped {
+  const originals: string[] = [];
+  const placeholder = (found: string) => {
+    let at = originals.indexOf(found);
+    if (at < 0) at = originals.push(found) - 1;
+    return `[[P${at + 1}]]`;
+  };
+  let out = text.replaceAll(EMAIL, placeholder).replaceAll(PHONE, placeholder);
   // Longest first, so a full name goes before its parts. Short words ("al", "of") stay.
-  const words = [...new Set(known.map((w) => w.trim()).filter((w) => w.length >= 3))].toSorted(
-    (a, b) => b.length - a.length,
-  );
+  // A word shaped like a placeholder ("P12") would match inside one, so it is left alone.
+  const words = [
+    ...new Set(known.map((w) => w.trim()).filter((w) => w.length >= 3 && !/^P\d+$/i.test(w))),
+  ].toSorted((a, b) => b.length - a.length);
   for (const word of words)
     out = out.replaceAll(
       // Not a ReDoS risk: every special character in the word is escaped, so the pattern is a
@@ -53,15 +72,21 @@ export function stripPersonal(text: string, known: readonly string[] = []): stri
       // come from our own database (a name of at most 200 characters, a URN, the college's names).
       // nosemgrep: javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp
       new RegExp(`(?<![\\p{L}\\p{N}])${escape(word)}(?![\\p{L}\\p{N}])`, 'giu'),
-      '[name]',
+      placeholder,
     );
-  return out;
+  return {
+    text: out,
+    restore: (answer) =>
+      answer.replaceAll(PLACEHOLDER, (all, n: string) => originals[Number(n) - 1] ?? all),
+  };
 }
 
 const SYSTEM = `You improve a hotel-management student's write-up of a cooking method in a lab journal.
 Fix spelling, grammar and clarity, and use clear numbered steps if the text is a list of steps.
 Keep every ingredient, quantity, unit, temperature and time exactly as written. Do not add steps,
-facts or advice. Keep the student's meaning. Reply with only the improved method, nothing else.`;
+facts or advice. Keep the student's meaning. Words replaced for privacy appear as [[P1]], [[P2]]
+and so on: keep each exactly as written, where it belongs. Reply with only the improved method,
+nothing else.`;
 
 /** The real provider: Claude Haiku 5.5 through the official SDK, at low effort. */
 export function anthropicProvider(apiKey: string): WritingProvider {

@@ -757,6 +757,61 @@ ALTER TABLE ONLY public.ai_usage FORCE ROW LEVEL SECURITY;
 
 
 --
+-- Name: assessment_components; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.assessment_components (
+    id uuid DEFAULT uuidv7() NOT NULL,
+    tenant_id uuid DEFAULT public.current_tenant_id() NOT NULL,
+    assessment_id uuid NOT NULL,
+    label text NOT NULL,
+    marks_awarded numeric(6,2),
+    marks_max numeric(6,2),
+    comment text,
+    "position" smallint DEFAULT 0 NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT assessment_components_comment_check CHECK ((length(comment) <= 2000)),
+    CONSTRAINT assessment_components_label_check CHECK (((length(label) >= 1) AND (length(label) <= 120))),
+    CONSTRAINT assessment_components_marks_awarded_check CHECK ((marks_awarded >= (0)::numeric)),
+    CONSTRAINT assessment_components_marks_max_check CHECK ((marks_max > (0)::numeric))
+);
+
+ALTER TABLE ONLY public.assessment_components FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: assessments; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.assessments (
+    id uuid DEFAULT uuidv7() NOT NULL,
+    tenant_id uuid DEFAULT public.current_tenant_id() NOT NULL,
+    record_id uuid NOT NULL,
+    assessor_id uuid NOT NULL,
+    rating smallint,
+    marks_awarded numeric(6,2),
+    marks_max numeric(6,2),
+    feedback text DEFAULT ''::text NOT NULL,
+    status text DEFAULT 'draft'::text NOT NULL,
+    signed_off_at timestamp with time zone,
+    signoff_name text,
+    version integer DEFAULT 1 NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT assessments_check CHECK (((marks_awarded IS NULL) OR ((marks_max IS NOT NULL) AND (marks_awarded <= marks_max)))),
+    CONSTRAINT assessments_check1 CHECK (((status = 'signed_off'::text) = ((signed_off_at IS NOT NULL) AND (signoff_name IS NOT NULL)))),
+    CONSTRAINT assessments_feedback_check CHECK ((length(feedback) <= 4000)),
+    CONSTRAINT assessments_marks_awarded_check CHECK ((marks_awarded >= (0)::numeric)),
+    CONSTRAINT assessments_marks_max_check CHECK ((marks_max > (0)::numeric)),
+    CONSTRAINT assessments_rating_check CHECK (((rating >= 1) AND (rating <= 5))),
+    CONSTRAINT assessments_signoff_name_check CHECK (((length(signoff_name) >= 1) AND (length(signoff_name) <= 120))),
+    CONSTRAINT assessments_status_check CHECK ((status = ANY (ARRAY['draft'::text, 'signed_off'::text])))
+);
+
+ALTER TABLE ONLY public.assessments FORCE ROW LEVEL SECURITY;
+
+
+--
 -- Name: auth_accounts; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -1149,6 +1204,31 @@ ALTER TABLE ONLY public.media FORCE ROW LEVEL SECURITY;
 
 
 --
+-- Name: notifications; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.notifications (
+    id uuid DEFAULT uuidv7() NOT NULL,
+    tenant_id uuid DEFAULT public.current_tenant_id() NOT NULL,
+    user_id uuid NOT NULL,
+    type text NOT NULL,
+    title text NOT NULL,
+    body text DEFAULT ''::text NOT NULL,
+    link text,
+    source_announcement_id uuid,
+    pushed_at timestamp with time zone,
+    read_at timestamp with time zone,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT notifications_body_check CHECK ((length(body) <= 2000)),
+    CONSTRAINT notifications_link_check CHECK ((link ~ '^/[A-Za-z0-9/_-]{0,200}$'::text)),
+    CONSTRAINT notifications_title_check CHECK (((length(title) >= 1) AND (length(title) <= 200))),
+    CONSTRAINT notifications_type_check CHECK ((type = ANY (ARRAY['record_reviewed'::text, 'record_returned'::text])))
+);
+
+ALTER TABLE ONLY public.notifications FORCE ROW LEVEL SECURITY;
+
+
+--
 -- Name: permissions; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -1225,7 +1305,7 @@ CREATE TABLE public.record_revisions (
     reason text NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     CONSTRAINT record_revisions_content_check CHECK ((length(content) <= 20000)),
-    CONSTRAINT record_revisions_reason_check CHECK ((reason = 'conflict'::text)),
+    CONSTRAINT record_revisions_reason_check CHECK ((reason = ANY (ARRAY['conflict'::text, 'returned'::text]))),
     CONSTRAINT record_revisions_section_check CHECK ((section = ANY (ARRAY['method'::text, 'notes'::text])))
 );
 
@@ -1567,6 +1647,8 @@ CREATE TABLE public.work_records (
     notes_version integer DEFAULT 1 NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    return_note text,
+    returned_at timestamp with time zone,
     CONSTRAINT work_records_base_pax_check CHECK (((base_pax >= 1) AND (base_pax <= 500))),
     CONSTRAINT work_records_check CHECK (((portion_size IS NULL) = (portion_unit_id IS NULL))),
     CONSTRAINT work_records_cooking_time_min_check CHECK (((cooking_time_min >= 0) AND (cooking_time_min <= 1440))),
@@ -1576,6 +1658,7 @@ CREATE TABLE public.work_records (
     CONSTRAINT work_records_notes_check CHECK ((length(notes) <= 4000)),
     CONSTRAINT work_records_pax_check CHECK (((pax >= 1) AND (pax <= 500))),
     CONSTRAINT work_records_portion_size_check CHECK ((portion_size > (0)::numeric)),
+    CONSTRAINT work_records_return_note_check CHECK (((length(return_note) >= 1) AND (length(return_note) <= 2000))),
     CONSTRAINT work_records_semester_no_check CHECK (((semester_no >= 1) AND (semester_no <= 12))),
     CONSTRAINT work_records_sheet_no_check CHECK ((sheet_no > 0)),
     CONSTRAINT work_records_signoff_name_check CHECK (((length(signoff_name) >= 1) AND (length(signoff_name) <= 120))),
@@ -1736,6 +1819,46 @@ ALTER TABLE ONLY public.ai_usage
 
 ALTER TABLE ONLY public.ai_usage
     ADD CONSTRAINT ai_usage_tenant_id_id_key UNIQUE (tenant_id, id);
+
+
+--
+-- Name: assessment_components assessment_components_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.assessment_components
+    ADD CONSTRAINT assessment_components_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: assessment_components assessment_components_tenant_id_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.assessment_components
+    ADD CONSTRAINT assessment_components_tenant_id_id_key UNIQUE (tenant_id, id);
+
+
+--
+-- Name: assessments assessments_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.assessments
+    ADD CONSTRAINT assessments_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: assessments assessments_tenant_id_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.assessments
+    ADD CONSTRAINT assessments_tenant_id_id_key UNIQUE (tenant_id, id);
+
+
+--
+-- Name: assessments assessments_tenant_id_record_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.assessments
+    ADD CONSTRAINT assessments_tenant_id_record_id_key UNIQUE (tenant_id, record_id);
 
 
 --
@@ -2088,6 +2211,22 @@ ALTER TABLE ONLY public.media
 
 ALTER TABLE ONLY public.media
     ADD CONSTRAINT media_tenant_id_id_key UNIQUE (tenant_id, id);
+
+
+--
+-- Name: notifications notifications_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.notifications
+    ADD CONSTRAINT notifications_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: notifications notifications_tenant_id_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.notifications
+    ADD CONSTRAINT notifications_tenant_id_id_key UNIQUE (tenant_id, id);
 
 
 --
@@ -2756,6 +2895,13 @@ CREATE INDEX media_entity ON public.media USING btree (tenant_id, entity_type, e
 
 
 --
+-- Name: notifications_user; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX notifications_user ON public.notifications USING btree (tenant_id, user_id, created_at DESC);
+
+
+--
 -- Name: record_lines_record; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -2844,6 +2990,13 @@ CREATE TRIGGER chain BEFORE INSERT ON public.audit_log FOR EACH ROW EXECUTE FUNC
 --
 
 CREATE TRIGGER set_updated_at BEFORE UPDATE ON public.activity_sessions FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
+
+
+--
+-- Name: assessments set_updated_at; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER set_updated_at BEFORE UPDATE ON public.assessments FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
 
 
 --
@@ -3047,6 +3200,46 @@ ALTER TABLE ONLY public.ai_usage
 
 ALTER TABLE ONLY public.ai_usage
     ADD CONSTRAINT ai_usage_tenant_id_user_id_fkey FOREIGN KEY (tenant_id, user_id) REFERENCES public.users(tenant_id, id);
+
+
+--
+-- Name: assessment_components assessment_components_tenant_id_assessment_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.assessment_components
+    ADD CONSTRAINT assessment_components_tenant_id_assessment_id_fkey FOREIGN KEY (tenant_id, assessment_id) REFERENCES public.assessments(tenant_id, id) ON DELETE CASCADE;
+
+
+--
+-- Name: assessment_components assessment_components_tenant_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.assessment_components
+    ADD CONSTRAINT assessment_components_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES public.tenants(id);
+
+
+--
+-- Name: assessments assessments_tenant_id_assessor_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.assessments
+    ADD CONSTRAINT assessments_tenant_id_assessor_id_fkey FOREIGN KEY (tenant_id, assessor_id) REFERENCES public.users(tenant_id, id);
+
+
+--
+-- Name: assessments assessments_tenant_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.assessments
+    ADD CONSTRAINT assessments_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES public.tenants(id);
+
+
+--
+-- Name: assessments assessments_tenant_id_record_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.assessments
+    ADD CONSTRAINT assessments_tenant_id_record_id_fkey FOREIGN KEY (tenant_id, record_id) REFERENCES public.work_records(tenant_id, id);
 
 
 --
@@ -3399,6 +3592,22 @@ ALTER TABLE ONLY public.media
 
 ALTER TABLE ONLY public.media
     ADD CONSTRAINT media_tenant_id_owner_user_id_fkey FOREIGN KEY (tenant_id, owner_user_id) REFERENCES public.users(tenant_id, id);
+
+
+--
+-- Name: notifications notifications_tenant_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.notifications
+    ADD CONSTRAINT notifications_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES public.tenants(id);
+
+
+--
+-- Name: notifications notifications_tenant_id_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.notifications
+    ADD CONSTRAINT notifications_tenant_id_user_id_fkey FOREIGN KEY (tenant_id, user_id) REFERENCES public.users(tenant_id, id);
 
 
 --
@@ -3772,6 +3981,18 @@ ALTER TABLE public.ai_cache ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.ai_usage ENABLE ROW LEVEL SECURITY;
 
 --
+-- Name: assessment_components; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.assessment_components ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: assessments; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.assessments ENABLE ROW LEVEL SECURITY;
+
+--
 -- Name: audit_log; Type: ROW SECURITY; Schema: public; Owner: -
 --
 
@@ -3880,6 +4101,12 @@ ALTER TABLE public.invites ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.media ENABLE ROW LEVEL SECURITY;
 
 --
+-- Name: notifications; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.notifications ENABLE ROW LEVEL SECURITY;
+
+--
 -- Name: programmes; Type: ROW SECURITY; Schema: public; Owner: -
 --
 
@@ -3964,6 +4191,20 @@ CREATE POLICY tenant_isolation ON public.ai_cache TO praxis_app USING ((tenant_i
 --
 
 CREATE POLICY tenant_isolation ON public.ai_usage TO praxis_app USING ((tenant_id = public.current_tenant_id())) WITH CHECK ((tenant_id = public.current_tenant_id()));
+
+
+--
+-- Name: assessment_components tenant_isolation; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY tenant_isolation ON public.assessment_components TO praxis_app USING ((tenant_id = public.current_tenant_id())) WITH CHECK ((tenant_id = public.current_tenant_id()));
+
+
+--
+-- Name: assessments tenant_isolation; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY tenant_isolation ON public.assessments TO praxis_app USING ((tenant_id = public.current_tenant_id())) WITH CHECK ((tenant_id = public.current_tenant_id()));
 
 
 --
@@ -4090,6 +4331,13 @@ CREATE POLICY tenant_isolation ON public.invites TO praxis_app USING ((tenant_id
 --
 
 CREATE POLICY tenant_isolation ON public.media TO praxis_app USING ((tenant_id = public.current_tenant_id())) WITH CHECK ((tenant_id = public.current_tenant_id()));
+
+
+--
+-- Name: notifications tenant_isolation; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY tenant_isolation ON public.notifications TO praxis_app USING ((tenant_id = public.current_tenant_id())) WITH CHECK ((tenant_id = public.current_tenant_id()));
 
 
 --
@@ -4301,4 +4549,6 @@ INSERT INTO public.schema_migrations (version) VALUES
     ('20261205120000'),
     ('20261205120100'),
     ('20261205120200'),
-    ('20261205120300');
+    ('20261205120300'),
+    ('20261205130000'),
+    ('20261205130100');

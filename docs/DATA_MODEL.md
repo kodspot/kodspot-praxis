@@ -55,7 +55,7 @@ create policy tenant_isolation on work_records to praxis_app
 | `tenants` | One row per college, plus one `platform` row for KodSpot | `kind`, `name`, `short_name`, `slug`, `status`, `timezone` |
 | `tenant_domains` | Host names that map to a tenant | `host` unique, `is_primary` |
 | `tenant_branding` | Logo, header, icons, app name, accent colour, PDF header text. One row per tenant; `tenant_id` is the key. | `logo_media_id`, `header_media_id`, `app_name`, `accent_color`, `pdf_header_text` |
-| `tenant_settings` | Module toggles and every configurable default | `key`, `value jsonb`, `updated_by`; primary key `(tenant_id, key)` |
+| `tenant_settings` | Module toggles and every configurable default. Keys in use: `ai.enabled`, `ai.daily_limit`, `ai.monthly_stop_paise`, `marking.enabled`, `marking.show_rating`, `marking.show_marks`, `marking.marks_max` (defaults in `apps/api/src/settings.ts`) and `records.photos_per_dish` (in the photos module) | `key`, `value jsonb`, `updated_by`; primary key `(tenant_id, key)` |
 
 ### People and access
 
@@ -101,9 +101,9 @@ create policy tenant_isolation on work_records to praxis_app
 |---|---|---|
 | `activity_sessions` | One class activity for a batch. The one "session" concept. `scheduled_on` is the college's day and `starts_at` the instant; `term_id` is the batch's term covering the day, if any. Made `open`; cancelling archives it. The kind and batch never change. Photos are accepted until `starts_at` plus `upload_window_minutes`, or until `upload_extended_until` when a professor extends or reopens it (J5.4). | `kind`, `batch_id`, `subject_id`, `term_id`, `scheduled_on`, `starts_at`, `upload_window_minutes`, `upload_extended_until`, `allow_alternate_dish`, `copied_from_session_id`, `status`, `created_by` |
 | `session_items` | The session's menu: 1 to 6 dishes for a kitchen lab, none for an outside activity. Replaced as a whole. | `session_id`, `dish_id`, `position` |
-| `work_records` | One student's sheet for one dish. The one "record" concept. | `kind`, `session_id`, `student_id`, `dish_id`, `sheet_no`, `record_on`, `semester_no`, `pax`, `cooking_time_min`, `temperature_c`, `dish_name`, `method`, `notes`, `yield_portions`, `portion_size`, `portion_unit_id`, `status`, `submitted_at`, `signoff_name`, `is_late`, `base_pax`, section versions `header_version`, `lines_version`, `method_version`, `notes_version` |
+| `work_records` | One student's sheet for one dish. The one "record" concept. | `kind`, `session_id`, `student_id`, `dish_id`, `sheet_no`, `record_on`, `semester_no`, `pax`, `cooking_time_min`, `temperature_c`, `dish_name`, `method`, `notes`, `yield_portions`, `portion_size`, `portion_unit_id`, `status`, `submitted_at`, `signoff_name`, `is_late`, `return_note`, `returned_at`, `base_pax`, section versions `header_version`, `lines_version`, `method_version`, `notes_version` |
 | `record_ingredient_lines` | The student's own copy of the ingredient table. `base_quantity` is the dish's quantity at its base pax, which scaling starts from; a line the student changed by hand (`is_manual`) is left alone. A free-text line is typed text, or waits on a request (`request_id`) until it links to a catalogue item; deleting a decided request leaves the text. A quantity always has its unit. A removed line is a tombstone. | `record_id`, `ingredient_id`, `ingredient_name`, `request_id`, `quantity`, `base_quantity`, `unit_id`, `mise_en_place`, `position`, `is_manual`, `version`, `removed_at` |
-| `record_revisions` | Older text kept after a conflict (two devices changed the same method or notes: the newest wins, ADR-0004 rule 4), and later after a return | `record_id`, `section`, `content`, `reason` |
+| `record_revisions` | Older text kept: after a conflict (two devices changed the same method or notes: the newest wins, ADR-0004 rule 4; `reason` `conflict`), and the method and notes as a record was returned for correction (`reason` `returned`) | `record_id`, `section`, `content`, `reason` |
 | `media` | Every upload and generated file. The one media table. | `kind`, `owner_user_id`, `entity_type`, `entity_id`, `object_key`, `content_type`, `byte_size`, `sha256`, `variants jsonb`, `credit_text`, `position`, `captured_at`, `synced_late`, `status`, `delete_after` |
 
 `work_records` is unique on `(tenant_id, student_id, session_id, dish_id)`. `media.kind` is one of `dish_photo`, `selfie`, `consent_scan`, `pdf_export`, `share_image`, `tenant_logo`, `tenant_icon`, `data_export`. The kind decides the key prefix and the lifecycle rule. All files are in S3 Mumbai (ADR-0017). A dish photo taken inside the upload window but synced after it is kept with `synced_late` set, for the professor. For a `pending` photo, `created_at` is when its upload was last asked for: it counts toward the dish's limit for the 15 minutes its upload address lives, and asking again for an expired one checks the limit and moves `created_at` to that moment.
@@ -112,7 +112,7 @@ create policy tenant_isolation on work_records to praxis_app
 
 | Table | Holds | Key columns |
 |---|---|---|
-| `assessments` | A professor's review of a record | `record_id`, `assessor_id`, `rating`, `marks_awarded`, `marks_max`, `feedback`, `status`, `signed_off_at`, `signoff_name`, `version` |
+| `assessments` | A professor's review of a record. One per record; a change after sign-off bumps `version`, and the audit log keeps the old and new values (J7.5) | `record_id`, `assessor_id`, `rating`, `marks_awarded`, `marks_max`, `feedback`, `status`, `signed_off_at`, `signoff_name`, `version` |
 | `assessment_components` | Parts of an assessment. Empty today; rubric rows later. | `assessment_id`, `label`, `marks_awarded`, `marks_max`, `comment`, `position` |
 
 ### Attendance
@@ -129,7 +129,7 @@ create policy tenant_isolation on work_records to praxis_app
 | Table | Holds | Key columns |
 |---|---|---|
 | `announcements` | What the principal publishes | `author_id`, `title`, `body`, `audience_type`, `audience_id`, `published_at` |
-| `notifications` | Each person's inbox. A read receipt is `read_at` on the row. | `user_id`, `type`, `title`, `body`, `link`, `source_announcement_id`, `pushed_at`, `read_at` |
+| `notifications` | Each person's inbox. A read receipt is `read_at` on the row. `type` is `record_reviewed` or `record_returned` today; announcements (Phase 10) add theirs and the foreign key for `source_announcement_id`. | `user_id`, `type`, `title`, `body`, `link`, `source_announcement_id`, `pushed_at`, `read_at` |
 | `email_messages` | Delivery state of sent mail. No body is stored. | `user_id`, `requested_by`, `template`, `status`, `provider_message_id`, `error`, `sent_at`, `bounced_at` |
 | `invites` | A single-use invite link for a new person (J1.2). Only a SHA-256 hash of the token is stored; the link lives 7 days. | `user_id`, `token_hash`, `expires_at`, `used_at`, `created_by` |
 
@@ -256,6 +256,8 @@ Legal basis codes, all for the lawyer to confirm:
 | `media` selfies | Image of a person | 7 days | CONSENT |
 | `media` parent-letter scans | Legal, includes a parent's name and signature | With the consent entry | LEGAL |
 | `assessments` rating, marks, feedback | Academic | Course end + 1 year | EDU |
+| `assessments.assessor_id`, `signoff_name` | Identity (a staff member's id and name) | With the assessment | EMP |
+| `assessment_components` label, marks, comment | Academic | Course end + 1 year | EDU |
 | `attendance_entries` | Academic | Course end + 1 year | EDU |
 | `attendance_entries.location_result` | Coarse location: inside, outside or unknown | With the entry | CONSENT |
 | `user_devices` public key | Device | Until unbound or the account is erased | EDU |

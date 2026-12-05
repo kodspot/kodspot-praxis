@@ -23,13 +23,17 @@ export const SESSION_STATUS = {
 } as const;
 export type SessionStatus = (typeof SESSION_STATUS)[keyof typeof SESSION_STATUS];
 
-/** A student's record. Submitting (Phase 5) locks it; review (Phase 7) follows. */
+/** A student's record. Submitting (Phase 5) locks it; a review signs it off, a return reopens it. */
 export const RECORD_STATUS = {
   draft: 'draft',
   submitted: 'submitted',
   reviewed: 'reviewed',
 } as const;
 export type RecordStatus = (typeof RECORD_STATUS)[keyof typeof RECORD_STATUS];
+
+/** A professor's review of a record (J7). Only a signed-off review is shown to the student. */
+export const ASSESSMENT_STATUS = { draft: 'draft', signedOff: 'signed_off' } as const;
+export type AssessmentStatus = (typeof ASSESSMENT_STATUS)[keyof typeof ASSESSMENT_STATUS];
 
 /** A request for an ingredient the catalogue lacks. */
 export const REQUEST_STATUS = {

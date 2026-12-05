@@ -18,6 +18,7 @@ import {
 import { z } from 'zod';
 import { createIngredient, IngredientInput, lockNames, nameClash } from '../catalogue.ts';
 import { HttpError, type Router } from '../routes.ts';
+import { reviewOf, ReviewView } from './marking.ts';
 import { photosOf, PhotoView } from './photos.ts';
 import { LabDay, uploadClosesAt } from './sessions.ts';
 
@@ -87,6 +88,11 @@ const RecordView = z.object({
   canEdit: z.boolean(),
   lines: z.array(LineView),
   photos: z.array(PhotoView),
+  /** The professor's review (J7): for the student, only once signed off, and only what they may see. */
+  review: ReviewView.nullable(),
+  /** Returned for correction (J7.7): the professor's note. */
+  returnNote: z.string().nullable(),
+  returnedAt: z.string().nullable(),
 });
 
 const notFound = () => new HttpError(404, 'not_found', 'There is no such record.');
@@ -157,9 +163,16 @@ async function linesOf(db: Db, recordId: string) {
 
 async function view(db: Db, user: RequestUser, id: string): Promise<z.input<typeof RecordView>> {
   const { record: r, canEdit } = await findRecord(db, user, id, 'records.read');
-  const [lines, photos] = await Promise.all([linesOf(db, r.id), photosOf(db, r.id)]);
+  const [lines, photos, review] = await Promise.all([
+    linesOf(db, r.id),
+    photosOf(db, r.id),
+    reviewOf(db, r.id, r.student_id === user.id),
+  ]);
   return {
     photos,
+    review,
+    returnNote: r.return_note,
+    returnedAt: r.returned_at?.toISOString() ?? null,
     methodVersion: r.method_version,
     notesVersion: r.notes_version,
     id: r.id,
@@ -376,6 +389,8 @@ async function lockDraft(trx: Db, id: string) {
       'method_version',
       'notes_version',
       'session_id',
+      'is_late',
+      'returned_at',
     ])
     .where('id', '=', id)
     .forUpdate()
@@ -732,11 +747,14 @@ export function registerRecords(router: Router, db: Db): void {
             issues.push({ path: `lines.${i}.quantity`, message: 'Give a quantity.' });
         if (issues.length > 0)
           throw new HttpError(400, 'incomplete', 'Some parts are missing.', issues);
-        const { late } = await trx
+        const { late: afterWindow } = await trx
           .selectFrom('activity_sessions as s')
           .select(sql<boolean>`now() > ${uploadClosesAt}`.as('late'))
           .where('s.id', '=', current.session_id)
           .executeTakeFirstOrThrow();
+        // Lateness is about the first submission (ADR-0004): a correction the professor asked for
+        // keeps the flag the work had.
+        const late = current.returned_at ? current.is_late : afterWindow;
         await trx
           .updateTable('work_records')
           .set({

@@ -33,6 +33,7 @@ import {
 import { memo, startTransition, useEffect, useMemo, useRef, useState } from 'react';
 import { Notice, Problem, useAction } from '../action.tsx';
 import { ApiError, apiJson, type Bootstrap, type Me } from '../api.ts';
+import { m } from '../messages-marking.ts';
 import { r } from '../messages-records.ts';
 import { t } from '../messages.ts';
 import { remove as removeStored, onChange, write } from '../offline/store.ts';
@@ -53,6 +54,7 @@ import {
 } from '../offline/sync.ts';
 import { check, type Suggestion } from '../grammar.ts';
 import { compressPhoto, type Photo } from '../photo.ts';
+import { wordDiff } from '../word-diff.ts';
 import { Shell } from '../shell.tsx';
 import { fromServer, mergeAnswer, type Line, type ServerLine } from './record-lines.ts';
 
@@ -84,8 +86,22 @@ export interface RecordData {
   methodVersion: number;
   notesVersion: number;
   conflicts?: ('method' | 'notes')[];
+  /** The professor's review (J7); for the student only once signed off, and only what they may see. */
+  review: Review | null;
+  returnNote: string | null;
+  returnedAt: string | null;
 }
-interface Unit {
+export interface Review {
+  status: 'draft' | 'signed_off';
+  rating?: number | null;
+  marksAwarded?: number | null;
+  marksMax?: number | null;
+  feedback: string;
+  signedOffAt: string | null;
+  signoffName: string | null;
+  version: number;
+}
+export interface Unit {
   id: string;
   code: string;
   name: string;
@@ -945,6 +961,14 @@ function Editor({
           </Button>
         </div>
       </Sheet>
+      {record.returnNote && record.returnedAt ? (
+        <Card className="flex flex-col gap-2 border-warning p-5">
+          <h2 className="font-display text-lg font-semibold">
+            {m.panel.returned(dateTime(record.returnedAt))}
+          </h2>
+          <p className="whitespace-pre-wrap text-sm">{record.returnNote}</p>
+        </Card>
+      ) : null}
       <Notice>{notice}</Notice>
       <SaveStatus
         state={heldBack && state === 'saved' ? 'failed' : state}
@@ -1232,6 +1256,13 @@ function MethodField({
   const [checking, setChecking] = useState(false);
   const [grammarProblem, setGrammarProblem] = useState<string>();
   const [improved, setImproved] = useState<string>();
+  // What the suggestion changed, worked out once per suggestion.
+  const changes = useMemo(
+    () => (improved === undefined ? undefined : wordDiff(value, improved)),
+    // The student's text cannot change while the comparison is open.
+    // oxlint-disable-next-line react-hooks/exhaustive-deps
+    [improved],
+  );
   const ai = useAction();
   const change = (next: string) => {
     setValue(next);
@@ -1333,13 +1364,34 @@ function MethodField({
         <div className="grid gap-4 sm:grid-cols-2">
           <section>
             <h3 className="mb-1 text-sm font-semibold">{r.ai.yours}</h3>
-            <p className="whitespace-pre-wrap text-sm">{value}</p>
+            <p className="whitespace-pre-wrap text-sm">
+              {changes?.before.map((piece, i) =>
+                piece.changed ? (
+                  <del key={i} className="rounded-sm bg-danger-soft text-danger">
+                    {piece.text}
+                  </del>
+                ) : (
+                  piece.text
+                ),
+              )}
+            </p>
           </section>
           <section>
             <h3 className="mb-1 text-sm font-semibold">{r.ai.suggested}</h3>
-            <p className="whitespace-pre-wrap text-sm">{improved}</p>
+            <p className="whitespace-pre-wrap text-sm">
+              {changes?.after.map((piece, i) =>
+                piece.changed ? (
+                  <ins key={i} className="rounded-sm bg-success-soft text-success no-underline">
+                    {piece.text}
+                  </ins>
+                ) : (
+                  piece.text
+                ),
+              )}
+            </p>
           </section>
         </div>
+        <p className="mt-2 text-xs text-text-muted">{r.ai.marked}</p>
         <div className="mt-4 flex flex-col gap-2">
           <Button
             wide
@@ -1647,7 +1699,35 @@ function SaveStatus({
 }
 
 /** What a professor, the principal, or the student after submitting sees. */
-function ReadOnly({ record, units }: { record: RecordData; units: Unit[] }) {
+/** A review as its reader may see it: parts the college hides from students are absent. */
+export function ReviewCard({ review }: { review: Review }) {
+  return (
+    <Card className="flex flex-col gap-2 p-5">
+      <h2 className="font-display text-lg font-semibold">{m.review.title}</h2>
+      {typeof review.rating === 'number' ? <p>{m.review.rating(review.rating)}</p> : null}
+      {typeof review.marksAwarded === 'number' && typeof review.marksMax === 'number' ? (
+        <p>{m.review.marks(review.marksAwarded, review.marksMax)}</p>
+      ) : null}
+      {review.feedback ? <p className="whitespace-pre-wrap">{review.feedback}</p> : null}
+      <p className="text-sm text-text-muted">
+        {review.status === 'signed_off' && review.signoffName && review.signedOffAt
+          ? m.review.signedOff(review.signoffName, dateTime(review.signedOffAt))
+          : m.review.draft}
+      </p>
+    </Card>
+  );
+}
+
+export function ReadOnly({
+  record,
+  units,
+  showReview = true,
+}: {
+  record: RecordData;
+  units: Unit[];
+  /** Off where the review is shown as a form beside it. */
+  showReview?: boolean;
+}) {
   const unitCode = (id: string | null) => units.find((u) => u.id === id)?.code ?? '';
   return (
     <div className="flex flex-col gap-5">
@@ -1711,6 +1791,13 @@ function ReadOnly({ record, units }: { record: RecordData; units: Unit[] }) {
           {record.method}
         </Card>
       ) : null}
+      {record.notes ? (
+        <Card className="whitespace-pre-wrap p-5">
+          <h2 className="mb-2 font-display text-lg font-semibold">{r.notes}</h2>
+          {record.notes}
+        </Card>
+      ) : null}
+      {showReview && record.review ? <ReviewCard review={record.review} /> : null}
     </div>
   );
 }

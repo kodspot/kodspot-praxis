@@ -57,7 +57,7 @@ First-load JavaScript: 167.1 KB compressed (budget 170 KB). The editor is a 9.9 
 | Cache hits and the daily limit | A text served from the cache does not count against the 5 a day | Count every tap |
 | Re-encoding photos on the server | Metadata is removed by rewriting the file's structure; the picture is not re-encoded | Re-encode with an image library (sharp) when the build trusts it |
 | Thumbnails | One 2048 px picture per photo, shown smaller by the browser | Server-made thumbnails with sharp, to save mobile data |
-| A first name that is a cooking word (ADR-0007 amendment) | Kept in the text sent to the AI when it is a word of the college's catalogue; the full name and other parts are always removed | Remove every name part, and accept "[name] leaves" for a student called Basil |
+| A first name that is a cooking word (ADR-0007 amendment) | Decided 5 Dec 2026, built in Phase 6: every name part is sent as a placeholder and put back in the answer, so nothing personal is sent and the word is not lost | (decided) |
 
 ## Deferred, and where it went
 
