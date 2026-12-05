@@ -331,7 +331,7 @@ That is 21 addresses (with a made-up id for the five that take one, so their "no
 
 - **No h1 outside the app shell.** Sign-in and its code step, choosing a password, the step-up check, the privacy notice, forgot and reset, welcome and account security titled themselves with an h2, so a screen reader user jumping to the page's heading found none. Each now has one h1, at the same size. Account security's parts moved from h3 to h2, so no level is skipped.
 - **A refused or missing screen lost its title.** The catalogue, the import and sessions when refused, and one announcement when refused, missing, failing or loading, showed only the state, with no h1. They keep their title above it, as every other screen does.
-- **The phone's tab bar ran off the screen.** A principal has eleven places (twelve on dev). The bar squeezed them all in at 31 px each: below the 44 px the design system asks for, and Privacy, Security and Design were past the edge, out of reach. The bar now holds five at most; past five, the fifth is "More", a sheet with the rest. The entries are in order of importance for the role, on the laptop's rail too, so a professor's Reviews and a student's Attendance and Journal stay in the bar. The test came first and failed at 31 px.
+- **The phone's tab bar ran off the screen.** A principal has eleven places (twelve on dev). The bar squeezed them all in at 31 px each: below the 44 px the design system asks for, and Privacy, Security and Design were past the edge, out of reach. The bar now holds five at most; past five, the fifth is "More", a sheet with the rest. The entries are in order of importance for the role, on the laptop's rail too, so a professor's Reviews and a student's Attendance and Journal stay in the bar. "More" is the browser's own modal dialog (focus held inside, Escape closes it, the page behind inert, checked by axe while open): the app's sheet would have added its dialog library, 22 KB, to the first load. The test came first and failed at 31 px.
 
 Found in the tests, fixed there:
 
@@ -343,7 +343,9 @@ Found in the tests, fixed there:
 
 ### Evidence
 
-`pnpm test:all` on 6 Dec 2026: type-check, lint, format, 80 unit, 285 integration and 97 browser tests passed (7 skipped: the phone-only sweeps on the laptop). The run before the axe change had 1 failure, the catalogue check above. Each finding's test failed before its fix: the tab bar at 31 px; the sweeps at the first screen without an h1 (account security, then the import, then one missing announcement).
+`pnpm test:all` on 6 Dec 2026: type-check, lint, format, 80 unit, 285 integration and 97 browser tests passed (7 skipped: the phone-only sweeps on the laptop). The run before the axe change had 1 failure, the catalogue check above. Each finding's test failed before its fix: the tab bar at 31 px; the sweeps at the first screen without an h1 (account security, then the import, then one missing announcement). After the switch to the browser's dialog: type-check, lint, the tab bar test, the principal's sweep and the rights journeys passed again.
+
+First-load JavaScript: 170.8 KB compressed (budget 170 KB). 13f measured 170.2 KB the same way (gzip level 9 of the scripts index.html loads), so this slice adds 0.6 KB: the tab bar's logic, two icons, the titles. The budget was already full after 13a; the savings belong to the performance slice of this phase, which also has to make Lighthouse CI enforce it (CI does not measure it yet).
 
 ### What this slice did not check
 

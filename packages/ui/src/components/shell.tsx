@@ -1,8 +1,7 @@
-import { Ellipsis } from 'lucide-react';
+import { Ellipsis, X } from 'lucide-react';
 import { m } from 'motion/react';
-import { useState, type MouseEvent, type ReactNode } from 'react';
-import { Avatar } from './basics.tsx';
-import { Sheet } from './controls.tsx';
+import { useId, useRef, type MouseEvent, type ReactNode } from 'react';
+import { Avatar, IconButton } from './basics.tsx';
 
 export interface NavItem {
   key: string;
@@ -51,7 +50,10 @@ export function AppShell({
   moreLabel?: string;
   children: ReactNode;
 }) {
-  const [more, setMore] = useState(false);
+  // The platform's own modal dialog: focus held inside, Escape closes it, the page behind inert;
+  // and no script added to the first load (Sheet's dialog library is about 20 KB).
+  const more = useRef<HTMLDialogElement>(null);
+  const moreTitle = useId();
   const tabs = nav.length > TABS ? nav.slice(0, TABS - 1) : nav;
   const rest = nav.slice(tabs.length);
   const restActive = rest.some((item) => item.key === active);
@@ -139,7 +141,7 @@ export function AppShell({
               type="button"
               aria-haspopup="dialog"
               data-current={restActive || undefined}
-              onClick={() => setMore(true)}
+              onClick={() => more.current?.showModal()}
               className={TAB}
             >
               {restActive ? <TabHighlight /> : null}
@@ -150,14 +152,30 @@ export function AppShell({
             </button>
           ) : null}
         </nav>
-        <Sheet open={more} onOpenChange={setMore} title={moreLabel}>
+        <dialog
+          ref={more}
+          aria-labelledby={moreTitle}
+          // A tap on the backdrop closes it, as a sheet's does.
+          onClick={(e) => {
+            if (e.target === e.currentTarget) e.currentTarget.close();
+          }}
+          className="glass mx-0 mb-0 mt-auto max-h-[88dvh] w-full max-w-none overflow-y-auto rounded-t-lg border border-border bg-surface-raised p-6 text-text shadow-overlay backdrop:bg-black/40"
+        >
+          <div className="mb-4 flex items-center gap-3">
+            <h2 id={moreTitle} className="flex-1 font-display text-xl font-semibold">
+              {moreLabel}
+            </h2>
+            <IconButton label="Close" onClick={() => more.current?.close()}>
+              <X aria-hidden className="size-5" />
+            </IconButton>
+          </div>
           <nav aria-label={moreLabel} className="flex flex-col gap-1">
             {rest.map((item) => (
               <a
                 key={item.key}
                 href={item.href}
                 onClick={(e) => {
-                  setMore(false);
+                  more.current?.close();
                   go(e, item.href);
                 }}
                 aria-current={item.key === active ? 'page' : undefined}
@@ -168,7 +186,7 @@ export function AppShell({
               </a>
             ))}
           </nav>
-        </Sheet>
+        </dialog>
       </div>
     </div>
   );

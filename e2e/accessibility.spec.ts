@@ -92,7 +92,14 @@ test('on a phone every place is in reach of the tab bar, each tab big enough to 
     expect((box?.x ?? -1) >= 0 && (box?.x ?? 0) + (box?.width ?? 0) <= width).toBe(true);
   }
   await bar.getByRole('button', { name: 'More' }).click();
+  await expect(page.getByRole('dialog', { name: 'More' })).toBeVisible();
+  await expectAccessible(page);
+  // Escape closes it, and it opens again.
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).toBeHidden();
+  await bar.getByRole('button', { name: 'More' }).click();
   await page.getByRole('dialog').getByRole('link', { name: 'Security' }).click();
+  await expect(page.getByRole('dialog')).toBeHidden();
   await expect(page).toHaveURL(/\/security$/);
 });
 
