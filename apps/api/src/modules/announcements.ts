@@ -2,13 +2,27 @@
 // batch. Publishing copies the announcement into each recipient's inbox in the same transaction,
 // so the inbox is the record of who got it and who read it, and queues a push to their browsers.
 // No one outside the audience gets a copy, and only the principal can fetch an announcement itself.
+import { createECDH } from 'node:crypto';
 import { inTransaction, QUEUES, sql, writeAudit, type Db, type Queue } from '@praxis/db';
-import { USER_STATUS } from '@praxis/shared';
+import { isPushEndpoint, USER_STATUS } from '@praxis/shared';
 import { z } from 'zod';
 import { HttpError, type Router } from '../routes.ts';
 
 const IdParams = z.object({ id: z.uuid() });
 const LIST_CAP = 100;
+const SUBSCRIPTIONS_PER_PERSON = 5;
+
+/** Whether a browser's key (base64url, uncompressed) is a point on P-256. */
+function onCurve(p256dh: string): boolean {
+  const ecdh = createECDH('prime256v1');
+  ecdh.generateKeys();
+  try {
+    ecdh.computeSecret(Buffer.from(p256dh, 'base64url'));
+    return true;
+  } catch {
+    return false;
+  }
+}
 const notFound = () => new HttpError(404, 'not_found', 'There is no such announcement.');
 
 const Audience = z.discriminatedUnion('type', [
@@ -299,21 +313,22 @@ export function registerAnnouncements(
     handler: async () => ({ publicKey: vapidPublicKey }),
   });
 
-  // This browser's push subscription, for the signed-in person (J10.2, J10.4). A browser belongs to
-  // the last person to subscribe on it: someone else's earlier subscription there ends.
+  // This browser's push subscription, for the signed-in person and this sign-in only (J10.2, J10.4).
+  // A browser belongs to the last person to subscribe on it; a person keeps their newest few.
   router.guarded({
     method: 'POST',
     url: '/api/push/subscriptions',
     permission: 'profile.read',
     rateLimit: { max: 20, timeWindow: '1 hour', per: 'session' },
     body: z.object({
-      // Lower-case scheme as the database checks it; browsers always send it so.
-      endpoint: z
-        .url({ protocol: /^https$/ })
-        .max(1000)
-        .refine((url) => url.startsWith('https://')),
+      // One of the browsers' own push services only: never an address of the user's choosing.
+      endpoint: z.string().max(1000).refine(isPushEndpoint),
       keys: z.object({
-        p256dh: z.string().regex(/^[A-Za-z0-9_-]{87}$/),
+        // A point on P-256, or no push could be encrypted for it.
+        p256dh: z
+          .string()
+          .regex(/^[A-Za-z0-9_-]{87}$/)
+          .refine(onCurve),
         auth: z.string().regex(/^[A-Za-z0-9_-]{22}$/),
       }),
     }),
@@ -322,33 +337,34 @@ export function registerAnnouncements(
       if (!vapidPublicKey)
         throw new HttpError(503, 'push_off', 'Notifications are not set up yet.');
       await db.transaction().execute(async (trx) => {
-        const current = await trx
-          .selectFrom('push_subscriptions')
-          .select(['id', 'user_id', 'p256dh', 'auth'])
-          .where('endpoint', '=', body.endpoint)
-          .where('revoked_at', 'is', null)
-          .forUpdate()
-          .executeTakeFirst();
-        if (
-          current?.user_id === user.id &&
-          current.p256dh === body.keys.p256dh &&
-          current.auth === body.keys.auth
-        )
-          return;
-        if (current)
-          await trx
-            .updateTable('push_subscriptions')
-            .set({ revoked_at: new Date() })
-            .where('id', '=', current.id)
-            .execute();
+        await trx.deleteFrom('push_subscriptions').where('endpoint', '=', body.endpoint).execute();
         await trx
           .insertInto('push_subscriptions')
           .values({
             user_id: user.id,
+            session_id: user.sessionId,
             endpoint: body.endpoint,
             p256dh: body.keys.p256dh,
             auth: body.keys.auth,
           })
+          .execute();
+        // Each browser a person uses makes one; old phones beyond the newest few are let go.
+        await trx
+          .deleteFrom('push_subscriptions')
+          .where('user_id', '=', user.id)
+          .where((eb) =>
+            eb(
+              'id',
+              'not in',
+              eb
+                .selectFrom('push_subscriptions')
+                .select('id')
+                .where('user_id', '=', user.id)
+                .orderBy('created_at', 'desc')
+                .orderBy('id', 'desc')
+                .limit(SUBSCRIPTIONS_PER_PERSON),
+            ),
+          )
           .execute();
       });
       return { ok: true as const };
@@ -364,11 +380,9 @@ export function registerAnnouncements(
     response: z.object({ ok: z.literal(true) }),
     handler: async ({ user, body }) => {
       await db
-        .updateTable('push_subscriptions')
-        .set({ revoked_at: new Date() })
+        .deleteFrom('push_subscriptions')
         .where('endpoint', '=', body.endpoint)
         .where('user_id', '=', user.id)
-        .where('revoked_at', 'is', null)
         .execute();
       return { ok: true as const };
     },

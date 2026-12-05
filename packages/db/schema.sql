@@ -1397,12 +1397,12 @@ CREATE TABLE public.push_subscriptions (
     id uuid DEFAULT uuidv7() NOT NULL,
     tenant_id uuid DEFAULT public.current_tenant_id() NOT NULL,
     user_id uuid NOT NULL,
+    session_id uuid NOT NULL,
     endpoint text NOT NULL,
     p256dh text NOT NULL,
     auth text NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     last_pushed_at timestamp with time zone,
-    revoked_at timestamp with time zone,
     CONSTRAINT push_subscriptions_auth_check CHECK ((auth ~ '^[A-Za-z0-9_-]{22}$'::text)),
     CONSTRAINT push_subscriptions_endpoint_check CHECK (((endpoint ~ '^https://'::text) AND (length(endpoint) <= 1000))),
     CONSTRAINT push_subscriptions_p256dh_check CHECK ((p256dh ~ '^[A-Za-z0-9_-]{87}$'::text))
@@ -2526,6 +2526,14 @@ ALTER TABLE ONLY public.push_subscriptions
 
 
 --
+-- Name: push_subscriptions push_subscriptions_tenant_id_endpoint_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.push_subscriptions
+    ADD CONSTRAINT push_subscriptions_tenant_id_endpoint_key UNIQUE (tenant_id, endpoint);
+
+
+--
 -- Name: push_subscriptions push_subscriptions_tenant_id_id_key; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -3218,17 +3226,17 @@ CREATE INDEX pdf_exports_user ON public.pdf_exports USING btree (tenant_id, user
 
 
 --
--- Name: push_subscriptions_one_per_endpoint; Type: INDEX; Schema: public; Owner: -
+-- Name: push_subscriptions_session; Type: INDEX; Schema: public; Owner: -
 --
 
-CREATE UNIQUE INDEX push_subscriptions_one_per_endpoint ON public.push_subscriptions USING btree (tenant_id, endpoint) WHERE (revoked_at IS NULL);
+CREATE INDEX push_subscriptions_session ON public.push_subscriptions USING btree (tenant_id, session_id);
 
 
 --
 -- Name: push_subscriptions_user; Type: INDEX; Schema: public; Owner: -
 --
 
-CREATE INDEX push_subscriptions_user ON public.push_subscriptions USING btree (tenant_id, user_id) WHERE (revoked_at IS NULL);
+CREATE INDEX push_subscriptions_user ON public.push_subscriptions USING btree (tenant_id, user_id);
 
 
 --
@@ -4153,11 +4161,19 @@ ALTER TABLE ONLY public.push_subscriptions
 
 
 --
+-- Name: push_subscriptions push_subscriptions_tenant_id_session_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.push_subscriptions
+    ADD CONSTRAINT push_subscriptions_tenant_id_session_id_fkey FOREIGN KEY (tenant_id, session_id) REFERENCES public.auth_sessions(tenant_id, id) ON DELETE CASCADE;
+
+
+--
 -- Name: push_subscriptions push_subscriptions_tenant_id_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public.push_subscriptions
-    ADD CONSTRAINT push_subscriptions_tenant_id_user_id_fkey FOREIGN KEY (tenant_id, user_id) REFERENCES public.users(tenant_id, id);
+    ADD CONSTRAINT push_subscriptions_tenant_id_user_id_fkey FOREIGN KEY (tenant_id, user_id) REFERENCES public.users(tenant_id, id) ON DELETE CASCADE;
 
 
 --

@@ -1,7 +1,7 @@
 // Announcements (J10): the principal publishes to everyone, a role or a batch; recipients find it in
 // their inbox and get a push; the principal sees who has read it; no one outside the audience gets
 // it or can fetch it. Push subscriptions: one person per browser, removed on request.
-import { randomBytes } from 'node:crypto';
+import { createECDH, randomBytes } from 'node:crypto';
 import { QUEUES, runWithTenant, type PushJob } from '@praxis/db';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
@@ -53,13 +53,17 @@ async function publish(audience: object, title = `Notice ${tag()}`) {
 }
 
 /** A browser's subscription, as the push service gives it. */
-const subscription = () => ({
-  endpoint: `https://push.example.com/send/${randomBytes(12).toString('hex')}`,
-  keys: {
-    p256dh: `B${randomBytes(64).toString('base64url')}`.slice(0, 87),
-    auth: randomBytes(16).toString('base64url'),
-  },
-});
+function subscription() {
+  const ecdh = createECDH('prime256v1');
+  ecdh.generateKeys();
+  return {
+    endpoint: `https://fcm.googleapis.com/fcm/send/${randomBytes(12).toString('hex')}`,
+    keys: {
+      p256dh: ecdh.getPublicKey().toString('base64url'),
+      auth: randomBytes(16).toString('base64url'),
+    },
+  };
+}
 
 beforeAll(async () => {
   app = await startApp();
@@ -277,30 +281,65 @@ describe('push subscriptions (J10.2, J10.4)', () => {
 
   it('keeps one person per browser, and forgets a browser on request', async () => {
     const browser = subscription();
-    expect((await call('POST', '/api/push/subscriptions', inClass, browser)).statusCode).toBe(200);
-    // The same again changes nothing; another person signing in on that browser takes it over.
-    await call('POST', '/api/push/subscriptions', inClass, browser);
-    await call('POST', '/api/push/subscriptions', outOfClass, browser);
     const rows = () =>
       runWithTenant(a.id, () =>
         db
           .selectFrom('push_subscriptions')
-          .select(['user_id', 'revoked_at'])
+          .select('user_id')
           .where('endpoint', '=', browser.endpoint)
-          .orderBy('created_at')
           .execute(),
       );
-    const owners = await rows();
-    expect(owners).toHaveLength(2);
-    expect(owners[0]).toMatchObject({ user_id: pupil.id, revoked_at: expect.any(Date) });
-    expect(owners[1]).toMatchObject({ user_id: stranger.id, revoked_at: null });
-    // Removing is for one's own only.
+    expect((await call('POST', '/api/push/subscriptions', inClass, browser)).statusCode).toBe(200);
+    // The same again changes nothing; another person subscribing on that browser takes it over.
+    await call('POST', '/api/push/subscriptions', inClass, browser);
+    expect(await rows()).toEqual([{ user_id: pupil.id }]);
+    await call('POST', '/api/push/subscriptions', outOfClass, browser);
+    expect(await rows()).toEqual([{ user_id: stranger.id }]);
+    // Removing is for one's own only, and nothing of it is kept.
     await call('POST', '/api/push/subscriptions/remove', inClass, { endpoint: browser.endpoint });
-    expect((await rows())[1]?.revoked_at).toBeNull();
+    expect(await rows()).toHaveLength(1);
     await call('POST', '/api/push/subscriptions/remove', outOfClass, {
       endpoint: browser.endpoint,
     });
-    expect((await rows())[1]?.revoked_at).toEqual(expect.any(Date));
+    expect(await rows()).toEqual([]);
+  });
+
+  it('ends with the sign-in it was made in, however that ends', async () => {
+    const someone = await newPerson(a, 'student');
+    const cookie = (await signIn(app, a, someone)).cookie;
+    const browser = subscription();
+    await call('POST', '/api/push/subscriptions', cookie, browser);
+    const count = () =>
+      runWithTenant(a.id, () =>
+        db
+          .selectFrom('push_subscriptions')
+          .select('id')
+          .where('endpoint', '=', browser.endpoint)
+          .execute()
+          .then((x) => x.length),
+      );
+    expect(await count()).toBe(1);
+    // Signed out on this phone, even without the app's own clean-up.
+    expect((await call('POST', '/api/auth/sign-out', cookie)).statusCode).toBe(200);
+    expect(await count()).toBe(0);
+  });
+
+  it('keeps a person to their newest 5 browsers', async () => {
+    const browsers = Array.from({ length: 6 }, () => subscription());
+    for (const browser of browsers) await call('POST', '/api/push/subscriptions', inClass, browser);
+    const kept = await runWithTenant(a.id, () =>
+      db
+        .selectFrom('push_subscriptions')
+        .select('endpoint')
+        .where('user_id', '=', pupil.id)
+        .execute(),
+    );
+    expect(kept.map((s) => s.endpoint).toSorted()).toEqual(
+      browsers
+        .slice(1)
+        .map((s) => s.endpoint)
+        .toSorted(),
+    );
   });
 
   it('refuses a plain-http endpoint or malformed keys', async () => {
@@ -310,6 +349,12 @@ describe('push subscriptions (J10.2, J10.4)', () => {
       { ...browser, endpoint: browser.endpoint.replace('https', 'HTTPS') },
       { ...browser, keys: { ...browser.keys, p256dh: 'short' } },
       { ...browser, keys: { ...browser.keys, auth: '' } },
+      // 65 bytes that are not a point on the curve: no push could ever be encrypted for it.
+      { ...browser, keys: { ...browser.keys, p256dh: `B${'A'.repeat(86)}` } },
+      // Only the browsers' own push services: never an address of the user's choosing (SSRF).
+      { ...browser, endpoint: 'https://127.0.0.1/push' },
+      { ...browser, endpoint: 'https://push.example.com/send/x' },
+      { ...browser, endpoint: 'https://fcm.googleapis.com.evil.example/x' },
     ])
       expect((await call('POST', '/api/push/subscriptions', inClass, bad)).statusCode).toBe(400);
   });

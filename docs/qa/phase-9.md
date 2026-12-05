@@ -9,21 +9,21 @@ The principal writes an announcement (title and message) and sends it to everyon
 | J10 criterion (SPEC.md) | Evidence |
 |---|---|
 | J10.1 The principal writes and publishes to everyone, a role or a batch | API: each audience; another college's role or batch refused; empty or long text refused; only the principal publishes. Browser: written and published to one batch from the screen |
-| J10.2 Recipients see it in the inbox with an unread badge, and get a push if subscribed | API: an unread copy for each recipient, not the author, and one push job queued. Worker: each browser gets the title and inbox link, encrypted for it alone (decrypted in the test as the browser would; another browser's key fails), signed with the college's VAPID key. Browser: unread in the inbox, all of it on opening |
+| J10.2 Recipients see it in the inbox with an unread badge, and get a push if subscribed | API: an unread copy for each recipient, not the author, and one push job queued. Worker: each browser gets the title and inbox link, encrypted for it alone (decrypted in the test as the browser would; another browser's key fails), signed with the server's VAPID key. Browser: unread in the inbox, all of it on opening |
 | J10.3 The principal sees who has read it | API: counts and the readers list, read first. Browser: "Read by 1 of 1" and the reader's time |
-| J10.4 The permission prompt only after a tap; on iOS, Add to Home Screen first | The prompt is asked only from the card's button (`turnOnPush`); the iPhone message when the browser has no push outside the installed app. Browser: the card is shown, nothing asked on load |
+| J10.4 The permission prompt only after a tap; on iOS, Add to Home Screen first | Browser: the browser's prompt is watched on a never-asked phone: not asked on opening the app or the inbox, asked once on the tap. An iPhone outside the installed app (no push there) is told to add it to the Home Screen, with no button to turn on |
 | J10.5 Outside the audience: never received, cannot be fetched | API: a student of another batch gets no copy of a batch's announcement, and a professor none of one sent to the student role; students and professors get 403 on the announcement and the audience list; another college's principal gets 404. Browser: a student of another batch never sees it |
 
 ## Evidence
 
-`pnpm test:all` on 5 Dec 2026 (Format failed once on one test file left unformatted; formatted and checked again):
+`pnpm test:all` on 5 Dec 2026, after review round 1:
 
 ```
 PASS  Type-check
 PASS  Lint
 PASS  Format
-PASS  Unit            66 tests
-PASS  Integration    210 tests
+PASS  Unit            68 tests
+PASS  Integration    215 tests
 PASS  Browser         57 tests (phone, laptop, offline, performance)
 ```
 
@@ -54,6 +54,7 @@ First-load JavaScript: 168.7 KB compressed (budget 170 KB). The push code loads 
 | Who "a batch" reaches | Its students and its professors | Students only |
 | Who "everyone" reaches | Every invited or active person except the author | Active people only |
 | Other notifications (record reviewed, journal ready) | Inbox only, as before | Pushed too: the same job with another source |
+| The legal basis for push (a legal point) | Education: the college's own notices, opted into through the browser's prompt, off at any time; the inbox carries everything either way. Listed as PRIVACY.md question 10 for the lawyer | A consent purpose in the ledger, with a parent's letter for students under 18 |
 
 ## Deferred, and where it went
 
@@ -71,4 +72,16 @@ First-load JavaScript: 168.7 KB compressed (budget 170 KB). The push code loads 
 
 ## Review
 
-Pending.
+### Round 1: FAIL, 5 findings, all fixed
+
+| # | Finding | Fix | Evidence |
+|---|---|---|---|
+| 1 | A key that is not a point on P-256 made the push job throw before anyone was marked pushed: retries re-sent to those already reached, and everyone after the bad row was never reached | The API refuses such a key. The worker builds each request inside its error handling and deletes a subscription no message can be built for. Who was reached is saved even if the job fails partway | API: an off-curve key refused. Worker: an off-curve key next to a good one; the good one is reached, the bad row deleted, both marked done. Both failed first (the worker with the exact error) |
+| 2 | SSRF: any https address was accepted as an endpoint, and redirects were followed | Only the browsers' own push services (Google, Mozilla, Apple, Microsoft), the default port, no credentials, checked by the API and again by the worker; `redirect: 'error'`; at most 5 browsers per person | Unit: the allowlist against lookalike hosts, ports, credentials, loopback and the metadata address. API: refused; newest 5 kept. Failed first |
+| 3 | J10.4 had no test | Browser: the prompt is watched (asked only on the tap, once); an iPhone without push is told to add the app to the Home Screen | Browser test |
+| 4 | A subscription outlived the sign-in | It belongs to the session it was made in (`session_id`, deleted with the session); the worker pushes only to unexpired sessions; the phone unsubscribes even when the server call fails | API: signing out deletes it. Worker: an expired session gets no push |
+| 5 | Legal basis and retention of subscriptions did not match the code | Ended subscriptions are deleted, not kept. The basis is recorded as education, opted into through the browser's prompt, with the question for the lawyer (PRIVACY.md question 10) and in Decisions for Kishan | Docs |
+
+CI on the first push failed one browser check: the accessibility scan caught the Publish button mid-fade (its opacity animates as it becomes usable). The test now waits for the fade to finish before scanning; the scan itself is unchanged.
+
+The migration was changed in place (not yet on `main`): `session_id` added, `revoked_at` removed.

@@ -38,25 +38,28 @@ create unique index notifications_one_per_announcement
   where source_announcement_id is not null;
 
 -- A browser's web push subscription (J10.2, ADR-0019). The endpoint is the push service's address
--- for this browser; p256dh and auth encrypt the payload so only that browser can read it.
+-- for this browser (one of the browsers' own services, checked by the API); p256dh and auth
+-- encrypt the payload so only that browser can read it. It lives only as long as the sign-in it
+-- was made in: signing out, a revoked or expired session, turning it off, or the push service
+-- dropping it deletes the row.
 create table push_subscriptions (
   id uuid primary key default uuidv7(),
   tenant_id uuid not null default current_tenant_id() references tenants (id),
   user_id uuid not null,
+  session_id uuid not null,
   endpoint text not null check (endpoint ~ '^https://' and length(endpoint) <= 1000),
   p256dh text not null check (p256dh ~ '^[A-Za-z0-9_-]{87}$'),
   auth text not null check (auth ~ '^[A-Za-z0-9_-]{22}$'),
   created_at timestamptz not null default now(),
   last_pushed_at timestamptz,
-  revoked_at timestamptz,
   unique (tenant_id, id),
-  foreign key (tenant_id, user_id) references users (tenant_id, id)
+  -- A browser belongs to one person at a time: the newest to subscribe on it.
+  unique (tenant_id, endpoint),
+  foreign key (tenant_id, user_id) references users (tenant_id, id) on delete cascade,
+  foreign key (tenant_id, session_id) references auth_sessions (tenant_id, id) on delete cascade
 );
--- A browser belongs to one person at a time: the newest to subscribe on it.
-create unique index push_subscriptions_one_per_endpoint on push_subscriptions (tenant_id, endpoint)
-  where revoked_at is null;
-create index push_subscriptions_user on push_subscriptions (tenant_id, user_id)
-  where revoked_at is null;
+create index push_subscriptions_user on push_subscriptions (tenant_id, user_id);
+create index push_subscriptions_session on push_subscriptions (tenant_id, session_id);
 call apply_tenant_policy('push_subscriptions');
 
 -- migrate:down

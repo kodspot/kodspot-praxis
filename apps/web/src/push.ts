@@ -61,8 +61,12 @@ export async function turnOnPush(publicKey: string): Promise<PushState> {
 export async function turnOffPush(): Promise<void> {
   const sub = 'serviceWorker' in navigator ? await subscription() : null;
   if (!sub) return;
-  await apiJson('/api/push/subscriptions/remove', 'POST', { endpoint: sub.endpoint });
-  await sub.unsubscribe();
+  try {
+    await apiJson('/api/push/subscriptions/remove', 'POST', { endpoint: sub.endpoint });
+  } finally {
+    // Whatever the server said: the push service then answers "gone" and the worker drops it.
+    await sub.unsubscribe();
+  }
 }
 
 let kept = false;

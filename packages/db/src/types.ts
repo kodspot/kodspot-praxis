@@ -450,7 +450,7 @@ export interface PushSubscriptions {
   id: Generated<string>;
   last_pushed_at: Timestamp | null;
   p256dh: string;
-  revoked_at: Timestamp | null;
+  session_id: string;
   tenant_id: Generated<string>;
   user_id: string;
 }

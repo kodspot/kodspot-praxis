@@ -65,7 +65,7 @@ create policy tenant_isolation on work_records to praxis_app
 | `auth_sessions`, `auth_accounts`, `auth_verifications`, `auth_passkeys`, `auth_two_factors` | Tables owned by the auth library, renamed with the `auth_` prefix and snake_case columns | `auth_sessions.last_seen_at` and `last_strong_auth_at` are ours |
 | `auth_sign_in_attempts` | Failed sign-ins per email, for delays and the temporary lock | `email_hash` (SHA-256 of the lower-cased email), `window_started_at`, `window_failures`, `consecutive_failures`, `locked_until` |
 | `user_devices` | The one phone a student marks attendance from (J6.4): the public half of a key made on the phone (ECDSA P-256, the private half never leaves it). One active per student and one student per key; a release by staff sets `revoked_at` | `user_id`, `public_key` (JWK), `key_thumbprint` (RFC 7638), `bound_at`, `revoked_at`, `revoked_by` |
-| `push_subscriptions` | A browser's web push subscription (ADR-0019). A browser belongs to the last person to subscribe on it: an earlier person's row there is revoked. Revoked on turning off, on signing out, and when the push service answers that it is gone | `user_id`, `endpoint` (https only), `p256dh`, `auth`, `last_pushed_at`, `revoked_at` |
+| `push_subscriptions` | A browser's web push subscription (ADR-0019), at one of the browsers' own push services only. It lives as long as the sign-in it was made in (`session_id`, deleted with the session). A browser belongs to the last person to subscribe on it; a person keeps their newest 5. The row is deleted, nothing kept, on turning off, signing out, a revoked or expired session, or the push service answering that it is gone | `user_id`, `session_id`, `endpoint` (https, a known push service), `p256dh` (a P-256 point), `auth`, `last_pushed_at` |
 | `permissions` | Global list of action keys, synced from code at deploy | `key` primary key, `module`, `description` |
 | `roles` | Roles per tenant: principal, professor, student, later more | `key`, `name`, `is_system` |
 | `role_permissions` | Which actions a role has | `role_id`, `permission_key` |
@@ -264,7 +264,7 @@ Legal basis codes, all for the lawyer to confirm:
 | `attendance_windows.secret_encrypted` | Secret | While the window is open (minutes) | SEC |
 | `attendance_entries.location_result` | Coarse location: inside, outside or unknown | With the entry | CONSENT |
 | `user_devices` public key, `key_thumbprint`, `bound_at`, `revoked_by` | Device | While an attendance entry refers to it (course end + 1 year), else until the account is erased | EDU |
-| `push_subscriptions` endpoint, keys, `last_pushed_at` | Device | Until revoked or the account is erased | CONSENT |
+| `push_subscriptions` endpoint, keys, `last_pushed_at` | Device | While the person keeps notifications on and that sign-in lasts; then deleted | EDU, opted into through the browser's prompt (PRIVACY.md question 10) |
 | `announcements` title and body (may name a person) | Usage | 1 year, with its copies | EDU |
 | `announcements.author_id` | Identity (a staff member's id) | With the announcement | EMP |
 | `auth_sessions` IP address, user agent | Device | Session expiry + 30 days | SEC |

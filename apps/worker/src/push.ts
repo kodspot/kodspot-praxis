@@ -2,6 +2,7 @@
 // to the inbox, encrypted for that browser and signed with the college's VAPID key. The inbox is
 // the record; a push is best effort.
 import type { Db, VapidKeys } from '@praxis/db';
+import { isPushEndpoint } from '@praxis/shared';
 import { generateRequestDetails, type RequestDetails } from 'web-push';
 
 /** Sends one request to a push service and gives back the HTTP status. */
@@ -22,6 +23,8 @@ export const sendWithFetch: PushSend = async (request) =>
       ),
       body: request.body ? new Uint8Array(request.body) : null,
       signal: AbortSignal.timeout(10_000),
+      // A push service answers; it never sends us elsewhere (SSRF).
+      redirect: 'error',
     })
   ).status;
 
@@ -43,6 +46,7 @@ export async function pushAnnouncement(deps: PushDeps, announcementId: string): 
     .selectFrom('notifications as n')
     .innerJoin('push_subscriptions as s', 's.user_id', 'n.user_id')
     .innerJoin('users as u', 'u.id', 'n.user_id')
+    .innerJoin('auth_sessions as a', 'a.id', 's.session_id')
     .select([
       'n.id as notificationId',
       'n.title',
@@ -54,46 +58,54 @@ export async function pushAnnouncement(deps: PushDeps, announcementId: string): 
     .where('n.source_announcement_id', '=', announcementId)
     .where('n.pushed_at', 'is', null)
     .where('n.read_at', 'is', null)
-    .where('s.revoked_at', 'is', null)
     // Blocked or leaving since it was published: the inbox copy stays, no push.
     .where('u.status', 'in', ['invited', 'active'])
+    // Only browsers still signed in: an expired sign-in no longer gets this person's titles.
+    .where('a.expires_at', '>', new Date())
+    .orderBy('n.id')
+    .orderBy('s.id')
     .execute();
   const outcomes = new Map<string, Outcome[]>();
-  for (let i = 0; i < rows.length; i += AT_ONCE) {
-    await Promise.all(
-      rows.slice(i, i + AT_ONCE).map(async (row) => {
-        const outcome = await pushOne(deps, row);
-        outcomes.set(row.notificationId, [...(outcomes.get(row.notificationId) ?? []), outcome]);
-        if (outcome === 'sent')
-          await deps.db
-            .updateTable('push_subscriptions')
-            .set({ last_pushed_at: new Date() })
-            .where('id', '=', row.subscriptionId)
-            .execute();
-        // The browser unsubscribed or the push service forgot it: never again.
-        if (outcome === 'gone')
-          await deps.db
-            .updateTable('push_subscriptions')
-            .set({ revoked_at: new Date() })
-            .where('id', '=', row.subscriptionId)
-            .where('revoked_at', 'is', null)
-            .execute();
-      }),
-    );
+  try {
+    for (let i = 0; i < rows.length; i += AT_ONCE) {
+      await Promise.all(
+        rows.slice(i, i + AT_ONCE).map(async (row) => {
+          const outcome = await pushOne(deps, row);
+          outcomes.set(row.notificationId, [...(outcomes.get(row.notificationId) ?? []), outcome]);
+          if (outcome === 'sent')
+            await deps.db
+              .updateTable('push_subscriptions')
+              .set({ last_pushed_at: new Date() })
+              .where('id', '=', row.subscriptionId)
+              .execute();
+          // Unsubscribed, forgotten by the push service, or unusable: never again.
+          if (outcome === 'gone')
+            await deps.db
+              .deleteFrom('push_subscriptions')
+              .where('id', '=', row.subscriptionId)
+              .execute();
+        }),
+      );
+    }
+  } finally {
+    // What was reached is kept even if something above failed, so a retry never sends it again.
+    await markPushed(deps.db, outcomes);
   }
-  const done: string[] = [];
-  let waiting = 0;
-  for (const [notificationId, results] of outcomes) {
-    if (results.includes('sent') || !results.includes('busy')) done.push(notificationId);
-    else waiting += 1;
-  }
+  const waiting = [...outcomes.values()].filter((r) => !r.includes('sent') && r.includes('busy'));
+  if (waiting.length > 0) throw new Error(`${waiting.length} recipients not reached yet`);
+}
+
+/** A person counts as pushed once one of their browsers took it, or none is left to try. */
+async function markPushed(db: Db, outcomes: Map<string, Outcome[]>): Promise<void> {
+  const done = [...outcomes]
+    .filter(([, results]) => results.includes('sent') || !results.includes('busy'))
+    .map(([notificationId]) => notificationId);
   if (done.length > 0)
-    await deps.db
+    await db
       .updateTable('notifications')
       .set({ pushed_at: new Date() })
       .where('id', 'in', done)
       .execute();
-  if (waiting > 0) throw new Error(`${waiting} recipients not reached yet`);
 }
 
 async function pushOne(
@@ -102,11 +114,19 @@ async function pushOne(
 ): Promise<Outcome> {
   // Only the title and where to go: nothing else leaves for the push service (ADR-0019).
   const payload = JSON.stringify({ title: row.title, link: '/inbox' });
-  const request = generateRequestDetails(
-    { endpoint: row.endpoint, keys: { p256dh: row.p256dh, auth: row.auth } },
-    payload,
-    { vapidDetails: deps.vapid, TTL: TTL_SECONDS, urgency: 'normal' },
-  );
+  // Not one of the push services, or a key no message can be encrypted for (stored before today's
+  // checks, or broken since): dropped, so it never holds up anyone else.
+  if (!isPushEndpoint(row.endpoint)) return 'gone';
+  let request: RequestDetails;
+  try {
+    request = generateRequestDetails(
+      { endpoint: row.endpoint, keys: { p256dh: row.p256dh, auth: row.auth } },
+      payload,
+      { vapidDetails: deps.vapid, TTL: TTL_SECONDS, urgency: 'normal' },
+    );
+  } catch {
+    return 'gone';
+  }
   let status: number;
   try {
     status = await deps.send(request);

@@ -30,7 +30,7 @@ function browser() {
   return {
     ecdh,
     authSecret,
-    endpoint: `https://push.example.com/send/${randomUUID()}`,
+    endpoint: `https://fcm.googleapis.com/fcm/send/${randomUUID()}`,
     p256dh: ecdh.getPublicKey().toString('base64url'),
     auth: authSecret.toString('base64url'),
   };
@@ -79,11 +79,28 @@ async function announce(tenantId: string, people: Browser[][], title = 'Kitchen 
         .returning('id')
         .executeTakeFirstOrThrow();
       notifications.push(copy.id);
-      for (const b of browsers)
+      // Each browser subscribed while signed in; the subscription lives as long as that sign-in.
+      for (const b of browsers) {
+        const session = await db
+          .insertInto('auth_sessions')
+          .values({
+            user_id: person.id,
+            token: randomUUID(),
+            expires_at: new Date(Date.now() + 86_400_000),
+          })
+          .returning('id')
+          .executeTakeFirstOrThrow();
         await db
           .insertInto('push_subscriptions')
-          .values({ user_id: person.id, endpoint: b.endpoint, p256dh: b.p256dh, auth: b.auth })
+          .values({
+            user_id: person.id,
+            session_id: session.id,
+            endpoint: b.endpoint,
+            p256dh: b.p256dh,
+            auth: b.auth,
+          })
           .execute();
+      }
     }
     return { announcementId: announcement.id, notifications };
   });
@@ -164,14 +181,12 @@ describe('pushAnnouncement', () => {
         pushAnnouncement({ db, vapid, send: service.send }, announcementId),
       ),
     ).rejects.toThrow(/1 recipients not reached/);
-    const revoked = await runWithTenant(tenantId, () =>
-      db
-        .selectFrom('push_subscriptions')
-        .select(['endpoint', 'revoked_at', 'last_pushed_at'])
-        .execute(),
+    const left = await runWithTenant(tenantId, () =>
+      db.selectFrom('push_subscriptions').select(['endpoint', 'last_pushed_at']).execute(),
     );
-    expect(revoked.find((s) => s.endpoint === gone.endpoint)?.revoked_at).toEqual(expect.any(Date));
-    expect(revoked.find((s) => s.endpoint === fine.endpoint)?.last_pushed_at).toEqual(
+    // The forgotten browser's row is deleted (ADR-0019: no revoked rows kept).
+    expect(left.some((s) => s.endpoint === gone.endpoint)).toBe(false);
+    expect(left.find((s) => s.endpoint === fine.endpoint)?.last_pushed_at).toEqual(
       expect.any(Date),
     );
     const [first, second, third] = await state(tenantId, notifications);
@@ -184,6 +199,49 @@ describe('pushAnnouncement', () => {
       pushAnnouncement({ db, vapid, send: retry.send }, announcementId),
     );
     expect(retry.sent.map((r) => r.endpoint)).toEqual([busy.endpoint]);
+  });
+
+  it('drops a browser whose key cannot be used, and still reaches everyone else', async () => {
+    const tenantId = await college();
+    const [broken, fine] = [browser(), browser()];
+    // Stored before the API checked keys: 65 bytes, not a point on the curve.
+    broken.p256dh = `B${'A'.repeat(86)}`;
+    const { announcementId, notifications } = await announce(tenantId, [[broken], [fine]]);
+    const service = pushService();
+    await runWithTenant(tenantId, () =>
+      pushAnnouncement({ db, vapid, send: service.send }, announcementId),
+    );
+    expect(service.sent.map((r) => r.endpoint)).toEqual([fine.endpoint]);
+    const left = await runWithTenant(tenantId, () =>
+      db.selectFrom('push_subscriptions').select('endpoint').execute(),
+    );
+    expect(left.map((s) => s.endpoint)).toEqual([fine.endpoint]);
+    const [first, second] = await state(tenantId, notifications);
+    expect(first).toEqual(expect.any(Date));
+    expect(second).toEqual(expect.any(Date));
+  });
+
+  it('pushes nothing to a browser whose sign-in has expired', async () => {
+    const tenantId = await college();
+    const phone = browser();
+    const { announcementId } = await announce(tenantId, [[phone]]);
+    await runWithTenant(tenantId, () =>
+      db
+        .updateTable('auth_sessions')
+        .set({ expires_at: new Date(Date.now() - 1000) })
+        .where('id', 'in', (eb) =>
+          eb
+            .selectFrom('push_subscriptions')
+            .select('session_id')
+            .where('endpoint', '=', phone.endpoint),
+        )
+        .execute(),
+    );
+    const service = pushService();
+    await runWithTenant(tenantId, () =>
+      pushAnnouncement({ db, vapid, send: service.send }, announcementId),
+    );
+    expect(service.sent).toHaveLength(0);
   });
 
   it('pushes nothing to someone who has already read it in the app, or was blocked since', async () => {
