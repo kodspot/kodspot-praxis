@@ -82,3 +82,10 @@ A card takes 0.2 to 0.35 s to make on this PC (Typst, then a JPEG).
 | 4 | The handlers did not call `can()` | A resource rule for `records.share` (own records), checked for every route | API: another student's record is still 404 |
 
 While fixing 3, the first way of telling that a student had gone (`req.raw.destroyed`) was true for every request once its body was read, so every card came back empty; the browser test caught it (the shared picture had no bytes), and the check now uses the response closing before it was answered. While fixing 2, the length counting briefly went quadratic (6 seconds for Facebook's 63,206 characters); it now keeps a running count (11 ms).
+
+### Round 2: PASS
+
+All four round-1 findings were confirmed fixed, with nothing new. Two notes from the reviewer:
+
+- A whole class opening the composer in the same second fills the line of 20. Since a waiting request now costs almost nothing, the composer retries a "busy" answer twice, after 1.5 and 3 seconds, before showing the error (client only; the sharing browser test passes again).
+- X normalises text before counting, so a precomposed Devanagari nukta letter (U+0958 to U+095F) counts 2 there and 1 here. Rare: keyboards type the two-character form.

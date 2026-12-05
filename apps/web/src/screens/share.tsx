@@ -133,7 +133,10 @@ function Composer({ facts }: { facts: ShareFacts }) {
     },
     staleTime: Infinity,
     gcTime: 60_000,
-    retry: false,
+    // A whole class opening the composer at once fills the server's short line (503): wait and
+    // try again a couple of times before showing the error. Anything else is shown at once.
+    retry: (count, error) => error instanceof ApiError && error.status === 503 && count < 3,
+    retryDelay: (count) => 1500 * (count + 1),
   });
   const [url, setUrl] = useState<string>();
   useEffect(() => {
