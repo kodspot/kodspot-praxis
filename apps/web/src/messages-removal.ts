@@ -3,7 +3,7 @@ export const rm = {
   title: 'Block or delete',
   lead: 'Blocking signs them out at once and keeps everything. Deleting gives 15 days to change your mind, then erases them.',
   reason: 'Reason',
-  reasonHint: 'Kept in the audit log.',
+  reasonHint: 'Kept in the audit log. Do not write the person’s name.',
   block: 'Block',
   unblock: 'Unblock',
   delete: 'Delete account',

@@ -8,7 +8,7 @@ import { runWithTenant, sql } from '@praxis/db';
 import { uuidv7 } from '@praxis/shared';
 import sharp from 'sharp';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { erasePerson, runRetention } from '../../worker/src/erasure.ts';
+import { collegeIds, erasePerson, runRetention } from '../../worker/src/erasure.ts';
 import { todayIn } from '../src/modules/sessions.ts';
 import {
   closeDbs,
@@ -56,6 +56,8 @@ const statusOf = async (id: string) =>
 
 /** A student with a recognisable name, a reviewed record and a photo: something to erase. */
 async function studentWithWork() {
+  // A principal signed in now: a test that moved the clock a year on has ended earlier sessions.
+  boss = await strongSession(app, a, await newPerson(a, 'principal'));
   const person = await newPerson(a, 'student');
   const marks = { name: `Erasable ${tag()}`, urn: `URN${tag()}` };
   await runWithTenant(a.id, async () => {
@@ -426,5 +428,167 @@ describe('J12: block and delete', () => {
     );
     expect(report.selfies).toBeGreaterThanOrEqual(1);
     expect(await app.storage.get(objectKey)).toBeNull();
+  });
+
+  // Review round 1.
+  it('audits the erasure and the archive purge, and keeps them in the status history (J12.5)', async () => {
+    await setting('erasure.statutory_hold_days', 365);
+    const { person } = await studentWithWork();
+    await call('POST', `/api/people/${person.id}/delete`, boss, { reason: 'Asked to be erased' });
+    await runWithTenant(a.id, () =>
+      runRetention({ db, storage: app.storage }, new Date(Date.now() + 16 * DAY)),
+    );
+    await runWithTenant(a.id, () =>
+      runRetention({ db, storage: app.storage }, new Date(Date.now() + 382 * DAY)),
+    );
+    const trail = await runWithTenant(a.id, () =>
+      db
+        .selectFrom('audit_log')
+        .select(['action', 'actor_kind'])
+        .where('entity_id', '=', person.id)
+        .where('action', 'in', ['person.erased', 'person.archive_purged'])
+        .orderBy('seq')
+        .execute(),
+    );
+    expect(trail).toEqual([
+      { action: 'person.erased', actor_kind: 'system' },
+      { action: 'person.archive_purged', actor_kind: 'system' },
+    ]);
+    const history = await runWithTenant(a.id, () =>
+      db
+        .selectFrom('status_events')
+        .select(['from_status', 'to_status'])
+        .where('entity_type', '=', 'user')
+        .where('entity_id', '=', person.id)
+        .orderBy('at')
+        .execute(),
+    );
+    expect(history.at(-1)).toEqual({ from_status: 'deletion_pending', to_status: 'erased' });
+    await setting('erasure.statutory_hold_days', 0);
+  });
+
+  it('never keeps selfies or journal files through the hold', async () => {
+    await setting('erasure.statutory_hold_days', 365);
+    const { person, key: photo } = await studentWithWork();
+    const selfieId = uuidv7();
+    const selfieKey = `${a.id}/selfies/${selfieId}/screen.jpg`;
+    await app.storage.put(selfieKey, Buffer.from('selfie'));
+    await runWithTenant(a.id, () =>
+      db
+        .insertInto('media')
+        .values({
+          id: selfieId,
+          kind: 'selfie',
+          owner_user_id: person.id,
+          object_key: selfieKey,
+          content_type: 'image/jpeg',
+          byte_size: 6,
+          status: 'ready',
+          delete_after: new Date(Date.now() + 7 * DAY),
+        })
+        .execute(),
+    );
+    await call('POST', `/api/people/${person.id}/delete`, boss, { reason: 'Asked to be erased' });
+    await runWithTenant(a.id, () =>
+      runRetention({ db, storage: app.storage }, new Date(Date.now() + 16 * DAY)),
+    );
+    expect(await app.storage.get(selfieKey)).toBeNull();
+    // The dish photo waits for the hold; the selfie did not.
+    expect(await app.storage.get(photo)).not.toBeNull();
+    await setting('erasure.statutory_hold_days', 0);
+  });
+
+  it('keeps files and their rows when there is no storage to remove them from', async () => {
+    const { person, key } = await studentWithWork();
+    await call('POST', `/api/people/${person.id}/delete`, boss, { reason: 'Asked to be erased' });
+    await expect(
+      runWithTenant(a.id, () =>
+        runRetention({ db, storage: undefined }, new Date(Date.now() + 16 * DAY)),
+      ),
+    ).rejects.toThrow(/storage/);
+    expect(await app.storage.get(key)).not.toBeNull();
+    // With storage the next night removes it.
+    await runWithTenant(a.id, () =>
+      runRetention({ db, storage: app.storage }, new Date(Date.now() + 16 * DAY)),
+    );
+    expect(await app.storage.get(key)).toBeNull();
+  });
+
+  it('takes a professor’s name off the reviews they signed when they are erased', async () => {
+    const prof = await newPerson(a, 'professor');
+    const name = `Professor ${tag()}`;
+    await runWithTenant(a.id, () =>
+      db.updateTable('users').set({ name }).where('id', '=', prof.id).execute(),
+    );
+    const professor = await strongSession(app, a, prof);
+    await call('POST', `/api/academic/batches/${batchId}/faculty`, boss, { userId: prof.id });
+    const { recordId } = await studentWithWork();
+    await call('POST', `/api/records/${recordId}/review/amend`, professor, {
+      rating: 3,
+      marksAwarded: 7,
+      feedback: 'Second look.',
+      reason: 'Corrected the marks',
+    });
+    await runWithTenant(a.id, () =>
+      db
+        .updateTable('assessments')
+        .set({ signoff_name: name, assessor_id: prof.id })
+        .where('record_id', '=', recordId)
+        .execute(),
+    );
+    await call('POST', `/api/people/${prof.id}/delete`, boss, { reason: 'Left the college' });
+    await runWithTenant(a.id, () =>
+      runRetention({ db, storage: app.storage }, new Date(Date.now() + 16 * DAY)),
+    );
+    expect(await traces([name, prof.email])).toEqual([]);
+  });
+
+  it('asks for a fresh check from the sixth block or deletion in 10 minutes, one at a time too', async () => {
+    const principal = await newPerson(a, 'principal');
+    const cookie = await strongSession(app, a, principal);
+    await runWithTenant(a.id, () =>
+      db
+        .updateTable('auth_sessions')
+        .set({ last_strong_auth_at: new Date(Date.now() - 11 * 60_000) })
+        .where('user_id', '=', principal.id)
+        .execute(),
+    );
+    const people = await Promise.all(Array.from({ length: 6 }, () => newPerson(a, 'student')));
+    const answers: number[] = [];
+    for (const person of people)
+      answers.push(
+        (await call('POST', `/api/people/${person.id}/block`, cookie, { reason: 'One by one' }))
+          .statusCode,
+      );
+    expect(answers).toEqual([200, 200, 200, 200, 200, 403]);
+  });
+
+  it('works through every college, a suspended one too, and sweeps expired verifications', async () => {
+    const quiet = await newCollege();
+    await platformDb
+      .updateTable('tenants')
+      .set({ status: 'suspended' })
+      .where('id', '=', quiet.id)
+      .execute();
+    expect(await collegeIds(db)).toContain(quiet.id);
+    await runWithTenant(a.id, () =>
+      db
+        .insertInto('auth_verifications')
+        .values({
+          identifier: `reset-password:${tag()}`,
+          value: 'synthetic',
+          expires_at: new Date(Date.now() - DAY),
+        })
+        .execute(),
+    );
+    await runWithTenant(a.id, () => runRetention({ db, storage: app.storage }, new Date()));
+    const left = await runWithTenant(a.id, () =>
+      db
+        .selectFrom('auth_verifications')
+        .select('id')
+        .where('expires_at', '<=', new Date())
+        .execute(),
+    );
+    expect(left).toEqual([]);
   });
 });

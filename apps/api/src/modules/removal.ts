@@ -111,12 +111,22 @@ export function registerRemoval(router: Router, db: Db, queue: Queue): void {
       method: 'POST',
       url: `/api/people/:id/${action}`,
       permission: 'people.manage',
+      rateLimit: { max: 30, timeWindow: '1 hour', per: 'session' },
       params: IdParams,
       body: z.object({ reason: Reason }),
       response: z.object({ ok: z.literal(true) }),
       handler: async ({ user, params, body, req }) => {
         if (params.id === user.id)
           throw new HttpError(409, 'self', 'You cannot do this to your own account.');
+        // One at a time counts too (J12.4): from the sixth in 10 minutes, a fresh check.
+        const recent = await db
+          .selectFrom('audit_log')
+          .select((eb) => eb.fn.countAll<string>().as('n'))
+          .where('actor_id', '=', user.id)
+          .where('action', 'in', ['person.blocked', 'person.deletion_requested'])
+          .where('at', '>', new Date(Date.now() - 10 * 60_000))
+          .executeTakeFirstOrThrow();
+        if (Number(recent.n) >= BULK_WITHOUT_CHECK) requireRecentCheck(user);
         const done = await db
           .transaction()
           .execute((trx) => apply(trx, queue, user, params.id, action, body.reason, req.id));

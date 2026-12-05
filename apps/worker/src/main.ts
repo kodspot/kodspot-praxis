@@ -17,7 +17,7 @@ import { createDiskStorage } from '@praxis/storage';
 import { markFailed, sendEmail, type Mailer } from './email.ts';
 import { markExportFailed, renderExport } from './journal.ts';
 import { pushAnnouncement, sendWithFetch } from './push.ts';
-import { activeTenantIds, runRetention } from './erasure.ts';
+import { collegeIds, runRetention } from './erasure.ts';
 
 // Job payloads are input like any other: checked before use (SECURITY.md section 6).
 const EmailJobData = z.object({ tenantId: z.uuid(), emailId: z.uuid() });
@@ -134,7 +134,7 @@ await queue.work<PushJob, unknown, { includeMetadata: true }>(
 await queue.schedule(QUEUES.retention, '30 21 * * *', {}, { tz: 'UTC' });
 await queue.work(QUEUES.retention, async () => {
   const failed: string[] = [];
-  for (const tenantId of await activeTenantIds(db)) {
+  for (const tenantId of await collegeIds(db)) {
     try {
       const report = await runWithTenant(tenantId, () => runRetention({ db, storage }, new Date()));
       console.log(`Retention for ${tenantId}: ${JSON.stringify(report)}`);

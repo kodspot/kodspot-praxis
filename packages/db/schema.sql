@@ -269,18 +269,6 @@ CREATE FUNCTION pgboss.job_table_run_async(command_name text, version integer, c
 
 
 --
--- Name: active_tenant_ids(); Type: FUNCTION; Schema: public; Owner: -
---
-
-CREATE FUNCTION public.active_tenant_ids() RETURNS SETOF uuid
-    LANGUAGE sql STABLE SECURITY DEFINER
-    SET search_path TO 'public', 'pg_temp'
-    AS $$
-    select id from tenants where status = 'active'
-  $$;
-
-
---
 -- Name: apply_tenant_policy(regclass); Type: PROCEDURE; Schema: public; Owner: -
 --
 
@@ -369,6 +357,18 @@ CREATE FUNCTION public.audit_row_text(r public.audit_log) RETURNS text
     select jsonb_build_array(r.tenant_id, r.seq, (extract(epoch from r.at) * 1000000)::bigint,
       r.actor_kind, r.actor_id, r.action, r.entity_type, r.entity_id, r.before, r.after,
       r.request_id)::text
+  $$;
+
+
+--
+-- Name: college_ids(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.college_ids() RETURNS SETOF uuid
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO 'public', 'pg_temp'
+    AS $$
+    select id from tenants where kind = 'college'
   $$;
 
 

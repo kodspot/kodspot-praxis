@@ -269,6 +269,8 @@ Legal basis codes, all for the lawyer to confirm:
 | `announcements` title and body (may name a person) | Usage | 1 year, with its copies | EDU |
 | `announcements.author_id` | Identity (a staff member's id) | With the announcement | EMP |
 | `showcase_picks.caption` (may name a person), `picked_by` | Usage; Identity (a staff member's id) | With the pick, which goes with its record | EDU, EMP |
+| `erasure_archive.payload` | A copy of an erased person's Identity, Contact, Child, Academic and Legal data (consents, parent-letter scans' keys) | `erasure.statutory_hold_days` after erasure, then deleted with its files | LEGAL (Rule 8(3), open for the lawyer) |
+| `erasure_archive.user_id`, `erase_after`, `object_keys` | Identity (the tombstone's id), file keys (ids only) | As the payload | LEGAL |
 | `auth_sessions` IP address, user agent | Device | Session expiry + 30 days | SEC |
 | `auth_sessions.token` | Secret. Never in an API answer: the session list shows ids only. | Until sign-out, expiry or the per-role limit | SEC |
 | `auth_sessions.last_seen_at`, `last_strong_auth_at` | Usage | With the session | SEC |

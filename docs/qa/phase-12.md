@@ -18,14 +18,14 @@ The legal point on keeping data a year (Rule 8(3)) is one setting, `erasure.stat
 
 ## Evidence
 
-`pnpm test:all` on 5 Dec 2026:
+`pnpm test:all` on 5 Dec 2026, after review round 1:
 
 ```
 PASS  Type-check
 PASS  Lint
 PASS  Format
 PASS  Unit            79 tests
-PASS  Integration    235 tests
+PASS  Integration    241 tests
 PASS  Browser         65 tests (phone, laptop, offline, performance)
 ```
 
@@ -55,6 +55,7 @@ The browser test found a real gap before review: when a session ended elsewhere,
 | `erasure.statutory_hold_days` (a legal point, PRIVACY.md question 2) | 365: the cautious reading until the lawyer answers | 0: erased at once after the grace |
 | The deletion notice | An email to the person | Also a notice in the app's inbox (they can no longer sign in to see it) |
 | Undo | Returns the person to how they were (active, invited or blocked) | Always to active |
+| An erased professor's name | Replaced by "Erased person" on the reviews they signed, in the app and in journals made from then on (ADR-0021). Journals already downloaded keep it | Keep a signer's name on signed reviews, as a record of who marked |
 
 ## Deferred, and where it went
 
@@ -63,6 +64,7 @@ The browser test found a real gap before review: when a session ended elsewhere,
 | Erasure at course end + 1 year, with its two warnings (PRIVACY.md section 7) | A separate flow with its own warnings and screens | Phase 13 |
 | Logs after 400 days, backups after 35 days | Those live on the VM and in S3 | Phase 0B |
 | Import runs and ingredient requests after a year | Low volume | Phase 13 |
+| `can()` with a resource in the journal module | Found in Phase 10 | Phase 13 |
 
 ## Not checked
 
@@ -71,4 +73,16 @@ The browser test found a real gap before review: when a session ended elsewhere,
 
 ## Review
 
-Pending.
+### Round 1: FAIL, 6 findings and a decision, all addressed
+
+| # | Finding | Fix | Evidence |
+|---|---|---|---|
+| 1 | The erasure itself was not audited or in the status history | An audit entry of the system for the erasure and for each purge; the erasure in the status history | API: both entries and the history. Failed first |
+| 2 | `erasure_archive` had no rows in the field inventory | Rows for the payload and the rest, with class, retention and basis | DATA_MODEL.md section 8 |
+| 3 | With the hold, selfies and journal files were kept a year | Only dish photos and parent-letter scans are held; selfies and journal files go at once | API: a selfie gone after erasure while the dish photo waits. Failed first |
+| 4 | A failed file removal could leave a file for good, and no storage silently dropped rows | Every file goes through the purge: file first, then row; without storage the purge stops; the sweeps remove the file first | API: without storage the night fails and keeps the file; the next night removes it. Failed first |
+| 5 | Single blocks and deletions bypassed the bulk gate | From the sixth in 10 minutes a fresh check; 30 an hour | API: the sixth one at a time refused with an old check. Failed first |
+| 6 | Suspended colleges were skipped | `college_ids()` lists every college (the migration is not on `main`, so it was changed in place) | API: a suspended college is listed. Failed first |
+| 7 | (Decision) An erased professor's name stayed on signed reviews | Replaced by "Erased person"; listed under Decisions for Kishan | API: a scan finds no trace of an erased professor. Failed first |
+
+Smaller points, also done: expired verification rows are swept, and a reset token's row goes with its person; export rows go after a year; consent entries are erased before media, and parent-letter scans are held or removed with them; the reason field says not to write the person's name.

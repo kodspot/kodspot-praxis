@@ -24,16 +24,17 @@ revoke select, update on erasure_archive from praxis_app;
 grant select (id, tenant_id, user_id, erase_after, object_keys, created_at) on erasure_archive
   to praxis_app;
 
--- The colleges the nightly retention job works through. Ids only: the app role sees only its own
--- college in `tenants`, and this is the one way to learn the others exist.
-create function active_tenant_ids() returns setof uuid
+-- The colleges the nightly retention job works through, suspended ones too: suspension stops
+-- access, not the duty to erase. Ids only: the app role sees only its own college in `tenants`,
+-- and this is the one way to learn the others exist.
+create function college_ids() returns setof uuid
   language sql stable security definer
   set search_path = public, pg_temp
   as $$
-    select id from tenants where status = 'active'
+    select id from tenants where kind = 'college'
   $$;
-revoke execute on function active_tenant_ids() from public;
-grant execute on function active_tenant_ids() to praxis_app;
+revoke execute on function college_ids() from public;
+grant execute on function college_ids() to praxis_app;
 
 -- The consent ledger is append-only for the app (it is the proof of consent). Erasure is the one
 -- time a person's entries go (PRIVACY.md section 7): only for someone being deleted, in the
@@ -60,5 +61,6 @@ grant execute on function erase_consent_entries(uuid) to praxis_app;
 
 -- migrate:down
 drop function if exists erase_consent_entries(uuid);
-drop function active_tenant_ids();
+drop function if exists college_ids();
+drop function if exists active_tenant_ids();
 drop table erasure_archive;
