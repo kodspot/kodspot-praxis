@@ -89,8 +89,13 @@ export async function expectAccessible(page: Page): Promise<void> {
         ),
     ),
   );
+  // In the page, and only the violations in full: the default copies every node's result into a
+  // second page, which on a big screen (the local test colleges' catalogue of thousands, grown
+  // run by run) took over a minute or crashed it. Our pages have no frames of their own to enter.
   const results = await new AxeBuilder({ page })
     .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
+    .options({ resultTypes: ['violations'] })
+    .setLegacyMode(true)
     .analyze();
   const serious = results.violations
     .filter((v) => v.impact === 'serious' || v.impact === 'critical')
@@ -166,6 +171,15 @@ export async function staffWithPasskey(page: Page, person: TestPerson): Promise<
   await signIn(page, person);
   await page.getByRole('button', { name: 'Add a passkey' }).click();
   await expect(page.getByRole('heading', { name: /Good to see you/ })).toBeVisible();
+}
+
+/** Opens a place from the main navigation: a tab, or on a phone perhaps under "More". */
+export async function openFromNav(page: Page, name: string): Promise<void> {
+  const bar = page.getByRole('navigation', { name: 'Main' });
+  const tab = bar.getByRole('link', { name, exact: true });
+  if (await tab.isVisible()) return tab.click();
+  await bar.getByRole('button', { name: 'More' }).click();
+  await page.getByRole('dialog').getByRole('link', { name, exact: true }).click();
 }
 
 /** A call the signed-in page makes itself: same origin, its own cookies. Returns the answer. */

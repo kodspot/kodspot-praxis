@@ -1,12 +1,12 @@
 // The invite link (J1.2): /welcome#<token>. The token sits in the fragment, so it never reaches a
 // server log or a Referer; it is read once and wiped from the address bar and history.
-import { Button, Heading, PasswordField } from '@praxis/ui';
+import { Button, PasswordField } from '@praxis/ui';
 import { useNavigate } from '@tanstack/react-router';
 import { KeyRound } from 'lucide-react';
 import { useEffect, useState, type FormEvent } from 'react';
 import { useAction } from '../action.tsx';
 import { apiJson, field } from '../api.ts';
-import { AuthLayout } from '../brand.tsx';
+import { AuthLayout, AuthTitle } from '../brand.tsx';
 import { p } from '../messages-people.ts';
 import { t } from '../messages.ts';
 
@@ -45,7 +45,7 @@ export default function WelcomeScreen({ college }: { college: string }) {
       </span>
       {email ? (
         <>
-          <Heading level={2}>{p.welcome.doneTitle}</Heading>
+          <AuthTitle>{p.welcome.doneTitle}</AuthTitle>
           <p className="mb-6 mt-2 text-text-muted">{p.welcome.done(email)}</p>
           <Button size="lg" wide onClick={() => void navigate({ to: '/' })}>
             {p.welcome.signIn}
@@ -53,7 +53,7 @@ export default function WelcomeScreen({ college }: { college: string }) {
         </>
       ) : (
         <>
-          <Heading level={2}>{p.welcome.title}</Heading>
+          <AuthTitle>{p.welcome.title}</AuthTitle>
           <p className="mb-6 mt-2 text-text-muted">{token ? p.welcome.lead : p.welcome.missing}</p>
           {token ? (
             <form onSubmit={submit} className="flex flex-col gap-4" noValidate>

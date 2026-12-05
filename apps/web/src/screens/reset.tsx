@@ -2,12 +2,12 @@
 // As in the invite link, the token sits in the fragment, so it never reaches a server log or a
 // Referer; it is read once and wiped from the address bar and history.
 import { authClient } from '@praxis/auth/client';
-import { Button, Heading, PasswordField, TextField } from '@praxis/ui';
+import { Button, PasswordField, TextField } from '@praxis/ui';
 import { Link, useNavigate } from '@tanstack/react-router';
 import { KeyRound, MailCheck } from 'lucide-react';
 import { useEffect, useState, type FormEvent } from 'react';
 import { field } from '../api.ts';
-import { AuthLayout } from '../brand.tsx';
+import { AuthLayout, AuthTitle } from '../brand.tsx';
 import { CAPTCHA_CODES, useCaptcha } from '../captcha.tsx';
 import { rs } from '../messages-reset.ts';
 import { t } from '../messages.ts';
@@ -44,7 +44,7 @@ export function ForgotScreen({ college }: { college: string }) {
       <span aria-hidden className={badge}>
         {sentTo ? <MailCheck className="size-6" /> : <KeyRound className="size-6" />}
       </span>
-      <Heading level={2}>{rs.forgot.title}</Heading>
+      <AuthTitle>{rs.forgot.title}</AuthTitle>
       {sentTo ? (
         <p role="status" className="mb-6 mt-2 text-text-muted">
           {rs.forgot.sent(sentTo)}
@@ -111,7 +111,7 @@ export function ResetScreen({ college }: { college: string }) {
         <span aria-hidden className={badge}>
           <KeyRound className="size-6" />
         </span>
-        <Heading level={2}>{rs.reset.doneTitle}</Heading>
+        <AuthTitle>{rs.reset.doneTitle}</AuthTitle>
         <p role="status" className="mb-6 mt-2 text-text-muted">
           {rs.reset.done}
         </p>
@@ -127,7 +127,7 @@ export function ResetScreen({ college }: { college: string }) {
       <span aria-hidden className={badge}>
         <KeyRound className="size-6" />
       </span>
-      <Heading level={2}>{rs.reset.title}</Heading>
+      <AuthTitle>{rs.reset.title}</AuthTitle>
       <p className="mb-6 mt-2 text-text-muted">{token ? rs.reset.lead : rs.reset.missing}</p>
       {token && !expired ? (
         <form onSubmit={onSubmit} className="flex flex-col gap-4" noValidate>

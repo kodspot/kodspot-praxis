@@ -1,4 +1,4 @@
-import { cn, OfflineBanner } from '@praxis/ui';
+import { cn, Heading, OfflineBanner } from '@praxis/ui';
 import { t } from './messages.ts';
 import { useOnline } from './online.ts';
 
@@ -27,6 +27,15 @@ export function CollegeMark({ name, className }: { name: string; className?: str
 }
 
 /** The quiet page for sign-in and the forced first steps: the college leads, KodSpot in the footer. */
+/** The title of a screen in AuthLayout: the page's one h1, at the size of a card title. */
+export function AuthTitle({ children }: { children: React.ReactNode }) {
+  return (
+    <Heading level={1} className="text-2xl sm:text-2xl">
+      {children}
+    </Heading>
+  );
+}
+
 export function AuthLayout({ college, children }: { college: string; children: React.ReactNode }) {
   const online = useOnline();
   return (

@@ -311,3 +311,45 @@ After review round 1, `pnpm test:all` on 6 Dec 2026: type-check, lint, format, 8
 |---|---|---|
 | 1 | FAIL | 5, each with a failing test first. (1) The erasure went ahead while the student's own request for their data was open, though the warning tells them to ask: it now waits while such a request is unanswered or its bundle is being made or still to be downloaded (Rule 8(2)). (2) A first warning given late (a mistyped course end, a lowered setting, a worker that was down) left about 3 days' notice: the erasure now comes no sooner than 30 days after the first warning, and the second warning 48 hours before it. (3) DATA_MODEL lacked the two email templates and the setting: added. (4) The tombstone kept the warning stage and time: cleared on erasure. (5) The emails' send-time date and their call-off, and the audit and status entries, had no test: added. For Kishan: an email that fails for good still counts as a warning given (the inbox entry stands); and in production the second warning can state a date a day later than the first, never sooner |
 | 2 | PASS | All five fixed, nothing new. For Kishan: an access request the principal never answers holds the erasure for as long as it stays open; the 60- and 80-day rights warnings to the principal make it visible |
+
+## 13g: the accessibility pass on every screen and state
+
+6 Dec 2026. Branch `phase-13g-accessibility-pass`, on top of 13f (13e, 13f and this wait for CI). Synthetic data only.
+
+### Result
+
+axe (WCAG 2.2 AA; serious and critical findings fail the test) now runs on every address of the app for each role (principal, professor, student):
+
+- as it opens, or as it refuses that role, on phone and laptop;
+- while it loads, and when the server fails, on the phone (the states are the same components on both layouts, and the laptop's layout is covered as it opens);
+- offline, on the production build with the service worker;
+- and the four signed-out screens.
+
+That is 21 addresses (with a made-up id for the five that take one, so their "not found" state) for 3 roles in 4 states, on top of the screens the journey tests already check.
+
+### Found and fixed
+
+- **No h1 outside the app shell.** Sign-in and its code step, choosing a password, the step-up check, the privacy notice, forgot and reset, welcome and account security titled themselves with an h2, so a screen reader user jumping to the page's heading found none. Each now has one h1, at the same size. Account security's parts moved from h3 to h2, so no level is skipped.
+- **A refused or missing screen lost its title.** The catalogue, the import and sessions when refused, and one announcement when refused, missing, failing or loading, showed only the state, with no h1. They keep their title above it, as every other screen does.
+- **The phone's tab bar ran off the screen.** A principal has eleven places (twelve on dev). The bar squeezed them all in at 31 px each: below the 44 px the design system asks for, and Privacy, Security and Design were past the edge, out of reach. The bar now holds five at most; past five, the fifth is "More", a sheet with the rest. The entries are in order of importance for the role, on the laptop's rail too, so a professor's Reviews and a student's Attendance and Journal stay in the bar. The test came first and failed at 31 px.
+
+Found in the tests, fixed there:
+
+- The accessibility check could measure a button mid-fade; it now waits for fades and moves to end (found in 13f).
+- A page with a DevTools session of its own (the virtual passkey) ignores Playwright's offline switch on its later visits: the offline sweep opens a new page of the same phone.
+- Playwright's clock jumps in one go, but each retry is set only once the one before has failed: the error and offline sweeps move it in steps until the screen settles.
+- The catalogue journey failed twice in full runs on the laptop, at its accessibility check with the dish sheet open: once with axe's own helper page closed, once timed out at 90 s. The local test colleges keep everything every run has made (1,512 dishes and about 3,300 ingredients by now, all synthetic), and axe copied every node's result into a second page. It now runs in the page and keeps only the violations in full: that check went from 18 to 12 seconds, and a planted low-contrast line is still caught in either mode. A real college's catalogue is far smaller (13b). The local colleges still grow with each run; clearing them would delete data, so it waits for Kishan.
+- The rights journey opened "Rights requests" from the tab bar; on a phone it is under "More" now, through a helper that opens a place either way (a locator change, no assertion touched).
+
+### Evidence
+
+`pnpm test:all` on 6 Dec 2026: type-check, lint, format, 80 unit, 285 integration and 97 browser tests passed (7 skipped: the phone-only sweeps on the laptop). The run before the axe change had 1 failure, the catalogue check above. Each finding's test failed before its fix: the tab bar at 31 px; the sweeps at the first screen without an h1 (account security, then the import, then one missing announcement).
+
+### What this slice did not check
+
+- A person with a screen reader (TalkBack, VoiceOver) and a keyboard-only walk through the twelve journeys: axe finds what a machine can. Worth one sitting before launch (Phase 14).
+- Screens full of real-shaped data (long names, many photos, long lists): the sweep signs in a fresh synthetic person, so most lists are empty and the made-up ids are "not found". The journey tests cover the filled screens they visit.
+- WebKit (Safari on iOS): every project is Chromium.
+- Every screen in dark mode and in the other two directions: the design preview checks those six on its sample screens; the sweep runs the college's own direction in light mode.
+- For Kishan: the order chosen for each role's tab bar on a phone. Principal: Today, Sessions, Inbox, People, More. Professor: Today, Reviews, Sessions, Inbox, More. Student: Today, Attendance, Journal, Inbox, More (Privacy and Security). Any order is one line to change.
+

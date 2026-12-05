@@ -51,6 +51,7 @@ export default function SessionsScreen({ data, me }: { data: Bootstrap; me: Me }
   if (!can(me, 'sessions.manage')) {
     return (
       <Shell data={data} me={me} active="sessions">
+        <PageHeader title={s.title} />
         <NoPermissionState title={s.noPermission} />
       </Shell>
     );

@@ -7,6 +7,7 @@ import {
   test,
   expectAccessible,
   makePerson,
+  openFromNav,
   pageApi as api,
   signIn,
   staffWithPasskey as staff,
@@ -44,7 +45,7 @@ test('a student asks to see their data; the principal answers; the student reads
   await expectAccessible(pupil);
 
   // The principal answers it.
-  await boss.getByRole('link', { name: 'Rights requests' }).first().click();
+  await openFromNav(boss, 'Rights requests');
   await boss.getByRole('button', { name: new RegExp(`Rights ${t} · See my data`) }).click();
   const sheet = boss.getByRole('dialog');
   await expect(sheet.getByText('Please send me a copy of what you keep about me.')).toBeVisible();

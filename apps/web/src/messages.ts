@@ -70,6 +70,7 @@ export const t = {
   },
   nav: {
     today: 'Today',
+    more: 'More',
     people: 'People',
     academic: 'Academic',
     catalogue: 'Catalogue',

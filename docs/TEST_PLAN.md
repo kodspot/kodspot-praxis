@@ -14,7 +14,7 @@ All the commands below exist (Phase 0A). Browser tests run on phone and laptop p
 | Authorisation matrix | Generated from the route registry | Every PR | Every route refuses every role on another tenant's and another student's resource |
 | End to end | Playwright 1.65 | After each dev deploy | Every journey passes for every role, on phone and desktop projects, in Chromium and WebKit |
 | Offline | Playwright with the network off | After each dev deploy | Drafts, photos and submit sync once on reconnect |
-| Accessibility | @axe-core/playwright 4.14 | After each dev deploy | No violations on any screen state |
+| Accessibility | @axe-core/playwright 4.14 | After each dev deploy | No violations on any screen state: `e2e/accessibility.spec.ts` visits every address for each role as it opens (phone and laptop), while it loads and when the server fails (phone; the same components on both layouts), and signed out; `e2e/offline-states.spec.ts` does every address offline on the build with the service worker |
 | Visual | Playwright screenshots | After each dev deploy | No unexpected difference from the baseline |
 | PDF | Text extraction and page PNG snapshots | Every PR that touches templates | Every sheet field is present; snapshots match; size and page limits hold |
 | Load | k6 | Nightly, and before go-live | 100 students submit within 60 s; p95 under 800 ms; errors under 1% |

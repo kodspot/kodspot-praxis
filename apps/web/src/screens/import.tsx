@@ -30,6 +30,7 @@ export default function ImportScreen({ data, me }: { data: Bootstrap; me: Me }) 
   if (!can(me, 'people.manage')) {
     return (
       <Shell data={data} me={me} active="people">
+        <PageHeader title={p.importer.title} />
         <NoPermissionState title={p.importer.noPermission} />
       </Shell>
     );

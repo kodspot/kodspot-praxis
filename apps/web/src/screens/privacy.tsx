@@ -1,11 +1,11 @@
 // The privacy centre (J1.8): the notice at first sign-in, and one switch per optional purpose,
 // locked for a student under 18 until their parent's letter is recorded.
-import { Button, Card, ErrorState, Heading, LoadingList, PageHeader, Switch } from '@praxis/ui';
+import { Button, Card, ErrorState, LoadingList, PageHeader, Switch } from '@praxis/ui';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ShieldCheck } from 'lucide-react';
 import { useAction } from '../action.tsx';
 import { apiJson, type Bootstrap, type Me } from '../api.ts';
-import { AuthLayout } from '../brand.tsx';
+import { AuthLayout, AuthTitle } from '../brand.tsx';
 import { p } from '../messages-people.ts';
 import { t } from '../messages.ts';
 import { Shell } from '../shell.tsx';
@@ -41,7 +41,7 @@ export function NoticeScreen({ college }: { college: string }) {
       >
         <ShieldCheck className="size-6" />
       </span>
-      <Heading level={2}>{p.privacy.noticeTitle}</Heading>
+      <AuthTitle>{p.privacy.noticeTitle}</AuthTitle>
       <div className="mb-6 mt-2">
         <Notice />
       </div>

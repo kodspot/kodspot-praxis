@@ -88,6 +88,7 @@ export default function CatalogueScreen({ data, me }: { data: Bootstrap; me: Me 
   if (!can(me, 'catalogue.read')) {
     return (
       <Shell data={data} me={me} active="catalogue">
+        <PageHeader title={c.title} />
         <NoPermissionState title={c.noPermission} />
       </Shell>
     );

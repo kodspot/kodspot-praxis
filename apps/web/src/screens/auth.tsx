@@ -1,13 +1,13 @@
 // Sign-in and the forced first steps: new password, MFA set-up for staff, passkey re-check.
 import { authClient } from '@praxis/auth/client';
-import { Button, Heading, OtpField, PasswordField, TextField } from '@praxis/ui';
+import { Button, OtpField, PasswordField, TextField } from '@praxis/ui';
 import { useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { Fingerprint, KeyRound } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import { field } from '../api.ts';
 import { codeError, RESTART } from '../auth-errors.ts';
-import { AuthLayout } from '../brand.tsx';
+import { AuthLayout, AuthTitle } from '../brand.tsx';
 import { CAPTCHA_CODES, useCaptcha } from '../captcha.tsx';
 import { t } from '../messages.ts';
 import { SignOut } from '../sign-out.tsx';
@@ -143,7 +143,7 @@ export function SignInScreen({ college }: { college: string }) {
   if (step === 'code') {
     return (
       <AuthLayout college={college}>
-        <Heading level={2}>{t.signIn.codeTitle}</Heading>
+        <AuthTitle>{t.signIn.codeTitle}</AuthTitle>
         <p className="mb-6 mt-2 text-text-muted">{t.signIn.codeLead}</p>
         <OtpField label={t.signIn.code} error={error} onComplete={onCode} disabled={busy} />
         <BackupCode busy={busy} onCode={(code) => void onBackup(code)} />
@@ -153,7 +153,7 @@ export function SignInScreen({ college }: { college: string }) {
 
   return (
     <AuthLayout college={college}>
-      <Heading level={2}>{t.signIn.title}</Heading>
+      <AuthTitle>{t.signIn.title}</AuthTitle>
       <p className="mb-6 mt-2 text-text-muted">{t.signIn.lead}</p>
       <form onSubmit={onPassword} className="flex flex-col gap-4" noValidate>
         <TextField
@@ -230,7 +230,7 @@ export function ChangePasswordScreen({ college }: { college: string }) {
       >
         <KeyRound className="size-6" />
       </span>
-      <Heading level={2}>{t.password.title}</Heading>
+      <AuthTitle>{t.password.title}</AuthTitle>
       <p className="mb-6 mt-2 text-text-muted">{t.password.lead}</p>
       <form onSubmit={onSubmit} className="flex flex-col gap-4" noValidate>
         <PasswordField
@@ -290,7 +290,7 @@ export function StepUpScreen({ college }: { college: string }) {
     });
   return (
     <AuthLayout college={college}>
-      <Heading level={2}>{t.security.stepUpTitle}</Heading>
+      <AuthTitle>{t.security.stepUpTitle}</AuthTitle>
       <p className="mb-6 mt-2 text-text-muted">{t.security.stepUpLead}</p>
       <div className="flex flex-col gap-5">
         <ErrorText error={error} />
