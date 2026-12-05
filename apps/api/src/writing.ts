@@ -48,6 +48,10 @@ export function stripPersonal(text: string, known: readonly string[] = []): stri
   );
   for (const word of words)
     out = out.replaceAll(
+      // Not a ReDoS risk: every special character in the word is escaped, so the pattern is a
+      // literal between two fixed one-character checks and matches in linear time. The words
+      // come from our own database (a name of at most 200 characters, a URN, the college's names).
+      // nosemgrep: javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp
       new RegExp(`(?<![\\p{L}\\p{N}])${escape(word)}(?![\\p{L}\\p{N}])`, 'giu'),
       '[name]',
     );

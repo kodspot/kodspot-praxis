@@ -3,7 +3,7 @@
 // "unavailable" answer when the feature is off, the limit or budget is reached, or the provider fails.
 import { createHash } from 'node:crypto';
 import { sql, type Db } from '@praxis/db';
-import { can, RECORD_STATUS } from '@praxis/shared';
+import { can, normalizeName, RECORD_STATUS } from '@praxis/shared';
 import { z } from 'zod';
 import { HttpError, type Router } from '../routes.ts';
 import { costPaise, stripPersonal, Unavailable, type WritingProvider } from '../writing.ts';
@@ -76,9 +76,32 @@ export function registerWriting(
         .where('id', '=', user.id)
         .executeTakeFirstOrThrow();
       const college = req.tenant;
+      // The full name always goes. A part of it that is also a word of the college's catalogue
+      // (Basil, Kesar, Jasmine) stays, or "basil leaves" would be sent as "[name] leaves".
+      const parts = person.name
+        .split(/\s+/)
+        .map((p) => normalizeName(p))
+        .filter((p) => p.length >= 3);
+      const cooking =
+        parts.length === 0
+          ? new Set<string>()
+          : new Set(
+              (
+                await sql<{ part: string }>`
+                  select p.part from unnest(${parts}::text[]) as p(part)
+                  where exists (
+                    select 1 from ingredients i
+                    where position(' ' || p.part || ' ' in ' ' || i.normalized_name || ' ') > 0
+                       or exists (
+                         select 1 from unnest(i.aliases) as a(alias)
+                         where position(' ' || p.part || ' ' in ' ' || a.alias || ' ') > 0
+                       )
+                  )`.execute(db)
+              ).rows.map((r) => r.part),
+            );
       const text = stripPersonal(body.text, [
         person.name,
-        ...person.name.split(/\s+/),
+        ...parts.filter((p) => !cooking.has(p)),
         person.urn ?? '',
         college?.name ?? '',
         college?.shortName ?? '',

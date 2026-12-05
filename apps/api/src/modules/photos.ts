@@ -131,6 +131,30 @@ function sign(secret: string, mediaId: string, expires: number): string {
   return createHmac('sha256', secret).update(`upload:${mediaId}:${expires}`).digest('base64url');
 }
 
+/**
+ * Refuses a photo past the college's limit for one dish. A pending photo counts while its upload
+ * address lives (from when it was last asked for); one never finished stops counting after that.
+ */
+async function withinLimit(trx: Db, recordId: string, now: number, except?: string) {
+  const { count } = await trx
+    .selectFrom('media')
+    .select((eb) => eb.fn.countAll<string>().as('count'))
+    .where('entity_type', '=', 'work_record')
+    .where('entity_id', '=', recordId)
+    .where('kind', '=', 'dish_photo')
+    .$if(except !== undefined, (qb) => qb.where('id', '!=', except ?? ''))
+    .where((eb) =>
+      eb.or([
+        eb('status', 'in', ['processing', 'ready']),
+        eb.and([eb('status', '=', 'pending'), eb('created_at', '>', new Date(now - UPLOAD_MS))]),
+      ]),
+    )
+    .executeTakeFirstOrThrow();
+  const limit = await photosPerDish(trx);
+  if (Number(count) >= limit)
+    throw new HttpError(409, 'photo_limit', `A dish takes up to ${limit} photos.`);
+}
+
 export function registerPhotos(
   router: Router,
   db: Db,
@@ -170,6 +194,19 @@ export function registerPhotos(
         method: 'PUT' as const,
         contentType: 'image/jpeg',
       };
+      // Kept already (the answer to its upload was lost): it is on the record whatever happened
+      // to the record since, so it is answered as kept before the draft is required.
+      const kept = await db
+        .selectFrom('media')
+        .select(['owner_user_id', 'entity_id', 'status'])
+        .where('id', '=', id)
+        .executeTakeFirst();
+      if (
+        kept?.status === 'ready' &&
+        kept.owner_user_id === user.id &&
+        kept.entity_id === record.id
+      )
+        return { mediaId: id, upload: address, ready: true };
       return db.transaction().execute(async (trx) => {
         // The record is locked for the whole decision: a draft, its window, its count.
         const { closes } = await lockedDraft(trx, record.id, record.session_id);
@@ -181,7 +218,7 @@ export function registerPhotos(
         // The same photo again (ADR-0004 rules 1 and 6): answered as before, never a second one.
         const again = await trx
           .selectFrom('media')
-          .select(['owner_user_id', 'entity_id', 'status'])
+          .select(['owner_user_id', 'entity_id', 'status', 'created_at'])
           .where('id', '=', id)
           .forUpdate()
           .executeTakeFirst();
@@ -191,28 +228,19 @@ export function registerPhotos(
           if (again.status !== 'pending')
             throw new HttpError(409, 'gone', 'This photo was removed or refused.');
           if (!insideWindow) throw windowClosed();
+          // Its address expired, so it stopped counting: asked again, it counts again, within
+          // the limit, from now.
+          if (again.created_at.getTime() <= now - UPLOAD_MS) {
+            await withinLimit(trx, record.id, now, id);
+            await trx
+              .updateTable('media')
+              .set({ created_at: new Date(now) })
+              .where('id', '=', id)
+              .execute();
+          }
           return { mediaId: id, upload: address, ready: false };
         }
-        const { count } = await trx
-          .selectFrom('media')
-          .select((eb) => eb.fn.countAll<string>().as('count'))
-          .where('entity_type', '=', 'work_record')
-          .where('entity_id', '=', record.id)
-          .where('kind', '=', 'dish_photo')
-          // An upload never finished stops counting once its address has expired.
-          .where((eb) =>
-            eb.or([
-              eb('status', 'in', ['processing', 'ready']),
-              eb.and([
-                eb('status', '=', 'pending'),
-                eb('created_at', '>', new Date(now - UPLOAD_MS)),
-              ]),
-            ]),
-          )
-          .executeTakeFirstOrThrow();
-        const limit = await photosPerDish(trx);
-        if (Number(count) >= limit)
-          throw new HttpError(409, 'photo_limit', `A dish takes up to ${limit} photos.`);
+        await withinLimit(trx, record.id, now);
         if (!insideWindow) throw windowClosed();
         const inserted = await trx
           .insertInto('media')

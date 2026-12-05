@@ -18,14 +18,14 @@ A student can finish and submit a record in the kitchen, with or without network
 
 ## Evidence
 
-`pnpm test:all` on 5 Dec 2026, after review round 1 (the browser layer rerun on its own once, untouched, after edits made during the first run restarted the dev server):
+`pnpm test:all` on 5 Dec 2026, after review round 2:
 
 ```
 PASS  Type-check
 PASS  Lint
 PASS  Format
 PASS  Unit            53 tests
-PASS  Integration    156 tests
+PASS  Integration    159 tests
 PASS  Browser         49 tests (phone, laptop, offline, performance)
 ```
 
@@ -98,4 +98,17 @@ The two-browser QA step is now a browser test (`e2e/two-phones.spec.ts`). Writin
 
 Also fixed while there: `schema.sql` no longer carries pg-boss's dated partitions, which made CI see drift each day.
 
-**Round 2:** pending.
+**Round 2** (5 Dec 2026): the 14 fixes hold; FAIL on 5 smaller findings, two caused by round-1 fixes. CI's Semgrep also flagged the name-stripping pattern. All fixed:
+
+| # | Finding | Fix |
+|---|---|---|
+| 1 | Without file storage, a photo waited for ever and blocked Submit (from the round-1 retry rule) | "Storage unavailable" counts as a final answer: the photo is set aside with the reason, and Submit goes on. Browser test with the answer faked |
+| 2 | Asking again for an expired pending photo skipped the limit | The limit is checked again (not counting the photo itself) and the photo counts from then. Integration test |
+| 3 | The background sender could overwrite a newer outbox write from the editor with the copy it read | A step is cleared only if it is still the one sent; every other write starts from what is in the outbox now. No automated test: the timing cannot be forced in a browser test, and the outbox code needs IndexedDB, which the unit tests do not have |
+| 4 | A kept photo was answered "submitted" after the record was submitted elsewhere, and set aside on the phone | A kept photo is answered as kept before the draft is required. Integration test |
+| 5 | Name parts that are also cooking words (Basil, Kesar) were stripped from the method | The full name always goes; a part that is a word of the college's catalogue stays. Integration test |
+| CI | Semgrep: a pattern built from data (the name-stripping) | Not a risk: every special character is escaped and the pattern has no repetition, so it matches in linear time; marked with the reason |
+
+The new server tests fail on the round-2 code and pass now.
+
+**Round 3:** pending.

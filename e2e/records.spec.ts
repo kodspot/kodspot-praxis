@@ -249,6 +249,26 @@ test('a student fills a sheet from the catalogue, rescales it and requests an in
   });
   expect(storedHasGps).toBe(false);
 
+  // A server without file storage (dev and prod until Phase 0B) says so: the photo is set aside
+  // with that reason, not kept waiting, and the record can still be submitted.
+  await pupil.route('**/api/records/*/photos', (route) =>
+    route.fulfill({
+      status: 503,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        error: 'storage_unavailable',
+        message: 'Photos are not set up on this server yet.',
+      }),
+    }),
+  );
+  await pupil.locator('input[type="file"]').setInputFiles({
+    name: 'second.jpg',
+    mimeType: 'image/jpeg',
+    buffer: Buffer.from(jpeg),
+  });
+  await expect(pupil.getByText('Photos are not set up on this server yet.')).toBeVisible();
+  await pupil.unroute('**/api/records/*/photos');
+
   // Submitting signs the record off and locks it (J5.5).
   await pupil.getByRole('button', { name: 'Submit', exact: true }).click();
   const confirm = pupil.getByRole('dialog');

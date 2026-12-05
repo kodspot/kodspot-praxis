@@ -354,6 +354,64 @@ describe('review fixes', () => {
     }
   });
 
+  it('counts an expired upload again when it is asked for again, within the limit', async () => {
+    await runWithTenant(a.id, () =>
+      db
+        .insertInto('tenant_settings')
+        .values({ key: 'records.photos_per_dish', value: JSON.stringify(1) })
+        .execute(),
+    );
+    try {
+      const id = await recordFor(pupil, await freshSession());
+      const abandoned = uuidv7();
+      await call('POST', `/api/records/${id}/photos`, pupil, {
+        byteSize: 100,
+        clientId: abandoned,
+      });
+      await runWithTenant(a.id, () =>
+        db
+          .updateTable('media')
+          .set({ created_at: new Date(Date.now() - 3_600_000) })
+          .where('id', '=', abandoned)
+          .execute(),
+      );
+      // The expired one stopped counting, so another fills the dish...
+      const other = uuidv7();
+      const second = await call('POST', `/api/records/${id}/photos`, pupil, {
+        byteSize: 100,
+        clientId: other,
+      });
+      expect(second.statusCode).toBe(200);
+      // ...and asking for the expired one again does not take it past the limit.
+      const again = await call('POST', `/api/records/${id}/photos`, pupil, {
+        byteSize: 100,
+        clientId: abandoned,
+      });
+      expect(again.statusCode).toBe(409);
+      expect(again.json<{ error: string }>().error).toBe('photo_limit');
+    } finally {
+      await runWithTenant(a.id, () =>
+        db.deleteFrom('tenant_settings').where('key', '=', 'records.photos_per_dish').execute(),
+      );
+    }
+  });
+
+  it('answers a kept photo as kept, even after the record was submitted elsewhere', async () => {
+    const id = await recordFor(classmate, await freshSession());
+    const clientId = uuidv7();
+    const { done } = await addPhoto(classmate, id, syntheticJpeg(300, 200), { clientId });
+    expect(done?.statusCode).toBe(200);
+    await runWithTenant(a.id, () =>
+      db.updateTable('work_records').set({ status: 'submitted' }).where('id', '=', id).execute(),
+    );
+    const again = await call('POST', `/api/records/${id}/photos`, classmate, {
+      byteSize: 100,
+      clientId,
+    });
+    expect(again.statusCode).toBe(200);
+    expect(again.json<{ ready: boolean }>().ready).toBe(true);
+  });
+
   it('serves photos to be checked every time, and answers 304 when unchanged', async () => {
     const id = await recordFor(pupil, openSession);
     const { mediaId } = await addPhoto(pupil, id);

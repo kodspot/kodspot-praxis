@@ -125,9 +125,12 @@ export async function sentBefore(patch: Record<string, unknown>): Promise<Record
   };
 }
 
-// What the server says no to for good: the photo is set aside with the reason. Anything else
-// (signed out, too many tries, server trouble) is tried again later.
+// What the server says no to for good: the photo is set aside with the reason. That includes a
+// server without file storage (until Phase 0B), which would otherwise hold a submit back for ever.
+// Anything else (signed out, too many tries, server trouble) is tried again later.
 const FINAL = new Set([400, 404, 409, 413, 415]);
+const isFinal = (error: ApiError) =>
+  FINAL.has(error.status) || error.code === 'storage_unavailable';
 
 /** Sends one waiting photo. Call it holding the record's lock. */
 async function sendPhoto(photo: PendingPhoto): Promise<void> {
@@ -153,7 +156,7 @@ async function sendPhoto(photo: PendingPhoto): Promise<void> {
     }
     await remove('photos', photo.clientId);
   } catch (error) {
-    if (error instanceof ApiError && FINAL.has(error.status)) {
+    if (error instanceof ApiError && isFinal(error)) {
       await write('photos', photo.clientId, { ...photo, problem: error.message });
       return;
     }
@@ -179,10 +182,21 @@ export function setActive(recordId: string | null): void {
   active = recordId;
 }
 
+const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+
+/**
+ * Marks a step as sent. The editor writes to the outbox without the lock, so the step is cleared
+ * only if it is still the one sent; a newer one written meanwhile stays, and goes next.
+ */
+async function markSent(id: string, step: 'patch' | 'lines' | 'submit', value: unknown) {
+  const now = await pendingFor(id);
+  if (now && same(now[step], value)) await savePending({ ...now, [step]: undefined });
+}
+
 /** Replays what waits for one record, in order. Stops at the first answer that is not a yes. */
 function syncRecord(id: string): Promise<void> {
   return oneAtATime(id, async () => {
-    let entry: Pending = (await pendingFor(id)) ?? { recordId: id };
+    const entry: Pending = (await pendingFor(id)) ?? { recordId: id };
     try {
       if (entry.patch) {
         try {
@@ -190,18 +204,17 @@ function syncRecord(id: string): Promise<void> {
           void keep(`/api/records/${id}`, saved);
         } catch (error) {
           // The server may have it: the next try says so, and its texts are not a conflict.
-          if (isNetworkError(error))
-            await savePending({ ...entry, patch: await sentBefore(entry.patch) });
+          const now = await pendingFor(id);
+          if (isNetworkError(error) && now?.patch && same(now.patch, entry.patch))
+            await savePending({ ...now, patch: await sentBefore(entry.patch) });
           throw error;
         }
-        entry = { ...entry, patch: undefined };
-        await savePending(entry);
+        await markSent(id, 'patch', entry.patch);
       }
       if (entry.lines) {
         const saved = await apiJson(`/api/records/${id}/lines`, 'PUT', entry.lines);
         void keep(`/api/records/${id}`, saved);
-        entry = { ...entry, lines: undefined };
-        await savePending(entry);
+        await markSent(id, 'lines', entry.lines);
       }
       for (const photo of await pendingPhotos(id)) if (!photo.problem) await sendPhoto(photo);
       if (entry.submit) {
@@ -212,31 +225,28 @@ function syncRecord(id: string): Promise<void> {
           // Already submitted (the answer to an earlier try was lost): done.
           if (!(error instanceof ApiError && error.status === 409)) throw error;
         }
-        entry = { ...entry, submit: undefined };
-        await savePending(entry);
+        await markSent(id, 'submit', true);
       }
     } catch (error) {
       if (isNetworkError(error)) return; // tried again when the network is back
-      if (error instanceof ApiError && error.code === 'locked') {
+      if (!(error instanceof ApiError)) throw error;
+      const now = (await pendingFor(id)) ?? entry;
+      if (error.code === 'locked') {
         // Submitted meanwhile: these changes cannot apply; kept for the student to read (rule 7).
         await savePending({
           recordId: id,
           refused: {
-            ...(entry.patch ? { patch: entry.patch } : {}),
-            ...(entry.lines ? { lines: entry.lines.lines } : {}),
+            ...(now.patch ? { patch: now.patch } : {}),
+            ...(now.lines ? { lines: now.lines.lines } : {}),
             at: new Date().toISOString(),
           },
         });
         return;
       }
-      if (error instanceof ApiError && error.status === 400) {
-        // Turned down (something missing or wrong): the editor shows why; the submit waits for
-        // the student to try again.
-        await savePending({ ...entry, submit: undefined, problem: error.message });
-        return;
-      }
-      if (error instanceof ApiError) return; // signed out, too many tries, server trouble: later
-      throw error;
+      // Turned down (something missing or wrong): the editor shows why; the submit waits for the
+      // student to try again. Anything else (signed out, too many tries, server trouble): later.
+      if (error.status === 400)
+        await savePending({ ...now, submit: undefined, problem: error.message });
     }
   });
 }

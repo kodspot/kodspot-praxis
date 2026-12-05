@@ -171,6 +171,44 @@ describe('J5.2: improve my method', () => {
       expect(out).not.toContain(personal);
   });
 
+  it('keeps a catalogue word that is also part of the name, and still takes out the name', async () => {
+    const before = await runWithTenant(a.id, () =>
+      db.selectFrom('users').select('name').where('id', '=', student.id).executeTakeFirstOrThrow(),
+    );
+    const surname = `Kulkarni${tag()}`;
+    const units = (await call('GET', '/api/catalogue/units', boss)).json<
+      { id: string; code: string }[]
+    >();
+    await call('POST', '/api/catalogue/ingredients', boss, {
+      name: `Basil leaves ${tag()}`,
+      defaultUnitId: units.find((u) => u.code === 'g')?.id,
+    });
+    await runWithTenant(a.id, () =>
+      db
+        .updateTable('users')
+        .set({ name: `Basil ${surname}` })
+        .where('id', '=', student.id)
+        .execute(),
+    );
+    await setSetting('ai.daily_limit', (await usedToday()) + 1);
+    try {
+      const answer = await improve(
+        `Tear the basil leaves ${tag()}. Cooked by Basil ${surname}. ${surname} adds basil last.`,
+      );
+      expect(answer.statusCode).toBe(200);
+      const out = sent.at(-1) ?? '';
+      expect(out).toContain('Tear the basil leaves');
+      expect(out).toContain('Cooked by [name].');
+      expect(out).toContain('[name] adds basil last.');
+      expect(out).not.toContain(surname);
+    } finally {
+      await clearSetting('ai.daily_limit');
+      await runWithTenant(a.id, () =>
+        db.updateTable('users').set({ name: before.name }).where('id', '=', student.id).execute(),
+      );
+    }
+  });
+
   it('lets only as many taps through as the limit allows, even at the same moment', async () => {
     await setSetting('ai.daily_limit', (await usedToday()) + 2);
     try {
