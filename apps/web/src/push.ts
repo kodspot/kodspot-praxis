@@ -34,6 +34,9 @@ export async function pushState(): Promise<PushState> {
   return Notification.permission === 'granted' && (await subscription()) ? 'on' : 'off';
 }
 
+// Who turned notifications on in this browser: only they keep them (J10.4: a tap of their own).
+const OWNER = 'praxis-push-owner';
+
 async function save(sub: PushSubscription): Promise<void> {
   const { endpoint, keys } = sub.toJSON();
   await apiJson('/api/push/subscriptions', 'POST', {
@@ -43,7 +46,7 @@ async function save(sub: PushSubscription): Promise<void> {
 }
 
 /** Asks for permission and subscribes this browser. Call it from a tap only (J10.4). */
-export async function turnOnPush(publicKey: string): Promise<PushState> {
+export async function turnOnPush(publicKey: string, userId: string): Promise<PushState> {
   const permission = await Notification.requestPermission();
   if (permission !== 'granted') return permission === 'denied' ? 'blocked' : 'off';
   const registration = await navigator.serviceWorker.ready;
@@ -54,6 +57,7 @@ export async function turnOnPush(publicKey: string): Promise<PushState> {
       applicationServerKey: fromBase64url(publicKey),
     }));
   await save(sub);
+  localStorage.setItem(OWNER, userId);
   return 'on';
 }
 
@@ -65,16 +69,25 @@ export async function turnOffPush(): Promise<void> {
     await apiJson('/api/push/subscriptions/remove', 'POST', { endpoint: sub.endpoint });
   } finally {
     // Whatever the server said: the push service then answers "gone" and the worker drops it.
+    localStorage.removeItem(OWNER);
     await sub.unsubscribe();
   }
 }
 
-let kept = false;
-/** Once a page load: the push service may have renewed the subscription, or the phone changed hands. */
-export async function keepPushInStep(): Promise<void> {
-  if (kept) return;
-  kept = true;
+let keptFor: string | undefined;
+/**
+ * Once a page load per person. For the person who turned it on: the push service may have renewed the
+ * subscription, or their sign-in is new. For anyone else (the phone changed hands without the
+ * last person signing out here): it is turned off, never carried over without their own tap.
+ */
+export async function keepPushInStep(userId: string): Promise<void> {
+  if (keptFor === userId) return;
+  keptFor = userId;
   if ((await pushState()) !== 'on') return;
+  if (localStorage.getItem(OWNER) !== userId) {
+    await turnOffPush();
+    return;
+  }
   const sub = await subscription();
   if (sub) await save(sub);
 }

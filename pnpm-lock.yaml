@@ -391,6 +391,9 @@ importers:
 
   apps/worker:
     dependencies:
+      '@praxis/auth':
+        specifier: workspace:*
+        version: link:../../packages/auth
       '@praxis/db':
         specifier: workspace:*
         version: link:../../packages/db
@@ -416,9 +419,6 @@ importers:
       '@praxis/api':
         specifier: workspace:*
         version: link:../api
-      '@praxis/auth':
-        specifier: workspace:*
-        version: link:../../packages/auth
       '@types/node':
         specifier: 'catalog:'
         version: 26.6.11

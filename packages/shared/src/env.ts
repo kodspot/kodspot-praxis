@@ -28,7 +28,15 @@ const shape = {
     .optional(),
   VAPID_SUBJECT: z
     .string()
-    .regex(/^(mailto:|https:\/\/)/)
+    .refine((value) => {
+      // Push services and web-push read it as a URL: a mailto: address or an https: page.
+      try {
+        const url = new URL(value);
+        return url.protocol === 'mailto:' || (url.protocol === 'https:' && url.hostname !== '');
+      } catch {
+        return false;
+      }
+    })
     .optional(),
 };
 

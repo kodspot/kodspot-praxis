@@ -10,6 +10,7 @@
     "start": "node src/main.ts"
   },
   "dependencies": {
+    "@praxis/auth": "workspace:*",
     "@praxis/db": "workspace:*",
     "@praxis/shared": "workspace:*",
     "@praxis/storage": "workspace:*",
@@ -20,7 +21,6 @@
   },
   "devDependencies": {
     "@praxis/api": "workspace:*",
-    "@praxis/auth": "workspace:*",
     "@types/node": "catalog:",
     "@types/nodemailer": "8.0.2",
     "http_ece": "1.2.1",

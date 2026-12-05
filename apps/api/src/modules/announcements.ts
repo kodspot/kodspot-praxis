@@ -2,8 +2,15 @@
 // batch. Publishing copies the announcement into each recipient's inbox in the same transaction,
 // so the inbox is the record of who got it and who read it, and queues a push to their browsers.
 // No one outside the audience gets a copy, and only the principal can fetch an announcement itself.
-import { createECDH } from 'node:crypto';
-import { inTransaction, QUEUES, sql, writeAudit, type Db, type Queue } from '@praxis/db';
+import {
+  inTransaction,
+  isP256Point,
+  QUEUES,
+  sql,
+  writeAudit,
+  type Db,
+  type Queue,
+} from '@praxis/db';
 import { isPushEndpoint, USER_STATUS } from '@praxis/shared';
 import { z } from 'zod';
 import { HttpError, type Router } from '../routes.ts';
@@ -12,17 +19,6 @@ const IdParams = z.object({ id: z.uuid() });
 const LIST_CAP = 100;
 const SUBSCRIPTIONS_PER_PERSON = 5;
 
-/** Whether a browser's key (base64url, uncompressed) is a point on P-256. */
-function onCurve(p256dh: string): boolean {
-  const ecdh = createECDH('prime256v1');
-  ecdh.generateKeys();
-  try {
-    ecdh.computeSecret(Buffer.from(p256dh, 'base64url'));
-    return true;
-  } catch {
-    return false;
-  }
-}
 const notFound = () => new HttpError(404, 'not_found', 'There is no such announcement.');
 
 const Audience = z.discriminatedUnion('type', [
@@ -328,7 +324,7 @@ export function registerAnnouncements(
         p256dh: z
           .string()
           .regex(/^[A-Za-z0-9_-]{87}$/)
-          .refine(onCurve),
+          .refine(isP256Point),
         auth: z.string().regex(/^[A-Za-z0-9_-]{22}$/),
       }),
     }),
@@ -337,16 +333,19 @@ export function registerAnnouncements(
       if (!vapidPublicKey)
         throw new HttpError(503, 'push_off', 'Notifications are not set up yet.');
       await db.transaction().execute(async (trx) => {
-        await trx.deleteFrom('push_subscriptions').where('endpoint', '=', body.endpoint).execute();
+        // The browser is this person's now, for this sign-in; two at once cannot both insert.
+        const mine = {
+          user_id: user.id,
+          session_id: user.sessionId,
+          p256dh: body.keys.p256dh,
+          auth: body.keys.auth,
+        };
         await trx
           .insertInto('push_subscriptions')
-          .values({
-            user_id: user.id,
-            session_id: user.sessionId,
-            endpoint: body.endpoint,
-            p256dh: body.keys.p256dh,
-            auth: body.keys.auth,
-          })
+          .values({ ...mine, endpoint: body.endpoint })
+          .onConflict((oc) =>
+            oc.columns(['tenant_id', 'endpoint']).doUpdateSet({ ...mine, created_at: new Date() }),
+          )
           .execute();
         // Each browser a person uses makes one; old phones beyond the newest few are let go.
         await trx

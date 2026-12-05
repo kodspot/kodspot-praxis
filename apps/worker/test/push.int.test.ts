@@ -221,6 +221,64 @@ describe('pushAnnouncement', () => {
     expect(second).toEqual(expect.any(Date));
   });
 
+  it('pushes nothing, and drops the browser, when a staff sign-in has been idle for 12 hours', async () => {
+    const tenantId = await college();
+    const [idle, fresh] = [browser(), browser()];
+    const { announcementId } = await announce(tenantId, [[idle], [fresh]]);
+    await runWithTenant(tenantId, async () => {
+      const role = await db
+        .insertInto('roles')
+        .values({ key: 'professor', name: 'Professor', is_system: true })
+        .returning('id')
+        .executeTakeFirstOrThrow();
+      const owner = await db
+        .selectFrom('push_subscriptions')
+        .select(['user_id', 'session_id'])
+        .where('endpoint', '=', idle.endpoint)
+        .executeTakeFirstOrThrow();
+      await db
+        .insertInto('user_roles')
+        .values({ user_id: owner.user_id, role_id: role.id })
+        .execute();
+      // Better Auth's own expiry is days away; the app's staff limit (12 hours idle) has passed.
+      await db
+        .updateTable('auth_sessions')
+        .set({ last_seen_at: new Date(Date.now() - 13 * 3_600_000) })
+        .where('id', '=', owner.session_id)
+        .execute();
+    });
+    const service = pushService();
+    await runWithTenant(tenantId, () =>
+      pushAnnouncement({ db, vapid, send: service.send }, announcementId),
+    );
+    expect(service.sent.map((r) => r.endpoint)).toEqual([fresh.endpoint]);
+    const left = await runWithTenant(tenantId, () =>
+      db.selectFrom('push_subscriptions').select('endpoint').execute(),
+    );
+    expect(left.map((s) => s.endpoint)).toEqual([fresh.endpoint]);
+  });
+
+  it('fails the job on a fault of our own settings, and drops no one', async () => {
+    const tenantId = await college();
+    const phone = browser();
+    const { announcementId, notifications } = await announce(tenantId, [[phone]]);
+    const service = pushService();
+    await expect(
+      runWithTenant(tenantId, () =>
+        pushAnnouncement(
+          { db, vapid: { ...vapid, subject: 'https://bad host' }, send: service.send },
+          announcementId,
+        ),
+      ),
+    ).rejects.toThrow(/subject|URL/i);
+    expect(service.sent).toHaveLength(0);
+    const left = await runWithTenant(tenantId, () =>
+      db.selectFrom('push_subscriptions').select('endpoint').execute(),
+    );
+    expect(left.map((s) => s.endpoint)).toEqual([phone.endpoint]);
+    expect(await state(tenantId, notifications)).toEqual([null]);
+  });
+
   it('pushes nothing to a browser whose sign-in has expired', async () => {
     const tenantId = await college();
     const phone = browser();

@@ -78,7 +78,7 @@ export default function InboxScreen({ data, me }: { data: Bootstrap; me: Me }) {
         {m.inbox.lead}
       </PageHeader>
       <Problem>{action.error}</Problem>
-      <PushCard />
+      <PushCard userId={me.id} />
       <ListStates
         labels={m.inbox}
         query={{
@@ -144,7 +144,7 @@ export default function InboxScreen({ data, me }: { data: Bootstrap; me: Me }) {
 }
 
 /** Notifications on this phone: on only after a tap; on an iPhone, after installing (J10.4). */
-function PushCard() {
+function PushCard({ userId }: { userId: string }) {
   const action = useAction();
   const [state, setState] = useState<PushState>();
   const [failed, setFailed] = useState(false);
@@ -197,7 +197,7 @@ function PushCard() {
               setFailed(false);
               // A browser refusal is not the server's: say so plainly.
               setState(
-                await turnOnPush(publicKey).catch((error: unknown) => {
+                await turnOnPush(publicKey, userId).catch((error: unknown) => {
                   if (error instanceof ApiError) throw error;
                   setFailed(true);
                   return 'off' as const;

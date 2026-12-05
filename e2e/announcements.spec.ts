@@ -4,7 +4,8 @@
 // only after a tap (J10.4); an iPhone outside the installed app is told to add it to the Home
 // Screen first; with notifications blocked the inbox still works. (A real push needs a real phone
 // and push service: Phase 0B.)
-import { expect, test } from '@playwright/test';
+import { createECDH, randomBytes } from 'node:crypto';
+import { expect, test, type Page } from '@playwright/test';
 import {
   expectAccessible,
   idOf,
@@ -75,21 +76,17 @@ test('the principal reaches one batch, and sees who has read it', async ({
   // A phone never asked before (headless Chromium starts at "denied"); its prompt is watched and
   // answered "no": it must never be asked on its own.
   const pupilContext = await browser.newContext();
+  // Counted in sessionStorage, so every page of the visit counts, from the home screen on.
   await pupilContext.addInitScript(() => {
-    const asked = { count: 0 };
     let permission: NotificationPermission = 'default';
-    Reflect.set(window, 'permissionAsks', asked);
     Object.defineProperty(Notification, 'permission', { get: () => permission });
     Notification.requestPermission = async () => {
-      asked.count += 1;
+      sessionStorage.setItem('asks', String(Number(sessionStorage.getItem('asks') ?? 0) + 1));
       permission = 'denied';
       return permission;
     };
   });
-  const asks = () =>
-    pupil.evaluate(() =>
-      Number(Reflect.get(Object(Reflect.get(window, 'permissionAsks')), 'count')),
-    );
+  const asks = () => pupil.evaluate(() => Number(sessionStorage.getItem('asks') ?? 0));
   const pupil = await pupilContext.newPage();
   await signIn(pupil, student);
   await expect(pupil.getByRole('heading', { name: /Good to see you/ })).toBeVisible();
@@ -136,4 +133,78 @@ test('the principal reaches one batch, and sees who has read it', async ({
   await boss.getByRole('button', { name: new RegExp(title) }).click();
   await expect(boss.getByRole('heading', { name: /Read by 1 of 1/ })).toBeVisible();
   await expect(boss.getByText(/^Read /)).toBeVisible();
+});
+
+/**
+ * A browser that already holds a push subscription, as one left behind when a sign-in ended
+ * without the sign-out button. The page sees permission granted and that subscription; whether it
+ * was unsubscribed is kept in sessionStorage. (Real subscriptions need a push service: Phase 0B.)
+ */
+async function phoneWithSubscription(page: Page, ownerId: string) {
+  const ecdh = createECDH('prime256v1');
+  ecdh.generateKeys();
+  const subscription = {
+    endpoint: `https://fcm.googleapis.com/fcm/send/e2e-${randomBytes(8).toString('hex')}`,
+    p256dh: ecdh.getPublicKey().toString('base64url'),
+    auth: randomBytes(16).toString('base64url'),
+  };
+  await page.addInitScript(
+    ({ endpoint, p256dh, auth, owner }) => {
+      if (!sessionStorage.getItem('seeded')) {
+        sessionStorage.setItem('seeded', '1');
+        localStorage.setItem('praxis-push-owner', owner);
+      }
+      Object.defineProperty(Notification, 'permission', { get: () => 'granted' });
+      const sub = {
+        endpoint,
+        toJSON: () => ({ endpoint, keys: { p256dh, auth } }),
+        unsubscribe: async () => {
+          sessionStorage.setItem('unsubscribed', '1');
+          return true;
+        },
+      };
+      Reflect.set(navigator.serviceWorker, 'getRegistration', async () => ({
+        pushManager: {
+          getSubscription: async () => (sessionStorage.getItem('unsubscribed') ? null : sub),
+        },
+      }));
+    },
+    { ...subscription, owner: ownerId },
+  );
+  const saves: number[] = [];
+  page.on('response', (response) => {
+    if (
+      response.url().endsWith('/api/push/subscriptions') &&
+      response.request().method() === 'POST'
+    )
+      saves.push(response.status());
+  });
+  return saves;
+}
+
+test('a phone that changes hands never carries notifications over without a tap', async ({
+  browser,
+  request,
+  baseURL,
+}) => {
+  const base = String(baseURL);
+  const [first, second] = await Promise.all([
+    makePerson(request, base, 'student'),
+    makePerson(request, base, 'student'),
+  ]);
+  // The first person turned notifications on here; now the second signs in on the same phone.
+  const page = await (await browser.newContext()).newPage();
+  const saves = await phoneWithSubscription(page, first.id);
+  await signIn(page, second);
+  await expect(page.getByRole('heading', { name: /Good to see you/ })).toBeVisible();
+  await expect.poll(() => page.evaluate(() => sessionStorage.getItem('unsubscribed'))).toBe('1');
+  expect(saves).toEqual([]);
+
+  // The person who turned it on keeps it: their subscription is renewed on the server.
+  const own = await (await browser.newContext()).newPage();
+  const kept = await phoneWithSubscription(own, second.id);
+  await signIn(own, second);
+  await expect(own.getByRole('heading', { name: /Good to see you/ })).toBeVisible();
+  await expect.poll(() => kept).toEqual([200]);
+  expect(await own.evaluate(() => sessionStorage.getItem('unsubscribed'))).toBeNull();
 });

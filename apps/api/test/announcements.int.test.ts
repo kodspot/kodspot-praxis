@@ -322,6 +322,15 @@ describe('push subscriptions (J10.2, J10.4)', () => {
     // Signed out on this phone, even without the app's own clean-up.
     expect((await call('POST', '/api/auth/sign-out', cookie)).statusCode).toBe(200);
     expect(await count()).toBe(0);
+    // Signed in on two phones; "sign out everywhere else" from the second ends the first's.
+    const first = (await signIn(app, a, someone)).cookie;
+    await call('POST', '/api/push/subscriptions', first, browser);
+    expect(await count()).toBe(1);
+    const second = await signIn(app, a, someone);
+    expect((await call('POST', '/api/me/sessions/sign-out-others', second.cookie)).statusCode).toBe(
+      200,
+    );
+    expect(await count()).toBe(0);
   });
 
   it('keeps a person to their newest 5 browsers', async () => {

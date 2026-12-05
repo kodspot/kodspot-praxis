@@ -16,16 +16,18 @@ The principal writes an announcement (title and message) and sends it to everyon
 
 ## Evidence
 
-`pnpm test:all` on 5 Dec 2026, after review round 1:
+`pnpm test:all` on 5 Dec 2026, after review round 2:
 
 ```
 PASS  Type-check
 PASS  Lint
 PASS  Format
-PASS  Unit            68 tests
-PASS  Integration    215 tests
-PASS  Browser         57 tests (phone, laptop, offline, performance)
+PASS  Unit            69 tests
+PASS  Integration    217 tests
+PASS  Browser         59 tests (phone, laptop, offline, performance)
 ```
+
+One earlier full run failed the unit layer once; its output was not kept, and it did not come back in five unit runs on their own or in the full run above. Noted, not explained.
 
 First-load JavaScript: 168.7 KB compressed (budget 170 KB). The push code loads apart from the first screen; the announcements screen is its own chunk.
 
@@ -85,3 +87,15 @@ First-load JavaScript: 168.7 KB compressed (budget 170 KB). The push code loads 
 CI on the first push failed one browser check: the accessibility scan caught the Publish button mid-fade (its opacity animates as it becomes usable). The test now waits for the fade to finish before scanning; the scan itself is unchanged.
 
 The migration was changed in place (not yet on `main`): `session_id` added, `revoked_at` removed.
+
+### Round 2: FAIL, 3 new findings, all fixed
+
+The 5 round-1 findings were confirmed fixed.
+
+| # | Finding | Fix | Evidence |
+|---|---|---|---|
+| 1 | The worker trusted Better Auth's 7-day expiry, so a staff sign-in the app had ended (12 hours idle) still got pushes | The worker applies the app's own limits by role (`sessionExpired`, shared from `@praxis/auth/session-policy`) and drops the subscription of an ended sign-in | Worker: a professor idle 13 hours gets nothing and their row goes; failed first |
+| 2 | Any error building a push counted as "gone", so one bad VAPID setting would delete every subscription | Only the subscription's own faults (not a push service, or not a P-256 key) drop it; anything else fails the job. `VAPID_SUBJECT` must parse as a URL; a mismatched key pair stops the server at start | Worker: a bad subject fails the job and keeps every row; failed first. Unit: the subject, the mismatched pair, the point check |
+| 3 | A second person signing in on a phone got the first person's notifications turned on for them, with no tap | The phone remembers who turned them on; for anyone else they are turned off at sign-in | Browser: a phone holding another person's subscription drops it and saves nothing; the same person's is renewed. Failed first on the previous code |
+
+Also: two subscribes for one browser at once now upsert instead of answering 500; "sign out everywhere else" is tested to end the other phones' subscriptions; the prompt counter in the browser test now counts every page of the visit.
