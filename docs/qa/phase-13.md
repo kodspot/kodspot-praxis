@@ -200,16 +200,18 @@ Erasing the person takes the bundle with their other files. `fflate` 0.8.3 (MIT,
 
 ### Evidence
 
-`pnpm test:all` on 6 Dec 2026, before review:
+`pnpm test:all` on 6 Dec 2026, after review round 1:
 
 ```
 PASS  Type-check
 PASS  Lint
 PASS  Format
 PASS  Unit            80 tests
-PASS  Integration    270 tests
+PASS  Integration    273 tests
 PASS  Browser         75 tests (phone, laptop, offline, performance)
 ```
+
+After round 2, `e2e/rights.spec.ts` again (4 passed); the rest on CI.
 
 The migration applies, rolls back and applies again. First-load JavaScript: 169.8 KB compressed (budget 170 KB).
 
@@ -224,3 +226,4 @@ The migration applies, rolls back and applies again. First-load JavaScript: 169.
 |---|---|---|
 | 1 | FAIL | 5, each with a failing test first. (1) The bundle carried the rating and marks even where the college hides them from students (J7.3, J7.4): it now follows the same settings as the student's own review, and whether the right of access overrides them is PRIVACY.md question 12, for Kishan and the lawyer. (2) It said "everything" but left out stored personal data: earlier text kept after a conflict or return, ingredient requests, the bound attendance phone, push sign-ups, passkey names, permission grants, showcase picks; all are in it now (no secret column), and the file names what is left out and why. (3) No PII rows for the bundle file or the new columns: added. (4) A job lost on its last try left the request "being made" for ever, refusing a new one and polling without end: after half an hour it may be asked again, and the night marks it failed. (5) The principal downloaded someone else's bundle without a fresh check: now needed (the person's own needs none); the screen's link fetches through the re-check sheet |
 | 2 | FAIL | 1, and two notes. The principal's download released the file's address at once after the click; Safari and every iOS browser can start the download later and fail: it now waits 10 seconds, as the share screen does. No browser test can show this (all projects are Chromium); proved on a real iPhone with Phase 0B. A 401 on that download now shows the sign-in screen, as for any other call. Notes, for Kishan: a staff member's own bundle does not list what they did as staff (PRIVACY.md question 13); and while a lost bundle job waits for the night to mark it failed, the principal's sheet keeps saying it is being made (the API takes a new request after half an hour) |
+| 3 | PASS | None |
