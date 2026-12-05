@@ -1,0 +1,206 @@
+// The push job (J10.2, ADR-0019): each recipient's browsers get the title and the inbox link only,
+// encrypted so only that browser can read it and signed with the college's key; a browser the push
+// service has forgotten is dropped; a busy push service is tried again for those not yet reached;
+// someone who already read it in the app gets no push.
+import { createECDH, randomBytes, randomUUID } from 'node:crypto';
+import { createDb, runWithTenant, vapidKeys, type Db } from '@praxis/db';
+import ece from 'http_ece';
+import { afterAll, describe, expect, it } from 'vitest';
+import type { RequestDetails } from 'web-push';
+import { pushAnnouncement } from '../src/push.ts';
+
+function testUrl(name: string): string {
+  const value = process.env[name];
+  if (!value) throw new Error(`${name} is not set. Run the tests through \`pnpm test:int\`.`);
+  return value;
+}
+
+const db: Db = createDb(testUrl('TEST_DATABASE_URL_APP'), { max: 2 });
+const platform: Db = createDb(testUrl('TEST_DATABASE_URL_PLATFORM'), { max: 1 });
+afterAll(() => Promise.all([db.destroy(), platform.destroy()]));
+
+const vapid = vapidKeys({ APP_ENV: 'local', AUTH_SECRET: 'x'.repeat(32) });
+if (!vapid) throw new Error('no keys');
+
+/** A browser: its own key pair and auth secret, as the push service's subscription gives them. */
+function browser() {
+  const ecdh = createECDH('prime256v1');
+  ecdh.generateKeys();
+  const authSecret = randomBytes(16);
+  return {
+    ecdh,
+    authSecret,
+    endpoint: `https://push.example.com/send/${randomUUID()}`,
+    p256dh: ecdh.getPublicKey().toString('base64url'),
+    auth: authSecret.toString('base64url'),
+  };
+}
+type Browser = ReturnType<typeof browser>;
+
+async function college() {
+  const slug = `p-${randomUUID().slice(0, 8)}`;
+  const { id } = await platform
+    .insertInto('tenants')
+    .values({ name: `Synthetic College ${slug}`, short_name: slug, slug })
+    .returning('id')
+    .executeTakeFirstOrThrow();
+  return id;
+}
+
+/** An announcement with one inbox copy per person, and each person's browsers. */
+async function announce(tenantId: string, people: Browser[][], title = 'Kitchen opens at 8') {
+  return runWithTenant(tenantId, async () => {
+    const author = await db
+      .insertInto('users')
+      .values({ email: `${randomUUID()}@example.com`, name: 'Synthetic Principal' })
+      .returning('id')
+      .executeTakeFirstOrThrow();
+    const announcement = await db
+      .insertInto('announcements')
+      .values({ author_id: author.id, title, body: 'Body text', audience_type: 'everyone' })
+      .returning('id')
+      .executeTakeFirstOrThrow();
+    const notifications: string[] = [];
+    for (const browsers of people) {
+      const person = await db
+        .insertInto('users')
+        .values({ email: `${randomUUID()}@example.com`, name: 'Synthetic Student' })
+        .returning('id')
+        .executeTakeFirstOrThrow();
+      const copy = await db
+        .insertInto('notifications')
+        .values({
+          user_id: person.id,
+          type: 'announcement',
+          title,
+          body: 'Body text',
+          source_announcement_id: announcement.id,
+        })
+        .returning('id')
+        .executeTakeFirstOrThrow();
+      notifications.push(copy.id);
+      for (const b of browsers)
+        await db
+          .insertInto('push_subscriptions')
+          .values({ user_id: person.id, endpoint: b.endpoint, p256dh: b.p256dh, auth: b.auth })
+          .execute();
+    }
+    return { announcementId: announcement.id, notifications };
+  });
+}
+
+/** A fake push service: answers each endpoint as told, keeps what it was sent. */
+function pushService(answers: Record<string, number> = {}) {
+  const sent: RequestDetails[] = [];
+  return {
+    sent,
+    send: async (request: RequestDetails) => {
+      sent.push(request);
+      return answers[request.endpoint] ?? 201;
+    },
+  };
+}
+
+const read = (b: Browser, request: RequestDetails | undefined) =>
+  JSON.parse(
+    ece
+      .decrypt(request?.body ?? Buffer.alloc(0), {
+        version: 'aes128gcm',
+        privateKey: b.ecdh,
+        authSecret: b.authSecret,
+      })
+      .toString(),
+  ) as unknown;
+
+const state = (tenantId: string, ids: string[]) =>
+  runWithTenant(tenantId, () =>
+    db
+      .selectFrom('notifications')
+      .select(['id', 'pushed_at'])
+      .where('id', 'in', ids)
+      .execute()
+      .then((rows) => ids.map((id) => rows.find((r) => r.id === id)?.pushed_at ?? null)),
+  );
+
+describe('pushAnnouncement', () => {
+  it('sends each browser only the title and the inbox link, readable by that browser alone', async () => {
+    const tenantId = await college();
+    const [phone, laptop] = [browser(), browser()];
+    const { announcementId, notifications } = await announce(tenantId, [[phone, laptop], []]);
+    const service = pushService();
+    await runWithTenant(tenantId, () =>
+      pushAnnouncement({ db, vapid, send: service.send }, announcementId),
+    );
+    expect(service.sent.map((r) => r.endpoint).toSorted()).toEqual(
+      [phone.endpoint, laptop.endpoint].toSorted(),
+    );
+    const toPhone = service.sent.find((r) => r.endpoint === phone.endpoint);
+    expect(read(phone, toPhone)).toEqual({ title: 'Kitchen opens at 8', link: '/inbox' });
+    expect(() => read(laptop, toPhone)).toThrow(/authenticate/);
+    expect(toPhone?.headers).toMatchObject({
+      'Content-Encoding': 'aes128gcm',
+      TTL: 86_400,
+      Authorization: expect.stringMatching(new RegExp(`^vapid t=.+, k=${vapid.publicKey}$`)),
+    });
+    // The person with a browser is marked pushed; the one without stays unpushed.
+    const [withBrowser, without] = await state(tenantId, notifications);
+    expect(withBrowser).toEqual(expect.any(Date));
+    expect(without).toBeNull();
+    // Running again sends nothing more.
+    const again = pushService();
+    await runWithTenant(tenantId, () =>
+      pushAnnouncement({ db, vapid, send: again.send }, announcementId),
+    );
+    expect(again.sent).toHaveLength(0);
+  });
+
+  it('drops a browser the push service has forgotten, and retries only those it was busy for', async () => {
+    const tenantId = await college();
+    const [gone, busy, fine] = [browser(), browser(), browser()];
+    const { announcementId, notifications } = await announce(tenantId, [[gone], [busy], [fine]]);
+    const service = pushService({ [gone.endpoint]: 410, [busy.endpoint]: 503 });
+    await expect(
+      runWithTenant(tenantId, () =>
+        pushAnnouncement({ db, vapid, send: service.send }, announcementId),
+      ),
+    ).rejects.toThrow(/1 recipients not reached/);
+    const revoked = await runWithTenant(tenantId, () =>
+      db
+        .selectFrom('push_subscriptions')
+        .select(['endpoint', 'revoked_at', 'last_pushed_at'])
+        .execute(),
+    );
+    expect(revoked.find((s) => s.endpoint === gone.endpoint)?.revoked_at).toEqual(expect.any(Date));
+    expect(revoked.find((s) => s.endpoint === fine.endpoint)?.last_pushed_at).toEqual(
+      expect.any(Date),
+    );
+    const [first, second, third] = await state(tenantId, notifications);
+    expect(first).toEqual(expect.any(Date));
+    expect(second).toBeNull();
+    expect(third).toEqual(expect.any(Date));
+    // The retry goes to the busy one only.
+    const retry = pushService();
+    await runWithTenant(tenantId, () =>
+      pushAnnouncement({ db, vapid, send: retry.send }, announcementId),
+    );
+    expect(retry.sent.map((r) => r.endpoint)).toEqual([busy.endpoint]);
+  });
+
+  it('pushes nothing to someone who has already read it in the app', async () => {
+    const tenantId = await college();
+    const phone = browser();
+    const { announcementId, notifications } = await announce(tenantId, [[phone]]);
+    await runWithTenant(tenantId, () =>
+      db
+        .updateTable('notifications')
+        .set({ read_at: new Date() })
+        .where('id', '=', notifications[0] ?? '')
+        .execute(),
+    );
+    const service = pushService();
+    await runWithTenant(tenantId, () =>
+      pushAnnouncement({ db, vapid, send: service.send }, announcementId),
+    );
+    expect(service.sent).toHaveLength(0);
+  });
+});

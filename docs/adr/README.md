@@ -21,6 +21,8 @@ One file per significant decision. A decision is changed by adding a new ADR tha
 | [0015](0015-sql-first-schema.md) | SQL-first schema |
 | [0016](0016-deploy-and-prod-gate.md) | Deploy pipeline and the prod approval gate |
 | [0017](0017-all-files-in-s3-mumbai.md) | All files in S3 Mumbai |
+| [0018](0018-marking-confirmation.md) | Confirming it is the professor, once per marking run |
+| [0019](0019-web-push.md) | Web push for announcements |
 
 ## Template
 

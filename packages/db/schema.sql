@@ -757,6 +757,30 @@ ALTER TABLE ONLY public.ai_usage FORCE ROW LEVEL SECURITY;
 
 
 --
+-- Name: announcements; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.announcements (
+    id uuid DEFAULT uuidv7() NOT NULL,
+    tenant_id uuid DEFAULT public.current_tenant_id() NOT NULL,
+    author_id uuid NOT NULL,
+    title text NOT NULL,
+    body text NOT NULL,
+    audience_type text NOT NULL,
+    audience_role_id uuid,
+    audience_batch_id uuid,
+    published_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT announcements_audience_type_check CHECK ((audience_type = ANY (ARRAY['everyone'::text, 'role'::text, 'batch'::text]))),
+    CONSTRAINT announcements_body_check CHECK (((length(body) >= 1) AND (length(body) <= 2000))),
+    CONSTRAINT announcements_check CHECK (((audience_type = 'role'::text) = (audience_role_id IS NOT NULL))),
+    CONSTRAINT announcements_check1 CHECK (((audience_type = 'batch'::text) = (audience_batch_id IS NOT NULL))),
+    CONSTRAINT announcements_title_check CHECK (((length(title) >= 1) AND (length(title) <= 120)))
+);
+
+ALTER TABLE ONLY public.announcements FORCE ROW LEVEL SECURITY;
+
+
+--
 -- Name: assessment_components; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -1275,10 +1299,11 @@ CREATE TABLE public.notifications (
     pushed_at timestamp with time zone,
     read_at timestamp with time zone,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT notifications_announcement_check CHECK (((type = 'announcement'::text) = (source_announcement_id IS NOT NULL))),
     CONSTRAINT notifications_body_check CHECK ((length(body) <= 2000)),
     CONSTRAINT notifications_link_check CHECK ((link ~ '^/[A-Za-z0-9/_-]{0,200}$'::text)),
     CONSTRAINT notifications_title_check CHECK (((length(title) >= 1) AND (length(title) <= 200))),
-    CONSTRAINT notifications_type_check CHECK ((type = ANY (ARRAY['record_reviewed'::text, 'record_returned'::text, 'export_ready'::text, 'export_failed'::text])))
+    CONSTRAINT notifications_type_check CHECK ((type = ANY (ARRAY['record_reviewed'::text, 'record_returned'::text, 'export_ready'::text, 'export_failed'::text, 'announcement'::text])))
 );
 
 ALTER TABLE ONLY public.notifications FORCE ROW LEVEL SECURITY;
@@ -1362,6 +1387,28 @@ CREATE TABLE public.programmes (
 );
 
 ALTER TABLE ONLY public.programmes FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: push_subscriptions; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.push_subscriptions (
+    id uuid DEFAULT uuidv7() NOT NULL,
+    tenant_id uuid DEFAULT public.current_tenant_id() NOT NULL,
+    user_id uuid NOT NULL,
+    endpoint text NOT NULL,
+    p256dh text NOT NULL,
+    auth text NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    last_pushed_at timestamp with time zone,
+    revoked_at timestamp with time zone,
+    CONSTRAINT push_subscriptions_auth_check CHECK ((auth ~ '^[A-Za-z0-9_-]{22}$'::text)),
+    CONSTRAINT push_subscriptions_endpoint_check CHECK (((endpoint ~ '^https://'::text) AND (length(endpoint) <= 1000))),
+    CONSTRAINT push_subscriptions_p256dh_check CHECK ((p256dh ~ '^[A-Za-z0-9_-]{87}$'::text))
+);
+
+ALTER TABLE ONLY public.push_subscriptions FORCE ROW LEVEL SECURITY;
 
 
 --
@@ -1943,6 +1990,22 @@ ALTER TABLE ONLY public.ai_usage
 
 
 --
+-- Name: announcements announcements_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.announcements
+    ADD CONSTRAINT announcements_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: announcements announcements_tenant_id_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.announcements
+    ADD CONSTRAINT announcements_tenant_id_id_key UNIQUE (tenant_id, id);
+
+
+--
 -- Name: assessment_components assessment_components_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -2452,6 +2515,22 @@ ALTER TABLE ONLY public.programmes
 
 ALTER TABLE ONLY public.programmes
     ADD CONSTRAINT programmes_tenant_id_id_key UNIQUE (tenant_id, id);
+
+
+--
+-- Name: push_subscriptions push_subscriptions_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.push_subscriptions
+    ADD CONSTRAINT push_subscriptions_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: push_subscriptions push_subscriptions_tenant_id_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.push_subscriptions
+    ADD CONSTRAINT push_subscriptions_tenant_id_id_key UNIQUE (tenant_id, id);
 
 
 --
@@ -2992,6 +3071,13 @@ CREATE INDEX ai_usage_user_day ON public.ai_usage USING btree (tenant_id, user_i
 
 
 --
+-- Name: announcements_published; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX announcements_published ON public.announcements USING btree (tenant_id, published_at DESC);
+
+
+--
 -- Name: attendance_windows_one_open; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -3111,6 +3197,13 @@ CREATE INDEX media_entity ON public.media USING btree (tenant_id, entity_type, e
 
 
 --
+-- Name: notifications_one_per_announcement; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX notifications_one_per_announcement ON public.notifications USING btree (tenant_id, source_announcement_id, user_id) WHERE (source_announcement_id IS NOT NULL);
+
+
+--
 -- Name: notifications_user; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -3122,6 +3215,20 @@ CREATE INDEX notifications_user ON public.notifications USING btree (tenant_id, 
 --
 
 CREATE INDEX pdf_exports_user ON public.pdf_exports USING btree (tenant_id, user_id, created_at DESC);
+
+
+--
+-- Name: push_subscriptions_one_per_endpoint; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX push_subscriptions_one_per_endpoint ON public.push_subscriptions USING btree (tenant_id, endpoint) WHERE (revoked_at IS NULL);
+
+
+--
+-- Name: push_subscriptions_user; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX push_subscriptions_user ON public.push_subscriptions USING btree (tenant_id, user_id) WHERE (revoked_at IS NULL);
 
 
 --
@@ -3451,6 +3558,38 @@ ALTER TABLE ONLY public.ai_usage
 
 ALTER TABLE ONLY public.ai_usage
     ADD CONSTRAINT ai_usage_tenant_id_user_id_fkey FOREIGN KEY (tenant_id, user_id) REFERENCES public.users(tenant_id, id);
+
+
+--
+-- Name: announcements announcements_tenant_id_audience_batch_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.announcements
+    ADD CONSTRAINT announcements_tenant_id_audience_batch_id_fkey FOREIGN KEY (tenant_id, audience_batch_id) REFERENCES public.batches(tenant_id, id);
+
+
+--
+-- Name: announcements announcements_tenant_id_audience_role_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.announcements
+    ADD CONSTRAINT announcements_tenant_id_audience_role_id_fkey FOREIGN KEY (tenant_id, audience_role_id) REFERENCES public.roles(tenant_id, id);
+
+
+--
+-- Name: announcements announcements_tenant_id_author_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.announcements
+    ADD CONSTRAINT announcements_tenant_id_author_id_fkey FOREIGN KEY (tenant_id, author_id) REFERENCES public.users(tenant_id, id);
+
+
+--
+-- Name: announcements announcements_tenant_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.announcements
+    ADD CONSTRAINT announcements_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES public.tenants(id);
 
 
 --
@@ -3926,6 +4065,14 @@ ALTER TABLE ONLY public.media
 
 
 --
+-- Name: notifications notifications_source_announcement_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.notifications
+    ADD CONSTRAINT notifications_source_announcement_fkey FOREIGN KEY (tenant_id, source_announcement_id) REFERENCES public.announcements(tenant_id, id);
+
+
+--
 -- Name: notifications notifications_tenant_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -3995,6 +4142,22 @@ ALTER TABLE ONLY public.pdf_exports
 
 ALTER TABLE ONLY public.programmes
     ADD CONSTRAINT programmes_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES public.tenants(id);
+
+
+--
+-- Name: push_subscriptions push_subscriptions_tenant_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.push_subscriptions
+    ADD CONSTRAINT push_subscriptions_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES public.tenants(id);
+
+
+--
+-- Name: push_subscriptions push_subscriptions_tenant_id_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.push_subscriptions
+    ADD CONSTRAINT push_subscriptions_tenant_id_user_id_fkey FOREIGN KEY (tenant_id, user_id) REFERENCES public.users(tenant_id, id);
 
 
 --
@@ -4384,6 +4547,12 @@ ALTER TABLE public.ai_cache ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.ai_usage ENABLE ROW LEVEL SECURITY;
 
 --
+-- Name: announcements; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.announcements ENABLE ROW LEVEL SECURITY;
+
+--
 -- Name: assessment_components; Type: ROW SECURITY; Schema: public; Owner: -
 --
 
@@ -4540,6 +4709,12 @@ ALTER TABLE public.pdf_exports ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.programmes ENABLE ROW LEVEL SECURITY;
 
 --
+-- Name: push_subscriptions; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.push_subscriptions ENABLE ROW LEVEL SECURITY;
+
+--
 -- Name: record_ingredient_lines; Type: ROW SECURITY; Schema: public; Owner: -
 --
 
@@ -4618,6 +4793,13 @@ CREATE POLICY tenant_isolation ON public.ai_cache TO praxis_app USING ((tenant_i
 --
 
 CREATE POLICY tenant_isolation ON public.ai_usage TO praxis_app USING ((tenant_id = public.current_tenant_id())) WITH CHECK ((tenant_id = public.current_tenant_id()));
+
+
+--
+-- Name: announcements tenant_isolation; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY tenant_isolation ON public.announcements TO praxis_app USING ((tenant_id = public.current_tenant_id())) WITH CHECK ((tenant_id = public.current_tenant_id()));
 
 
 --
@@ -4800,6 +4982,13 @@ CREATE POLICY tenant_isolation ON public.pdf_exports TO praxis_app USING ((tenan
 --
 
 CREATE POLICY tenant_isolation ON public.programmes TO praxis_app USING ((tenant_id = public.current_tenant_id())) WITH CHECK ((tenant_id = public.current_tenant_id()));
+
+
+--
+-- Name: push_subscriptions tenant_isolation; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY tenant_isolation ON public.push_subscriptions TO praxis_app USING ((tenant_id = public.current_tenant_id())) WITH CHECK ((tenant_id = public.current_tenant_id()));
 
 
 --
@@ -5021,4 +5210,5 @@ INSERT INTO public.schema_migrations (version) VALUES
     ('20261205130000'),
     ('20261205130100'),
     ('20261205140000'),
-    ('20261205150000');
+    ('20261205150000'),
+    ('20261205160000');

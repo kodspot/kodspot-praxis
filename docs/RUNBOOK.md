@@ -109,7 +109,8 @@ Never restore prod data into dev. Dev holds synthetic data only.
 
 - Live only in `/opt/praxis/<env>/.env` on the VM (root-readable) and in Kishan's password manager.
 - Never in the repo, CI logs, chat or screenshots. Claude Code cannot read env files.
-- Rotate on any suspicion, when a person with access leaves, and yearly: database passwords, `AUTH_SECRET` (signs everyone out), storage keys, `DATA_ENCRYPTION_KEY` (between classes: a window open at that moment is closed the next time it is used, and the professor opens it again), SMTP credentials, VAPID keys (re-subscribes push), Anthropic key, Access service token.
+- Rotate on any suspicion, when a person with access leaves, and yearly: database passwords, `AUTH_SECRET` (signs everyone out), storage keys, `DATA_ENCRYPTION_KEY` (between classes: a window open at that moment is closed the next time it is used, and the professor opens it again), SMTP credentials, Anthropic key, Access service token. VAPID keys only on suspicion: a new pair ends every push subscription, and everyone has to turn notifications on again (ADR-0019).
+- Web push keys, once per environment: `pnpm --filter @praxis/worker exec web-push generate-vapid-keys` gives `VAPID_PUBLIC_KEY` and `VAPID_PRIVATE_KEY`; `VAPID_SUBJECT` is `mailto:` an address that reads mail from push services. All three go in the env file of both the app and the worker. Without them push is off and the inbox still carries announcements.
 - The pgBackRest cipher pass must exist in two places. Without it the backups cannot be read.
 
 ## 9. Colleges and data

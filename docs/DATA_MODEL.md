@@ -65,7 +65,7 @@ create policy tenant_isolation on work_records to praxis_app
 | `auth_sessions`, `auth_accounts`, `auth_verifications`, `auth_passkeys`, `auth_two_factors` | Tables owned by the auth library, renamed with the `auth_` prefix and snake_case columns | `auth_sessions.last_seen_at` and `last_strong_auth_at` are ours |
 | `auth_sign_in_attempts` | Failed sign-ins per email, for delays and the temporary lock | `email_hash` (SHA-256 of the lower-cased email), `window_started_at`, `window_failures`, `consecutive_failures`, `locked_until` |
 | `user_devices` | The one phone a student marks attendance from (J6.4): the public half of a key made on the phone (ECDSA P-256, the private half never leaves it). One active per student and one student per key; a release by staff sets `revoked_at` | `user_id`, `public_key` (JWK), `key_thumbprint` (RFC 7638), `bound_at`, `revoked_at`, `revoked_by` |
-| `push_subscriptions` | Web push endpoints per device | `endpoint`, `p256dh`, `auth`, `revoked_at` |
+| `push_subscriptions` | A browser's web push subscription (ADR-0019). A browser belongs to the last person to subscribe on it: an earlier person's row there is revoked. Revoked on turning off, on signing out, and when the push service answers that it is gone | `user_id`, `endpoint` (https only), `p256dh`, `auth`, `last_pushed_at`, `revoked_at` |
 | `permissions` | Global list of action keys, synced from code at deploy | `key` primary key, `module`, `description` |
 | `roles` | Roles per tenant: principal, professor, student, later more | `key`, `name`, `is_system` |
 | `role_permissions` | Which actions a role has | `role_id`, `permission_key` |
@@ -128,8 +128,8 @@ create policy tenant_isolation on work_records to praxis_app
 
 | Table | Holds | Key columns |
 |---|---|---|
-| `announcements` | What the principal publishes | `author_id`, `title`, `body`, `audience_type`, `audience_id`, `published_at` |
-| `notifications` | Each person's inbox. A read receipt is `read_at` on the row. `type` is `record_reviewed`, `record_returned`, `export_ready` or `export_failed` today; announcements (Phase 10) add theirs and the foreign key for `source_announcement_id`. | `user_id`, `type`, `title`, `body`, `link`, `source_announcement_id`, `pushed_at`, `read_at` |
+| `announcements` | What the principal publishes (J10). Publishing copies it into each recipient's `notifications` in the same transaction; those copies are the record of who got it and who read it. The audience is everyone (invited or active, not the author), one role, or one batch (its students and professors) | `author_id`, `title` (120), `body` (2,000), `audience_type` (`everyone`, `role`, `batch`), `audience_role_id`, `audience_batch_id`, `published_at` |
+| `notifications` | Each person's inbox. A read receipt is `read_at` on the row. `type` is `record_reviewed`, `record_returned`, `export_ready`, `export_failed` or `announcement`; an announcement's copy has `source_announcement_id`, one per person. `pushed_at` is set once one of the person's browsers took the push, or none was left to try. | `user_id`, `type`, `title`, `body`, `link`, `source_announcement_id`, `pushed_at`, `read_at` |
 | `email_messages` | Delivery state of sent mail. No body is stored. | `user_id`, `requested_by`, `template`, `status`, `provider_message_id`, `error`, `sent_at`, `bounced_at` |
 | `invites` | A single-use invite link for a new person (J1.2). Only a SHA-256 hash of the token is stored; the link lives 7 days. | `user_id`, `token_hash`, `expires_at`, `used_at`, `created_by` |
 
@@ -264,7 +264,9 @@ Legal basis codes, all for the lawyer to confirm:
 | `attendance_windows.secret_encrypted` | Secret | While the window is open (minutes) | SEC |
 | `attendance_entries.location_result` | Coarse location: inside, outside or unknown | With the entry | CONSENT |
 | `user_devices` public key, `key_thumbprint`, `bound_at`, `revoked_by` | Device | While an attendance entry refers to it (course end + 1 year), else until the account is erased | EDU |
-| `push_subscriptions` endpoint | Device | Until revoked or the account is erased | CONSENT |
+| `push_subscriptions` endpoint, keys, `last_pushed_at` | Device | Until revoked or the account is erased | CONSENT |
+| `announcements` title and body (may name a person) | Usage | 1 year, with its copies | EDU |
+| `announcements.author_id` | Identity (a staff member's id) | With the announcement | EMP |
 | `auth_sessions` IP address, user agent | Device | Session expiry + 30 days | SEC |
 | `auth_sessions.token` | Secret. Never in an API answer: the session list shows ids only. | Until sign-out, expiry or the per-role limit | SEC |
 | `auth_sessions.last_seen_at`, `last_strong_auth_at` | Usage | With the session | SEC |
