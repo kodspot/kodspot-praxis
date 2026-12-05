@@ -2,7 +2,7 @@
 
 The order of work for KodSpot Praxis: foundation, one slice per journey, hardening, launch. Journeys and their acceptance criteria are in `docs/SPEC.md`. Last updated 3 Dec 2026.
 
-**Status:** approved by Kishan on 3 Dec 2026 with two changes: all files in S3 Mumbai (ADR-0017), and Phase 0 split into 0A (on the PC) and 0B (in the cloud). Phase 0A is done (`docs/qa/phase-0a.md`). Phase 1 is done (`docs/qa/phase-1.md`). Phase 2 is done (`docs/qa/phase-2.md`). Phase 3 is done (`docs/qa/phase-3.md`). Phase 4 is done (`docs/qa/phase-4.md`). Phase 5 is done (`docs/qa/phase-5.md`). Phase 6 is done (`docs/qa/phase-6.md`). Phase 7 is done (`docs/qa/phase-7.md`); its printed-copy check waits for Kishan. Phase 8 is done (`docs/qa/phase-8.md`). Phase 9 is built (`docs/qa/phase-9.md`). Phase 0B waits for Kishan's cloud setup.
+**Status:** approved by Kishan on 3 Dec 2026 with two changes: all files in S3 Mumbai (ADR-0017), and Phase 0 split into 0A (on the PC) and 0B (in the cloud). Phase 0A is done (`docs/qa/phase-0a.md`). Phase 1 is done (`docs/qa/phase-1.md`). Phase 2 is done (`docs/qa/phase-2.md`). Phase 3 is done (`docs/qa/phase-3.md`). Phase 4 is done (`docs/qa/phase-4.md`). Phase 5 is done (`docs/qa/phase-5.md`). Phase 6 is done (`docs/qa/phase-6.md`). Phase 7 is done (`docs/qa/phase-7.md`); its printed-copy check waits for Kishan. Phase 8 is done (`docs/qa/phase-8.md`). Phase 9 is done (`docs/qa/phase-9.md`); its real-phone push check waits for Phase 0B. Phase 0B waits for Kishan's cloud setup.
 
 ## Rules for every phase
 

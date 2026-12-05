@@ -99,3 +99,7 @@ The 5 round-1 findings were confirmed fixed.
 | 3 | A second person signing in on a phone got the first person's notifications turned on for them, with no tap | The phone remembers who turned them on; for anyone else they are turned off at sign-in | Browser: a phone holding another person's subscription drops it and saves nothing; the same person's is renewed. Failed first on the previous code |
 
 Also: two subscribes for one browser at once now upsert instead of answering 500; "sign out everywhere else" is tested to end the other phones' subscriptions; the prompt counter in the browser test now counts every page of the visit.
+
+### Round 3: PASS
+
+All three round-2 findings were confirmed fixed, with nothing new. The reviewer noted that every other way building a push can fail is already ruled out by the database's checks, so any remaining failure is our own settings and correctly fails the job.
