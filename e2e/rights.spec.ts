@@ -2,8 +2,9 @@
 // privacy screen; the principal finds it on the requests screen, handles it and answers; the student
 // sees the answer. The principal also raises one for a student, as for a parent. (Warnings at 60 and
 // 80 days, the year's keeping and the audit are proved in apps/api/test/rights.int.test.ts.)
-import { expect, test } from '@playwright/test';
 import {
+  expect,
+  test,
   expectAccessible,
   makePerson,
   pageApi as api,
@@ -72,4 +73,51 @@ test('a student asks to see their data; the principal answers; the student reads
   await expect(pupil.getByText('See my data · Answered')).toBeVisible();
   await expect(pupil.getByText('Sent you the copy by email today.')).toBeVisible();
   await expect(pupil.getByText('Correct my data · Waiting')).toBeVisible();
+});
+
+test('the principal answers an access request with a bundle; the student downloads it', async ({
+  browser,
+  request,
+  baseURL,
+}) => {
+  test.slow();
+  const base = String(baseURL);
+  const t = tag();
+  const [principal, student] = await Promise.all([
+    makePerson(request, base, 'principal'),
+    makePerson(request, base, 'student'),
+  ]);
+  const boss = await (await browser.newContext()).newPage();
+  // A passkey sign-in just now: the fresh check a data export needs.
+  await staff(boss, principal);
+  await api(boss, 'PATCH', `/api/people/${student.id}`, { name: `Bundle ${t}` });
+
+  const pupil = await (await browser.newContext()).newPage();
+  await signIn(pupil, student);
+  await expect(pupil.getByRole('heading', { name: /Good to see you/ })).toBeVisible();
+  await pupil.goto('/privacy');
+  await pupil.getByLabel('Details').fill('Please send me a copy of my data.');
+  await pupil.getByRole('button', { name: 'Send the request' }).click();
+  await expect(pupil.getByText('See my data · Waiting')).toBeVisible();
+
+  await boss.goto('/rights');
+  await boss.getByRole('button', { name: new RegExp(`Bundle ${t} · See my data`) }).click();
+  const sheet = boss.getByRole('dialog');
+  await sheet.getByRole('button', { name: 'Make the data bundle' }).click();
+  // The worker makes it; the sheet looks again until it is ready.
+  await expect(sheet.getByText(/The data bundle is ready until/)).toBeVisible({ timeout: 30_000 });
+  // The principal can download it too: their passkey sign-in is the fresh check it needs.
+  const [saved] = await Promise.all([
+    boss.waitForEvent('download'),
+    sheet.getByRole('button', { name: 'Download it' }).click(),
+  ]);
+  expect(saved.suggestedFilename()).toBe('praxis-data.zip');
+  await expectAccessible(boss);
+
+  await pupil.reload();
+  const link = pupil.getByRole('link', { name: /Download your data \(until/ });
+  await expect(link).toBeVisible();
+  const [download] = await Promise.all([pupil.waitForEvent('download'), link.click()]);
+  expect(download.suggestedFilename()).toBe('praxis-my-data.zip');
+  await expectAccessible(pupil);
 });

@@ -315,6 +315,9 @@ importers:
       '@types/node':
         specifier: 'catalog:'
         version: 26.6.11
+      fflate:
+        specifier: 0.8.3
+        version: 0.8.3
       typescript:
         specifier: 'catalog:'
         version: 7.0.2
@@ -406,6 +409,9 @@ importers:
       '@praxis/storage':
         specifier: workspace:*
         version: link:../../packages/storage
+      fflate:
+        specifier: 0.8.3
+        version: 0.8.3
       nodemailer:
         specifier: 10.6.1
         version: 10.6.1

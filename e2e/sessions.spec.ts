@@ -2,8 +2,10 @@
 // dishes, and copies it to another day; that batch's students see it on their home screen today,
 // and another batch's students do not.
 import { randomBytes } from 'node:crypto';
-import { expect, test, type Page } from '@playwright/test';
+import { type Page } from '@playwright/test';
 import {
+  expect,
+  test,
   addVirtualAuthenticator,
   expectAccessible,
   makePerson,

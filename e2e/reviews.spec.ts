@@ -3,8 +3,10 @@
 // the inbox and sees the return note; a review changes after sign-off with a reason; when the
 // principal hides marks, the student's own network answers do not carry them; with marking off,
 // a review is feedback only.
-import { expect, test, type Page } from '@playwright/test';
+import { type Page } from '@playwright/test';
 import {
+  expect,
+  test,
   expectAccessible,
   idOf,
   makePerson,

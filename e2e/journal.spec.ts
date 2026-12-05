@@ -1,7 +1,8 @@
 // Journey J8 in the browser: a student chooses their records and a design, the worker makes the
 // journal in the background, and the student downloads the PDF from the list of their journals.
-import { expect, test } from '@playwright/test';
 import {
+  expect,
+  test,
   expectAccessible,
   idOf,
   makePerson,

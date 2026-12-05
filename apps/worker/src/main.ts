@@ -10,6 +10,7 @@ import {
   type EmailJob,
   type PdfJob,
   type PushJob,
+  type BundleJob,
 } from '@praxis/db';
 import { parseWorkerEnv } from '@praxis/shared';
 import { createTransport } from 'nodemailer';
@@ -19,6 +20,7 @@ import { markFailed, sendEmail, type Mailer } from './email.ts';
 import { markExportFailed, renderExport } from './journal.ts';
 import { pushAnnouncement, sendWithFetch } from './push.ts';
 import { collegeIds, runRetention } from './erasure.ts';
+import { buildBundle, markBundleFailed } from './bundle.ts';
 
 // Job payloads are input like any other: checked before use (SECURITY.md section 6).
 const EmailJobData = z.object({
@@ -28,6 +30,7 @@ const EmailJobData = z.object({
 });
 const PdfJobData = z.object({ tenantId: z.uuid(), exportId: z.uuid() });
 const PushJobData = z.object({ tenantId: z.uuid(), announcementId: z.uuid() });
+const BundleJobData = z.object({ tenantId: z.uuid(), requestId: z.uuid() });
 
 const env = parseWorkerEnv(process.env);
 const db = createDb(env.DATABASE_URL_APP, { max: 4 });
@@ -105,6 +108,28 @@ await queue.work<PdfJob, unknown, { includeMetadata: true }>(
       } catch (error) {
         console.error(`Journal ${exportId} not made (try ${job.retryCount + 1}).`);
         if (job.retryCount >= job.retryLimit) await markExportFailed(db, exportId);
+        throw error;
+      }
+    });
+  },
+);
+await queue.work<BundleJob, unknown, { includeMetadata: true }>(
+  QUEUES.bundle,
+  { includeMetadata: true },
+  async ([job]) => {
+    if (!job) return;
+    const parsed = BundleJobData.safeParse(job.data);
+    if (!parsed.success) {
+      console.error(`Bundle job ${job.id} has a bad payload; dropped.`);
+      return;
+    }
+    const { tenantId, requestId } = parsed.data;
+    await runWithTenant(tenantId, async () => {
+      try {
+        await buildBundle({ db, storage }, tenantId, requestId);
+      } catch (error) {
+        console.error(`Bundle for request ${requestId} not made (try ${job.retryCount + 1}).`);
+        if (job.retryCount >= job.retryLimit) await markBundleFailed(db, requestId);
         throw error;
       }
     });

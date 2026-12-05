@@ -14,6 +14,8 @@ export const QUEUES = {
   push: 'push-send',
   /** The nightly retention (J12.3, PRIVACY.md section 7) for every college. No payload. */
   retention: 'retention-nightly',
+  /** The data bundle answering one access request (PRIVACY.md section 6). Payload: { tenantId, requestId }. */
+  bundle: 'rights-bundle',
 } as const;
 
 export type Queue = PgBoss;
@@ -37,6 +39,10 @@ export interface PdfJob extends TenantJob {
 
 export interface PushJob extends TenantJob {
   announcementId: string;
+}
+
+export interface BundleJob extends TenantJob {
+  requestId: string;
 }
 
 /**
@@ -65,6 +71,8 @@ export async function ensureQueues(boss: PgBoss): Promise<void> {
   await boss.createQueue(QUEUES.pdf, { retryLimit: 1, retryDelay: 30, expireInSeconds: 300 });
   // A push service that is busy: 4 tries over about 15 minutes; only the unsent are tried again.
   await boss.createQueue(QUEUES.push, { retryLimit: 3, retryDelay: 60, retryBackoff: true });
+  // A bundle either builds or fails the same way again: one retry, for a worker that restarted.
+  await boss.createQueue(QUEUES.bundle, { retryLimit: 1, retryDelay: 60, expireInSeconds: 600 });
   // A night that fails is tried twice more; each college's own failure does not stop the others.
   await boss.createQueue(QUEUES.retention, {
     retryLimit: 2,

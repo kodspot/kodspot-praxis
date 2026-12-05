@@ -12,7 +12,7 @@ import {
   onboard,
   oneTimePassword,
   queueInvite,
-  today,
+  collegeToday,
   visibleTo,
 } from '../people.ts';
 import { HttpError, requireRecentCheck, uniqueOr409, type Router } from '../routes.ts';
@@ -144,7 +144,7 @@ export function registerPeople(router: Router, db: Db, queue: Queue): void {
         .orderBy('users.id')
         .limit(PEOPLE_CAP + 1)
         .execute();
-      const day = today();
+      const day = await collegeToday(db);
       const items = found
         .slice(0, PEOPLE_CAP)
         .filter((r) => can(user, 'people.read', { id: r.id, teacherIds: r.teacher_ids }))
@@ -210,7 +210,9 @@ export function registerPeople(router: Router, db: Db, queue: Queue): void {
           ? {}
           : {
               date_of_birth:
-                body.dateOfBirth && isMinor(body.dateOfBirth, today()) ? body.dateOfBirth : null,
+                body.dateOfBirth && isMinor(body.dateOfBirth, await collegeToday(db))
+                  ? body.dateOfBirth
+                  : null,
             }),
       };
       if (Object.keys(changes).length === 0) return { ok: true as const };
@@ -272,13 +274,18 @@ export function registerPeople(router: Router, db: Db, queue: Queue): void {
         if (current) {
           await trx
             .updateTable('batch_members')
-            .set({ left_on: sql<string>`current_date` })
+            .set({ left_on: await collegeToday(trx) })
             .where('id', '=', current.id)
             .execute();
         }
         await trx
           .insertInto('batch_members')
-          .values({ batch_id: body.batchId, user_id: params.id, member_kind: 'student' })
+          .values({
+            batch_id: body.batchId,
+            user_id: params.id,
+            member_kind: 'student',
+            joined_on: await collegeToday(trx),
+          })
           .execute();
         await writeAudit(trx, {
           actorId: user.id,

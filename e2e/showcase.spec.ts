@@ -2,8 +2,10 @@
 // showcase, three allowed and the fourth refused; a student of a later batch cooking the dish sees
 // them on their record, unnamed; a name shows once its student agrees and goes when they withdraw;
 // the showcased record's own address stays closed to that student.
-import { expect, test, type Page } from '@playwright/test';
+import { type Page } from '@playwright/test';
 import {
+  expect,
+  test,
   expectAccessible,
   idOf,
   makePerson,

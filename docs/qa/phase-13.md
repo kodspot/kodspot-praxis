@@ -170,3 +170,60 @@ After this fix, `pnpm test:all`: type-check, lint, format, 80 unit and 264 integ
 
 - The access bundle itself (13d).
 - Push for the new inbox entries: like the other inbox entries apart from announcements, they are not pushed.
+
+## 13d: the access bundle
+
+5 Dec 2026. Branch `phase-13d-access-bundle`. Synthetic data only.
+
+### Result
+
+An access request is now answered with the person's data. On the request, the principal taps "Make the data bundle" (a data export, so a passkey or code check from the last 10 minutes is needed, as SECURITY.md has always said). The worker gathers it into a zip: `data.json` with what Praxis keeps about the person, and their files. The person is told in their inbox and downloads it from their privacy screen for 7 days; the principal can download it too. Each download is audited. After 7 days the nightly job removes the file and the request says it expired; a new one can be made.
+
+What is in it: their profile, roles and batches; their records with ingredients and the signed-off marks; attendance; consent entries; shares; journal exports; their inbox; their rights requests; where they signed in (time, browser, address, never the token); the emails sent to them; and the files: dish photos, journal PDFs, selfies still kept, parent-letter scans. What is not: sign-in secrets, the audit log, a professor's unsigned drafts, anyone else's data.
+
+Erasing the person takes the bundle with their other files. `fflate` 0.8.3 (MIT, already in the lockfile through another package, no build step) makes the zip; it is pinned in the worker, and in the API's tests to read the zip back.
+
+| PRIVACY.md section 6: access | Evidence |
+|---|---|
+| Access produces a bundle: JSON and the person's PDFs and photos | API: the zip holds `data.json` and the student's dish photo; the JSON has their name and URN, their record with its ingredient and the professor's signed-off feedback, their consent. Browser (phone, laptop): the principal makes it, the student downloads `praxis-my-data.zip` |
+| Their own data only, no secrets | API: another student's name, URN and email are nowhere in it; neither the student's password, nor their session token, nor any field named like a secret |
+| Behind a short-lived link | API: the person and the principal download it (private, not cached); another student and a professor get 404; after 7 days the file is gone, the request says expired, the download is refused, and a new one can be made |
+| A data export needs a fresh check (SECURITY.md section 2) | API: a principal whose check is 11 minutes old is refused with `recent_check_required` |
+| Exports audited | API: made, and each download, in the audit log |
+| One at a time, for an access request only | API: a grievance is refused (`not_access`); a second while one is being made is refused (`bundle_exists`) |
+| Gone with the person | API: erasing the person deletes the bundle's file row; the request says expired |
+
+### Found on the way, fixed here
+
+- **The college's day was the server's UTC day.** A full test run that started just after midnight in India failed: a parent letter dated that day was refused as "in the future", because the server took "today" from UTC, which is still the day before until 05:30 in India. The same mistake dated batch changes (SQL's `current_date`) and decided who is under 18. Everything now takes the college's own day from its time zone (`collegeToday`). A failing test came first: with the clock at 00:10 in India, a student added to a batch joins on that day, and a parent letter of that day is accepted.
+- **The browser tests ran the browser out of resources.** In a long run one test or another failed at random (`net::ERR_INSUFFICIENT_RESOURCES` in the browser's log): each test that played two phones opened browser contexts and never closed them. Every spec now takes `test` from `e2e/support.ts`, whose automatic fixture closes the contexts a test opened. No assertion changed.
+
+### Evidence
+
+`pnpm test:all` on 6 Dec 2026, after review round 1:
+
+```
+PASS  Type-check
+PASS  Lint
+PASS  Format
+PASS  Unit            80 tests
+PASS  Integration    273 tests
+PASS  Browser         75 tests (phone, laptop, offline, performance)
+```
+
+After round 2, `e2e/rights.spec.ts` again (4 passed); the rest on CI.
+
+The migration applies, rolls back and applies again. First-load JavaScript: 169.8 KB compressed (budget 170 KB).
+
+### What this slice did not check
+
+- A bundle on S3 (Phase 0B): on the PC the files are on disk; the code reads and writes them through the same storage interface.
+- A person with hundreds of photos: the zip is made in memory (a `shortcut:` note says to stream it if a person's files outgrow tens of MB).
+
+### Review
+
+| Round | Result | Findings and what was done |
+|---|---|---|
+| 1 | FAIL | 5, each with a failing test first. (1) The bundle carried the rating and marks even where the college hides them from students (J7.3, J7.4): it now follows the same settings as the student's own review, and whether the right of access overrides them is PRIVACY.md question 12, for Kishan and the lawyer. (2) It said "everything" but left out stored personal data: earlier text kept after a conflict or return, ingredient requests, the bound attendance phone, push sign-ups, passkey names, permission grants, showcase picks; all are in it now (no secret column), and the file names what is left out and why. (3) No PII rows for the bundle file or the new columns: added. (4) A job lost on its last try left the request "being made" for ever, refusing a new one and polling without end: after half an hour it may be asked again, and the night marks it failed. (5) The principal downloaded someone else's bundle without a fresh check: now needed (the person's own needs none); the screen's link fetches through the re-check sheet |
+| 2 | FAIL | 1, and two notes. The principal's download released the file's address at once after the click; Safari and every iOS browser can start the download later and fail: it now waits 10 seconds, as the share screen does. No browser test can show this (all projects are Chromium); proved on a real iPhone with Phase 0B. A 401 on that download now shows the sign-in screen, as for any other call. Notes, for Kishan: a staff member's own bundle does not list what they did as staff (PRIVACY.md question 13); and while a lost bundle job waits for the night to mark it failed, the principal's sheet keeps saying it is being made (the API takes a new request after half an hour) |
+| 3 | PASS | None |

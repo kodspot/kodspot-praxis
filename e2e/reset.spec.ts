@@ -2,8 +2,15 @@
 // the email (caught by Mailpit) opens the reset page; the new password works, the link works once,
 // and an email tells them the password changed. A staff member who adds a passkey is told too.
 // (Hashed tokens, the hourly cap and unknown addresses are proved in apps/api/test/auth.int.test.ts.)
-import { expect, test } from '@playwright/test';
-import { expectAccessible, mailMatching, makePerson, signIn, staffWithPasskey } from './support.ts';
+import {
+  expect,
+  test,
+  expectAccessible,
+  mailMatching,
+  makePerson,
+  signIn,
+  staffWithPasskey,
+} from './support.ts';
 
 test('a student resets a forgotten password from the emailed link', async ({
   page,

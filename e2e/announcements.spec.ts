@@ -5,8 +5,10 @@
 // Screen first; with notifications blocked the inbox still works. (A real push needs a real phone
 // and push service: Phase 0B.)
 import { createECDH, randomBytes } from 'node:crypto';
-import { expect, test, type Page } from '@playwright/test';
+import { type Page } from '@playwright/test';
 import {
+  expect,
+  test,
   expectAccessible,
   idOf,
   makePerson,

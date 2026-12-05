@@ -1,7 +1,13 @@
 // Phase 0A browser checks: sign-in, forced steps, passkeys, isolation by host, accessibility.
-import { expect, test } from '@playwright/test';
 import { otherCollegeURL } from '../playwright.config.ts';
-import { addVirtualAuthenticator, expectAccessible, makePerson, signIn } from './support.ts';
+import {
+  expect,
+  test,
+  addVirtualAuthenticator,
+  expectAccessible,
+  makePerson,
+  signIn,
+} from './support.ts';
 
 test('a student signs in, sees their home, and signs out', async ({ page, request, baseURL }) => {
   const student = await makePerson(request, String(baseURL), 'student');

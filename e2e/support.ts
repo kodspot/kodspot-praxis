@@ -1,6 +1,29 @@
 import { randomBytes } from 'node:crypto';
 import { AxeBuilder } from '@axe-core/playwright';
-import { expect, type APIRequestContext, type Page } from '@playwright/test';
+import { test as base, expect, type APIRequestContext, type Page } from '@playwright/test';
+
+/**
+ * Every spec's `test`: the extra browser contexts a test opens (one per phone) are closed when it
+ * ends. Left open, they piled up in the shared browser until a long run failed with
+ * net::ERR_INSUFFICIENT_RESOURCES (found 6 Dec 2026). The test's own `context` is set up first, so
+ * Playwright still closes it and keeps its trace.
+ */
+export const test = base.extend<{ closesItsContexts: undefined }>({
+  closesItsContexts: [
+    async ({ browser, context }, use) => {
+      const before = new Set([...browser.contexts(), context]);
+      await use(undefined);
+      await Promise.all(
+        browser
+          .contexts()
+          .filter((opened) => !before.has(opened))
+          .map((opened) => opened.close()),
+      );
+    },
+    { auto: true },
+  ],
+});
+export { expect };
 
 export interface TestPerson {
   id: string;

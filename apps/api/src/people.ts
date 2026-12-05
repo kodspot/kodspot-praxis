@@ -6,6 +6,7 @@ import { inTransaction, QUEUES, writeAudit, type Db, type Queue } from '@praxis/
 import { setResourceRule, type RequestUser } from '@praxis/shared';
 import { z } from 'zod';
 import { assignRole } from './colleges.ts';
+import { todayIn } from './modules/sessions.ts';
 import { HttpError, uniqueOr409 } from './routes.ts';
 
 export const NewPersonInput = z
@@ -42,7 +43,16 @@ export function isMinor(dateOfBirth: string, today: string): boolean {
   return adult > today;
 }
 
-export const today = (): string => new Date().toISOString().slice(0, 10);
+/**
+ * Today at the college, by its own time zone, never the server's UTC day: until 05:30 in India UTC
+ * is still the day before, so a parent letter dated today was refused as "in the future" and a
+ * batch change was dated yesterday (found 6 Dec 2026). Reads the college's own row (row-level
+ * security), so it works anywhere in a request or job.
+ */
+export async function collegeToday(db: Db, now = new Date()): Promise<string> {
+  const { timezone } = await db.selectFrom('tenants').select('timezone').executeTakeFirstOrThrow();
+  return todayIn(timezone, now);
+}
 
 /** Problems with a new person that only the database can tell: duplicates, unknown batch. */
 export async function conflicts(
@@ -96,7 +106,7 @@ export async function onboard(
   const issues = await conflicts(trx, p);
   if (issues.length > 0)
     throw new HttpError(409, 'conflict', 'Check the highlighted fields.', issues);
-  const minor = p.dateOfBirth !== undefined && isMinor(p.dateOfBirth, today());
+  const minor = p.dateOfBirth !== undefined && isMinor(p.dateOfBirth, await collegeToday(trx));
   const password = p.onboarding === 'password' ? oneTimePassword() : undefined;
   const { id } = await uniqueOr409(
     createPerson(trx, {
@@ -121,6 +131,7 @@ export async function onboard(
         batch_id: p.batchId,
         user_id: id,
         member_kind: p.role === 'student' ? 'student' : 'faculty',
+        joined_on: await collegeToday(trx),
       })
       .execute();
     await writeAudit(trx, { ...audit, action: 'batch.joined', after: { batchId: p.batchId } });

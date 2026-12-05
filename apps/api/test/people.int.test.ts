@@ -2,7 +2,8 @@
 import { randomBytes } from 'node:crypto';
 import { hashToken, QUEUES, runWithTenant, type EmailJob } from '@praxis/db';
 import { DEFAULT_ROLES } from '@praxis/shared';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { todayIn } from '../src/modules/sessions.ts';
 import {
   closeDbs,
   db,
@@ -749,5 +750,38 @@ describe('review fixes', () => {
         }
       }
     }
+  });
+});
+
+describe("the college's own day (found 6 Dec 2026)", () => {
+  afterEach(() => vi.useRealTimers());
+
+  it("dates a batch and accepts a parent letter by the college's day, just after its midnight", async () => {
+    // The most recent 00:10 in India: 18:40 UTC, when the server's UTC day is still the day before.
+    const at = new Date();
+    at.setUTCHours(18, 40, 0, 0);
+    if (at.getTime() > Date.now()) at.setUTCDate(at.getUTCDate() - 1);
+    const collegeDay = todayIn('Asia/Kolkata', at);
+    expect(collegeDay).not.toBe(at.toISOString().slice(0, 10));
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(at);
+
+    const added = await call('POST', '/api/people', boss, student({ dateOfBirth: yearsAgo(16) }));
+    expect(added.statusCode).toBe(200);
+    const { id } = added.json<{ id: string }>();
+    const joined = await runWithTenant(a.id, () =>
+      db
+        .selectFrom('batch_members')
+        .select('joined_on')
+        .where('user_id', '=', id)
+        .executeTakeFirstOrThrow(),
+    );
+    expect(joined.joined_on).toBe(collegeDay);
+    const letter = await call('POST', `/api/people/${id}/parent-letter`, boss, {
+      letterOn: collegeDay,
+      verified: true,
+      purposes: [{ purpose: 'social_sharing', given: true }],
+    });
+    expect(letter.statusCode).toBe(200);
   });
 });

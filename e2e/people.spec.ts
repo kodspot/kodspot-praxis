@@ -1,8 +1,10 @@
 // Journey J1 in the browser: the principal adds and imports people; an invite email (caught by
 // Mailpit) lets a new student set their password; a professor cannot manage people.
 import { randomBytes } from 'node:crypto';
-import { expect, test, type Page } from '@playwright/test';
+import { type Page } from '@playwright/test';
 import {
+  expect,
+  test,
   addVirtualAuthenticator,
   expectAccessible,
   mailMatching,

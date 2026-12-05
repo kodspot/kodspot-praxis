@@ -493,6 +493,9 @@ export interface RecordRevisions {
 }
 
 export interface RightsRequests {
+  bundle_expires_at: Timestamp | null;
+  bundle_media_id: string | null;
+  bundle_status: string | null;
   created_at: Generated<Timestamp>;
   details: string;
   due_at: Timestamp;

@@ -1,8 +1,9 @@
 // The interaction budget (DESIGN_SYSTEM.md section 8: interaction to next paint under 200 ms),
 // measured on the production build the students get, with the CPU slowed four times like a
 // mid-range phone. The development build is several times slower and is not what ships.
-import { expect, test } from '@playwright/test';
 import {
+  expect,
+  test,
   idOf,
   makePerson,
   pageApi as api,
