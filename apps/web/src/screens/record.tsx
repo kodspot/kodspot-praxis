@@ -18,7 +18,7 @@ import {
   TextField,
 } from '@praxis/ui';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useBlocker } from '@tanstack/react-router';
+import { useBlocker, useNavigate } from '@tanstack/react-router';
 import {
   ArrowDown,
   ArrowUp,
@@ -32,8 +32,9 @@ import {
 } from 'lucide-react';
 import { memo, startTransition, useEffect, useMemo, useRef, useState } from 'react';
 import { Notice, Problem, useAction } from '../action.tsx';
-import { ApiError, apiJson, type Bootstrap, type Me } from '../api.ts';
+import { ApiError, apiJson, can, type Bootstrap, type Me } from '../api.ts';
 import { m } from '../messages-marking.ts';
+import { sh } from '../messages-sharing.ts';
 import { r } from '../messages-records.ts';
 import { t } from '../messages.ts';
 import { remove as removeStored, onChange, write } from '../offline/store.ts';
@@ -349,6 +350,7 @@ const dateTime = (iso: string) =>
   );
 
 export default function RecordScreen({ data, me, id }: { data: Bootstrap; me: Me; id: string }) {
+  const navigate = useNavigate();
   const record = useQuery({
     ...offlineFirst<RecordData>(['record', id], `/api/records/${id}`),
     // The editor owns the record while it is open: a background refetch would overwrite typing.
@@ -407,6 +409,17 @@ export default function RecordScreen({ data, me, id }: { data: Bootstrap; me: Me
       <PageHeader
         eyebrow={record.data ? r.sheet(record.data.sheetNo) : undefined}
         title={record.data?.dishName ?? r.loading}
+        action={
+          // J9: the student's own submitted work; the share screen says if it cannot go yet.
+          record.data && record.data.status !== 'draft' && can(me, 'records.share') ? (
+            <Button
+              variant="secondary"
+              onClick={() => void navigate({ to: `/records/${id}/share` })}
+            >
+              {sh.open}
+            </Button>
+          ) : undefined
+        }
       />
       {pending.data?.refused ? (
         <NotApplied

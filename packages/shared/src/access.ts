@@ -59,6 +59,10 @@ export const PERMISSIONS = {
     module: 'sessions',
     description: 'Plan, change and cancel lab sessions: all batches, or the batches you teach',
   },
+  'records.share': {
+    module: 'sharing',
+    description: 'Share a picture of your own dish to social media, with your consent',
+  },
   'announcements.publish': {
     module: 'announcements',
     description: 'Publish announcements to everyone, a role or a batch, and see who has read them',
@@ -116,6 +120,7 @@ export const DEFAULT_ROLES: Record<RoleKey, { name: string; permissions: Permiss
       'records.write',
       'journal.export',
       'attendance.scan',
+      'records.share',
     ],
   },
   super_admin: { name: 'Super-admin', permissions: ['profile.read'] },

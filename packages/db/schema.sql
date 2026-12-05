@@ -1519,6 +1519,28 @@ ALTER TABLE ONLY public.session_items FORCE ROW LEVEL SECURITY;
 
 
 --
+-- Name: share_events; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.share_events (
+    id uuid DEFAULT uuidv7() NOT NULL,
+    tenant_id uuid DEFAULT public.current_tenant_id() NOT NULL,
+    user_id uuid NOT NULL,
+    record_id uuid NOT NULL,
+    platform text NOT NULL,
+    template_key text NOT NULL,
+    method text NOT NULL,
+    with_name boolean NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT share_events_method_check CHECK ((method = ANY (ARRAY['native'::text, 'download'::text]))),
+    CONSTRAINT share_events_platform_check CHECK ((platform ~ '^[a-z_]{1,40}$'::text)),
+    CONSTRAINT share_events_template_key_check CHECK ((template_key = ANY (ARRAY['mise'::text, 'pass'::text, 'glasshouse'::text])))
+);
+
+ALTER TABLE ONLY public.share_events FORCE ROW LEVEL SECURITY;
+
+
+--
 -- Name: status_events; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -2646,6 +2668,22 @@ ALTER TABLE ONLY public.session_items
 
 
 --
+-- Name: share_events share_events_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.share_events
+    ADD CONSTRAINT share_events_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: share_events share_events_tenant_id_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.share_events
+    ADD CONSTRAINT share_events_tenant_id_id_key UNIQUE (tenant_id, id);
+
+
+--
 -- Name: status_events status_events_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -3258,6 +3296,13 @@ CREATE INDEX record_lines_request ON public.record_ingredient_lines USING btree 
 --
 
 CREATE INDEX record_revisions_record ON public.record_revisions USING btree (tenant_id, record_id, created_at);
+
+
+--
+-- Name: share_events_user; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX share_events_user ON public.share_events USING btree (tenant_id, user_id, created_at DESC);
 
 
 --
@@ -4289,6 +4334,30 @@ ALTER TABLE ONLY public.session_items
 
 
 --
+-- Name: share_events share_events_tenant_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.share_events
+    ADD CONSTRAINT share_events_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES public.tenants(id);
+
+
+--
+-- Name: share_events share_events_tenant_id_record_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.share_events
+    ADD CONSTRAINT share_events_tenant_id_record_id_fkey FOREIGN KEY (tenant_id, record_id) REFERENCES public.work_records(tenant_id, id) ON DELETE CASCADE;
+
+
+--
+-- Name: share_events share_events_tenant_id_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.share_events
+    ADD CONSTRAINT share_events_tenant_id_user_id_fkey FOREIGN KEY (tenant_id, user_id) REFERENCES public.users(tenant_id, id) ON DELETE CASCADE;
+
+
+--
 -- Name: status_events status_events_tenant_id_actor_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -4761,6 +4830,12 @@ ALTER TABLE public.roles ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.session_items ENABLE ROW LEVEL SECURITY;
 
 --
+-- Name: share_events; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.share_events ENABLE ROW LEVEL SECURITY;
+
+--
 -- Name: status_events; Type: ROW SECURITY; Schema: public; Owner: -
 --
 
@@ -5043,6 +5118,13 @@ CREATE POLICY tenant_isolation ON public.session_items TO praxis_app USING ((ten
 
 
 --
+-- Name: share_events tenant_isolation; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY tenant_isolation ON public.share_events TO praxis_app USING ((tenant_id = public.current_tenant_id())) WITH CHECK ((tenant_id = public.current_tenant_id()));
+
+
+--
 -- Name: status_events tenant_isolation; Type: POLICY; Schema: public; Owner: -
 --
 
@@ -5227,4 +5309,5 @@ INSERT INTO public.schema_migrations (version) VALUES
     ('20261205130100'),
     ('20261205140000'),
     ('20261205150000'),
-    ('20261205160000');
+    ('20261205160000'),
+    ('20261205170000');

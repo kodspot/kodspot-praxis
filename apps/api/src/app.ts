@@ -27,6 +27,7 @@ import { registerMarking } from './modules/marking.ts';
 import { registerJournal } from './modules/journal.ts';
 import { registerAttendance, windowKey } from './modules/attendance.ts';
 import { registerAnnouncements } from './modules/announcements.ts';
+import { registerSharing } from './modules/sharing.ts';
 import { registerSessions } from './modules/sessions.ts';
 import { registerTestApi } from './modules/test-api.ts';
 import { registerWeb } from './modules/web.ts';
@@ -53,6 +54,8 @@ export interface AppOptions {
   storage?: Storage;
   /** "Improve my method". Absent without a provider key: the feature then says it is unavailable. */
   writing?: WritingProvider;
+  /** The Typst binary, for share cards (J9). Absent: the share screen says it is unavailable. */
+  typst?: string;
 }
 
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
@@ -231,6 +234,7 @@ export async function buildApp(
   registerJournal(router, o.db, o.queue, o.storage);
   registerAttendance(router, o.db, o.storage, windowKey(o.env));
   registerAnnouncements(router, o.db, o.queue, vapidKeys(o.env)?.publicKey ?? null);
+  registerSharing(router, o.db, o.storage, o.typst);
   registerPhotos(router, o.db, o.storage, o.env.AUTH_SECRET);
   registerWriting(router, o.db, o.writing);
   registerInvites(router, o.db, o.breachCheck);
