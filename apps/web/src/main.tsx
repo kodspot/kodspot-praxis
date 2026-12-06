@@ -12,6 +12,14 @@ import { ApiError, SIGNED_OUT } from './api.ts';
 import { auth } from './auth-client.ts';
 import { router } from './router.tsx';
 
+// The look follows the device: light or dark, and it changes when the device does.
+const darkDevice = window.matchMedia('(prefers-color-scheme: dark)');
+const followDevice = () => {
+  document.documentElement.dataset.mode = darkDevice.matches ? 'dark' : 'light';
+};
+followDevice();
+darkDevice.addEventListener('change', followDevice);
+
 // Set by Vite at build time (vite.config.ts), so each release gets a new service-worker cache.
 declare const PRAXIS_BUILD_ID: string;
 

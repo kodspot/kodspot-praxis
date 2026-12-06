@@ -1,8 +1,8 @@
 import { Button, Card, LoadingList, PageHeader } from '@praxis/ui';
 import { useQuery } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
-import { FileUp, GraduationCap, ShieldCheck, UserPlus } from 'lucide-react';
-import { lazy, Suspense } from 'react';
+import { FileUp, GraduationCap, ShieldCheck, UserPlus, UserRound, Users } from 'lucide-react';
+import { lazy, Suspense, type ReactNode } from 'react';
 import { can, type Bootstrap, type Me } from '../api.ts';
 import { t } from '../messages.ts';
 import { sessionsQuery } from '../sessions-data.ts';
@@ -19,13 +19,16 @@ export function HomeScreen({ data, me }: { data: Bootstrap; me: Me }) {
   useQuery({ ...sessionsQuery('today'), enabled: can(me, 'sessions.read') });
   return (
     <Shell data={data} me={me} active="home">
-      <PageHeader eyebrow={data.tenant.shortName} title={t.home.greeting(me.name)}>
+      <PageHeader
+        eyebrow={`${data.tenant.shortName} · ${new Date().toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long' })}`}
+        title={t.home.greeting(me.name)}
+      >
         {can(me, 'people.manage') ? t.home.principalLead : t.home.lead}
       </PageHeader>
-      <div className="grid gap-4 md:grid-cols-2">
+      <div className="stagger grid gap-4 md:grid-cols-2">
         {can(me, 'people.manage') ? (
           <Card className="flex flex-col gap-3 p-6">
-            <h2 className="font-display text-xl font-semibold">{t.home.peopleTitle}</h2>
+            <CardTitle icon={<Users aria-hidden />}>{t.home.peopleTitle}</CardTitle>
             <p className="text-text-muted">{t.home.peopleLead}</p>
             <div className="mt-auto flex flex-wrap gap-2 pt-2">
               <Button onClick={go('/people')}>
@@ -45,7 +48,7 @@ export function HomeScreen({ data, me }: { data: Bootstrap; me: Me }) {
         )}
         {can(me, 'academic.manage') ? (
           <Card className="flex flex-col gap-3 p-6">
-            <h2 className="font-display text-xl font-semibold">{t.home.academicTitle}</h2>
+            <CardTitle icon={<GraduationCap aria-hidden />}>{t.home.academicTitle}</CardTitle>
             <p className="text-text-muted">{t.home.academicLead}</p>
             <div className="mt-auto pt-2">
               <Button variant="secondary" onClick={go('/academic')}>
@@ -56,7 +59,7 @@ export function HomeScreen({ data, me }: { data: Bootstrap; me: Me }) {
           </Card>
         ) : null}
         <Card className="flex flex-col gap-3 p-6">
-          <h2 className="font-display text-xl font-semibold">{me.name}</h2>
+          <CardTitle icon={<UserRound aria-hidden />}>{me.name}</CardTitle>
           <p className="text-text-muted">{me.email}</p>
           <div className="mt-auto flex flex-wrap gap-2 pt-4">
             <Button variant="secondary" onClick={go('/security')}>
@@ -68,5 +71,17 @@ export function HomeScreen({ data, me }: { data: Bootstrap; me: Me }) {
         </Card>
       </div>
     </Shell>
+  );
+}
+
+/** A card's heading with its icon on a warm tile. */
+function CardTitle({ icon, children }: { icon: ReactNode; children: ReactNode }) {
+  return (
+    <h2 className="flex items-center gap-3 font-display text-xl font-semibold">
+      <span className="grid size-10 shrink-0 place-items-center rounded-md bg-accent-soft text-accent-ink [&>svg]:size-5">
+        {icon}
+      </span>
+      <span className="min-w-0 truncate">{children}</span>
+    </h2>
   );
 }
