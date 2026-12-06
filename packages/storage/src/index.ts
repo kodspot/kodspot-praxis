@@ -1,8 +1,8 @@
 // Files (ADR-0017): one place builds object keys, so code never writes a key by hand, and one
-// interface hides where the bytes live. Disk for the PC and CI; S3 Mumbai for dev and prod, added
-// with Phase 0B behind the same interface.
+// interface hides where the bytes live. Disk for the PC and CI; S3 Mumbai for dev and prod.
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve, sep } from 'node:path';
+import { createS3Storage } from './s3.ts';
 
 export { cleanJpeg, type CleanJpeg } from './jpeg.ts';
 
@@ -75,4 +75,33 @@ export function createDiskStorage(root: string): Storage {
       await rm(pathOf(key), { force: true });
     },
   };
+}
+export { createS3Storage, signV4, type S3Options } from './s3.ts';
+
+/**
+ * The store for this environment: a folder on the PC, S3 Mumbai when its settings are given, and
+ * none otherwise (the file routes then say storage is unavailable).
+ */
+export function storageFor(env: {
+  APP_ENV: string;
+  STORAGE_REGION?: string | undefined;
+  STORAGE_BUCKET?: string | undefined;
+  STORAGE_ACCESS_KEY_ID?: string | undefined;
+  STORAGE_SECRET_ACCESS_KEY?: string | undefined;
+}): Storage | undefined {
+  if (env.APP_ENV === 'local')
+    return createDiskStorage(process.env.STORAGE_DIR ?? '.local/storage');
+  if (
+    !env.STORAGE_REGION ||
+    !env.STORAGE_BUCKET ||
+    !env.STORAGE_ACCESS_KEY_ID ||
+    !env.STORAGE_SECRET_ACCESS_KEY
+  )
+    return undefined;
+  return createS3Storage({
+    region: env.STORAGE_REGION,
+    bucket: env.STORAGE_BUCKET,
+    accessKeyId: env.STORAGE_ACCESS_KEY_ID,
+    secretAccessKey: env.STORAGE_SECRET_ACCESS_KEY,
+  });
 }

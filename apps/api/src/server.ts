@@ -2,12 +2,13 @@
 import { createAuthFactory } from '@praxis/auth';
 import { createDb, createQueue, ensureQueues, resetTokenKey, log } from '@praxis/db';
 import { parseEnv } from '@praxis/shared';
-import { createDiskStorage } from '@praxis/storage';
+import { storageFor } from '@praxis/storage';
 import { buildApp } from './app.ts';
 import { authNotices } from './auth-notices.ts';
 import { anthropicProvider } from './writing.ts';
 
 const env = parseEnv(process.env);
+const storage = storageFor(env);
 // 15 seconds for any one query: answers wait on these, and the nightly work runs in the worker.
 const db = createDb(env.DATABASE_URL_APP, { statementTimeoutMs: 15_000 });
 const queue = createQueue(db, 'sender');
@@ -48,10 +49,8 @@ const { app } = await buildApp({
   version: process.env.APP_VERSION ?? 'local',
   ...(process.env.WEB_DIST ? { webDist: process.env.WEB_DIST } : {}),
   ...(env.ANTHROPIC_API_KEY ? { writing: anthropicProvider(env.ANTHROPIC_API_KEY) } : {}),
-  // shortcut: files on disk on the PC only; dev and prod get S3 Mumbai with Phase 0B (ADR-0017).
-  ...(env.APP_ENV === 'local'
-    ? { storage: createDiskStorage(process.env.STORAGE_DIR ?? '.local/storage') }
-    : {}),
+  // A folder on the PC, S3 Mumbai on dev and prod (ADR-0017).
+  ...(storage ? { storage } : {}),
   // Share cards (J9): `pnpm stack:up` puts Typst in .local/typst on the PC; the image has it on the PATH.
   typst:
     process.env.TYPST_BIN ??
