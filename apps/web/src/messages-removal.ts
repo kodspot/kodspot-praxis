@@ -9,6 +9,8 @@ export const rm = {
   delete: 'Delete account',
   undo: 'Undo the deletion',
   blocked: 'Blocked: signed out everywhere, and cannot sign in.',
+  signOut: 'Sign out everywhere',
+  signedOut: 'Signed out everywhere. They can sign in again.',
   unblocked: 'Unblocked: they can sign in again.',
   deleted: (when: string) => `They were told, and will be erased on ${when} unless you undo it.`,
   restored: 'The deletion is undone.',

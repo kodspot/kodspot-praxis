@@ -577,3 +577,32 @@ Type-check and lint clean, 82 unit tests, the integration suite, and the browser
 | 1 | FAIL | 4, all on the journal limit. (1) It counted files by when they last changed, and the night job changes them: ten journals expiring together would have locked a student out for an hour. (2) Making one journal again and again never raised the count. (3) Requests sent at the same moment all saw room. Now it counts the requests themselves (one audit entry each), inside the transaction, under a lock per person; the number is the college's setting. (4) V2.4.1 said met while share cards are still limited per sign-in: Partial again, with what holds them (the render queue) |
 
 | 2 | PASS | All four fixed, nothing new |
+
+13l merged on 6 Dec 2026 (#27), its exact head commit green on all eight checks.
+
+## 13m: session controls
+
+6 Dec 2026. Branch `phase-13m-sessions`. Synthetic data only.
+
+### Result
+
+| Finding (13i) | Now | Proof |
+|---|---|---|
+| A person could end all their other sessions, not one chosen one (V7.5.2) | "Sign out" beside each other session on the security screen | API: the chosen one ends, the others stay; this one is refused (it ends by signing out); another person's is not found. Browser: the list goes from two to one |
+| The principal could end a person's sessions only by blocking them or replacing their password (V7.4.5) | "Sign out everywhere" in the person's sheet: after the fresh check, audited, and they sign in again as usual | API: both sessions end, the audit entry is there, the person signs in again, a professor is refused |
+| A passkey check opened a new session and left the old one valid (V7.2.4) | The session it was made from ends; its push subscriptions move to the new one | Browser: password, then the passkey check: one session listed, not two. Failed first with two |
+| No proof that a half-done operation leaves nothing (V2.3.3) | No code change: it already held | API: the queue fails after the person is written; no person, no audit entry; the same request then works |
+
+For Kishan (a contradiction, not changed silently): ASVS V7.5.2 also asks for the password or a factor again before a person ends their sessions. Since Phase 0A the rule here is the opposite on purpose, with a test: any session of yours, however old, can end the others, so the owner can always throw out a thief. Asking again first would be safer against a thief ending the owner's sessions, and worse for an owner without their phone. Left as it is; say if you want it changed.
+
+Still partly met: ending every user's sessions at once (rotating `AUTH_SECRET` does it today), and an authenticator code typed inside a session keeps that session's token.
+
+The ASVS checklist: 131 met, 35 partly met, 12 planned, 75 not applicable.
+
+### Evidence
+
+Type-check and lint clean, 82 unit and 302 integration tests; on the phone, the sign-in, passkey, people, removal, attendance and review journeys. The full browser run is CI's, on the pull request.
+
+### What this slice did not check
+
+- A phone that really receives a push after its session was replaced by a passkey check (Phase 0B, real phones): the subscription rows move, by the code.

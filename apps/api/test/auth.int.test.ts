@@ -1229,3 +1229,37 @@ describe('sign-in hardening (ASVS review, 6 Dec 2026)', () => {
     expect((await signIn(app, a, chosen)).response.statusCode).toBe(200);
   });
 });
+
+describe('ending sessions (ASVS V7.5.2)', () => {
+  it('ends one chosen session of the person’s own: not this one, and never another person’s', async () => {
+    const student = await newPerson(a, 'student');
+    const other = await newPerson(a, 'student');
+    const phone = await signIn(app, a, student);
+    const tablet = await signIn(app, a, student);
+    const laptop = await signIn(app, a, student);
+    const theirs = await signIn(app, a, other);
+    const list = async (cookie: string) =>
+      (await app.inject(a.host, { method: 'GET', url: '/api/me/sessions', cookie })).json<
+        { id: string; current: boolean }[]
+      >();
+    const end = (id: string) =>
+      app.inject(a.host, {
+        method: 'POST',
+        url: `/api/me/sessions/${id}/sign-out`,
+        cookie: laptop.cookie,
+      });
+    const mine = await list(laptop.cookie);
+    const current = mine.find((s) => s.current)?.id ?? '';
+    const phoneId = (await list(phone.cookie)).find((s) => s.current)?.id ?? '';
+    const theirId = (await list(theirs.cookie)).find((s) => s.current)?.id ?? '';
+
+    expect((await end(phoneId)).json()).toEqual({ ok: true });
+    expect((await me(a, phone.cookie)).statusCode).toBe(401);
+    expect((await me(a, tablet.cookie)).statusCode).toBe(200);
+    expect((await me(a, laptop.cookie)).statusCode).toBe(200);
+    // This one ends by signing out; another person's is not found, and stays.
+    expect((await end(current)).statusCode).toBe(400);
+    expect((await end(theirId)).statusCode).toBe(404);
+    expect((await me(a, theirs.cookie)).statusCode).toBe(200);
+  });
+});

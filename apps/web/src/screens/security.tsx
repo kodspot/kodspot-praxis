@@ -287,6 +287,10 @@ function Sessions() {
     apiJson('/api/me/sessions/sign-out-others', 'POST')
       .then(load)
       .catch(() => setFailed(true));
+  const signOutOne = (id: string) =>
+    apiJson(`/api/me/sessions/${id}/sign-out`, 'POST')
+      .then(load)
+      .catch(() => setFailed(true));
   useEffect(() => {
     void load();
   }, [load]);
@@ -315,7 +319,19 @@ function Sessions() {
                     {sec.lastActive} {when.format(new Date(s.lastActiveAt))}
                   </span>
                 </span>
-                {s.current ? <Badge tone="success">{sec.thisDevice}</Badge> : null}
+                {s.current ? (
+                  <Badge tone="success">{sec.thisDevice}</Badge>
+                ) : (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="min-h-11"
+                    aria-label={sec.signOutOne(deviceName(s.userAgent))}
+                    onClick={() => void signOutOne(s.id)}
+                  >
+                    {sec.signOutShort}
+                  </Button>
+                )}
               </li>
             ))}
           </ul>

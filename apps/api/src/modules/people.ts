@@ -322,6 +322,37 @@ export function registerPeople(router: Router, db: Db, queue: Queue): void {
     },
   });
 
+  // Signs a person out everywhere without blocking them or replacing their password
+  // (ASVS V7.4.5): a phone lost, a session left open. They sign in again as usual.
+  router.guarded({
+    method: 'POST',
+    url: '/api/people/:id/sessions/end',
+    permission: 'people.manage',
+    recentCheck: true,
+    params: IdParams,
+    response: z.object({ ended: z.number() }),
+    handler: async ({ user, params, req }) => {
+      await findPerson(db, user, params.id);
+      return db.transaction().execute(async (trx) => {
+        const result = await trx
+          .deleteFrom('auth_sessions')
+          .where('user_id', '=', params.id)
+          .where('id', '!=', user.sessionId)
+          .executeTakeFirst();
+        const ended = Number(result.numDeletedRows);
+        await writeAudit(trx, {
+          actorId: user.id,
+          action: 'person.sessions_ended',
+          entityType: 'user',
+          entityId: params.id,
+          after: { ended },
+          requestId: req.id,
+        });
+        return { ended };
+      });
+    },
+  });
+
   router.guarded({
     method: 'POST',
     url: '/api/people/:id/one-time-password',

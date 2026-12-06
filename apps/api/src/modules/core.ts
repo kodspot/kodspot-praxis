@@ -2,7 +2,7 @@
 import { sql, type Db } from '@praxis/db';
 import type { RequestUser } from '@praxis/shared';
 import { z } from 'zod';
-import type { Router } from '../routes.ts';
+import { HttpError, type Router } from '../routes.ts';
 import { noticeAccepted } from './privacy.ts';
 
 export const MeView = z.object({
@@ -123,6 +123,27 @@ export function registerCore(
         lastActiveAt: r.last_seen_at.toISOString(),
         current: r.id === user.sessionId,
       }));
+    },
+  });
+
+  // One chosen session of the person's own (ASVS V7.5.2). This one ends by signing out.
+  router.guarded({
+    method: 'POST',
+    url: '/api/me/sessions/:id/sign-out',
+    permission: 'profile.read',
+    params: z.object({ id: z.uuid() }),
+    response: z.object({ ok: z.literal(true) }),
+    handler: async ({ user, params }) => {
+      if (params.id === user.sessionId)
+        throw new HttpError(400, 'current_session', 'Sign out to end this session.');
+      const result = await db
+        .deleteFrom('auth_sessions')
+        .where('id', '=', params.id)
+        .where('user_id', '=', user.id)
+        .executeTakeFirst();
+      if (Number(result.numDeletedRows) === 0)
+        throw new HttpError(404, 'not_found', 'There is no such session.');
+      return { ok: true as const };
     },
   });
 
