@@ -7,6 +7,8 @@
 # service), start the app, and wait until every service is healthy. A failed migration stops the
 # deploy before the new app starts, and the old app keeps running.
 set -euo pipefail
+# It never reads input: docker compose would otherwise swallow the input of whatever called it.
+exec </dev/null
 env="${1:?usage: deploy.sh dev|prod <image>}"
 image="${2:?usage: deploy.sh dev|prod <image>}"
 [[ "$env" == dev || "$env" == prod ]] || { echo "dev or prod" >&2; exit 1; }
@@ -56,7 +58,7 @@ if [[ "$env" == prod ]]; then
   # Prod migrates only after a backup it can be restored from: down steps never run in prod.
   compose exec -T -u postgres db pgbackrest backup --type=incr
 fi
-compose run --rm --no-deps migrate
+compose run --rm --no-deps -T migrate
 # --no-deps: the database is up and migrated; the one-shot migrate service is not started again.
 compose up -d --wait --no-deps --remove-orphans "${services[@]}"
 echo "$env runs $image"

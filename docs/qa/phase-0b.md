@@ -91,12 +91,17 @@ Set up with Kishan, screen by screen. What was built is in `docs/RUNBOOK.md` sec
 | WAL archiving | `wal_level=replica`, `archive_mode=on`, `archive_timeout=300`; on dev `pg_stat_archiver` shows 4 archived, 0 failed |
 | Deploy | Creates and checks the stanza every deploy; in prod, an incremental backup before migrating (the refusal from 0B-b is gone) |
 | Full backup | `infra/backup.sh dev full`: `20261206-230816F`, 35.3 MB database, 4 MB in the bucket, `cipher: aes-256-cbc`, status ok |
-| Retention | 28 days by time; with the bucket's 7 days for deleted objects, 35 in all, as `docs/PRIVACY.md` promises |
+| Retention | 19 days by time (pgBackRest keeps the newest full older than that): with weekly fulls, nightly expiry, the bucket's 7 days for deleted objects and lifecycle lag, at most 35, as `docs/PRIVACY.md` promises. WAL waiting for an unreachable bucket is capped at 2 GiB (dev) and 4 GiB (prod) |
 | Nightly | `praxis-backup@dev.timer` enabled, next run 20:00 UTC (01:30 India time) |
-| Restore drill | `infra/restore-drill.sh dev`: newest backup restored into a throwaway container in 45 s; live and restored copy both "2 colleges, 0 people, 2 audit entries"; 0 checksum errors; PASS; copy destroyed |
+| Restore drill | `infra/restore-drill.sh dev`: the newest full backup restored into a throwaway container and WAL replayed past it to a point marked on the live database (`0/4…` to `0/12003E98`), in 45 s; live and restored copy both "2 colleges, 0 people, 2 audit entries"; 0 checksum errors; PASS; copy destroyed |
 
 ### Not checked
 
-- A restore to a point in time between backups (WAL replay past the full backup): the drill restores to the end of the archive.
 - The backup heartbeat to an external monitor: waits for the monitor (Phase 0B alerts).
 - Prod: not started yet.
+
+### Review
+
+| Round | Result | Findings and what was done |
+|---|---|---|
+| 1 | FAIL | 3. (1) Time retention of 28 days keeps the full before it, so erased data could stay about 43 days: retention is now 19 days (19 + 7 + 1 + 7 + 1 = 35), corrected in RUNBOOK. (2) An unreachable bucket would let WAL fill the disk both environments share: `PGBACKREST_ARCHIVE_PUSH_QUEUE_MAX` caps it. (3) The drill compared counts at a moment that the restore did not stop at, and could fall through: it now restores to an LSN marked on the live database after waiting for that segment to be archived, and fails at once (with the restored server's last log lines) if recovery does not finish. Found while testing: `deploy.sh` let `docker compose` swallow its caller's input; it now closes its own input |

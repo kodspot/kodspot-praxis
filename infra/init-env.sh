@@ -34,8 +34,13 @@ put backup.env PGBACKREST_STANZA praxis
 put backup.env PGBACKREST_PG1_PATH /var/lib/postgresql/18/docker
 put backup.env PGBACKREST_REPO1_PATH "/$env"
 put backup.env PGBACKREST_REPO1_RETENTION_FULL_TYPE time
-# 28 days of backups, and the bucket keeps deleted ones 7 more: erased data is gone within 35.
-put backup.env PGBACKREST_REPO1_RETENTION_FULL 28
+# Erased data must leave the backups within 35 days (PRIVACY section 7). pgBackRest keeps the newest
+# full backup older than the retention, fulls come weekly, expiry runs after the nightly backup and
+# the bucket keeps deleted objects 7 more days: 19 + 7 + 1 + 7 + 1 = 35.
+put backup.env PGBACKREST_REPO1_RETENTION_FULL 19
+# If the bucket cannot be reached, WAL waiting on the shared disk is capped: past the cap it is
+# dropped with a warning (a gap in point-in-time restore) instead of filling the disk under prod.
+put backup.env PGBACKREST_ARCHIVE_PUSH_QUEUE_MAX "$([[ "$env" == dev ]] && echo 2GiB || echo 4GiB)"
 put backup.env PGBACKREST_REPO1_CIPHER_TYPE aes-256-cbc
 put backup.env PGBACKREST_REPO1_CIPHER_PASS "$(rand 64)"
 put backup.env PGBACKREST_COMPRESS_TYPE zst
