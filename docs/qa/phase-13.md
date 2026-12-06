@@ -781,10 +781,12 @@ On paper, with the clock running, against `docs/INCIDENT_RUNBOOK.md` and the app
 | 0 | Time of awareness written down; incident note opened | — | — |
 | 2 | Contain: the principal blocks the professor | Block on the People page ends every session at once; sign-in refused | Works |
 | 5 | Evidence: the trail | Audit screen filtered to the professor: `review.changed` with before and after, and `passkey.added`, sign-in lines with the email key and IP in the logs | Works |
-| 10 | Remove the attacker's way back in | — | **Gap:** no screen removes another person's passkeys or authenticator. A one-time password alone would leave the attacker's passkey working after unblocking. The runbook now says: keep the account blocked; the operator deletes its `auth_passkeys` and `auth_two_factors` rows with the platform role. The lost-factor recovery path stays a decision for Kishan |
+| 10 | Remove the attacker's way back in | — | **Gap:** no screen removes another person's passkeys or authenticator, and a one-time password is refused on a blocked account, so the principal would have to unblock first, and the phished password would work again. Fixed: `pnpm admin account:lock` (see below). A screen for this, the lost-factor recovery path, stays a decision for Kishan |
 | 15 | Undo the damage | The reviewer amends each mark back with a reason; the history keeps both | Works, with a fresh check |
 | 20 | Severity and clocks | S1: marks changed by an outsider. The college at once; CERT-In within 6 hours | Contacts in section 5 are still TO FILL: a go-live item |
-| 30 | Reopen | A one-time password; the professor sets a new password and MFA | Works |
+| 30 | Reopen | The principal unblocks (or `account:reopen`); the professor signs in with the one-time password from `account:lock` and sets a new password and MFA | Works, in that order |
+
+**Added:** `pnpm admin account:lock` and `account:reopen` (`apps/api/src/incident.ts`). Run as the app role in the college's context, so row-level security keeps every statement to that college; one transaction each; audited as the operator (`person.locked_by_operator`, `person.reopened_by_operator`, ids and counts only). `apps/api/test/incident.int.test.ts`: the account blocked with no session, passkey or authenticator left; a person with the same address at another college untouched; neither the old nor the new password opens it while blocked; reopened, the old one stays dead and the new one works and must be changed; both audit entries, without the address.
 
 **Corrected in the runbook:** the taken-over account steps above; the principal's own account (no one in the college can block it, so the operator does); "turn off the affected module", a switch that does not exist (now: roll back the image, or put Cloudflare Access in front of prod); and the AI stop (the monthly stop, `ai.enabled` per college, or the provider key for all).
 
@@ -792,3 +794,9 @@ On paper, with the clock running, against `docs/INCIDENT_RUNBOOK.md` and the app
 
 - The load test on the VM, or through the Tunnel: Phase 0B.
 - The walk-through was on paper. Sending the messages, and the operator's database steps, wait for prod.
+
+### Review
+
+| Round | Result | Findings and what was done |
+|---|---|---|
+| 1 | FAIL | 3. (1) The reopen order could not be done: a one-time password is refused on a blocked account, so the principal had to unblock first, when the phished password works again and the attacker could enrol their own factor. (2) The operator's database steps were free-hand statements as a role that passes row-level security, with no audit entry. (3) A taken-over principal had no way back. All three: `pnpm admin account:lock` and `account:reopen`, scoped by row-level security, one transaction, audited, tested; the runbook uses them |

@@ -3,6 +3,8 @@
 //                            [--app-name "…"] [--principal-email principal@college.edu --principal-name "…"]
 //   pnpm admin catalogue:import --host praxis.kodspot.online [--ingredients ingredients.csv]
 //                               [--dishes dishes.csv] [--dry-run]
+//   pnpm admin account:lock --host praxis.kodspot.online --email … --reason "…"
+//   pnpm admin account:reopen --host praxis.kodspot.online --email … --reason "…"
 import { randomBytes } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -10,6 +12,7 @@ import { parseArgs } from 'node:util';
 import { createPerson } from '@praxis/auth';
 import { createDb, runWithTenant, sql, writeAudit } from '@praxis/db';
 import { importCatalogue } from './catalogue-import.ts';
+import { lockAccount, reopenAccount } from './incident.ts';
 import { assignRole, createCollege } from './colleges.ts';
 
 const local = join(import.meta.dirname, '..', '..', '..', '.env.local');
@@ -59,12 +62,43 @@ if (command === 'catalogue:import') {
   process.exit();
 }
 
+if (command === 'account:lock' || command === 'account:reopen') {
+  // A taken-over account (INCIDENT_RUNBOOK section 3): the app role, in that college's context.
+  const appUrl = process.env.DATABASE_URL_APP;
+  if (!appUrl) throw new Error('DATABASE_URL_APP is not set');
+  const { values } = parseArgs({
+    args: rest,
+    options: { host: { type: 'string' }, email: { type: 'string' }, reason: { type: 'string' } },
+  });
+  if (!values.host || !values.email || !values.reason)
+    throw new Error('--host, --email and --reason are required');
+  const appDb = createDb(appUrl, { max: 2 });
+  try {
+    if (command === 'account:lock') {
+      const { oneTimePassword } = await lockAccount(
+        appDb,
+        values.host,
+        values.email,
+        values.reason,
+      );
+      // Shown once, here only, for the person; it works only after account:reopen or an unblock.
+      console.log(`Locked. One-time password for the person: ${oneTimePassword}`);
+    } else {
+      await reopenAccount(appDb, values.host, values.email, values.reason);
+      console.log('Reopened. The person signs in with the one-time password and sets their own.');
+    }
+  } finally {
+    await appDb.destroy();
+  }
+  process.exit();
+}
+
 const url = process.env.DATABASE_URL_PLATFORM;
 if (!url) throw new Error('DATABASE_URL_PLATFORM is not set');
 
 if (command !== 'tenant:create') {
   console.error(
-    'Usage: pnpm admin tenant:create … | pnpm admin catalogue:import --host … [--ingredients …] [--dishes …] [--dry-run]',
+    'Usage: pnpm admin tenant:create … | catalogue:import --host … [--ingredients …] [--dishes …] [--dry-run] | account:lock|account:reopen --host … --email … --reason …',
   );
   process.exit(1);
 }

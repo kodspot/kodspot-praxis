@@ -125,7 +125,8 @@ Never restore prod data into dev. Dev holds synthetic data only.
 |---|---|
 | Create a college | `pnpm admin tenant:create --name ... --host ...` |
 | Import the catalogue | `pnpm admin catalogue:import --host <college host> --ingredients ingredients.csv --dishes dishes.csv --dry-run`, then without `--dry-run`. Columns are listed at the top of `apps/api/src/catalogue-import.ts`. |
-| Import people | `pnpm admin import:users <file> --dry-run`, then without |
+| Import people | In the app: the principal, People, Import (CSV, checked row by row before anything is kept). There is no CLI command |
+| A taken-over account | `pnpm admin account:lock --host <college host> --email <address> --reason "…"`, later `pnpm admin account:reopen` with the same options: `docs/INCIDENT_RUNBOOK.md` section 3. The app role in the college's context, one transaction each, audited as the operator |
 
 Imports validate every row, report errors without changing anything, and are safe to run twice.
 
