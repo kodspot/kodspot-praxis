@@ -9,6 +9,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { loggedUrl } from '../src/app.ts';
 import {
   closeDbs,
+  cookieFrom,
   db,
   newCollege,
   newPerson,
@@ -19,6 +20,9 @@ import {
   type College,
   type TestApp,
 } from './helpers.ts';
+
+/** A field of a parsed log line. */
+const field = (line: unknown, key: string): unknown => Reflect.get(Object(line), key);
 
 let app: TestApp;
 let a: College;
@@ -129,6 +133,54 @@ describe('platform', () => {
       actor_kind: 'platform',
       actor_id: null,
     });
+  });
+
+  it('logs the client, the college and the person, and each sign-in step by its answer (ASVS V16.2.1, V16.3.1, V15.3.4)', async () => {
+    const lines: unknown[] = [];
+    const logged = await startApp({
+      env: { APP_ENV: 'dev', TEST_API_SECRET: undefined, LOG_LEVEL: 'info' },
+      logStream: { write: (line) => void lines.push(JSON.parse(line)) },
+    });
+    try {
+      const person = await newPerson(a, 'student');
+      const from = { 'cf-connecting-ip': '203.0.113.7' };
+      await logged.inject(a.host, {
+        method: 'POST',
+        url: '/api/auth/sign-in/email',
+        headers: from,
+        payload: { email: person.email, password: 'not-the-password-at-all' },
+      });
+      const good = await logged.inject(a.host, {
+        method: 'POST',
+        url: '/api/auth/sign-in/email',
+        headers: from,
+        payload: { email: person.email, password: person.password },
+      });
+      const cookie = cookieFrom(good);
+      await logged.inject(a.host, { method: 'GET', url: '/api/me', cookie, headers: from });
+
+      // Each sign-in step, refused then passed, the person known once they are in.
+      const steps = lines.filter((l) => field(l, 'event') === 'sign_in');
+      expect(steps.map((l) => [field(l, 'status'), field(l, 'userId')])).toEqual([
+        [401, undefined],
+        [200, person.id],
+      ]);
+      // The same email counts together, and is never written out.
+      expect(new Set(steps.map((l) => field(l, 'emailKey'))).size).toBe(1);
+      expect(JSON.stringify(lines)).not.toContain(person.email);
+      expect(JSON.stringify(lines)).not.toContain(cookie.split('=')[1]?.split(';')[0] ?? 'none');
+      // A request's lines name its college and person, and the client behind the tunnel.
+      const done = lines.find(
+        (l) => field(l, 'msg') === 'request completed' && field(l, 'userId') === person.id,
+      );
+      expect(field(done, 'tenantId')).toBe(a.id);
+      const incoming = lines.filter((l) => field(l, 'msg') === 'incoming request');
+      expect(incoming.length).toBeGreaterThan(2);
+      for (const line of incoming)
+        expect(field(field(line, 'req'), 'remoteAddress')).toBe('203.0.113.7');
+    } finally {
+      await logged.close();
+    }
   });
 
   it('logs URLs without query strings or reset tokens', () => {

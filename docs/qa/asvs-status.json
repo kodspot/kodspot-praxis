@@ -836,7 +836,7 @@
     },
     "V15.3.4": {
       "status": "Partial",
-      "note": "Behind the tunnel, the rate limits and Better Auth's session records use cf-connecting-ip (apps/api/src/app.ts:110), passed to Better Auth in a header the client cannot set (modules/auth.ts:73). The request log still records req.ip (app.ts:98), which behind the tunnel is the tunnel's own address. No test covers the header, and the guarantee that only Cloudflare can reach the app is Phase 0B."
+      "note": "Behind the tunnel, the logs, the rate limits and the auth library's session records all use Cloudflare's cf-connecting-ip (apps/api/src/app.ts; passed to the library in a header the client cannot set, modules/auth.ts), proved for the logs by platform.int.test.ts 'logs the client, the college and the person, and each sign-in step by its answer (ASVS V16.2.1, V16.3.1, V15.3.4)'. The header is only trustworthy because nothing but Cloudflare can reach the app: zero inbound rules on the VM, Phase 0B."
     },
     "V15.3.5": {
       "status": "Met",
@@ -855,28 +855,28 @@
       "note": "No log inventory yet; SECURITY.md section 6 and PRIVACY.md section 7 (logs kept 400 days) cover parts of it. Writing it is slice 13n; where logs are stored, who reads them and how long they are kept on the VM is Phase 0B."
     },
     "V16.2.1": {
-      "status": "Partial",
-      "note": "API lines (pino JSON) carry time, request id, method, path, host (the college) and status, and 'access refused' adds the user id (routes.ts:244). Request lines carry no user id, the logged IP is the tunnel's, and worker lines are plain text with no time (apps/worker/src/main.ts:55). SECURITY.md section 6 says user and tenant ids are logged; the code does not do this."
+      "status": "Met",
+      "note": "Every API line is pino JSON with the time and the request id; the incoming line adds method, path, host and the client's address behind the tunnel; later lines add the college id and, once known, the person's id; a refused permission adds the permission and route (apps/api/src/app.ts, routes.ts). Worker lines are JSON with the time (packages/db/src/log.ts). Proved by platform.int.test.ts 'logs the client, the college and the person, and each sign-in step by its answer (ASVS V16.2.1, V16.3.1, V15.3.4)'."
     },
     "V16.2.2": {
       "status": "Partial",
-      "note": "pino writes time as epoch milliseconds, which is UTC. Worker and start-up console lines carry no timestamp of their own, and clock sync on the VM is Phase 0B."
+      "note": "Every line carries its time as epoch milliseconds, UTC: pino for the API, packages/db/src/log.ts for the rest. Clock sync on the VM (chrony) is Phase 0B."
     },
     "V16.2.3": {
       "status": "Partial",
       "note": "The API and worker write only to stdout (the app.ts logger and console calls in apps/worker/src/main.ts); no error tracker or log service is wired in. There is no inventory to check this against (V16.1.1), and where stdout goes is Phase 0B."
     },
     "V16.2.4": {
-      "status": "Partial",
-      "note": "API logs are JSON lines (pino). The worker writes plain-text lines, marked as a shortcut until Phase 0B (apps/worker/src/main.ts:55)."
+      "status": "Met",
+      "note": "One format: the API's lines are pino JSON, and the worker's, start-up's and the pool's go through one helper writing JSON with pino's level numbers (packages/db/src/log.ts). Proved by platform.int.test.ts 'logs the client, the college and the person, and each sign-in step by its answer (ASVS V16.2.1, V16.3.1, V15.3.4)' and audit.int.test.ts, which reads the nightly chain head from a worker JSON line."
     },
     "V16.2.5": {
-      "status": "Partial",
-      "note": "Cookie, Authorization and Set-Cookie headers are redacted, logged URLs lose their query string and mask a reset token, and database errors log only code, constraint and table (app.ts:92 and 300-314). Only the URL rule is tested (platform.int.test.ts 'logs URLs without query strings or reset tokens'); integration tests run with the logger off."
+      "status": "Met",
+      "note": "Cookie, Authorization and Set-Cookie headers are redacted, logged URLs lose their query string and mask a reset token, database errors log only code, constraint and table, and a sign-in step logs the email only as a keyed hash (app.ts, modules/auth.ts). Proved by platform.int.test.ts 'logs URLs without query strings or reset tokens' and 'logs the client, the college and the person, and each sign-in step by its answer (ASVS V16.2.1, V16.3.1, V15.3.4)', which finds neither the email nor the session token in any line."
     },
     "V16.3.1": {
-      "status": "Partial",
-      "note": "Each sign-in, code and passkey call appears in the request log by path and status, session rows keep their IP and device, and password and passkey changes are audited (password.changed, password.reset, passkey.added). No named sign-in event records who tried, the outcome and the factor used, and nothing tests one."
+      "status": "Met",
+      "note": "Each sign-in step (password, code, backup code, passkey, password change, reset) is one line, event sign_in, with endpoint, status, the library's reason when refused, the person's id when known and a keyed hash of the email, on a request line that carries the client's address (apps/api/src/modules/auth.ts). Password and passkey changes are also audited. Proved by platform.int.test.ts 'logs the client, the college and the person, and each sign-in step by its answer (ASVS V16.2.1, V16.3.1, V15.3.4)'."
     },
     "V16.3.2": {
       "status": "Met",
@@ -891,8 +891,8 @@
       "note": "Unexpected errors are logged with the request id."
     },
     "V16.4.1": {
-      "status": "Partial",
-      "note": "API logs are pino JSON, which escapes newlines and control characters. Worker and start-up console lines insert error messages unencoded (apps/worker/src/main.ts:57, apps/api/src/server.ts:13, packages/db/src/index.ts:41)."
+      "status": "Met",
+      "note": "Every log line is JSON: pino for the API, and one helper for the worker, start-up and the pool (packages/db/src/log.ts), so a newline or quote inside a message is encoded and cannot split or fake a line."
     },
     "V16.4.2": {
       "status": "Partial",

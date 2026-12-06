@@ -128,7 +128,7 @@ Imports validate every row, report errors without changing anything, and are saf
 
 | When | What |
 |---|---|
-| Daily, automatic | Backup and heartbeat; retention job (`retention-nightly`, 03:00 India time: erasures due, the locked archive, selfies, journal files, the AI cache, old emails, sessions and invites; one log line per college, `Retention for <college id>: {...}`); error and disk alerts |
+| Daily, automatic | Backup and heartbeat; retention job (`retention-nightly`, 03:00 India time: erasures due, the locked archive, selfies, journal files, the AI cache, old emails, sessions and invites; one log line per college, `Retention for <college id>: {...}`; every worker line is JSON, its text in `msg`); error and disk alerts |
 | Weekly | Read the alert mail; check both AWS bills; apply security-update PRs |
 | Monthly | Read the restore-drill report; review Access users; check the AI spend ledger |
 | Each term | Review who has catalogue-edit grants; test sign-in on a real iPhone and Android |

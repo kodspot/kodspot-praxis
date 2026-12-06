@@ -1,4 +1,5 @@
 // Mounts the auth library at /api/auth/* for the college of the request's host.
+import { createHmac } from 'node:crypto';
 import { handleAuthRequest, type Auth } from '@praxis/auth';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { gateFor, type GateError, type Router } from '../routes.ts';
@@ -51,6 +52,58 @@ export interface AuthRouteDeps {
   authFor: (req: FastifyRequest) => Auth;
   originOf: (req: FastifyRequest) => string;
   clientIp: (req: FastifyRequest) => string;
+  /** Keys the email in sign-in log lines: the same person counts together, the address never shows. */
+  logKey: string;
+}
+
+/** The steps of signing in that the operator counts (ASVS V16.3.1): each is one log line. */
+const SIGN_IN_STEPS = new Set([
+  'POST /api/auth/sign-in/email',
+  'POST /api/auth/two-factor/verify-totp',
+  'POST /api/auth/two-factor/verify-backup-code',
+  'POST /api/auth/passkey/verify-authentication',
+  'POST /api/auth/change-password',
+  'POST /api/auth/request-password-reset',
+  'POST /api/auth/reset-password',
+]);
+
+const textAt = (value: unknown, key: string): string | undefined => {
+  const found: unknown =
+    typeof value === 'object' && value !== null ? Reflect.get(value, key) : undefined;
+  return typeof found === 'string' && found ? found : undefined;
+};
+
+/** One line per sign-in step: where, its answer, the library's reason, and who, if known. */
+function logStep(req: FastifyRequest, endpoint: string, status: number, text: string, key: string) {
+  let answer: unknown;
+  try {
+    answer = JSON.parse(text);
+  } catch {
+    answer = undefined;
+  }
+  const email = textAt(req.body, 'email');
+  const userId = textAt(
+    typeof answer === 'object' && answer !== null ? Reflect.get(answer, 'user') : undefined,
+    'id',
+  );
+  const reason = status >= 400 ? textAt(answer, 'code') : undefined;
+  const line = {
+    event: 'sign_in',
+    endpoint,
+    status,
+    ...(reason ? { reason } : {}),
+    ...(userId ? { userId } : {}),
+    ...(email
+      ? {
+          emailKey: createHmac('sha256', key)
+            .update(`log:email:${email.trim().toLowerCase()}`)
+            .digest('hex')
+            .slice(0, 16),
+        }
+      : {}),
+  };
+  if (status >= 400) req.log.warn(line, 'sign-in step refused');
+  else req.log.info(line, 'sign-in step passed');
 }
 
 export function registerAuth(router: Router, deps: AuthRouteDeps): void {
@@ -73,16 +126,22 @@ export function registerAuth(router: Router, deps: AuthRouteDeps): void {
         headers: { ...req.headers, [CLIENT_IP_HEADER]: deps.clientIp(req) },
         body: req.body,
       });
-      return sendResponse(reply, response);
+      const text = await response.text();
+      if (SIGN_IN_STEPS.has(endpoint)) logStep(req, endpoint, response.status, text, deps.logKey);
+      return sendResponse(reply, response, text);
     },
   });
 }
 
-async function sendResponse(reply: FastifyReply, response: Response): Promise<FastifyReply> {
+async function sendResponse(
+  reply: FastifyReply,
+  response: Response,
+  text: string,
+): Promise<FastifyReply> {
   reply.code(response.status);
   response.headers.forEach((value, name) => {
     if (name !== 'set-cookie' && name !== 'content-length') reply.header(name, value);
   });
   for (const cookie of response.headers.getSetCookie()) reply.header('set-cookie', cookie);
-  return reply.send(await response.text());
+  return reply.send(text);
 }

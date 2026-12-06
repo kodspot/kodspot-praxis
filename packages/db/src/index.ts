@@ -1,3 +1,4 @@
+import { log } from './log.ts';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { createHash } from 'node:crypto';
 import { Kysely, PostgresDialect, sql } from 'kysely';
@@ -35,10 +36,18 @@ export function currentTenantId(): string | undefined {
  * context, or clears it, so row-level security applies to every query. With no tenant in
  * context, tenant tables return no rows. Nothing else in the codebase may open a connection.
  */
-export function createDb(connectionString: string, options: { max?: number } = {}): Db {
-  const pool = new Pool({ connectionString, max: options.max ?? 10 });
+export function createDb(
+  connectionString: string,
+  options: { max?: number; statementTimeoutMs?: number } = {},
+): Db {
+  const pool = new Pool({
+    connectionString,
+    max: options.max ?? 10,
+    // A query stuck past this is cancelled, so a few slow ones cannot hold every connection.
+    ...(options.statementTimeoutMs ? { statement_timeout: options.statementTimeoutMs } : {}),
+  });
   // An idle connection that drops (database restart) reports here; unhandled, it ends the process.
-  pool.on('error', (error) => console.error(`Idle database connection failed: ${error.message}`));
+  pool.on('error', (error) => log.error(`Idle database connection failed: ${error.message}`));
   return new Kysely<DB>({
     dialect: new PostgresDialect({
       pool: {
@@ -197,5 +206,6 @@ export async function syncSystemRoles(
 export { SETTING_DEFAULTS, setSettings, setting, type SettingKey } from './settings.ts';
 export { isP256Point, vapidKeys, type VapidKeys } from './push.ts';
 export { resetTokenKey, seal, sealingKey, unseal } from './sealing.ts';
+export { log } from './log.ts';
 export { rightsManagers, tellRightsManagers } from './rights.ts';
 export { verifyAuditChain, type ChainCheck } from './audit.ts';

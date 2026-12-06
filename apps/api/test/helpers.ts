@@ -65,6 +65,8 @@ export async function startApp(
     auth?: Partial<AuthOptions>;
     webDist?: string;
     writing?: AppOptions['writing'];
+    /** The app's own log settings, with the lines handed here instead of being dropped. */
+    logStream?: AppOptions['logStream'];
   } = {},
 ): Promise<TestApp> {
   const waits: number[] = [];
@@ -104,7 +106,7 @@ export async function startApp(
     typst: join('.local', 'typst', process.platform === 'win32' ? 'typst.exe' : 'typst'),
     ...(options.writing ? { writing: options.writing } : {}),
     breachCheck: false,
-    logger: false,
+    ...(options.logStream ? { logStream: options.logStream } : { logger: false }),
     ...(options.webDist ? { webDist: options.webDist } : {}),
   });
   const scheme = env.APP_ENV === 'local' ? 'http' : 'https';

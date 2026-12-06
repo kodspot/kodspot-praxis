@@ -506,3 +506,28 @@ Found on the way: the queue's integration test timed out in two of four full run
 |---|---|---|
 | 1 | FAIL | 1, with a failing test first. At sign-in the library grants a "trusted device" for 30 days inside its own endpoint, before the reused code is found: a captured code sent with `trustDevice: true` got the 401 but kept the grant, and the next password sign-in skipped the code (the test saw it). The app never asks for one, so the flag is now always turned off on code checks. Also: a used code at sign-in sends the person back to the password step, since the library has already spent that sign-in |
 | 2 | PASS | The fix and its test hold; nothing new |
+
+## 13k: the logs
+
+6 Dec 2026. Branch `phase-13k-logs`, on top of 13j (13e to 13k wait for CI). Synthetic data only.
+
+### Result
+
+| Finding (13i) | Now | Proof |
+|---|---|---|
+| Request lines named no college or person, and behind the tunnel showed the tunnel's address (V16.2.1, V15.3.4) | From the moment each is known, a request's lines carry its college id and its person's id; the incoming line carries the client's address, Cloudflare's `cf-connecting-ip` | API, the app's own log settings with the lines captured: the completed line names the college and the person, every incoming line the client's address |
+| No named event for a sign-in attempt (V16.3.1) | Each step (password, code, backup code, passkey, password change, reset) is one line, `event: sign_in`: endpoint, status, the reason when refused, the person when known, and the email as a keyed hash so one account's failures count together | API: a wrong then a right password give two lines, 401 then 200 with the person, one email key, and neither the email nor the session token anywhere in the log |
+| Worker and start-up lines were plain text, with no time; a newline in a message could split one (V16.2.4, V16.4.1) | One helper writes JSON with pino's level numbers for the worker, start-up and the database pool; the alert texts (`AUDIT CHAIN HEAD`, `AUDIT CHAIN BROKEN`, `Retention for`) stay in `msg` | The nightly chain check's line is read back as JSON |
+| No time limit on a query: a few slow ones could hold every connection of the API | The API's pool cancels any query past 15 seconds; the worker, which does the long nightly work, keeps none | A pool with a 100 ms limit cancels a 1-second query and its connection works on |
+
+The ASVS checklist: 129 met, 37 partly met, 12 planned, 75 not applicable.
+
+### Evidence
+
+`pnpm test:all` on 6 Dec 2026: type-check, lint, format, 82 unit, 295 integration and 101 browser tests passed (7 skipped, the phone-only sweeps on the laptop). The log test fails with the old settings: with the tunnel's address and no college on the lines, it found no line naming the college.
+
+### What this slice did not check
+
+- Where the lines go on the VM, how long they are kept and who reads them (Phase 0B), and the log inventory (13n).
+- The "incoming request" line is written before the college is known, so it carries the request id, not the college; the request's other lines join it by that id.
+- Alerts on the sign-in lines (failure spikes per email key): Phase 0B, with the alerting.
