@@ -25,3 +25,13 @@ The app keeps the Mise look (DESIGN_SYSTEM.md section 3). The choice of directio
 - A real iPhone or Android phone: Phase 0B.
 - Visual baselines: the repo has none yet; they come only from the Linux Playwright image.
 - The first-load budget is CI's performance job (the change adds CSS only).
+
+## Contrast on the new backdrop
+
+axe cannot measure text that sits straight on a gradient or an image: for the page headers it now reports "needs review", not a pass. Worked out by hand on the brightest part of each backdrop: light, the eyebrow (#7a3410 on #fbe1c9) about 7.2:1 and muted text (#5c5448) about 5.9:1; dark, muted text (#b4a895 on #3b2214) about 6.3:1. All above 4.5:1. Cards keep solid surfaces, which axe still checks.
+
+## Review
+
+| Round | Result | Findings and what was done |
+|---|---|---|
+| 1 | FAIL | 1. The live dark-setting listener ignored a look saved at `/dev/ui` after the page loaded. It now checks first; a test switches the device's setting while the app is open, then saves a look and switches again (it failed before the fix). Also taken up: under reduced motion the cards' stagger delays are now cut too, and the contrast on the backdrop is worked out above |

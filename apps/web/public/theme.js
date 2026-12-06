@@ -13,6 +13,8 @@
       var dark = window.matchMedia('(prefers-color-scheme: dark)');
       root.dataset.mode = dark.matches ? 'dark' : 'light';
       dark.addEventListener('change', function (e) {
+        // A look saved since (at /dev/ui) wins over the device.
+        if (localStorage.getItem('praxis.mode')) return;
         root.dataset.mode = e.matches ? 'dark' : 'light';
       });
     }

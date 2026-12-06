@@ -138,3 +138,21 @@ test('every signed-out screen is accessible', async ({ page }) => {
     });
   }
 });
+
+test('follows the device between light and dark while open, unless a look was saved (review, 6 Dec 2026)', async ({
+  page,
+}) => {
+  await page.emulateMedia({ colorScheme: 'light' });
+  await page.goto('/');
+  const html = page.locator('html');
+  await expect(html).toHaveAttribute('data-mode', 'light');
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await expect(html).toHaveAttribute('data-mode', 'dark');
+  // A look saved on this device since (as /dev/ui does) wins over the device's setting.
+  await page.evaluate(() => {
+    localStorage.setItem('praxis.mode', 'dark');
+  });
+  await page.emulateMedia({ colorScheme: 'light' });
+  await page.waitForTimeout(300);
+  await expect(html).toHaveAttribute('data-mode', 'dark');
+});
