@@ -12,6 +12,8 @@ export interface Mailer {
   db: Db;
   transport: Pick<Transporter, 'sendMail'>;
   from: string;
+  /** Added to every message (the SES configuration set in prod). */
+  headers?: Record<string, string>;
   /** The web app's address for a college host, such as https://praxis.kodspot.app. */
   origin: (host: string) => string;
   /** Opens the reset tokens the API sealed (resetTokenKey in packages/db). */
@@ -274,6 +276,7 @@ export async function sendEmail(
     if (!message) return;
     const info = await mailer.transport.sendMail({
       from: mailer.from,
+      ...(mailer.headers ? { headers: mailer.headers } : {}),
       to: message.to ?? row.to,
       subject: message.subject,
       text: message.text,

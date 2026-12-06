@@ -115,4 +115,24 @@ describe('parseWorkerEnv', () => {
     expect(() => parseWorkerEnv(dev)).toThrow(/DATA_ENCRYPTION_KEY/);
     expect(parseWorkerEnv({ ...dev, DATA_ENCRYPTION_KEY: 'k'.repeat(32) }).APP_ENV).toBe('dev');
   });
+  it('in prod, needs the SES configuration set, so bounces and complaints are tracked (ADR-0011)', () => {
+    const prod = {
+      ...local,
+      APP_ENV: 'prod',
+      TURNSTILE_SITE_KEY: 'real-site-key',
+      TURNSTILE_SECRET_KEY: 'real-secret-key',
+      SMTP_HOST: 'email-smtp.ap-south-1.amazonaws.com',
+      SMTP_USER: 'synthetic-user',
+      SMTP_PASSWORD: 'synthetic-password',
+      MAIL_FROM: 'Praxis <no-reply@kodspot.app>',
+      DATA_ENCRYPTION_KEY: 'k'.repeat(32),
+    };
+    expect(() => parseWorkerEnv(prod)).toThrow(/SES_CONFIGURATION_SET/);
+    expect(() => parseWorkerEnv({ ...prod, SES_CONFIGURATION_SET: 'bad name!' })).toThrow(
+      /SES_CONFIGURATION_SET/,
+    );
+    expect(
+      parseWorkerEnv({ ...prod, SES_CONFIGURATION_SET: 'praxis-transactional' }).mail,
+    ).toMatchObject({ configurationSet: 'praxis-transactional' });
+  });
 });

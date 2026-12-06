@@ -68,7 +68,7 @@ Done 6 and 7 December 2026 (ADR-0009, ADR-0017, ADR-0023). Kishan keeps a privat
 
 18. Docker and Compose, container logs capped (`20m` × 5), 2 GB swap (`vm.swappiness=10`), chrony on the Amazon Time Sync service with the Indian NTP pool as fallback, unattended security upgrades (no automatic reboot), SSM agent running.
 19. `/opt/praxis` is root-only (`700`). Per environment, `/opt/praxis/<env>/` holds root-only env files: `storage.env` (files bucket and app key), `backup.env` (pgBackRest repository and backup key) and, for prod only, `mail.env` (SES SMTP). Secrets are written there by scripts and never printed.
-20. Still to do: the Compose projects, then check `/healthz` and `/readyz` through each host.
+20. Dev runs (7 Dec 2026, section 6). Still to do: prod, and `/healthz` and `/readyz` through each host once the Tunnels exist.
 
 ## 5. Health checks
 
@@ -80,10 +80,9 @@ Done 6 and 7 December 2026 (ADR-0009, ADR-0017, ADR-0023). Kishan keeps a privat
 
 ## 6. Deploy
 
-> **Not built yet (Phase 0B).** Only `ci.yml` exists. The image holds the app and the worker, not
-> dbmate or the sync in `scripts/db.ts`, so it cannot migrate a database yet. Phase 0B adds a
-> migrate entry to the image (the dbmate binary and a small owner-role script that runs
-> `dbmate up` and the three syncs) and the two deploy workflows. The steps below are the target.
+**On the VM** (`infra/`): `sudo infra/init-env.sh <env>` creates that environment's secret files once (random values, root-only, never printed; safe to run again). `sudo infra/deploy.sh <env> <image>` puts `infra/compose.yaml` in `/opt/praxis/<env>`, starts the database, runs the `migrate` service (`apps/api/src/migrate.ts`: roles, `dbmate up` as the owner, the three syncs), then starts the API, the worker, Mailpit on dev, and the Tunnel once `tunnel.env` exists, and waits until they are healthy. A failed migration stops the deploy before the new app starts. No port is published; the Tunnel reaches the API on the project network. Prod gets the larger memory limits of ADR-0009.
+
+> **The workflows are not built yet.** Until they are, the image is built on the VM from the branch and `deploy.sh` is run by hand (first done for dev on 7 Dec 2026, `docs/qa/phase-0b.md`). The steps below are the target.
 
 **Dev** is automatic on merge to `main`.
 
@@ -122,12 +121,12 @@ Never restore prod data into dev. Dev holds synthetic data only.
 
 ## 9. Colleges and data
 
-| Task | Command (super-admin CLI, run on the VM through SSM) |
+| Task | Command (super-admin CLI, run on the VM through SSM as `sudo /opt/praxis/src/infra/admin.sh <env> …`; on the PC as `pnpm admin …`) |
 |---|---|
-| Create a college | `pnpm admin tenant:create --name ... --host ...` |
-| Import the catalogue | `pnpm admin catalogue:import --host <college host> --ingredients ingredients.csv --dishes dishes.csv --dry-run`, then without `--dry-run`. Columns are listed at the top of `apps/api/src/catalogue-import.ts`. |
+| Create a college | `admin.sh <env> tenant:create --name ... --host ...` |
+| Import the catalogue | from the folder holding the files, `admin.sh <env> catalogue:import --host <college host> --ingredients /import/ingredients.csv --dishes /import/dishes.csv --dry-run`, then without `--dry-run`. Columns are listed at the top of `apps/api/src/catalogue-import.ts`. |
 | Import people | In the app: the principal, People, Import (CSV, checked row by row before anything is kept). There is no CLI command |
-| A taken-over account | `pnpm admin account:lock --host <college host> --email <address> --reason "…"`, later `pnpm admin account:reopen` with the same options: `docs/INCIDENT_RUNBOOK.md` section 3. The app role in the college's context, one transaction each, audited as the operator |
+| A taken-over account | `admin.sh <env> account:lock --host <college host> --email <address> --reason "…"`, later `admin.sh <env> account:reopen` with the same options: `docs/INCIDENT_RUNBOOK.md` section 3. The app role in the college's context, one transaction each, audited as the operator |
 
 Imports validate every row, report errors without changing anything, and are safe to run twice.
 
