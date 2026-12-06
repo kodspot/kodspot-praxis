@@ -43,6 +43,7 @@ function signInError(code: string | undefined): string {
   if (code && CAPTCHA_CODES.has(code)) return t.signIn.captcha;
   if (code === 'SIGN_IN_PAUSED') return t.signIn.paused;
   if (code === 'ACCOUNT_INACTIVE') return t.signIn.inactive;
+  if (code === 'PASSWORD_EXPIRED') return t.signIn.expired;
   return t.signIn.failed;
 }
 

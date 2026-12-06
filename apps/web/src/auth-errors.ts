@@ -10,6 +10,7 @@ export function codeError(failure: { code?: string | undefined; status?: number 
     return t.signIn.codesPaused;
   if (failure.code && RESTART.has(failure.code)) return t.signIn.again;
   if (failure.code === 'INVALID_BACKUP_CODE') return t.signIn.backupFailed;
+  if (failure.code === 'CODE_ALREADY_USED') return t.signIn.codeUsed;
   // A 429 with no code of ours: the network as a whole sent too many requests.
   if (failure.status === 429) return t.signIn.busy;
   return t.signIn.codeFailed;

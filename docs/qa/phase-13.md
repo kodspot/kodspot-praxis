@@ -474,3 +474,28 @@ SECURITY.md corrected where it said more than the code does: no OpenAPI file is 
 |---|---|---|
 | 1 | FAIL | 2. (1) The new escaping test also checked the icon, which can never carry markup (initials and a CHECK-ed colour): it now claims the page only, and the V1.1.2 note says why the icon is safe. (2) Three notes misstated the code: the upload token lasts 15 minutes, not 5 (V14.2.1); backup codes are encrypted with XChaCha20-Poly1305, not AES (V6.5.2); the routes without an answer schema also include /healthz, /readyz, /version and the attendance stream (V15.3.1). Corrected. Also: eight open items had no slice; each now has one (13l, 13m, 13n) or waits for Phase 0B |
 | 2 | PASS | Both fixed; every open item placed. The V16.1.1 note now names 13n |
+
+## 13j: sign-in hardening
+
+6 Dec 2026. Branch `phase-13j-sign-in-hardening`, on top of 13i (13e to 13j wait for CI). Synthetic data only.
+
+### Result
+
+| Finding (13i) | Now | Proof |
+|---|---|---|
+| An authenticator code worked again for up to 90 seconds, at sign-in or inside a session (V6.5.1) | Each code that passes is kept as a hash of the person's id and the code (`auth_code_uses`, a day at most, at once on erasure); the same code again is refused, "That code was just used. Wait for the next one."; of two sent at once, one gets in; a sign-in it would have opened is closed again | API: refused at sign-in (and nothing opened), refused inside a session, two at once give one 200 and one 401 |
+| A one-time password never expired (V6.4.1) | One left unchanged for 7 days stops signing in, "This one-time password has expired. Ask your college for a new one."; a chosen password never expires | API: refused at 8 days, accepted at 6, a 400-day-old chosen password still signs in |
+
+Moved: a passkey check that leaves the earlier session valid (V7.2.4) needs a passkey sign-in, which only the browser tests can make; it goes to 13m with the other session work. Rotating `AUTH_SECRET` without losing authenticator secrets (V11.2.2): the auth library takes versioned secrets, but our own cookie check and upload signing read `AUTH_SECRET` too, so it is a change to the env contract, made with the VM's secrets in Phase 0B (RUNBOOK section 8 says what a rotation breaks until then). Hashing backup codes (V6.5.2): low risk next to the authenticator secret under the same key, and they lock after 5 wrong; left Partial.
+
+Found on the way: the queue's integration test timed out in two of four full runs. It drained the shared email queue one job a poll and looked only at the first of each batch, while a full run leaves hundreds of other files' emails ahead of its own. It now takes 100 at a time and looks at each; the next full run passed.
+
+### Evidence
+
+`pnpm test:int` on 6 Dec 2026: 293 passed (27 files), with the two new tests, which failed first (a used code: 200 instead of 401; an 8-day-old one-time password: 200 instead of 403), and the nightly sweep's new check of spent codes. Then `pnpm test:all`: type-check, lint, format, 82 unit, 293 integration and 101 browser tests passed (7 skipped, the phone-only sweeps on the laptop).
+
+### What this slice did not check
+
+- The two new messages on a phone: the codes map to them in the web app (unit test for the code step), but no browser test types a used code or an expired password.
+- A sign-in whose session is closed again leaves the library's own record of that two-step sign-in spent: the person signs in again with their password, as after a wrong code limit.
+

@@ -17,6 +17,7 @@ import {
   delayMs,
   reserveAttempt,
   reserveCodeCheck,
+  takeCode,
 } from './sign-in-guard.ts';
 
 /**
@@ -50,6 +51,8 @@ export type Auth = ReturnType<typeof buildAuth>;
 const DAY_S = 24 * 3600;
 // Signing in is allowed for these statuses only. Blocking also deletes the sessions.
 const ACTIVE_STATUSES = new Set(['active', 'invited']);
+/** A one-time password the person never replaced stops working after this, as an invite link does. */
+export const ONE_TIME_PASSWORD_MS = 7 * DAY_S * 1000;
 // These record a passkey (with fingerprint or face) or second-factor check on the session.
 // Registering a passkey counts: it needs user verification, and FACTOR_PATHS makes sure only an
 // account's first factor can be registered without an earlier strong check.
@@ -178,6 +181,11 @@ async function endUnprovenSessions(db: Db, userId: string, keepToken: string): P
     .where('token', '!=', keepToken)
     .where('last_strong_auth_at', 'is', null)
     .execute();
+}
+
+function codeOf(body: unknown): string {
+  if (typeof body !== 'object' || body === null || !('code' in body)) return '';
+  return typeof body.code === 'string' ? body.code : '';
 }
 
 function emailOf(body: unknown): string {
@@ -408,6 +416,19 @@ function buildAuth(o: AuthOptions, origin: string, appName: string) {
           const fresh = ctx.context.newSession?.session;
           const current = fresh ?? (await getSessionFromCtx(ctx))?.session;
           if (!current) return;
+          // The library accepted the code; it is still refused if it already passed once
+          // (ASVS V6.5.1). What the library just opened is closed again.
+          if (
+            ctx.path === '/two-factor/verify-totp' &&
+            !(await takeCode(o.db, current.userId, codeOf(ctx.body), new Date()))
+          ) {
+            if (fresh)
+              await o.db.deleteFrom('auth_sessions').where('token', '=', fresh.token).execute();
+            throw new APIError('UNAUTHORIZED', {
+              message: 'That code was just used. Wait for the next one.',
+              code: 'CODE_ALREADY_USED',
+            });
+          }
           await o.db
             .updateTable('auth_sessions')
             .set({ last_strong_auth_at: new Date() })
@@ -431,10 +452,10 @@ function buildAuth(o: AuthOptions, origin: string, appName: string) {
       session: {
         create: {
           // Runs only after the password or passkey was verified, so it reveals nothing.
-          before: async (session) => {
+          before: async (session, context) => {
             const user = await o.db
               .selectFrom('users')
-              .select('status')
+              .select(['status', 'must_change_password'])
               .where('id', '=', session.userId)
               .executeTakeFirst();
             if (!user || !ACTIVE_STATUSES.has(user.status)) {
@@ -442,6 +463,21 @@ function buildAuth(o: AuthOptions, origin: string, appName: string) {
                 message: 'This account is not active. Contact your college.',
                 code: 'ACCOUNT_INACTIVE',
               });
+            }
+            // A one-time password still unchanged after 7 days no longer signs in (ASVS V6.4.1).
+            // Setting a password writes a new credential row, so its creation is when it was given.
+            if (user.must_change_password && context?.path === '/sign-in/email') {
+              const credential = await o.db
+                .selectFrom('auth_accounts')
+                .select('created_at')
+                .where('user_id', '=', session.userId)
+                .where('provider_id', '=', 'credential')
+                .executeTakeFirst();
+              if (credential && Date.now() - credential.created_at.getTime() > ONE_TIME_PASSWORD_MS)
+                throw new APIError('FORBIDDEN', {
+                  message: 'This one-time password has expired. Ask your college for a new one.',
+                  code: 'PASSWORD_EXPIRED',
+                });
             }
           },
         },

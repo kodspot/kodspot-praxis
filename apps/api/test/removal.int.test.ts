@@ -626,7 +626,7 @@ describe('J12: block and delete', () => {
     expect(answers.filter((s) => s === 403)).toHaveLength(2);
   });
 
-  it('works through every college, a suspended one too, and sweeps expired verifications', async () => {
+  it('works through every college, a suspended one too, and sweeps expired verifications and spent codes', async () => {
     const quiet = await newCollege();
     await platformDb
       .updateTable('tenants')
@@ -644,6 +644,21 @@ describe('J12: block and delete', () => {
         })
         .execute(),
     );
+    // An authenticator code spent two days ago, and one just now.
+    const someone = await newPerson(a, 'professor');
+    await runWithTenant(a.id, () =>
+      db
+        .insertInto('auth_code_uses')
+        .values([
+          {
+            user_id: someone.id,
+            code_hash: randomBytes(32),
+            used_at: new Date(Date.now() - 2 * DAY),
+          },
+          { user_id: someone.id, code_hash: randomBytes(32), used_at: new Date() },
+        ])
+        .execute(),
+    );
     await runWithTenant(a.id, () => runRetention({ db, storage: app.storage }, new Date()));
     const left = await runWithTenant(a.id, () =>
       db
@@ -653,5 +668,9 @@ describe('J12: block and delete', () => {
         .execute(),
     );
     expect(left).toEqual([]);
+    const codes = await runWithTenant(a.id, () =>
+      db.selectFrom('auth_code_uses').select('used_at').where('user_id', '=', someone.id).execute(),
+    );
+    expect(codes).toHaveLength(1);
   });
 });

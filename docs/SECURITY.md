@@ -4,7 +4,7 @@ The security rules for KodSpot Praxis and how each is proved. Target: OWASP ASVS
 
 ## 1. ASVS 5.0 chapter map
 
-This table maps at chapter level, with the chapter names of the official ASVS 5.0.0 file. The requirement-by-requirement Level 2 checklist is `docs/qa/asvs-l2.md`, generated from that file by `scripts/asvs.ts`. On 6 Dec 2026, after every open item was checked against the code: 122 met, 44 partly met, 12 planned, 75 not applicable, of 253. What is left, and the slice or decision each waits for, is in `docs/qa/phase-13.md` (13i).
+This table maps at chapter level, with the chapter names of the official ASVS 5.0.0 file. The requirement-by-requirement Level 2 checklist is `docs/qa/asvs-l2.md`, generated from that file by `scripts/asvs.ts`. On 6 Dec 2026, after every open item was checked against the code: 124 met, 42 partly met, 12 planned, 75 not applicable, of 253 (13j). What is left, and the slice or decision each waits for, is in `docs/qa/phase-13.md` (13i).
 
 | Chapter | How we meet it |
 |---|---|
@@ -31,9 +31,10 @@ This table maps at chapter level, with the chapter names of the official ASVS 5.
 - Accounts are created only by the principal or super-admin. There is no public sign-up route.
 - Email and password. Passwords are 12 to 128 characters with no composition rules. Hashing is Argon2id (19 MiB memory, 2 iterations, 1 lane).
 - New and changed passwords are checked against known breaches through the Have I Been Pwned range API. Only the first 5 characters of a hash leave the server.
-- First sign-in forces a new password, and it must differ from the one-time password.
+- First sign-in forces a new password, and it must differ from the one-time password. A one-time password left unchanged for 7 days stops signing in ("ask your college for a new one"), as an invite link does. (Phase 13, ASVS V6.4.1.)
 - MFA is mandatory for principal, professors and super-admin: TOTP with backup codes, or a passkey with fingerprint or face. Enrolment is forced before any other screen.
 - Backup codes (shown once when the authenticator app is set up) work at sign-in and at the check, each once.
+- An authenticator code is taken once. The library accepts the code for this 30-second step and one either side and remembers none, so a code seen over a shoulder worked again for up to 90 seconds: each code that passes is now kept as a hash (with the person's id) for that time, and the same code again is refused, at sign-in or inside a session; of two sent at once, one gets in. (Phase 13, ASVS V6.5.1.)
 - The security screen lists a person's passkeys. Removing one needs the 10-minute check. For an account without the authenticator app, a password sign-in in the last 10 minutes by a session that has passed no check is also enough, so a student can remove a passkey someone else added; staff always pass the check first.
 - Every forced step (new password, MFA set-up, the check) offers Sign out.
 - A password change starts a new session, which has passed no check: staff pass it again.

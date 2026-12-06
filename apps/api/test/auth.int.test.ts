@@ -1150,3 +1150,68 @@ describe('Turnstile', () => {
     }
   });
 });
+
+const verifyCode = (cookie: string, code: string) =>
+  app.inject(a.host, {
+    method: 'POST',
+    url: '/api/auth/two-factor/verify-totp',
+    cookie,
+    payload: { code },
+  });
+
+describe('sign-in hardening (ASVS review, 6 Dec 2026)', () => {
+  it('takes an authenticator code once: not again at sign-in, inside a session, or twice at once (V6.5.1)', async () => {
+    const t0 = await freshStep();
+    const professor = await newPerson(a, 'professor');
+    const first = await signIn(app, a, professor);
+    // Set-up uses the code for now.
+    const secret = await enrolTotp(professor, first.cookie);
+    const used = totp(secret, t0);
+
+    // At sign-in: the same code again is refused, and opens nothing.
+    const again = await signIn(app, a, professor);
+    const refused = await verifyCode(again.cookie, used);
+    expect(refused.statusCode).toBe(401);
+    expect(refused.json<{ code: string }>().code).toBe('CODE_ALREADY_USED');
+    expect((await me(a, cookieFrom(refused) || again.cookie)).statusCode).toBe(401);
+
+    // The next code works once; inside the session it is not taken a second time.
+    const strong = await signInWithCode(professor, secret, t0 + 30_000);
+    const inside = await verifyCode(strong, totp(secret, t0 + 30_000));
+    expect(inside.json<{ code: string }>().code).toBe('CODE_ALREADY_USED');
+
+    // Two sign-ins racing with one unused code: one gets in.
+    const [x, y] = await Promise.all([signIn(app, a, professor), signIn(app, a, professor)]);
+    const raced = await Promise.all([
+      verifyCode(x.cookie, totp(secret, t0 - 30_000)),
+      verifyCode(y.cookie, totp(secret, t0 - 30_000)),
+    ]);
+    expect(raced.map((r) => r.statusCode).toSorted((p, q) => p - q)).toEqual([200, 401]);
+  });
+
+  it('lets a one-time password expire after 7 days unused (V6.4.1)', async () => {
+    const student = await newPerson(a, 'student', { mustChangePassword: true });
+    const aged = (days: number) =>
+      platformDb
+        .updateTable('auth_accounts')
+        .set({ created_at: new Date(Date.now() - days * 86_400_000) })
+        .where('user_id', '=', student.id)
+        .where('provider_id', '=', 'credential')
+        .executeTakeFirstOrThrow();
+    await aged(8);
+    const late = await signIn(app, a, student);
+    expect(late.response.statusCode).toBe(403);
+    expect(late.response.json<{ code: string }>().code).toBe('PASSWORD_EXPIRED');
+    expect((await me(a, late.cookie)).statusCode).toBe(401);
+    // Within the 7 days it works, and a chosen password never expires.
+    await aged(6);
+    expect((await signIn(app, a, student)).response.statusCode).toBe(200);
+    const chosen = await newPerson(a, 'student');
+    await platformDb
+      .updateTable('auth_accounts')
+      .set({ created_at: new Date(Date.now() - 400 * 86_400_000) })
+      .where('user_id', '=', chosen.id)
+      .execute();
+    expect((await signIn(app, a, chosen)).response.statusCode).toBe(200);
+  });
+});

@@ -176,6 +176,13 @@ export interface AuthAccounts {
   user_id: string;
 }
 
+export interface AuthCodeUses {
+  code_hash: Buffer;
+  tenant_id: Generated<string>;
+  used_at: Generated<Timestamp>;
+  user_id: string;
+}
+
 export interface AuthPasskeys {
   aaguid: string | null;
   backed_up: boolean;
@@ -749,6 +756,7 @@ export interface DB {
   attendance_windows: AttendanceWindows;
   audit_log: AuditLog;
   auth_accounts: AuthAccounts;
+  auth_code_uses: AuthCodeUses;
   auth_passkeys: AuthPasskeys;
   auth_sessions: AuthSessions;
   auth_sign_in_attempts: AuthSignInAttempts;

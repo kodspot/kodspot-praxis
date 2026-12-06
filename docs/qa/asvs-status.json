@@ -499,8 +499,8 @@
       "note": "No other sign-in paths; sign-up is off. Test: 'has no public sign-up'."
     },
     "V6.4.1": {
-      "status": "Partial",
-      "note": "One-time passwords are 120 random bits (apps/api/src/people.ts oneTimePassword), force a change at first sign-in and cannot be kept (auth.int.test.ts 'forces a new password at first sign-in, then ends the other sessions', 'refuses the same password as the forced new one'). Invite links work once, for 7 days (people.int.test.ts 'refuses an expired invite link'). Missing: an unused one-time password never expires."
+      "status": "Met",
+      "note": "One-time passwords are 120 random bits (apps/api/src/people.ts oneTimePassword), force a change at first sign-in, cannot be kept, and stop signing in after 7 days unused (packages/auth/src/auth.ts session hook). Invite links work once, for 7 days. Proved by auth.int.test.ts 'lets a one-time password expire after 7 days unused (V6.4.1)', 'forces a new password at first sign-in, then ends the other sessions' and 'refuses the same password as the forced new one', and people.int.test.ts 'refuses an expired invite link'."
     },
     "V6.4.2": {
       "status": "Met",
@@ -515,8 +515,8 @@
       "note": "Not built: backup codes are the only way back after losing a phone. No route or admin command lets the principal or super-admin reset a lost factor after checking identity. Not yet scheduled; it is needed before Phase 14's 'MFA enrolled for all staff'."
     },
     "V6.5.1": {
-      "status": "Partial",
-      "note": "Backup codes, reset links and invite links each work once (auth.int.test.ts 'signs in with a backup code once, and never twice with the same code', 'a backup code passes the check inside a session'; people.int.test.ts 'lets an invite link set the first password once; no forced change afterwards'). Missing: a TOTP code can be used again. Better Auth's verify-totp accepts the current step and one on either side, and nothing records which steps were used."
+      "status": "Met",
+      "note": "Backup codes, reset links and invite links each work once, and an authenticator code passes once: each code that passes is kept as a hash for 90 seconds and the same code again is refused, at sign-in or inside a session, one of two at once (takeCode in packages/auth/src/sign-in-guard.ts, table auth_code_uses). Proved by auth.int.test.ts 'takes an authenticator code once: not again at sign-in, inside a session, or twice at once (V6.5.1)', 'signs in with a backup code once, and never twice with the same code', and people.int.test.ts 'lets an invite link set the first password once; no forced change afterwards'."
     },
     "V6.5.2": {
       "status": "Partial",
@@ -640,7 +640,7 @@
     },
     "V11.2.2": {
       "status": "Partial",
-      "note": "Argon2id hashes carry their own parameters, but sealed values (iv|tag|data in sealing.ts) carry no version or key id, so rotating DATA_ENCRYPTION_KEY drops them. For short-lived data that is accepted, and attendance.int.test.ts 'closes a window whose secret no longer opens (a rotated key), and carries on' proves it. Better Auth gets a single unversioned AUTH_SECRET (packages/auth/src/auth.ts:197), so the rotation RUNBOOK.md section 8 asks for leaves every authenticator-app secret and backup code impossible to decrypt."
+      "note": "Argon2id hashes carry their own parameters; sealed values (sealing.ts) carry no key id, so rotating DATA_ENCRYPTION_KEY drops them, which is accepted for short-lived data (attendance.int.test.ts 'closes a window whose secret no longer opens (a rotated key), and carries on'). Better Auth takes versioned secrets, but the app passes one AUTH_SECRET, and our own cookie check and upload signing read it too: rotating it today makes authenticator secrets and backup codes unreadable (RUNBOOK section 8). Versioned secrets come with the VM's secrets in Phase 0B."
     },
     "V11.2.3": {
       "status": "Partial",
