@@ -28,6 +28,19 @@ put db.env PRAXIS_PLATFORM_PASSWORD "$(rand)"
 put db.env DATABASE_URL_SUPERUSER "postgres://postgres:$(get db.env POSTGRES_PASSWORD)@db:5432/postgres?sslmode=disable"
 put db.env DATABASE_URL_OWNER "postgres://praxis_owner:$(get db.env PRAXIS_OWNER_PASSWORD)@db:5432/praxis?sslmode=disable"
 
+# pgBackRest (RUNBOOK section 7): adds to the bucket settings written with the backup key. The cipher
+# pass makes the backups unreadable without it: Kishan keeps a copy outside the VM (section 8).
+put backup.env PGBACKREST_STANZA praxis
+put backup.env PGBACKREST_PG1_PATH /var/lib/postgresql/18/docker
+put backup.env PGBACKREST_REPO1_PATH "/$env"
+put backup.env PGBACKREST_REPO1_RETENTION_FULL_TYPE time
+# 28 days of backups, and the bucket keeps deleted ones 7 more: erased data is gone within 35.
+put backup.env PGBACKREST_REPO1_RETENTION_FULL 28
+put backup.env PGBACKREST_REPO1_CIPHER_TYPE aes-256-cbc
+put backup.env PGBACKREST_REPO1_CIPHER_PASS "$(rand 64)"
+put backup.env PGBACKREST_COMPRESS_TYPE zst
+put backup.env PGBACKREST_LOG_LEVEL_CONSOLE warn
+
 # The app and the worker.
 put app.env APP_ENV "$env"
 put app.env APP_BASE_DOMAIN kodspot.app

@@ -103,10 +103,11 @@ Done 6 and 7 December 2026 (ADR-0009, ADR-0017, ADR-0023). Kishan keeps a privat
 | New migration | `pnpm db:new <name>`; write both the up and the down part |
 | Apply | `pnpm db:migrate` (also regenerates `schema.sql` and types) |
 | Undo the last one locally | `pnpm db:rollback` |
-| Backups | pgBackRest: continuous WAL and a daily full backup to S3 Mumbai, 35 days kept |
-| Check backups | `pgbackrest info` inside the Postgres container |
-| Restore to a point in time | Stop the app, `pgbackrest restore --type=time --target=<time>`, start Postgres, check, start the app |
-| Monthly restore drill | Automated: restores into a throwaway stack with no network route in, runs checks, writes `docs/qa/restore-drills/<date>.md`, destroys the stack |
+| Backups | pgBackRest in the database container (`infra/db/Dockerfile`), settings in the root-only `backup.env`: every WAL segment is archived to the environment's backup bucket (at least every 5 minutes), encrypted (`aes-256-cbc`, zstd). The `praxis-backup@<env>` timer (`infra/install-timers.sh`) runs `infra/backup.sh` nightly at 01:30 India time: full on Sundays, differential otherwise. 28 days kept, plus the bucket's 7 days for deleted objects: erased data leaves the backups within 35 days. Every prod deploy takes an incremental backup before migrating |
+| Check backups | `sudo docker exec -u postgres praxis-<env>-db-1 pgbackrest info`; archiving: `select archived_count, failed_count from pg_stat_archiver` |
+| A backup now | `sudo /opt/praxis/src/infra/backup.sh <env> full` |
+| Restore to a point in time | Stop the API and worker; stop the database; restore into the empty data folder with `pgbackrest restore --type=time --target="<time>"` (a copy of the volume first); start the database, check, start the app |
+| Restore drill (monthly, and after any backup change) | `sudo /opt/praxis/src/infra/restore-drill.sh <env>`: restores the newest backup into a throwaway container with no published port and archiving off (it never writes to the bucket), compares counts with the live database, checks checksums, prints PASS or FAIL and destroys the copy. Write the result to `docs/qa/restore-drills/<date>.md` |
 
 Never restore prod data into dev. Dev holds synthetic data only.
 
@@ -117,7 +118,7 @@ Never restore prod data into dev. Dev holds synthetic data only.
 - Make each secret with `openssl rand -base64 32`; never type one.
 - Rotate on any suspicion, when a person with access leaves, and yearly: database passwords, `AUTH_SECRET` (signs everyone out, and makes every authenticator-app secret and backup code unreadable: staff who use an authenticator app must set it up again, so rotate it only with that plan, until the auth library is given the old key alongside the new one), storage keys, `DATA_ENCRYPTION_KEY` (between classes: a window open at that moment is closed the next time it is used, and the professor opens it again; a reset email still queued is not sent, and the person asks again. The API and the worker must get the new key together), SMTP credentials, Anthropic key, Access service token. VAPID keys only on suspicion: a new pair ends every push subscription, and everyone has to turn notifications on again (ADR-0019).
 - Web push keys, once per environment: `pnpm --filter @praxis/worker exec web-push generate-vapid-keys` gives `VAPID_PUBLIC_KEY` and `VAPID_PRIVATE_KEY`; `VAPID_SUBJECT` is `mailto:` an address that reads mail from push services. All three go in the env file of both the app and the worker. Without them push is off and the inbox still carries announcements.
-- The pgBackRest cipher pass must exist in two places. Without it the backups cannot be read.
+- The pgBackRest cipher pass must exist in two places. Without it the backups cannot be read. `init-env.sh` writes it to `/opt/praxis/<env>/backup.env` (`PGBACKREST_REPO1_CIPHER_PASS`); Kishan copies it into the password manager himself through Session Manager (`sudo grep CIPHER_PASS /opt/praxis/<env>/backup.env`), so it is never shown to anyone else.
 
 ## 9. Colleges and data
 

@@ -32,7 +32,7 @@ Set up with Kishan, screen by screen. What was built is in `docs/RUNBOOK.md` sec
 | Files buckets: replace `old-versions-30-days` with `old-versions-1-day`, so deleted files do not outlive the retention schedule | Kishan | Any real file in prod |
 | Budget alarm on the personal (email) account; Cost Anomaly Detection on the company account | Kishan | Go-live |
 | SNS topic and event destination for bounces and complaints on `praxis-transactional` | Kishan, then Claude for the webhook | Inviting real people |
-| pgBackRest retention of 28 days (35 with the 7-day version clean-up) | Claude | Backups slice |
+| Copy each environment's pgBackRest cipher pass into the password manager (RUNBOOK section 8) | Kishan | Prod data |
 
 ### Review
 
@@ -82,3 +82,21 @@ Set up with Kishan, screen by screen. What was built is in `docs/RUNBOOK.md` sec
 | 1 | FAIL | 1. SECURITY.md (Journal, Files) and three code comments still described presigned S3 addresses: all now say the API reads the file and the guarded route serves it. Also taken up: `STORAGE_ENDPOINT` left `.env.example`; bucket names may not contain dots (they break TLS at the bucket address) |
 | 2 | PASS | The wording matches the code; nothing new |
 | 3 | CI | The secret scan (Semgrep) blocked synthetic test values shaped like AWS key ids: they are now `SYNTHETICKEYID000000`, and AWS's documentation key in the signer test is assembled from two parts |
+
+## 0B-d: backups and the restore drill (7 Dec 2026)
+
+| What | Evidence |
+|---|---|
+| Database image | `infra/db/Dockerfile`: PostgreSQL 18.7 with pgBackRest 2.60.1 (Arm), built on the VM by `deploy.sh` |
+| WAL archiving | `wal_level=replica`, `archive_mode=on`, `archive_timeout=300`; on dev `pg_stat_archiver` shows 4 archived, 0 failed |
+| Deploy | Creates and checks the stanza every deploy; in prod, an incremental backup before migrating (the refusal from 0B-b is gone) |
+| Full backup | `infra/backup.sh dev full`: `20261206-230816F`, 35.3 MB database, 4 MB in the bucket, `cipher: aes-256-cbc`, status ok |
+| Retention | 28 days by time; with the bucket's 7 days for deleted objects, 35 in all, as `docs/PRIVACY.md` promises |
+| Nightly | `praxis-backup@dev.timer` enabled, next run 20:00 UTC (01:30 India time) |
+| Restore drill | `infra/restore-drill.sh dev`: newest backup restored into a throwaway container in 45 s; live and restored copy both "2 colleges, 0 people, 2 audit entries"; 0 checksum errors; PASS; copy destroyed |
+
+### Not checked
+
+- A restore to a point in time between backups (WAL replay past the full backup): the drill restores to the end of the archive.
+- The backup heartbeat to an external monitor: waits for the monitor (Phase 0B alerts).
+- Prod: not started yet.
