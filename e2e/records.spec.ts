@@ -297,3 +297,21 @@ test('a student fills a sheet from the catalogue, rescales it and requests an in
   await expect(pupil.getByRole('button', { name: 'Add an ingredient' })).toHaveCount(0);
   await expectAccessible(pupil);
 });
+
+test('an address that is not an id asks the server for nothing of that name (ASVS V1.2.2)', async ({
+  page,
+  request,
+  baseURL,
+}) => {
+  const student = await makePerson(request, String(baseURL), 'student');
+  await signIn(page, student);
+  await expect(page.getByRole('heading', { name: /Good to see you/ })).toBeVisible();
+  const asked: string[] = [];
+  page.on('request', (r) => {
+    if (new URL(r.url()).pathname.startsWith('/api/records/'))
+      asked.push(new URL(r.url()).pathname);
+  });
+  await page.goto('/records/me%3Fx=1');
+  await expect(page.getByText('There is no such record, or it is not yours to see.')).toBeVisible();
+  expect(asked.every((path) => /^\/api\/records\/[0-9a-f-]{36}(\/|$)/.test(path))).toBe(true);
+});

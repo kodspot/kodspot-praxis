@@ -122,3 +122,36 @@ test('the principal answers an access request with a bundle; the student downloa
   expect(download.suggestedFilename()).toBe('praxis-my-data.zip');
   await expectAccessible(pupil);
 });
+
+test('the next person at a shared computer never sees the last one’s screens, even for a moment (ASVS V14.3.1)', async ({
+  page,
+  request,
+  baseURL,
+}) => {
+  const [first, second] = await Promise.all([
+    makePerson(request, String(baseURL), 'student'),
+    makePerson(request, String(baseURL), 'student'),
+  ]);
+  await signIn(page, first);
+  await expect(page.getByRole('heading', { name: /Good to see you/ })).toBeVisible();
+  await page.goto('/privacy');
+  await page.getByLabel('What do you want?').selectOption({ label: 'See my data' });
+  await page.getByLabel('Details').fill('Please send me a copy of what you keep about me.');
+  await page.getByRole('button', { name: 'Send the request' }).click();
+  await expect(page.getByText('See my data · Waiting')).toBeVisible();
+
+  // Same tab, no reload: the first signs out, the second signs in.
+  await page.getByRole('link', { name: 'Today' }).first().click();
+  await page.getByRole('button', { name: 'Sign out' }).click();
+  await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible();
+  await page.getByLabel('Email').fill(second.email);
+  await page.getByLabel('Password', { exact: true }).fill(second.password);
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await expect(page.getByRole('heading', { name: /Good to see you/ })).toBeVisible();
+  // The server is slow to answer the second person's own list: nothing of the first shows meanwhile.
+  await page.route('**/api/rights*', () => undefined);
+  await openFromNav(page, 'Privacy');
+  await expect(page.getByRole('heading', { name: 'Privacy', level: 1 })).toBeVisible();
+  await page.waitForTimeout(500);
+  await expect(page.getByText('See my data · Waiting')).toHaveCount(0);
+});

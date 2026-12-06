@@ -4,7 +4,7 @@ The security rules for KodSpot Praxis and how each is proved. Target: OWASP ASVS
 
 ## 1. ASVS 5.0 chapter map
 
-This table maps at chapter level, with the chapter names of the official ASVS 5.0.0 file. The requirement-by-requirement Level 2 checklist is `docs/qa/asvs-l2.md`, generated from that file by `scripts/asvs.ts`. On 6 Dec 2026, after every open item was checked against the code: 128 met, 38 partly met, 12 planned, 75 not applicable, of 253 (13k). What is left, and the slice or decision each waits for, is in `docs/qa/phase-13.md` (13i).
+This table maps at chapter level, with the chapter names of the official ASVS 5.0.0 file. The requirement-by-requirement Level 2 checklist is `docs/qa/asvs-l2.md`, generated from that file by `scripts/asvs.ts`. On 6 Dec 2026, after every open item was checked against the code: 131 met, 35 partly met, 12 planned, 75 not applicable, of 253 (13l). What is left, and the slice or decision each waits for, is in `docs/qa/phase-13.md` (13i).
 
 | Chapter | How we meet it |
 |---|---|
@@ -153,7 +153,7 @@ A whole class shares the college's one public IP, so per-IP limits stay high and
 | Attendance scan | 10 per minute per student, however many sessions they sign in (built in Phase 8; counted in the API process until there is a second one); setting up a phone, 10 an hour |
 | "Improve my method" | 5 per day per student, 30 per minute per tenant (built in Phase 5; the daily count is checked under a per-college lock) |
 | Photo upload | 60 asks per hour per session (built in Phase 5) |
-| Journal export | 10 per hour per session, new or made again (built in Phase 7) |
+| Journal export | 10 per hour per student, new or made again, however many times they sign in (and 10 per hour per session) |
 | Share cards | 120 cards and 60 logged shares per hour per session (built in Phase 10) |
 | Announcements | 20 published per hour per session; 20 push subscriptions per hour per session (built in Phase 9) |
 | Any API call | 300 per minute per session. Signed out, 1,200 per minute per IP: a whole class shares the college's one IP on its first day, each phone loading the app and signing in (signing in keeps its own limits above) |

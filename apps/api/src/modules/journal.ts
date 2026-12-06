@@ -104,6 +104,23 @@ export function registerJournal(
     },
   });
 
+  // The route's own limit counts per session, and a person may sign in many times: this one
+  // counts the person's journals made or made again in the last hour (ASVS V2.4.1).
+  const withinHourlyLimit = async (userId: string) => {
+    const recent = await db
+      .selectFrom('pdf_exports')
+      .select((eb) => eb.fn.countAll<string>().as('n'))
+      .where('user_id', '=', userId)
+      .where('updated_at', '>', new Date(Date.now() - 3_600_000))
+      .executeTakeFirstOrThrow();
+    if (Number(recent.n) >= 10)
+      throw new HttpError(
+        429,
+        'too_many_journals',
+        'You have made 10 journals in the last hour. Try again later.',
+      );
+  };
+
   // Starts an export (J8.1). The records go in the order given.
   router.guarded({
     method: 'POST',
@@ -127,6 +144,7 @@ export function registerJournal(
           'storage_unavailable',
           'Journals are not set up on this server yet.',
         );
+      await withinHourlyLimit(user.id);
       // Only the student's own, submitted or reviewed (J8.5). A record that is not is refused by
       // name, without saying whose it is.
       const own = await db
@@ -258,6 +276,7 @@ export function registerJournal(
     params: IdParams,
     response: ExportView,
     handler: async ({ user, params, req }) => {
+      await withinHourlyLimit(user.id);
       const updated = await db.transaction().execute(async (trx) => {
         const row = await trx
           .selectFrom('pdf_exports')

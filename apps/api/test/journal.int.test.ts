@@ -296,6 +296,24 @@ describe('J8: the printed journal', () => {
       expect(text).toContain(literal);
   });
 
+  it('limits a student to 10 journals an hour, however many times they sign in (ASVS V2.4.1)', async () => {
+    const keen = await newPerson(a, 'student');
+    await runWithTenant(a.id, () =>
+      db
+        .insertInto('pdf_exports')
+        .values(Array.from({ length: 10 }, () => ({ user_id: keen.id, template_key: 'mise' })))
+        .execute(),
+    );
+    // A fresh sign-in has a fresh per-session count: the person's own count still holds.
+    const cookie = (await signIn(app, a, keen)).cookie;
+    const more = await call('POST', '/api/journal/exports', cookie, {
+      template: 'mise',
+      recordIds: [uuidv7()],
+    });
+    expect(more.statusCode).toBe(429);
+    expect(more.json<{ error: string }>().error).toBe('too_many_journals');
+  });
+
   it('leaves out marks and ratings the college hides from students (J8.3)', async () => {
     await setting('marking.show_marks', false);
     try {
