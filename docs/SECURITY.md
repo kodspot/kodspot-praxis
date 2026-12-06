@@ -4,7 +4,7 @@ The security rules for KodSpot Praxis and how each is proved. Target: OWASP ASVS
 
 ## 1. ASVS 5.0 chapter map
 
-This table maps at chapter level, with the chapter names of the official ASVS 5.0.0 file. The requirement-by-requirement Level 2 checklist is `docs/qa/asvs-l2.md`, generated from that file by `scripts/asvs.ts`. On 6 Dec 2026, after every open item was checked against the code: 130 met, 36 partly met, 12 planned, 75 not applicable, of 253 (13m). What is left, and the slice or decision each waits for, is in `docs/qa/phase-13.md` (13i).
+This table maps at chapter level, with the chapter names of the official ASVS 5.0.0 file. The requirement-by-requirement Level 2 checklist is `docs/qa/asvs-l2.md`, generated from that file by `scripts/asvs.ts`. On 6 Dec 2026, after every open item was checked against the code: 133 met, 34 partly met, 11 planned, 75 not applicable, of 253 (13n). What is left, and the slice or decision each waits for, is in `docs/qa/phase-13.md` (13i).
 
 | Chapter | How we meet it |
 |---|---|
@@ -172,7 +172,7 @@ A whole class shares the college's one public IP, so per-IP limits stay high and
 
 **Secrets and supply chain**
 - No secrets in the repo. Claude Code is denied read access to env and secrets files.
-- Exact dependency versions. pnpm installs registry packages only, and nothing released in the last 7 days. Automated security-update PRs are not set up yet (section 10).
+- Exact dependency versions. pnpm installs registry packages only, and nothing released in the last 7 days. The scans also run every night, and each run keeps a bill of materials of the image (CycloneDX). Automated update PRs are not set up (section 10).
 - CI scans: Trivy on the lockfile and on the image (high and critical findings fail the build), gitleaks over the whole history, Semgrep. Every GitHub Action is pinned to a commit hash.
 - Time to fix a known weakness in something we ship (set 6 Dec 2026 under Kishan's delegation; his to change): critical within 48 hours, high within 14 days, the rest with the next routine update. Dependencies are reviewed for updates at least every 3 months.
 - The deploy pipeline holds no long-lived cloud secret (GitHub OIDC).
@@ -220,7 +220,7 @@ A whole class shares the college's one public IP, so per-IP limits stay high and
 - No automatic photo moderation at launch.
 - A live video relay of the attendance screen passes unless the location check is on (ADR-0008).
 - Branch protection on a private repo may need a paid GitHub plan. Until confirmed, a local hook and the Claude rules guard `main`: changes reach it only through a pull request that Claude merges after CI is green and the reviewer passes (Kishan, 4 Dec 2026).
-- Automated security-update PRs (Dependabot, or a nightly run of the scans) are promised above but not set up: GitHub refuses CI jobs over billing, so they would not run today.
+- The scans run every night. Automated update PRs (Dependabot) are not set up: with pnpm waiting 7 days on every release they would mostly be noise; a failing nightly scan is the signal to update. For Kishan to change if he prefers the PRs.
 
 ## 11. Keys and algorithms
 
@@ -240,3 +240,197 @@ Every key the app holds, what it protects and who holds it (ASVS V11.1.2).
 | Database, SMTP, storage and backup secrets | Passwords and keys for those services | Env files on the VM (Phase 0B) |
 
 Secrets are made with `openssl rand -base64 32` (RUNBOOK section 8), never typed.
+
+## 12. Who reads and writes which fields
+
+Field-level rules for the three default roles, as the API applies them (ASVS V8.1.2): the route's permission key, the record-level rule in `can()`, the request body (what can be written) and the response schema (what can be read). "Fresh check" means a passkey or authenticator code check in the last 10 minutes. A professor's "own batches" are the batches they teach now. Anything not listed is not readable or writable through the API. Access to another college's rows is refused by row-level security (section 5).
+
+### Person
+
+| Fields | Principal | Professor | Student | Depends on |
+|---|---|---|---|---|
+| name, email, URN, roles, status, minor (yes/no), current batch, invite email state, deletion date | reads, all people | reads, themselves and the students of their own batches | — | Erased people are never listed |
+| own name, email, roles, permissions (`/api/me`) | reads | reads | reads | Own account only. Nobody edits their own name or email |
+| name, URN | writes | — | — | — |
+| email | writes, with the fresh check | — | — | A new email ends unused invite and reset links |
+| date of birth | writes: when adding a student, without the fresh check; when changing it, with the fresh check. Reads it only in a data bundle (another person's bundle needs the fresh check) | — | reads it only in their own data bundle | Stored only while the person is under 18; shown on screens only as "minor" |
+| role (student or professor) | writes, when adding the person only | — | — | Adding a professor with a batch needs the fresh check |
+| student's batch | writes | — | — | Target batch must be active; the old membership is closed, not changed |
+| status: block, delete, unblock, restore | writes, with a reason for block and delete; never on their own account | — | — | Block from active or invited; delete from active, invited or blocked; unblock only from blocked; restore only from deletion pending. More than 5 at once, or the sixth in 10 minutes, needs the fresh check; more than 5 at once also the typed phrase |
+| invite link | writes (sends a new one) | — | — | Only while status is invited |
+| one-time password | writes, with the fresh check; reads it once in the answer | — | — | Only for invited or active accounts |
+| other people's sign-ins (end them all) | writes, with the fresh check; audited | — | — | — |
+| own sign-ins: browser, last active, current | reads, writes (end one or all others) | reads, writes | reads, writes | Own only; never a token or IP |
+| CSV import (same fields as adding a person) | writes, with the fresh check | — | — | — |
+
+### Permission grant
+
+| Fields | Principal | Professor | Student | Depends on |
+|---|---|---|---|---|
+| permission, valid until, revoked at, created at | reads; writes with the fresh check (grant, revoke) | — | — | Only `catalogue.edit` can be granted, and only to a professor; one active grant per permission |
+
+### Consent
+
+| Fields | Principal | Professor | Student | Depends on |
+|---|---|---|---|---|
+| privacy notice accepted | reads, own and any person's; writes own | reads, writes own | reads, writes own | Append-only: an entry is never changed |
+| optional purposes (social sharing, showcase name, attendance selfie, location check): on, locked | reads, own and any person's; writes own | reads, writes own | reads, writes own | Under 18: switching on is refused until a parent's letter allows it; switching off always works |
+| parent letter: date, verified, purposes given or not | writes | — | — | Only for a student under 18; the date cannot be in the future |
+
+### Programme, batch, term, subject
+
+| Fields | Principal | Professor | Student | Depends on |
+|---|---|---|---|---|
+| programme: name, code, semesters | reads, writes (create) | reads, programmes of own batches | — | Active items only |
+| batch: name, start year, course end date, student count, terms | reads, writes (create) | reads, own batches | — | Active batches only |
+| batch teachers: person, name | reads; writes (add with the fresh check, remove) | reads, own batches | — | Only staff can be added |
+| subject: code, name, semester | reads, writes (create) | reads, subjects of own batches' programmes | — | — |
+| subject syllabus: dishes | reads, writes | reads | reads | An archived dish cannot be newly added |
+
+### Catalogue
+
+| Fields | Principal | Professor | Student | Depends on |
+|---|---|---|---|---|
+| units | reads | reads | reads | — |
+| ingredient: name, other names, default unit, category, status, used-by count | reads, writes | reads; writes only with the principal's grant | reads | Archived items are listed only when asked for. Nothing is deleted |
+| dish: code, name, base pax, cooking time, temperature, portion size and unit, lines (ingredient, quantity, unit, mise en place), status | reads, writes | reads; writes only with the grant | reads | Same |
+| ingredient request: name, lines waiting, date | reads; writes (add, merge, reject with a note) | — ; with the grant: reads, writes | writes (made by asking for a free-text name on a record line); sees its status on their own line | Only an open request can be resolved; at most 20 open per student |
+
+### Session
+
+| Fields | Principal | Professor | Student | Depends on |
+|---|---|---|---|---|
+| kind, batch, subject, day, start time, upload window, upload closes at, alternate dish allowed, copied from, status, menu | reads, all batches | reads, own batches | reads, own batch | A cancelled session is not found by anyone |
+| subject, day, start time, upload window minutes, alternate dish allowed, menu | writes, all batches | writes, own batches | — | Not on a cancelled session. Batch must be active when planning |
+| kind, batch | writes, on create only | writes, on create only, own batches | — | Fixed afterwards |
+| upload window extension (minutes from now) | writes | writes, own batches | — | Not on a cancelled session |
+| status (cancel) | writes | writes, own batches | — | One way: a cancelled session is not reopened |
+
+### Work record
+
+| Fields | Principal | Professor | Student | Depends on |
+|---|---|---|---|---|
+| the whole record: header, ingredient lines, method, notes, status, sign-off, late flag, return note | reads, all | reads, own batches | reads, own only | Readable in every status, drafts too |
+| session, dish (on create) | — | — | writes | Student must be in the session's batch now; kitchen lab only; session not cancelled; dish on the menu, or in the subject's syllabus when the session allows another dish |
+| pax, record date, cooking time, temperature, yield, portion size and unit | — | — | writes, own | Draft only |
+| method, notes | — | — | writes, own | Draft only |
+| ingredient lines: ingredient or free-text name, quantity, unit, mise en place, order | — | — | writes, own | Draft only; up to 200 lines |
+| sheet number, dish name, base pax, semester | reads | reads | reads | Set by the server when the record is made; nobody writes them |
+| status, submitted at, sign-off name, late flag (submit) | — | — | writes, own, by submitting | Draft only; needs a method, at least one line and every quantity. Name, time and late flag are set by the server |
+| return note, returned at | reads | reads, writes (return for correction), own batches | reads, own | Only a submitted record can be returned; it becomes a draft again |
+| AI rewrite of the method | — | — | writes, own | Draft only; college's settings `ai.enabled`, `ai.daily_limit`, monthly budget |
+
+### Record photos
+
+| Fields | Principal | Professor | Student | Depends on |
+|---|---|---|---|---|
+| photo, credit, captured at, late flag | reads, all | reads, own batches | reads, own | Only a ready photo is served |
+| new photo: file, captured at, credit | — | — | writes, own | Draft only; while the session's upload window is open, or for a photo taken while it was (flagged late); up to the college's limit per dish |
+| remove a photo | — | — | writes, own | Draft only |
+
+### Review
+
+| Fields | Principal | Professor | Student | Depends on |
+|---|---|---|---|---|
+| feedback, sign-off name and time, status | reads, through the record | reads, own batches | reads, own | Student: only after sign-off |
+| rating | reads, through the record | reads, own batches | reads, own | Student: only after sign-off, and only when `marking.enabled` and `marking.show_rating` are on; otherwise absent |
+| marks awarded, marks maximum | reads, through the record | reads, own batches | reads, own | Student: only after sign-off, and only when `marking.enabled` and `marking.show_marks` are on; otherwise absent |
+| rating, marks, feedback (draft review) | — | writes, own batches | — | Record submitted or reviewed, never a draft; review not yet signed off. `marking.enabled` off: feedback only. Marks up to `marking.marks_max` |
+| sign-off | — | writes, own batches | — | Needs the professor's check once per marking run (ADR-0018). Record becomes reviewed |
+| rating, marks, feedback after sign-off (amend) | — | writes, own batches | — | Needs the fresh check and a reason; old and new values audited |
+| review queue: student name, URN, dish, session, sheet number, submitted at, late flag, review summary | — | reads, own batches | — | Submitted and reviewed records only |
+
+### Attendance
+
+| Fields | Principal | Professor | Student | Depends on |
+|---|---|---|---|---|
+| roster: students' name and URN; entry status, method, marked at, flags, verified, location result (inside or outside), has selfie, correction reason | reads, all batches | reads, own batches | — | — |
+| entry status with a reason (correction) | writes | writes, own batches | — | Student must be in the class; a reason is required; kept in the entry's history |
+| entry history: from, to, by, reason, when | reads | reads, own batches | — | — |
+| selfie | reads | reads, own batches | — | Only while the student's selfie consent is on and the photo is not past its delete date; each view audited |
+| attendance window: open, close, rotating code | reads, writes | reads, writes, own batches | — | One open window per session; setting `attendance.window_minutes` |
+| own entry by scan: code, phone signature, position, selfie | — | — | writes, own; reads the answer (status, time, flags) | Window open; current code; the student's own phone; student in the class. Position is used once and not stored, and only with that student's location consent; the selfie is kept only with their selfie consent (under 18: a parent's letter too); without consent the scan is flagged, not refused. Settings `attendance.user_verification`, `attendance.location`, `attendance.selfie` add flags, not refusals |
+| student's phone: key thumbprint, bound at | writes (release, with a reason) | writes (release, with a reason), students of own batches | reads, writes (set up), own | One phone per student; a second needs a release |
+
+### Journal export
+
+| Fields | Principal | Professor | Student | Depends on |
+|---|---|---|---|---|
+| design, records chosen | — | — | writes, own | Only own records that are submitted or reviewed; setting `journal.per_hour` |
+| status, record count, pages, size, error, created, expires | — | — | reads, own | — |
+| the PDF file | — | — | reads, own | Only when ready and not expired |
+| make again | — | — | writes, own | Only when failed or expired |
+
+### Share
+
+| Fields | Principal | Professor | Student | Depends on |
+|---|---|---|---|---|
+| share card: photo, design, platform, with name | — | — | writes, reads the picture, own records | Needs the student's sharing consent (under 18: a parent's letter too), a record that is not a draft, a photo of that record. Setting `sharing.reviewed_only`: reviewed records only. Under 18: no name |
+| share event: platform, design, method, with name | — | — | writes, own | Same conditions. The caption is never sent. No route reads events back |
+
+### Showcase pick
+
+| Fields | Principal | Professor | Student | Depends on |
+|---|---|---|---|---|
+| picked, caption, count, limit (on a record) | reads, writes, all batches | reads, writes, own batches | — | Reviewed records only; setting `showcase.picks_per_dish` per dish and batch |
+| remove a pick | writes | writes, own batches | — | — |
+| a dish's picks: caption, batch name, photos | reads | — | reads | Only picks whose record is still reviewed; never a pick from one of the viewer's own current batches |
+| student's name on a pick | reads | — | reads | Only while that student's showcase-name consent is on and their account is active |
+| the rest of the picked record | as under Work record | as under Work record | — | — |
+
+### Announcement and inbox
+
+| Fields | Principal | Professor | Student | Depends on |
+|---|---|---|---|---|
+| title, body, audience (everyone, a role, a batch) | reads, writes (publish) | — | — | Role or batch must be the college's own; not editable after publishing |
+| recipients, read count, readers (name, role, read at) | reads | — | — | — |
+| own inbox copy: type, title, body, link, created, read at | reads; writes read at | reads; writes read at | reads; writes read at | Own only; only people in the audience get a copy |
+| own push subscription | writes | writes | writes | Own browser and sign-in only |
+
+### Rights request
+
+| Fields | Principal | Professor | Student | Depends on |
+|---|---|---|---|---|
+| type, details | reads, all; writes own, or on a person's behalf | reads, writes, own | reads, writes, own | Fixed once raised |
+| person, raised on behalf, due date, created at | reads, all | reads, own | reads, own | Set by the server |
+| status, resolution, resolved at | reads, writes | reads, own | reads, own | In progress, resolved or rejected; closing needs a resolution text; a closed request cannot be changed |
+| bundle: make it | writes, with the fresh check | — | — | Access requests only; request not closed; none ready or being made |
+| bundle: status, expires at | reads | reads, own | reads, own | — |
+| bundle: the file | reads, with the fresh check when it is someone else's | reads, own | reads, own | Only while ready and not expired (7 days); each download audited |
+
+### College settings
+
+| Fields | Principal | Professor | Student | Depends on |
+|---|---|---|---|---|
+| `marking.enabled`, `marking.show_rating`, `marking.show_marks`, `marking.marks_max` | reads, writes | reads `enabled` and `marks_max` on the review screen | — | Changes are audited |
+| `sharing.reviewed_only` | reads, writes | — | — | Changes are audited |
+| `attendance.user_verification`, `attendance.location`, `attendance.selfie` | — | — | reads (on the scan screen) | No API route writes them |
+| `showcase.picks_per_dish` | reads (on a record's showcase panel) | reads (same) | — | No API route writes it |
+| `journal.per_hour`, `ai.*`, `erasure.statutory_hold_days`, `retention.after_course_days` | — | — | — | Used by the server only; no API route reads or writes them |
+| college name, short name, app name, accent colour | reads | reads | reads | Public on the college's host; no API route writes them |
+
+### Audit log
+
+| Fields | Principal | Professor | Student | Depends on |
+|---|---|---|---|---|
+| sequence, time, actor kind, actor (id, name), action, entity type and id, before, after | reads | — | — | Free text in before and after is shown as "(text)"; ids, dates, numbers and short codes are shown |
+| chain check: entries checked, first broken entry | reads | — | — | — |
+| any entry | — | — | — | Nobody writes or changes an entry through the API; the server appends |
+
+## 13. Log inventory
+
+What is logged, in which layer, where it goes, how long it is kept and who reads it (ASVS V16.1.1). Storage, retention on the VM and access are set up in Phase 0B; until then every line goes to standard output on the PC.
+
+| Log | Written by | What a line holds | Never holds | Kept | Read by |
+|---|---|---|---|---|---|
+| Request log | API (pino JSON, standard output) | Time, request id, method, path without query string, host, client address, status, duration; the college id and the person's id once known | Names, emails, URNs, cookies, tokens, request or answer bodies | 400 days: on the VM with rotation, a monthly archive in S3 Mumbai (Phase 0B) | KodSpot's operator, through SSM on the VM |
+| Sign-in steps | API, in the request log (`event: sign_in`) | Endpoint, status, the library's reason, the person's id once a step passes, the email as a keyed hash | The email, the password, codes | As the request log | KodSpot's operator; the sign-in failure alert (Phase 0B) |
+| Refusals and faults | API, in the request log | A refused permission (person, permission, route); a failed request (a database error's code, constraint and table only; other errors with their stack) | A database error's message or detail, which can quote a value | As the request log | KodSpot's operator; the error alert and Bugsink (Phase 0B) |
+| Worker log | Worker (JSON, standard output) | Time, level, and a message with ids: a job that failed or was dropped, one line per college for the night's retention, the audit chain's head and any break; a queue or connection-pool fault with the driver's own message (a host or a port, no values of ours). The API's start-up writes the same two kinds | Names, emails, addresses of recipients, content | As the request log | KodSpot's operator; the chain-break and backup alerts (Phase 0B) |
+| Auth library | API, through the same helper | The library's own message, such as "Invalid password" | The error object beside it | As the request log | KodSpot's operator |
+| Audit log | Database table `audit_log`, append-only and hash-chained | Who did what to which record, when, with before and after values and the request id; staff-typed reasons | Passwords, tokens | With the college's data; see PRIVACY.md section 7 | The principal (ids and codes only, free text shown as "(text)"); KodSpot's operator on request |
+| Status history | Database table `status_events` | Each change of status of a person, record, session or request, with its reason | | With the record it belongs to | The college's staff, on the record's screens |
+| Edge log | Cloudflare (Phase 0B) | Each request's address, path and query string, country, status | Bodies | As Cloudflare's plan keeps it | KodSpot, in the Cloudflare dashboard |
+| Database server log | PostgreSQL on the VM (Phase 0B) | Start-up, errors, slow statements without their values (`log_parameter_max_length = 0`, to be set) | Statement values | 400 days with the others | KodSpot's operator |
+
+Nothing else writes logs: the web app sends no analytics or error reports to a third party, and the build has no tracker.

@@ -216,6 +216,20 @@ describe('J6: attendance', () => {
     expect((await open(sessionId, boss)).response.statusCode).toBe(200);
   });
 
+  it('takes no attendance for a cancelled session: no window opens, and one open stops (found 6 Dec 2026)', async () => {
+    const someone = await freshStudent();
+    const sessionId = await session();
+    const { window } = await open(sessionId);
+    const code = (await codeNow(window)).qr;
+    expect((await call('POST', `/api/sessions/${sessionId}/cancel`, teacher)).statusCode).toBe(200);
+    // The window that was open takes no more scans, and no new one opens.
+    expect((await scan(someone.cookie, someone.device, code)).json<{ error: string }>().error).toBe(
+      'bad_code',
+    );
+    expect((await open(sessionId)).response.statusCode).toBe(404);
+    expect((await open(sessionId, boss)).response.statusCode).toBe(404);
+  });
+
   it('marks a student present from their phone; the roster shows it live (J6.2)', async () => {
     const sessionId = await session();
     const { window } = await open(sessionId);

@@ -613,3 +613,45 @@ Type-check and lint clean, 82 unit and 303 integration tests; on the phone, the 
 |---|---|---|
 | 1 | FAIL | 3 gaps in the proof, none in the code. (1) V2.3.3 said met on one forced failure, while the auth library's hooks write in separate statements: partly met again, with that named. (2) Nothing proved the fresh check on the principal's "sign out everywhere": with the check 11 minutes old it is now refused, and the person's session stays. (3) Nothing proved the push subscription moves to the new session: a test now replaces a session and finds the subscription on the new one, and another person's session untouched |
 | 2 | PASS | All three fixed, nothing new |
+
+13m merged on 6 Dec 2026 (#28), its exact head commit green on all eight checks.
+
+## 13n: the security documents
+
+6 Dec 2026. Branch `phase-13n-documents`. Synthetic data only.
+
+### Result
+
+| Finding (13i) | Now |
+|---|---|
+| No table of who reads and writes which fields (V8.1.2) | SECURITY.md section 12: one table per resource, by role, with the status or setting each rule depends on, drawn from the routes as they are |
+| No log inventory (V16.1.1) | SECURITY.md section 13: each log, what a line holds and never holds, how long it is kept, who reads it. Where they are stored on the VM is Phase 0B, so partly met |
+| No bill of materials (V15.1.2) | Every CI run writes a CycloneDX list of everything in the image and keeps it 90 days |
+| The scans ran only on pull requests (V15.2.1) | CI also runs every night |
+
+### Found on the way, fixed here
+
+- **Attendance could be taken for a cancelled session.** Writing the field table showed the attendance module never looked at a session's status: a professor could open a window on a cancelled session, and a window open when the session was cancelled went on taking scans. Now a cancelled session is not found by the attendance routes, as in the sessions module, and cancelling closes its open window. Test first: the scan after the cancel answered 200.
+
+### Looked at, not changed
+
+- **`can()` in the journal module** (a leftover from the plan). Every route's permission is checked by the router before its handler runs; the journal's record-level rule is "your own only", and its queries filter on the person's id, so another person's export or record cannot even be loaded. A `can()` call on top would add nothing; the generated authorisation tests cover the routes.
+
+The ASVS checklist: 133 met, 34 partly met, 11 planned, 75 not applicable.
+
+### Evidence
+
+Type-check and lint clean, the unit and integration suites. The new CI steps (the bill of materials) are proved by the pull request's own run.
+
+### What this slice did not check
+
+- The field table was drawn from the route declarations and the main handlers, then spot-checked; a cell may still be wrong where a handler has a rule the table's author did not read (the author's own list: what the data bundle and the journal leave out when marks are hidden, the import's row fields).
+- For Kishan, from that table: a professor and the principal can read a student's record while it is still a draft, by its id. SPEC does not say either way.
+- The first nightly run.
+
+### Review
+
+| Round | Result | Findings and what was done |
+|---|---|---|
+| 1 | FAIL | 7, all small. The field table: date of birth is written without the fresh check when a student is added, and is read in a data bundle; the scan's position and selfie depend on the student's consent. Both cells corrected. The log inventory said no line holds a database error's message: the "selfie not stored" line did, and now logs the code only; queue and pool faults are named in the inventory. CI: the nightly run and a push to main shared a concurrency group and could cancel each other (the event is in the group now); the bill of materials is written even when the scan before it fails. Attendance: a window slipping in at the moment of a cancel could still take scans; the scan itself now refuses a cancelled session. One stale checklist note (V16.2.3) updated |
+| 2 | PASS | All seven fixed, nothing new |
