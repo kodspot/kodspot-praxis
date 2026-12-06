@@ -152,9 +152,11 @@ test('a professor reviews a class in one pass; the student sees only what the co
   // The principal hides marks: the student's own answers no longer carry them.
   try {
     await boss.goto('/settings');
+    // The marking card: Settings has a Save for each card.
+    const marking = boss.getByRole('heading', { name: 'Marking' }).locator('..');
     await boss.getByRole('switch', { name: 'Students see their marks' }).click();
-    await boss.getByRole('button', { name: 'Save' }).click();
-    await expect(boss.getByText('Saved.')).toBeVisible();
+    await marking.getByRole('button', { name: 'Save' }).click();
+    await expect(marking.getByText('Saved.')).toBeVisible();
     await expectAccessible(boss);
     const reviewed = records[10] ?? '';
     const answer = pupil.waitForResponse((r) => r.url().endsWith(`/api/records/${reviewed}`));
@@ -168,8 +170,8 @@ test('a professor reviews a class in one pass; the student sees only what the co
 
     // With marking off, a review is feedback only.
     await boss.getByRole('switch', { name: 'Ratings and marks' }).click();
-    await boss.getByRole('button', { name: 'Save' }).click();
-    await expect(boss.getByText('Saved.')).toBeVisible();
+    await marking.getByRole('button', { name: 'Save' }).click();
+    await expect(marking.getByText('Saved.')).toBeVisible();
     await teacher.reload();
     await teacher.getByRole('button', { name: 'Change the review' }).click();
     await expect(
