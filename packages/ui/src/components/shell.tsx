@@ -109,19 +109,23 @@ export function AppShell({
             <span className="ml-auto">
               <Avatar name={user.name} className="size-9" />
             </span>
+            <span aria-hidden className="sheen-line absolute inset-x-0 -bottom-px h-px" />
           </header>
           {banner}
           <main
             id="main"
             className="mx-auto w-full max-w-5xl flex-1 px-4 pb-28 pt-5 sm:px-6 @5xl:pb-12 @5xl:pt-10"
           >
-            {children}
+            {/* Keyed by the place, so each screen arrives with the same short rise. */}
+            <div key={active} className="page-in">
+              {children}
+            </div>
           </main>
         </div>
 
         <nav
           aria-label="Main"
-          className="glass fixed inset-x-0 bottom-0 z-30 flex border-t border-border bg-surface-raised/95 px-2 pb-[max(env(safe-area-inset-bottom),0.5rem)] pt-1.5 @5xl:hidden in-data-[direction=glass]:inset-x-3 in-data-[direction=glass]:bottom-3 in-data-[direction=glass]:rounded-lg in-data-[direction=glass]:border in-data-[direction=glass]:shadow-overlay"
+          className="glass fixed inset-x-0 bottom-0 z-30 flex border-t border-border bg-surface-raised px-2 shadow-[0_-12px_30px_-24px_rgb(0_0_0/0.35)] pb-[max(env(safe-area-inset-bottom),0.5rem)] pt-1.5 @5xl:hidden in-data-[direction=glass]:inset-x-3 in-data-[direction=glass]:bottom-3 in-data-[direction=glass]:rounded-lg in-data-[direction=glass]:border in-data-[direction=glass]:shadow-overlay"
         >
           {tabs.map((item) => (
             <a

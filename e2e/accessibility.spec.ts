@@ -24,6 +24,29 @@ for (const role of ROLES) {
     }
   });
 
+  test.describe('in the dark look', () => {
+    // The device's dark setting turns the app dark; every colour pair must still be readable.
+    test.use({ colorScheme: 'dark' });
+    test.skip(({ isMobile }) => !isMobile, 'Phone only: the same tokens on every layout');
+
+    test(`every screen is accessible to a ${role} in the dark look`, async ({
+      page,
+      request,
+      baseURL,
+    }) => {
+      test.setTimeout(180_000);
+      await signedInAs(page, role, await makePerson(request, String(baseURL), role));
+      await expect(page.locator('html')).toHaveAttribute('data-mode', 'dark');
+      for (const screen of SCREENS) {
+        await test.step(screen, async () => {
+          await page.goto(screen);
+          await settled(page);
+          await expectAccessible(page);
+        });
+      }
+    });
+  });
+
   test.describe(() => {
     // The states are the same components on every layout; the laptop's is covered as it opens.
     test.skip(({ isMobile }) => !isMobile, 'Phone only');
@@ -114,4 +137,22 @@ test('every signed-out screen is accessible', async ({ page }) => {
       await expectAccessible(page);
     });
   }
+});
+
+test('follows the device between light and dark while open, unless a look was saved (review, 6 Dec 2026)', async ({
+  page,
+}) => {
+  await page.emulateMedia({ colorScheme: 'light' });
+  await page.goto('/');
+  const html = page.locator('html');
+  await expect(html).toHaveAttribute('data-mode', 'light');
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await expect(html).toHaveAttribute('data-mode', 'dark');
+  // A look saved on this device since (as /dev/ui does) wins over the device's setting.
+  await page.evaluate(() => {
+    localStorage.setItem('praxis.mode', 'dark');
+  });
+  await page.emulateMedia({ colorScheme: 'light' });
+  await page.waitForTimeout(300);
+  await expect(html).toHaveAttribute('data-mode', 'dark');
 });

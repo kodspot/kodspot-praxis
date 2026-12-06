@@ -256,6 +256,8 @@ describe('rights requests', () => {
           .executeTakeFirstOrThrow()
       ).updated_at.getTime();
     const touched = await stamp();
+    // Past the millisecond of the last change, so a later stamp can be told apart (CI, 6 Dec 2026).
+    await new Promise((done) => setTimeout(done, 5));
     expect(await night()).toBe(1);
     // The row says when it last changed, the warning too (review, 5 Dec 2026).
     expect(await stamp()).toBeGreaterThan(touched);
