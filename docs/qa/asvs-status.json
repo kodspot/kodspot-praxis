@@ -331,8 +331,8 @@
       "note": "Limited resources are taken under a lock: the AI daily count under a per-college advisory lock (writing.ts), photo slots under the record's row lock, showcase picks under a per-dish advisory lock, and the bulk-removal count under a per-actor lock. A unique key allows one attendance entry per student and session. Proved by writing.int.test.ts 'lets only as many taps through as the limit allows, even at the same moment' and removal.int.test.ts 'counts calls sent at the same moment against each other'."
     },
     "V2.4.1": {
-      "status": "Met",
-      "note": "Every API call is limited (300 a minute per signed session, 1,200 per IP), and so are costly routes, AI uses per student with a monthly stop, sign-in and reset (Turnstile), share cards (a bounded queue), and journals per student, however many times they sign in. Proved by platform.int.test.ts 'lets a class on one IP open and install the app at once, and still limits the API', attendance.int.test.ts 'limits scans to 10 a minute per student, however many times they sign in' and journal.int.test.ts 'limits a student to 10 journals an hour, however many times they sign in (ASVS V2.4.1)'."
+      "status": "Partial",
+      "note": "Every API call is limited (300 a minute per signed session, 1,200 per IP), and so are costly routes, AI uses per student with a monthly stop, sign-in and reset (Turnstile), and journals per student under a lock per person, however many times they sign in (the college's setting journal.per_hour, 10). Proved by platform.int.test.ts 'lets a class on one IP open and install the app at once, and still limits the API', attendance.int.test.ts 'limits scans to 10 a minute per student, however many times they sign in' and journal.int.test.ts 'counts requests, not files the night job has touched; one of several at once; made again too'. Missing: share cards are limited per sign-in (120 an hour), so signing in again multiplies that; what holds them is the render queue, two at a time and 20 waiting, then 503."
     },
     "V3.2.1": {
       "status": "Met",

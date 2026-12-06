@@ -552,7 +552,7 @@ The ASVS checklist: 128 met, 38 partly met, 12 planned, 75 not applicable.
 | Finding (13i) | Now | Proof |
 |---|---|---|
 | On a shared computer, the next person could see the last one's screens until each reloaded: answers stayed in memory across a change of person (V14.3.1) | When the signed-in person changes (sign-out, a session ended elsewhere, another sign-in), every answer in memory but "who is signed in" is dropped | Browser: one student raises a rights request and signs out; a second signs in in the same tab with the server held back; nothing of the first shows. Failed first: the first student's request was on the second's screen |
-| The journal limit counted per sign-in, so signing in again multiplied it (V2.4.1) | 10 an hour per student as well, new or made again | API: ten in the hour, then a fresh sign-in is refused with 429. Failed first (400, the limit not reached) |
+| The journal limit counted per sign-in, so signing in again multiplied it (V2.4.1) | 10 an hour per student as well (the college's setting `journal.per_hour`), new or made again, counted by request under a lock per person | API: with one place left, three requests at once from three sign-ins give one 200 and two 429; making one again is refused too; ten files the night job just touched do not count |
 | An id from the address bar went into API paths as typed (V1.2.2) | Only a real id does; anything else becomes an id that names nothing, and the screen says "not found" | Browser: `/records/me%3Fx=1` asks the server for nothing of that name |
 
 Not done here, and why:
@@ -560,7 +560,7 @@ Not done here, and why:
 - Each process holding only its own secrets (V13.3.2): it changes which variables the API and the worker need, and the VM's env files, one per container, are made in Phase 0B. Noted there.
 - The people search term in the query string (V14.2.1): it is a background request, not an address the browser keeps, and our own logs drop query strings; what remains is the edge's request log. For Kishan: accept, or move the search to a POST.
 
-The ASVS checklist: 131 met, 35 partly met, 12 planned, 75 not applicable.
+The ASVS checklist: 130 met, 36 partly met, 12 planned, 75 not applicable.
 
 ### Evidence
 
@@ -569,3 +569,10 @@ Type-check and lint clean, 82 unit tests, the integration suite, and the browser
 ### What this slice did not check
 
 - The cache is dropped on a change of person, not on a timer: a person who stays signed in keeps their own answers in memory, as before.
+
+### Review
+
+| Round | Result | Findings and what was done |
+|---|---|---|
+| 1 | FAIL | 4, all on the journal limit. (1) It counted files by when they last changed, and the night job changes them: ten journals expiring together would have locked a student out for an hour. (2) Making one journal again and again never raised the count. (3) Requests sent at the same moment all saw room. Now it counts the requests themselves (one audit entry each), inside the transaction, under a lock per person; the number is the college's setting. (4) V2.4.1 said met while share cards are still limited per sign-in: Partial again, with what holds them (the render queue) |
+
