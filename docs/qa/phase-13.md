@@ -363,3 +363,4 @@ After review round 1: `pnpm test:all` with the full WCAG 2.2 AA rule set back, t
 |---|---|---|
 | 1 | FAIL | 1, with a failing test first. The check's new options call came after its tag list and replaced it, so axe ran its default rules: WCAG 2.2 target size (which axe runs only when asked by tag) went unchecked on every screen, and best-practice rules came in. The options now come first and the check pins its rule set; two crowded 16 px buttons must be reported as target size (the test failed before, passes now). With target size back, the full run found no screen with a target too small. Also: a tap on the "More" sheet's own edge closed it (its padding is now inside, test first), and focus going back to "More" after Escape is asserted |
 
+| 2 | PASS | The fix and both smaller points checked; nothing new |
