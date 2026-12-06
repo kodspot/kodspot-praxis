@@ -121,12 +121,12 @@ Never restore prod data into dev. Dev holds synthetic data only.
 
 ## 9. Colleges and data
 
-| Task | Command (super-admin CLI, run on the VM through SSM) |
+| Task | Command (super-admin CLI, run on the VM through SSM as `sudo /opt/praxis/src/infra/admin.sh <env> …`; on the PC as `pnpm admin …`) |
 |---|---|
-| Create a college | `pnpm admin tenant:create --name ... --host ...` |
-| Import the catalogue | `pnpm admin catalogue:import --host <college host> --ingredients ingredients.csv --dishes dishes.csv --dry-run`, then without `--dry-run`. Columns are listed at the top of `apps/api/src/catalogue-import.ts`. |
+| Create a college | `admin.sh <env> tenant:create --name ... --host ...` |
+| Import the catalogue | `admin.sh <env> catalogue:import --host <college host> --ingredients ingredients.csv --dishes dishes.csv --dry-run`, then without `--dry-run`. Columns are listed at the top of `apps/api/src/catalogue-import.ts`. |
 | Import people | In the app: the principal, People, Import (CSV, checked row by row before anything is kept). There is no CLI command |
-| A taken-over account | `pnpm admin account:lock --host <college host> --email <address> --reason "â€¦"`, later `pnpm admin account:reopen` with the same options: `docs/INCIDENT_RUNBOOK.md` section 3. The app role in the college's context, one transaction each, audited as the operator |
+| A taken-over account | `admin.sh <env> account:lock --host <college host> --email <address> --reason "â€¦"`, later `admin.sh <env> account:reopen` with the same options: `docs/INCIDENT_RUNBOOK.md` section 3. The app role in the college's context, one transaction each, audited as the operator |
 
 Imports validate every row, report errors without changing anything, and are safe to run twice.
 

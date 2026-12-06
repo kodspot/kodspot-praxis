@@ -13,10 +13,31 @@ image="${2:?usage: deploy.sh dev|prod <image>}"
 dir="/opt/praxis/$env"
 here="$(cd "$(dirname "$0")" && pwd)"
 
-for f in db.env app.env storage.env mail.env; do
+if [[ "$env" == prod ]]; then
+  # Prod migrates only after a backup it can be restored from (RUNBOOK section 6): down steps never
+  # run in prod. Until pgBackRest is in place (the backups slice), a prod deploy is refused.
+  echo "prod deploys wait for the backups slice: no backup can be taken before migrating yet" >&2
+  exit 1
+fi
+
+for f in db.env app.env admin.env storage.env mail.env; do
   [[ -s "$dir/$f" ]] || { echo "$dir/$f is missing: run infra/init-env.sh $env and add the keys" >&2; exit 1; }
 done
 install -m 600 "$here/compose.yaml" "$dir/compose.yaml"
+
+# One slice per environment (ADR-0009). Dev: at most one of the two CPUs and 1.5 GB in all.
+slice="/etc/systemd/system/praxis-$env.slice"
+if [[ ! -s "$slice" ]]; then
+  if [[ "$env" == dev ]]; then limits="CPUQuota=100%
+MemoryMax=1536M"; else limits="CPUWeight=200"; fi
+  printf '[Unit]
+Description=KodSpot Praxis %s
+
+[Slice]
+%b
+' "$env" "$limits" >"$slice"
+  systemctl daemon-reload
+fi
 
 profiles=() services=(api worker)
 [[ "$env" == dev ]] && profiles+=(--profile dev) services+=(mailpit)

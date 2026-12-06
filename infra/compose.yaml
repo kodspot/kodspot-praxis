@@ -15,6 +15,9 @@ x-app: &app
   tmpfs: [/tmp]
   security_opt: [no-new-privileges:true]
   cap_drop: [ALL]
+  # Every container of an environment shares one systemd slice: dev's has a CPU and memory cap, so
+  # dev as a whole can never starve prod (ADR-0009). deploy.sh creates the slices.
+  cgroup_parent: praxis-${PRAXIS_ENV}.slice
   logging: { driver: json-file, options: { max-size: 20m, max-file: '5' } }
 
 services:
@@ -26,6 +29,7 @@ services:
       POSTGRES_INITDB_ARGS: --data-checksums
     volumes: [pgdata:/var/lib/postgresql]
     shm_size: 128m
+    cgroup_parent: praxis-${PRAXIS_ENV}.slice
     healthcheck:
       test: [CMD-SHELL, pg_isready -U postgres -d postgres]
       interval: 5s
@@ -38,7 +42,8 @@ services:
   migrate:
     <<: *app
     restart: 'no'
-    env_file: [app.env, db.env]
+    # The database secrets only: it needs nothing the app holds.
+    env_file: [db.env]
     command: [node, apps/api/src/migrate.ts]
     depends_on: { db: { condition: service_healthy } }
     mem_limit: 256m
@@ -64,6 +69,7 @@ services:
     image: cloudflare/cloudflared:2026.12.0
     restart: unless-stopped
     command: [tunnel, --no-autoupdate, run]
+    cgroup_parent: praxis-${PRAXIS_ENV}.slice
     env_file: [tunnel.env]
     profiles: [tunnel]
     depends_on: [api]
@@ -78,11 +84,23 @@ services:
     image: axllent/mailpit:v1.34.1
     restart: unless-stopped
     profiles: [dev]
+    cgroup_parent: praxis-${PRAXIS_ENV}.slice
     environment:
       MP_SMTP_AUTH_ACCEPT_ANY: '1'
       MP_SMTP_AUTH_ALLOW_INSECURE: '1'
       MP_MAX_MESSAGES: '2000'
     mem_limit: 48m
+
+  # The super-admin CLI (ADR-0002): the only holder of the platform role's credentials, which never
+  # reach the API or the worker. Run through infra/admin.sh, never left running.
+  admin:
+    <<: *app
+    restart: 'no'
+    profiles: [admin]
+    env_file: [app.env, admin.env]
+    entrypoint: [node, apps/api/src/admin.ts]
+    depends_on: { db: { condition: service_healthy } }
+    mem_limit: 256m
 
 volumes:
   pgdata:

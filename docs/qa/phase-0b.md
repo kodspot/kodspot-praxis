@@ -58,3 +58,9 @@ Set up with Kishan, screen by screen. What was built is in `docs/RUNBOOK.md` sec
 
 - Prod is not started yet: it waits for its Turnstile keys and the Tunnel.
 - File storage on dev and prod: the S3 adapter is the next slice; until then the photo routes say storage is unavailable.
+
+### Review
+
+| Round | Result | Findings and what was done |
+|---|---|---|
+| 1 | FAIL | 5. (1) The platform role's URL (it bypasses row-level security) was in the API's and the worker's environment: it now lives only in `admin.env`, read by a short-lived `admin` service through `infra/admin.sh`; checked on dev, the API sees none of the platform, superuser or Postgres passwords. (2) The migrate step got the app's secrets: it now gets `db.env` only. (3) Dev had no CPU cap: every container of an environment runs in one systemd slice, and dev's is capped at one CPU and 1.5 GB in all (checked: `CPUQuotaPerSecUSec=1s`, the API's cgroup is under `praxis-dev.slice`). (4) A prod deploy could migrate without a backup: `deploy.sh prod` is refused until the backups slice. (5) Prod would not start without `SES_CONFIGURATION_SET`: `init-env.sh prod` adds it. RUNBOOK section 9 and the incident runbook use `admin.sh` |

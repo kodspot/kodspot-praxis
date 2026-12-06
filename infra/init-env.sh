@@ -33,7 +33,9 @@ put app.env APP_ENV "$env"
 put app.env APP_BASE_DOMAIN kodspot.app
 put app.env LOG_LEVEL info
 put app.env DATABASE_URL_APP "postgres://praxis_app:$(get db.env PRAXIS_APP_PASSWORD)@db:5432/praxis?sslmode=disable"
-put app.env DATABASE_URL_PLATFORM "postgres://praxis_platform:$(get db.env PRAXIS_PLATFORM_PASSWORD)@db:5432/praxis?sslmode=disable"
+# The platform role bypasses row-level security: its URL lives only in admin.env, for infra/admin.sh.
+put admin.env DATABASE_URL_PLATFORM "postgres://praxis_platform:$(get db.env PRAXIS_PLATFORM_PASSWORD)@db:5432/praxis?sslmode=disable"
+sed -i '/^DATABASE_URL_PLATFORM=/d' "$dir/app.env"
 put app.env AUTH_SECRET "$(rand 64)"
 put app.env DATA_ENCRYPTION_KEY "$(rand 64)"
 if [[ "$env" == dev ]]; then
@@ -48,7 +50,10 @@ if [[ "$env" == dev ]]; then
   put mail.env SMTP_PASSWORD dev
   put mail.env MAIL_FROM 'Praxis dev <no-reply@kodspot.app>'
 fi
-# prod: TURNSTILE_* come from the Cloudflare widget; mail.env was written with the SES key.
+if [[ "$env" == prod ]]; then
+  # TURNSTILE_* come from the Cloudflare widget; the SES login was written into mail.env with the key.
+  put mail.env SES_CONFIGURATION_SET praxis-transactional
+fi
 
 chmod 600 "$dir"/*.env
 echo "Secret files for $env are in place in $dir (values not shown)."
