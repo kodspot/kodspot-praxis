@@ -654,3 +654,4 @@ Type-check and lint clean, the unit and integration suites. The new CI steps (th
 | Round | Result | Findings and what was done |
 |---|---|---|
 | 1 | FAIL | 7, all small. The field table: date of birth is written without the fresh check when a student is added, and is read in a data bundle; the scan's position and selfie depend on the student's consent. Both cells corrected. The log inventory said no line holds a database error's message: the "selfie not stored" line did, and now logs the code only; queue and pool faults are named in the inventory. CI: the nightly run and a push to main shared a concurrency group and could cancel each other (the event is in the group now); the bill of materials is written even when the scan before it fails. Attendance: a window slipping in at the moment of a cancel could still take scans; the scan itself now refuses a cancelled session. One stale checklist note (V16.2.3) updated |
+| 2 | PASS | All seven fixed, nothing new |
