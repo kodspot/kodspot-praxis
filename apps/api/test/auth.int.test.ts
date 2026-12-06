@@ -1,6 +1,7 @@
 // Every rule in SECURITY.md sections 2 and 3 that the API can prove without a browser.
 import { createServer, type Server } from 'node:http';
 import { signedSessionToken } from '@praxis/auth';
+import { replaceSession } from '../../../packages/auth/src/auth.ts';
 import { QUEUES, runWithTenant, type EmailJob } from '@praxis/db';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import {
@@ -1227,5 +1228,90 @@ describe('sign-in hardening (ASVS review, 6 Dec 2026)', () => {
       .where('user_id', '=', chosen.id)
       .execute();
     expect((await signIn(app, a, chosen)).response.statusCode).toBe(200);
+  });
+});
+
+describe('ending sessions (ASVS V7.5.2)', () => {
+  it('ends one chosen session of the person’s own: not this one, and never another person’s', async () => {
+    const student = await newPerson(a, 'student');
+    const other = await newPerson(a, 'student');
+    const phone = await signIn(app, a, student);
+    const tablet = await signIn(app, a, student);
+    const laptop = await signIn(app, a, student);
+    const theirs = await signIn(app, a, other);
+    const list = async (cookie: string) =>
+      (await app.inject(a.host, { method: 'GET', url: '/api/me/sessions', cookie })).json<
+        { id: string; current: boolean }[]
+      >();
+    const end = (id: string) =>
+      app.inject(a.host, {
+        method: 'POST',
+        url: `/api/me/sessions/${id}/sign-out`,
+        cookie: laptop.cookie,
+      });
+    const mine = await list(laptop.cookie);
+    const current = mine.find((s) => s.current)?.id ?? '';
+    const phoneId = (await list(phone.cookie)).find((s) => s.current)?.id ?? '';
+    const theirId = (await list(theirs.cookie)).find((s) => s.current)?.id ?? '';
+
+    expect((await end(phoneId)).json()).toEqual({ ok: true });
+    expect((await me(a, phone.cookie)).statusCode).toBe(401);
+    expect((await me(a, tablet.cookie)).statusCode).toBe(200);
+    expect((await me(a, laptop.cookie)).statusCode).toBe(200);
+    // This one ends by signing out; another person's is not found, and stays.
+    expect((await end(current)).statusCode).toBe(400);
+    expect((await end(theirId)).statusCode).toBe(404);
+    expect((await me(a, theirs.cookie)).statusCode).toBe(200);
+  });
+});
+
+describe('a session replaced by a passkey check (ASVS V7.2.4)', () => {
+  it('ends the old session and keeps its push subscription, on the new one; never another person’s', async () => {
+    const student = await newPerson(a, 'student');
+    const other = await newPerson(a, 'student');
+    const [old, fresh, theirs] = await Promise.all([
+      signIn(app, a, student),
+      signIn(app, a, student),
+      signIn(app, a, other),
+    ]);
+    const row = (cookie: string) =>
+      platformDb
+        .selectFrom('auth_sessions')
+        .select(['id', 'token', 'user_id'])
+        .where('token', '=', signedSessionToken(cookie, app.secret) ?? 'none')
+        .executeTakeFirstOrThrow();
+    const [oldRow, freshRow, theirRow] = await Promise.all([
+      row(old.cookie),
+      row(fresh.cookie),
+      row(theirs.cookie),
+    ]);
+    await runWithTenant(a.id, () =>
+      db
+        .insertInto('push_subscriptions')
+        .values({
+          user_id: student.id,
+          session_id: oldRow.id,
+          endpoint: 'https://fcm.googleapis.com/fcm/send/synthetic',
+          p256dh: 'B'.repeat(87),
+          auth: 'A'.repeat(22),
+        })
+        .execute(),
+    );
+    const to = { id: freshRow.id, userId: student.id };
+    // Another person's session in the cookie: nothing of theirs ends.
+    await runWithTenant(a.id, () => replaceSession(db, theirRow.token, to));
+    expect((await me(a, theirs.cookie)).statusCode).toBe(200);
+
+    await runWithTenant(a.id, () => replaceSession(db, oldRow.token, to));
+    expect((await me(a, old.cookie)).statusCode).toBe(401);
+    expect((await me(a, fresh.cookie)).statusCode).toBe(200);
+    const kept = await runWithTenant(a.id, () =>
+      db
+        .selectFrom('push_subscriptions')
+        .select('session_id')
+        .where('user_id', '=', student.id)
+        .execute(),
+    );
+    expect(kept).toEqual([{ session_id: freshRow.id }]);
   });
 });

@@ -9,6 +9,7 @@ import { USER_STATUS } from '@praxis/shared';
 import { betterAuth } from 'better-auth';
 import { APIError, createAuthMiddleware, getSessionFromCtx, isAPIError } from 'better-auth/api';
 import { captcha, haveIBeenPwned, twoFactor } from 'better-auth/plugins';
+import { signedSessionToken } from './http.ts';
 import { hashPassword, PASSWORD_MAX, PASSWORD_MIN, verifyPassword } from './password.ts';
 import { resetIdentifier } from './people.ts';
 import {
@@ -181,6 +182,33 @@ async function endUnprovenSessions(db: Db, userId: string, keepToken: string): P
     .where('token', '!=', keepToken)
     .where('last_strong_auth_at', 'is', null)
     .execute();
+}
+
+/**
+ * A passkey check made from inside a session opens a new one: the one it was made from ends, so
+ * an older copy of its cookie stops working (ASVS V7.2.4). Its push subscriptions move over, so
+ * the phone keeps its notifications.
+ */
+export async function replaceSession(
+  db: Db,
+  oldToken: string,
+  fresh: { id: string; userId: string },
+): Promise<void> {
+  await db.transaction().execute(async (trx) => {
+    const old = await trx
+      .selectFrom('auth_sessions')
+      .select('id')
+      .where('token', '=', oldToken)
+      .where('user_id', '=', fresh.userId)
+      .executeTakeFirst();
+    if (!old || old.id === fresh.id) return;
+    await trx
+      .updateTable('push_subscriptions')
+      .set({ session_id: fresh.id })
+      .where('session_id', '=', old.id)
+      .execute();
+    await trx.deleteFrom('auth_sessions').where('id', '=', old.id).execute();
+  });
 }
 
 function codeOf(body: unknown): string {
@@ -445,6 +473,10 @@ function buildAuth(o: AuthOptions, origin: string, appName: string) {
             .set({ last_strong_auth_at: new Date() })
             .where('token', '=', current.token)
             .execute();
+          if (fresh && ctx.path === '/passkey/verify-authentication') {
+            const before = signedSessionToken(ctx.headers?.get('cookie') ?? undefined, o.secret);
+            if (before && before !== fresh.token) await replaceSession(o.db, before, fresh);
+          }
           if (CODE_PATHS.has(ctx.path)) {
             await clearCodeChecks(o.db, current.userId);
             // A code that opened a new session (at sign-in, or when the app was just set up) ends

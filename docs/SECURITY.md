@@ -4,7 +4,7 @@ The security rules for KodSpot Praxis and how each is proved. Target: OWASP ASVS
 
 ## 1. ASVS 5.0 chapter map
 
-This table maps at chapter level, with the chapter names of the official ASVS 5.0.0 file. The requirement-by-requirement Level 2 checklist is `docs/qa/asvs-l2.md`, generated from that file by `scripts/asvs.ts`. On 6 Dec 2026, after every open item was checked against the code: 130 met, 36 partly met, 12 planned, 75 not applicable, of 253 (13l). What is left, and the slice or decision each waits for, is in `docs/qa/phase-13.md` (13i).
+This table maps at chapter level, with the chapter names of the official ASVS 5.0.0 file. The requirement-by-requirement Level 2 checklist is `docs/qa/asvs-l2.md`, generated from that file by `scripts/asvs.ts`. On 6 Dec 2026, after every open item was checked against the code: 130 met, 36 partly met, 12 planned, 75 not applicable, of 253 (13m). What is left, and the slice or decision each waits for, is in `docs/qa/phase-13.md` (13i).
 
 | Chapter | How we meet it |
 |---|---|
@@ -77,6 +77,8 @@ Sessions are server-side rows. The cookie is `__Host-` prefixed, HttpOnly, Secur
 - A password change ends all other sessions.
 - Every request checks that the session's tenant equals the host's tenant.
 - A college answers only at its own host, spelled one way: lower case, and with no port behind the tunnel. Each other spelling would get its own auth instance.
+
+- A person ends one chosen session of their own, or all the others, from the security screen. The principal signs a person out everywhere without blocking them (a phone lost, a session left open), after the fresh check, audited as `person.sessions_ended`. A passkey check made from inside a session ends the session it was made from. (Phase 13, 13m.)
 
 ## 4. Authorisation
 

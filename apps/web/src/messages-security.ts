@@ -31,4 +31,6 @@ export const sec = {
   thisDevice: 'This device',
   lastActive: 'Last used',
   signOutOthers: 'Sign out everywhere else',
+  signOutOne: (device: string) => `Sign out ${device}`,
+  signOutShort: 'Sign out',
 };

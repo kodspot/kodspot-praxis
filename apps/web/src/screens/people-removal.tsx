@@ -77,6 +77,16 @@ export function RemovalSection({
                 {rm.block}
               </Button>
             )}
+            {person.status === 'blocked' ? null : (
+              // A phone lost, a session left open: no reason asked, they are not blocked.
+              <Button
+                variant="secondary"
+                loading={action.busy}
+                onClick={() => run('sessions/end', () => rm.signedOut)}
+              >
+                {rm.signOut}
+              </Button>
+            )}
             <Button
               variant="danger"
               loading={action.busy}

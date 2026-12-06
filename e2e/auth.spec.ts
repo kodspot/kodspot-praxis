@@ -100,7 +100,8 @@ test('a person sees where they are signed in and signs out everywhere else', asy
       .getByRole('listitem');
     await expect(list).toHaveCount(2);
     await expect(page.getByText('This device')).toBeVisible();
-    await page.getByRole('button', { name: 'Sign out everywhere else' }).click();
+    // One chosen session (ASVS V7.5.2); "Sign out everywhere else" is proved through the API.
+    await list.getByRole('button', { name: /^Sign out / }).click();
     await expect(list).toHaveCount(1);
     await otherPage.reload();
     await expect(otherPage.getByRole('heading', { name: 'Sign in' })).toBeVisible();
@@ -201,4 +202,31 @@ test('a student adds a passkey, sees it listed, and removes it', async ({
   await expect(passkeys.getByRole('button', { name: 'Remove' })).toHaveCount(1);
   await passkeys.getByRole('button', { name: 'Remove' }).click();
   await expect(passkeys.getByText('No passkey yet.')).toBeVisible();
+});
+
+test('a passkey check replaces the session it was made from: one session, not two (ASVS V7.2.4)', async ({
+  page,
+  request,
+  baseURL,
+  browserName,
+}) => {
+  test.skip(browserName !== 'chromium', 'The virtual authenticator is a Chromium DevTools feature');
+  await addVirtualAuthenticator(page);
+  const professor = await makePerson(request, String(baseURL), 'professor');
+  await signIn(page, professor);
+  await page.getByRole('button', { name: 'Add a passkey' }).click();
+  await expect(page.getByRole('heading', { name: /Good to see you/ })).toBeVisible();
+  await page.getByRole('button', { name: 'Sign out' }).click();
+  await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible();
+
+  // Password first, then the check with the passkey: that opens a new session.
+  await signIn(page, professor);
+  await expect(page.getByRole('heading', { name: 'Confirm it is you' })).toBeVisible();
+  await page.getByRole('button', { name: 'Confirm with passkey' }).click();
+  await expect(page.getByRole('heading', { name: /Good to see you/ })).toBeVisible();
+  await page.goto('/security');
+  const sessions = page
+    .getByRole('region', { name: 'Where you are signed in' })
+    .getByRole('listitem');
+  await expect(sessions).toHaveCount(1);
 });

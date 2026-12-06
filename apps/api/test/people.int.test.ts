@@ -830,3 +830,76 @@ describe('input a route does not expect (ASVS V15.3, 6 Dec 2026)', () => {
     expect(twice.statusCode).toBe(400);
   });
 });
+
+describe('the principal ends a person’s sessions (ASVS V7.4.5)', () => {
+  it('signs them out everywhere without blocking them, after a fresh check, audited', async () => {
+    const person = await newPerson(a, 'student');
+    const [phone, laptop] = await Promise.all([signIn(app, a, person), signIn(app, a, person)]);
+    const me = (cookie: string) => app.inject(a.host, { method: 'GET', url: '/api/me', cookie });
+    expect((await me(phone.cookie)).statusCode).toBe(200);
+
+    const ended = await call('POST', `/api/people/${person.id}/sessions/end`, boss);
+    expect(ended.json()).toEqual({ ended: 2 });
+    expect((await me(phone.cookie)).statusCode).toBe(401);
+    expect((await me(laptop.cookie)).statusCode).toBe(401);
+    expect(await auditActions(person.id)).toContain('person.sessions_ended');
+    // Not blocked: they sign in again with their own password.
+    expect((await signIn(app, a, person)).response.statusCode).toBe(200);
+
+    // The fresh check is needed: with the principal's 11 minutes old, nothing ends.
+    const again = await signIn(app, a, person);
+    await platformDb
+      .updateTable('auth_sessions')
+      .set({ last_strong_auth_at: new Date(Date.now() - 11 * 60_000) })
+      .where('user_id', '=', principal.id)
+      .execute();
+    try {
+      const late = await call('POST', `/api/people/${person.id}/sessions/end`, boss);
+      expect(late.json<{ error: string }>().error).toBe('recent_check_required');
+      expect((await me(again.cookie)).statusCode).toBe(200);
+    } finally {
+      await platformDb
+        .updateTable('auth_sessions')
+        .set({ last_strong_auth_at: new Date() })
+        .where('user_id', '=', principal.id)
+        .execute();
+    }
+    // A professor may not.
+    const professor = await newPerson(a, 'professor');
+    const session = await strongSession(app, a, professor);
+    expect((await call('POST', `/api/people/${person.id}/sessions/end`, session)).statusCode).toBe(
+      403,
+    );
+  });
+});
+
+describe('an operation that fails part-way (ASVS V2.3.3)', () => {
+  it('leaves nothing behind: no person, no invite, no audit entry', async () => {
+    const input = student();
+    const started = new Date();
+    const failing = vi.spyOn(app.queue, 'send').mockRejectedValueOnce(new Error('queue down'));
+    try {
+      const added = await call('POST', '/api/people', boss, input);
+      expect(added.statusCode).toBe(500);
+    } finally {
+      failing.mockRestore();
+    }
+    const left = await platformDb
+      .selectFrom('users')
+      .select('id')
+      .where('email', '=', input.email)
+      .execute();
+    expect(left).toEqual([]);
+    const audited = await runWithTenant(a.id, () =>
+      db
+        .selectFrom('audit_log')
+        .select('id')
+        .where('action', '=', 'person.created')
+        .where('at', '>', started)
+        .execute(),
+    );
+    expect(audited).toEqual([]);
+    // The same person can be added once the queue is back.
+    expect((await call('POST', '/api/people', boss, input)).statusCode).toBe(200);
+  });
+});
