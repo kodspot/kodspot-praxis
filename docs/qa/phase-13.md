@@ -404,3 +404,64 @@ Found on the way: the paint test's first visit after the build server starts is 
 | Round | Result | Findings and what was done |
 |---|---|---|
 | 1 | PASS | Nothing blocking. One gap closed after it: the size test could have passed with its preloads unmatched, or counted the page a missing script path gets; it now requires the preloads, counts every script tag and preload, and takes only answers of 200 that are scripts. For Phase 0B: a passkey tapped before the auth library arrives, on a slow network on an iPhone, may need a second tap |
+
+## 13i: the ASVS Level 2 checklist, item by item
+
+6 Dec 2026. Branch `phase-13i-asvs-checklist`, on top of 13h (13e to 13i wait for CI). Synthetic data only.
+
+### Result
+
+Every Level 1 and 2 requirement still marked partly met or planned (112 of 253) was checked against the code as it is now, chapter by chapter, by four read-only reviews, and their findings checked again here. Every test the checklist names as proof exists (107 names, checked by script). `docs/qa/asvs-l2.md` now reads:
+
+| | Before (4 Dec) | Now |
+|---|---|---|
+| Met | 73 | 122 |
+| Partly met | 60 | 44 |
+| Planned | 52 | 12 |
+| Not applicable | 68 | 75 |
+
+"Met" still means built and proved by a test or a setting CI checks; a stale "planned for Phase 5" became what the code does today.
+
+Proofs added in this slice, each a new test:
+
+- A scan signed by another key, or over another code, is refused and marks no one (V11.6.1). The device signature had no test.
+- A college name with markup comes out escaped in its page and icon (V1.1.2).
+- Names with full stops, brackets and other pattern characters are taken out of AI text as written (V1.2.9).
+- A student's Typst-like text prints as written in the journal, never as markup (V1.3.5, V1.3.7).
+- A photo over 6 MB is refused, asked for or sent (V5.2.1).
+- An API answer carries `no-store` (V14.2.2).
+- Fields a route does not declare are dropped, `__proto__` is refused, and a parameter given twice is refused (V15.3.3, V15.3.6, V15.3.7).
+
+Fixed: the password breach check no longer follows a redirect (V15.3.2).
+
+SECURITY.md corrected where it said more than the code does: no OpenAPI file is generated; uploads are JPEG only, to the API's own signed address for 15 minutes (a table per upload now, V5.1.1), with no parent-letter scans; the CSP lists no storage host; the logs do not carry user and college ids yet; CI has no separate dependency audit, ZAP is not in CI yet, and no update bot is set up; database traffic inside the VM is not encrypted. Added: every key and algorithm (section 11, V11.1.2) and the time to fix a known weakness (critical 48 hours, high 14 days, V15.1.1). RUNBOOK section 8: secrets are made with `openssl rand -base64 32`, and rotating `AUTH_SECRET` makes authenticator secrets unreadable, which it did not say.
+
+### Found, for the next slices
+
+| Slice | What | ASVS |
+|---|---|---|
+| 13j, sign-in hardening | An authenticator code can be used again within its 90 seconds; an unused one-time password never expires; a passkey check leaves the earlier session valid; `AUTH_SECRET` cannot be rotated without losing authenticator secrets (the library takes old keys alongside new); backup codes are encrypted, not hashed, and about 60 bits | V6.5.1, V6.4.1, V7.2.4, V11.2.2, V6.5.2 |
+| 13k, logs | Who and where on every line (user and college id, the client's address behind the tunnel), a named event per sign-in attempt, JSON lines from the worker; a statement time limit on the API's database pool | V16.2.1, V16.3.1, V15.3.4, V16.2.4, V16.4.1 |
+| 13l, smaller fixes | The in-memory cache survives a change of person on a shared computer until each screen refetches; the journal export limit counts per sign-in, not per student; the API holds the push private key and the worker secrets it does not use; ids from the address bar go into API paths unchecked | V14.3.1, V2.4.1, V13.3.2, V1.2.2 |
+
+### For Kishan
+
+- MFA or a passkey for students too (V6.3.3, ASVS Level 2 asks for every user; the spec asks it of staff only).
+- A way back for staff who lose their only factor, after checking who they are (V6.4.4): today only backup codes.
+- Passkeys signed with RSA (about 112 bits): keep, or drop and lose some Windows Hello laptops (V11.2.3).
+- Secrets in a root-only env file on the VM, or AWS SSM Parameter Store (V13.3.1); SSM is a service to add.
+- Database traffic inside the VM: TLS to PostgreSQL, or a recorded exception (V12.3.1).
+- The phone keeps a student's records and waiting photos unencrypted for offline work: accept and record it (V14.3.3).
+- No antivirus scan of photos (V5.4.3), and no check of passwords against the college's and the product's own words (V6.1.2, V6.2.11).
+- An update bot or a nightly scan run (V15.2.1): both need CI, which GitHub refuses over billing.
+
+### Evidence
+
+`pnpm test:all` on 6 Dec 2026: type-check, lint, format, 82 unit and 291 integration tests passed, then the browser layer alone: 101 passed (7 skipped, the phone-only sweeps on the laptop). Twice before that the browser layer did not start: Vite 8 kept a lock naming a dev server that had already stopped, and on this PC asking Windows about a dead process answers "no permission" rather than "no such process", so Vite took it for alive; the stale lock was removed. The first of those runs also had one integration test, a queue job, time out at 30 s while that server was still shutting down; it passed in the next run.
+
+### What this slice did not check
+
+- The 73 requirements already met on 4 Dec were not checked again here; the reviewer's pass over the whole diff since Phase 0 comes at the end of the phase.
+- Cloudflare's and the VM's settings (TLS versions, certificates, the redirect to HTTPS, network allowlists): Phase 0B.
+- The read-only reviews ran no tests; every test they name was found to exist, and the new ones ran.
+

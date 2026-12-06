@@ -39,6 +39,21 @@ describe('stripPersonal with the people and college the server knows', () => {
     expect(restore(text)).toBe('Tear the basil leaves. By Basil Rao.');
   });
 
+  it('takes a name with full stops, brackets and other pattern characters as written (ASVS V1.2.9)', () => {
+    const known = ['K.L.E. (Belagavi)', 'D*Souza', 'Rao+', '[Mess]'];
+    const { text, restore } = stripPersonal(
+      'At K.L.E. (Belagavi) with D*Souza, Rao+ and [Mess]; KXLXEX Belagavi stays.',
+      known,
+    );
+    for (const word of known) expect(text).not.toContain(word);
+    expect(text.match(/\[\[P\d\]\]/g)).toHaveLength(4);
+    // A full stop is a full stop, not "any character".
+    expect(text).toContain('KXLXEX Belagavi stays.');
+    expect(restore(text)).toBe(
+      'At K.L.E. (Belagavi) with D*Souza, Rao+ and [Mess]; KXLXEX Belagavi stays.',
+    );
+  });
+
   it('leaves a placeholder it did not make, and a word shaped like one, alone', () => {
     const { text, restore } = stripPersonal('Step [[P7]] for P12.', ['P12']);
     expect(text).toBe('Step [[P7]] for P12.');

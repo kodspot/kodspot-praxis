@@ -785,3 +785,48 @@ describe("the college's own day (found 6 Dec 2026)", () => {
     expect(letter.statusCode).toBe(200);
   });
 });
+
+describe('input a route does not expect (ASVS V15.3, 6 Dec 2026)', () => {
+  it('drops fields a route does not declare, and refuses __proto__ and a repeated parameter', async () => {
+    const added = await call('POST', '/api/people', boss, student());
+    const { id } = added.json<{ id: string }>();
+    const row = () =>
+      runWithTenant(a.id, () =>
+        db
+          .selectFrom('users')
+          .select(['name', 'status', 'must_change_password'])
+          .where('id', '=', id)
+          .executeTakeFirstOrThrow(),
+      );
+    const before = await row();
+    // Only the declared field changes: status, role, college and flags sent alongside are dropped.
+    const sneaky = await call('PATCH', `/api/people/${id}`, boss, {
+      name: 'Asha Renamed',
+      status: 'blocked',
+      roles: ['principal'],
+      tenantId: randomBytes(16).toString('hex'),
+      mustChangePassword: !before.must_change_password,
+    });
+    expect(sneaky.statusCode).toBe(200);
+    expect(await row()).toEqual({ ...before, name: 'Asha Renamed' });
+    const people = (await call('GET', '/api/people', boss)).json<{
+      items: { id: string; roles: string[] }[];
+    }>();
+    expect(people.items.find((p) => p.id === id)?.roles).toEqual(['student']);
+
+    // A body that tries to reach the object prototype is refused before any handler.
+    const poisoned = await app.inject(a.host, {
+      method: 'PATCH',
+      url: `/api/people/${id}`,
+      cookie: boss,
+      headers: { 'content-type': 'application/json' },
+      payload: '{"name":"Asha","__proto__":{"admin":true}}',
+    });
+    expect(poisoned.statusCode).toBe(400);
+    expect(({} as Record<string, unknown>).admin).toBeUndefined();
+
+    // One parameter given twice is not quietly read as either value.
+    const twice = await call('GET', '/api/people?q=Asha&q=Renamed', boss);
+    expect(twice.statusCode).toBe(400);
+  });
+});

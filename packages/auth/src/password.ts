@@ -17,6 +17,8 @@ export async function isBreached(password: string, signal?: AbortSignal): Promis
   const sha1 = createHash('sha1').update(password).digest('hex').toUpperCase();
   const response = await fetch(`https://api.pwnedpasswords.com/range/${sha1.slice(0, 5)}`, {
     headers: { 'Add-Padding': 'true' },
+    // Only that host answers: a redirect elsewhere is a failure, not a place to send the prefix.
+    redirect: 'error',
     ...(signal ? { signal } : {}),
   });
   if (!response.ok) throw new Error(`Breach check failed: HTTP ${response.status}`);

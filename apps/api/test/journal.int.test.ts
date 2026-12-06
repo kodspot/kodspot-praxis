@@ -280,6 +280,22 @@ describe('J8: the printed journal', () => {
     expect(inbox.find((n) => n.type === 'export_ready')?.link).toBe('/journal');
   });
 
+  it('prints a student’s text as written, never as Typst markup (ASVS V1.3.7)', async () => {
+    const record = await written(
+      pupil,
+      'Fold *gently* with #strong[care], $x^2$ and #read(/etc/hosts); = no heading here.',
+    );
+    const { text } = await exported([record]);
+    for (const literal of [
+      '*gently*',
+      '#strong[care]',
+      '$x^2$',
+      '#read(/etc/hosts)',
+      '= no heading',
+    ])
+      expect(text).toContain(literal);
+  });
+
   it('leaves out marks and ratings the college hides from students (J8.3)', async () => {
     await setting('marking.show_marks', false);
     try {

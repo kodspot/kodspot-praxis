@@ -309,6 +309,45 @@ describe('J6: attendance', () => {
     ).toBe('not_in_class');
   });
 
+  it('refuses a scan its phone did not sign: another key, or another code (ASVS V11.6.1)', async () => {
+    const someone = await freshStudent();
+    const sessionId = await session();
+    const { window } = await open(sessionId);
+    const code = (await codeNow(window)).qr;
+    const forger = await phone();
+    const signedAt = Date.now();
+    // The right phone's thumbprint (it is no secret), signed by another key.
+    const forged = await call('POST', '/api/attendance/scan', someone.cookie, {
+      code,
+      thumbprint: someone.device.thumbprint,
+      signature: await forger.sign(`${code}|${signedAt}`),
+      signedAt,
+    });
+    expect(forged.statusCode).toBe(400);
+    expect(forged.json<{ error: string }>().error).toBe('bad_signature');
+    // The phone's own signature, but over another code: not this scan's.
+    const reused = await call('POST', '/api/attendance/scan', someone.cookie, {
+      code,
+      thumbprint: someone.device.thumbprint,
+      signature: await someone.device.sign(`another-code|${signedAt}`),
+      signedAt,
+    });
+    expect(reused.json<{ error: string }>().error).toBe('bad_signature');
+    // Neither marked them present; their phone's own scan still can.
+    const marked = () =>
+      runWithTenant(a.id, () =>
+        db
+          .selectFrom('attendance_entries')
+          .select('id')
+          .where('session_id', '=', sessionId)
+          .where('student_id', '=', someone.person.id)
+          .execute(),
+      );
+    expect(await marked()).toHaveLength(0);
+    expect((await scan(someone.cookie, someone.device, code)).statusCode).toBe(200);
+    expect(await marked()).toHaveLength(1);
+  });
+
   it('refuses scans once the professor closes the window (J6.5)', async () => {
     const { window } = await open(await session());
     const code = (await codeNow(window)).qr;
