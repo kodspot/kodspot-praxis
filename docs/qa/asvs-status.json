@@ -208,7 +208,7 @@
     },
     "V1.1.2": {
       "status": "Met",
-      "note": "Output is encoded where it is used: React escapes JSX text, Kysely and sql`` templates send values as parameters, Typst gets JSON data, emails are plain text, and web.ts and branding.ts escape the college's name for HTML and SVG. Proved by platform.int.test.ts \"escapes a college's own name in its page and its icon (ASVS V1.1.2)\"."
+      "note": "Output is encoded where it is used: React escapes JSX text, Kysely and sql`` templates send values as parameters, Typst gets JSON data, emails are plain text, and web.ts escapes the college's app name in the page. The icon (branding.ts) holds only initials, letters taken from the college's name, and a colour that a CHECK limits to #rrggbb, so no markup can reach it. Proved by platform.int.test.ts \"escapes a college's own app name in its page (ASVS V1.1.2)\"."
     },
     "V1.2.1": {
       "status": "Met",
@@ -520,7 +520,7 @@
     },
     "V6.5.2": {
       "status": "Partial",
-      "note": "Backup codes are 10 random letters and digits (about 60 bits), stored AES-encrypted under AUTH_SECRET by the auth library's default ('encrypted'), not hashed. Missing: a salted password hash per code, or codes of at least 112 bits under a standard hash."
+      "note": "Backup codes are 10 random letters and digits (about 60 bits), stored encrypted with XChaCha20-Poly1305 under the SHA-256 of AUTH_SECRET by the auth library's default, not hashed. Missing: a salted hash per code, or codes of at least 112 bits under a standard hash (slice 13j)."
     },
     "V6.5.3": {
       "status": "Met",
@@ -772,7 +772,7 @@
     },
     "V14.2.1": {
       "status": "Partial",
-      "note": "Session cookies, reset tokens and invite tokens never travel in a URL: the tokens sit in the fragment (apps/web/src/screens/reset.tsx:83, welcome.tsx:16), and logged URLs drop the query string (platform.int.test.ts 'logs URLs without query strings or reset tokens'). Two query strings still carry sensitive values: the people search term, which is a name, email or URN (apps/web/src/screens/people.tsx:68), and the photo upload's signed token, which lasts five minutes (apps/api/src/modules/photos.ts:193)."
+      "note": "Session cookies, reset tokens and invite tokens never travel in a URL: the tokens sit in the fragment (apps/web/src/screens/reset.tsx, welcome.tsx), and logged URLs drop the query string (platform.int.test.ts 'logs URLs without query strings or reset tokens'). Two query strings still carry sensitive values: the people search term, which can be a name, email or URN (apps/web/src/screens/people.tsx), and the photo upload's signed token, which lasts 15 minutes (apps/api/src/modules/photos.ts)."
     },
     "V14.2.2": {
       "status": "Met",
@@ -824,7 +824,7 @@
     },
     "V15.3.1": {
       "status": "Met",
-      "note": "apps/api/src/routes.ts:216 parses every handler result through the route's response schema, which drops undeclared fields. Every JSON route declares one; only file downloads and the auth proxy do not. Tests prove hidden fields stay out: marking.int.test.ts 'leaves hidden ratings and marks out of the student’s answers (J7.3)' and journal.int.test.ts 'leaves out marks and ratings the college hides from students (J8.3)'."
+      "note": "apps/api/src/routes.ts parses every handler result through the route's response schema, which drops undeclared fields. Every JSON route declares one; the exceptions return files or fixed data: file downloads, the auth proxy, /healthz, /readyz and /version (core.ts) and the attendance window's event stream (attendance.ts). Tests prove hidden fields stay out: marking.int.test.ts 'leaves hidden ratings and marks out of the student’s answers (J7.3)' and journal.int.test.ts 'leaves out marks and ratings the college hides from students (J8.3)'."
     },
     "V15.3.2": {
       "status": "Partial",

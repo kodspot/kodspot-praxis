@@ -425,7 +425,7 @@ Every Level 1 and 2 requirement still marked partly met or planned (112 of 253) 
 Proofs added in this slice, each a new test:
 
 - A scan signed by another key, or over another code, is refused and marks no one (V11.6.1). The device signature had no test.
-- A college name with markup comes out escaped in its page and icon (V1.1.2).
+- A college app name with markup comes out escaped in its page (V1.1.2). The icon holds only initials and a colour a CHECK limits to `#rrggbb`, so no markup can reach it.
 - Names with full stops, brackets and other pattern characters are taken out of AI text as written (V1.2.9).
 - A student's Typst-like text prints as written in the journal, never as markup (V1.3.5, V1.3.7).
 - A photo over 6 MB is refused, asked for or sent (V5.2.1).
@@ -442,7 +442,10 @@ SECURITY.md corrected where it said more than the code does: no OpenAPI file is 
 |---|---|---|
 | 13j, sign-in hardening | An authenticator code can be used again within its 90 seconds; an unused one-time password never expires; a passkey check leaves the earlier session valid; `AUTH_SECRET` cannot be rotated without losing authenticator secrets (the library takes old keys alongside new); backup codes are encrypted, not hashed, and about 60 bits | V6.5.1, V6.4.1, V7.2.4, V11.2.2, V6.5.2 |
 | 13k, logs | Who and where on every line (user and college id, the client's address behind the tunnel), a named event per sign-in attempt, JSON lines from the worker; a statement time limit on the API's database pool | V16.2.1, V16.3.1, V15.3.4, V16.2.4, V16.4.1 |
-| 13l, smaller fixes | The in-memory cache survives a change of person on a shared computer until each screen refetches; the journal export limit counts per sign-in, not per student; the API holds the push private key and the worker secrets it does not use; ids from the address bar go into API paths unchecked | V14.3.1, V2.4.1, V13.3.2, V1.2.2 |
+| 13l, smaller fixes | The in-memory cache survives a change of person on a shared computer until each screen refetches; the journal export limit counts per sign-in, not per student; the API holds the push private key and the worker secrets it does not use; ids from the address bar go into API paths unchecked; the people search term (a name, email or URN) travels in the query string | V14.3.1, V2.4.1, V13.3.2, V1.2.2, V14.2.1 |
+| 13m, sessions and proofs | A person ends one chosen session, after a fresh check; the principal ends someone's sessions without blocking them; a test that an operation failing part-way leaves nothing behind | V7.5.2, V7.4.5, V2.3.3 |
+| 13n, documents | The log inventory (what is logged, where, for how long, who reads it; the storage half waits for Phase 0B); one table of which role reads and writes which fields, by status; a software bill of materials from Trivy in CI | V16.1.1, V8.1.2, V15.1.2 |
+| Phase 0B | An OpenAPI file from the route contracts, which the ZAP API scan needs, and with it a document of each field's format | V2.1.1 |
 
 ### For Kishan
 
@@ -465,3 +468,8 @@ SECURITY.md corrected where it said more than the code does: no OpenAPI file is 
 - Cloudflare's and the VM's settings (TLS versions, certificates, the redirect to HTTPS, network allowlists): Phase 0B.
 - The read-only reviews ran no tests; every test they name was found to exist, and the new ones ran.
 
+### Review
+
+| Round | Result | Findings and what was done |
+|---|---|---|
+| 1 | FAIL | 2. (1) The new escaping test also checked the icon, which can never carry markup (initials and a CHECK-ed colour): it now claims the page only, and the V1.1.2 note says why the icon is safe. (2) Three notes misstated the code: the upload token lasts 15 minutes, not 5 (V14.2.1); backup codes are encrypted with XChaCha20-Poly1305, not AES (V6.5.2); the routes without an answer schema also include /healthz, /readyz, /version and the attendance stream (V15.3.1). Corrected. Also: eight open items had no slice; each now has one (13l, 13m, 13n) or waits for Phase 0B |
