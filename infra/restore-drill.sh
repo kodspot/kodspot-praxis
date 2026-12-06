@@ -43,7 +43,7 @@ drill() { docker exec "$name" "$@"; }
 drill bash -c 'mkdir -p "$PGBACKREST_PG1_PATH" && chmod 700 "$PGBACKREST_PG1_PATH"'
 drill pgbackrest restore --type=lsn --target="$lsn" --target-action=promote --log-level-console=error
 drill bash -c 'pg_ctl -D "$PGBACKREST_PG1_PATH" -l /tmp/drill.log -w -t 600 start \
-  -o "-c archive_mode=off -c listen_addresses=" >/dev/null'
+  -o "-c archive_mode=off -c listen_addresses=" >/dev/null' || true # a failed start is read below
 recovered=no
 for _ in $(seq 1 120); do
   if [[ "$(drill psql -d postgres -Atc 'select pg_is_in_recovery()' 2>/dev/null)" == f ]]; then recovered=yes; break; fi
