@@ -81,3 +81,4 @@ Set up with Kishan, screen by screen. What was built is in `docs/RUNBOOK.md` sec
 |---|---|---|
 | 1 | FAIL | 1. SECURITY.md (Journal, Files) and three code comments still described presigned S3 addresses: all now say the API reads the file and the guarded route serves it. Also taken up: `STORAGE_ENDPOINT` left `.env.example`; bucket names may not contain dots (they break TLS at the bucket address) |
 | 2 | PASS | The wording matches the code; nothing new |
+| 3 | CI | The secret scan (Semgrep) blocked synthetic test values shaped like AWS key ids: they are now `SYNTHETICKEYID000000`, and AWS's documentation key in the signer test is assembled from two parts |

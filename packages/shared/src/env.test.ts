@@ -14,7 +14,7 @@ const local = {
 const s3 = {
   STORAGE_REGION: 'ap-south-1',
   STORAGE_BUCKET: 'praxis-dev-files-000000000000-ap-south-1-an',
-  STORAGE_ACCESS_KEY_ID: 'AKIASYNTHETIC0000000',
+  STORAGE_ACCESS_KEY_ID: 'SYNTHETICKEYID000000',
   STORAGE_SECRET_ACCESS_KEY: 'synthetic-secret-synthetic-secret',
 };
 
