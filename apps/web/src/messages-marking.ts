@@ -82,7 +82,7 @@ export const m = {
   },
   settings: {
     title: 'Settings',
-    lead: 'How marking works at your college, and what students see of it.',
+    lead: 'How marking, sharing, attendance and the showcase work at your college.',
     loading: 'Loading the settings',
     unreachable: 'The settings could not be loaded.',
     noPermission: "Only the principal changes the college's settings.",
