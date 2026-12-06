@@ -612,3 +612,4 @@ Type-check and lint clean, 82 unit and 303 integration tests; on the phone, the 
 | Round | Result | Findings and what was done |
 |---|---|---|
 | 1 | FAIL | 3 gaps in the proof, none in the code. (1) V2.3.3 said met on one forced failure, while the auth library's hooks write in separate statements: partly met again, with that named. (2) Nothing proved the fresh check on the principal's "sign out everywhere": with the check 11 minutes old it is now refused, and the person's session stays. (3) Nothing proved the push subscription moves to the new session: a test now replaces a session and finds the subscription on the new one, and another person's session untouched |
+| 2 | PASS | All three fixed, nothing new |
