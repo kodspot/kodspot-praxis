@@ -308,6 +308,15 @@ export async function buildApp(
     // A database error's message and detail can quote values (the email in a duplicate key):
     // for those, only the code, constraint and table are logged.
     const fromDatabase = typeof error === 'object' && error !== null && 'severity' in error;
+    // A query cancelled at the statement time limit (it waited behind a long import, say): busy,
+    // not broken, so the phone's sync tries again.
+    if (fromDatabase && Reflect.get(error, 'code') === '57014') {
+      req.log.warn({ db: { code: '57014' } }, 'query cancelled at the time limit');
+      return reply
+        .code(503)
+        .header('retry-after', '5')
+        .send({ error: 'busy', message: 'The server is busy. Try again in a moment.' });
+    }
     req.log.error(
       fromDatabase
         ? {

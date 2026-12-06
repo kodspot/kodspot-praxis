@@ -11,3 +11,14 @@ it('cancels a query that runs past the statement time limit, and keeps the conne
   const { rows } = await sql<{ one: number }>`select 1 as one`.execute(quick);
   expect(rows).toEqual([{ one: 1 }]);
 });
+
+it('lets one transaction take its own, longer limit (the audit chain check)', async () => {
+  const done = await quick.transaction().execute(async (trx) => {
+    await sql`set local statement_timeout = '5s'`.execute(trx);
+    await sql`select pg_sleep(0.3)`.execute(trx);
+    return true;
+  });
+  expect(done).toBe(true);
+  // And the pool's own limit is back afterwards.
+  await expect(sql`select pg_sleep(1)`.execute(quick)).rejects.toMatchObject({ code: '57014' });
+});

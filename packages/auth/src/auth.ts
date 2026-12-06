@@ -4,7 +4,7 @@
 // passkey relying-party id and the cookies all come from that exact host (SECURITY.md 2 and 3).
 // All instances share the tenant-aware database, so every auth query is row-level secured.
 import { passkey } from '@better-auth/passkey';
-import { recordStatus, writeAudit, type Db } from '@praxis/db';
+import { log, recordStatus, writeAudit, type Db } from '@praxis/db';
 import { USER_STATUS } from '@praxis/shared';
 import { betterAuth } from 'better-auth';
 import { APIError, createAuthMiddleware, getSessionFromCtx, isAPIError } from 'better-auth/api';
@@ -200,6 +200,13 @@ function buildAuth(o: AuthOptions, origin: string, appName: string) {
 
   return betterAuth({
     appName,
+    // The library's own lines, as ours: JSON, the message only. Its other arguments can be raw
+    // errors, and a database error's detail can quote an email (review, 6 Dec 2026).
+    logger: {
+      disableColors: true,
+      log: (level, message) =>
+        level === 'error' ? log.error(`Auth: ${message}`) : log.info(`Auth: ${message}`),
+    },
     baseURL: origin,
     basePath: '/api/auth',
     secret: o.secret,

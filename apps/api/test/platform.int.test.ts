@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { brotliCompressSync, brotliDecompressSync, gunzipSync, gzipSync } from 'node:zlib';
 import { join } from 'node:path';
 import { runWithTenant } from '@praxis/db';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { loggedUrl } from '../src/app.ts';
 import {
   closeDbs,
@@ -15,6 +15,7 @@ import {
   newPerson,
   platformDb,
   signIn,
+  strongSession,
   startApp,
   TEST_API_SECRET,
   type College,
@@ -30,6 +31,18 @@ let b: College;
 
 beforeAll(async () => {
   app = await startApp();
+  // Before the app starts: a route that fails as a query past the time limit does.
+  app.router.open({
+    method: 'GET',
+    url: '/api/test-slow',
+    handler: async () => {
+      // As PostgreSQL reports a query past the statement time limit.
+      throw Object.assign(new Error('canceling statement due to statement timeout'), {
+        code: '57014',
+        severity: 'ERROR',
+      });
+    },
+  });
   [a, b] = await Promise.all([newCollege(), newCollege()]);
 });
 afterAll(async () => {
@@ -165,6 +178,25 @@ describe('platform', () => {
         [401, undefined],
         [200, person.id],
       ]);
+      // The lines so far all came with Cloudflare's header.
+      const withHeader = lines.length;
+      // A refused code is a line too, with the library's reason (it names no account: the
+      // library's own lock counts wrong codes per person).
+      const professor = await newPerson(a, 'professor');
+      await strongSession(logged, a, professor);
+      const pending = await signIn(logged, a, professor);
+      await logged.inject(a.host, {
+        method: 'POST',
+        url: '/api/auth/two-factor/verify-totp',
+        cookie: pending.cookie,
+        payload: { code: '000000' },
+      });
+      const code = lines.findLast((l) => field(l, 'event') === 'sign_in');
+      expect([field(code, 'endpoint'), field(code, 'status'), field(code, 'reason')]).toEqual([
+        'POST /api/auth/two-factor/verify-totp',
+        401,
+        'INVALID_CODE',
+      ]);
       // The same email counts together, and is never written out.
       expect(new Set(steps.map((l) => field(l, 'emailKey'))).size).toBe(1);
       expect(JSON.stringify(lines)).not.toContain(person.email);
@@ -174,13 +206,44 @@ describe('platform', () => {
         (l) => field(l, 'msg') === 'request completed' && field(l, 'userId') === person.id,
       );
       expect(field(done, 'tenantId')).toBe(a.id);
-      const incoming = lines.filter((l) => field(l, 'msg') === 'incoming request');
+      const incoming = lines
+        .slice(0, withHeader)
+        .filter((l) => field(l, 'msg') === 'incoming request');
       expect(incoming.length).toBeGreaterThan(2);
       for (const line of incoming)
         expect(field(field(line, 'req'), 'remoteAddress')).toBe('203.0.113.7');
     } finally {
       await logged.close();
     }
+  });
+
+  it('writes nothing but JSON lines to the console, the auth library included (review, 6 Dec 2026)', async () => {
+    const written: string[] = [];
+    const spies = (['log', 'info', 'warn', 'error', 'debug'] as const).map((method) =>
+      vi.spyOn(console, method).mockImplementation((...parts: unknown[]) => {
+        written.push(parts.map(String).join(' '));
+      }),
+    );
+    try {
+      const person = await newPerson(a, 'student');
+      // The library logs a refused password itself.
+      const refused = await signIn(app, a, { email: person.email, password: 'not-the-password-x' });
+      expect(refused.response.statusCode).toBe(401);
+    } finally {
+      for (const spy of spies) spy.mockRestore();
+    }
+    expect(written.length).toBeGreaterThan(0);
+    for (const line of written) {
+      expect(() => JSON.parse(line) as unknown).not.toThrow();
+      expect(line).not.toContain('@');
+    }
+  });
+
+  it('answers a cancelled query as busy, to be tried again, not as a fault (review, 6 Dec 2026)', async () => {
+    const slow = await app.inject(a.host, { method: 'GET', url: '/api/test-slow' });
+    expect(slow.statusCode).toBe(503);
+    expect(slow.json<{ error: string }>().error).toBe('busy');
+    expect(slow.headers['retry-after']).toBe('5');
   });
 
   it('logs URLs without query strings or reset tokens', () => {

@@ -520,7 +520,7 @@ Found on the way: the queue's integration test timed out in two of four full run
 | Worker and start-up lines were plain text, with no time; a newline in a message could split one (V16.2.4, V16.4.1) | One helper writes JSON with pino's level numbers for the worker, start-up and the database pool; the alert texts (`AUDIT CHAIN HEAD`, `AUDIT CHAIN BROKEN`, `Retention for`) stay in `msg` | The nightly chain check's line is read back as JSON |
 | No time limit on a query: a few slow ones could hold every connection of the API | The API's pool cancels any query past 15 seconds; the worker, which does the long nightly work, keeps none | A pool with a 100 ms limit cancels a 1-second query and its connection works on |
 
-The ASVS checklist: 129 met, 37 partly met, 12 planned, 75 not applicable.
+The ASVS checklist: 128 met, 38 partly met, 12 planned, 75 not applicable.
 
 ### Evidence
 
@@ -531,3 +531,9 @@ The ASVS checklist: 129 met, 37 partly met, 12 planned, 75 not applicable.
 - Where the lines go on the VM, how long they are kept and who reads them (Phase 0B), and the log inventory (13n).
 - The "incoming request" line is written before the college is known, so it carries the request id, not the college; the request's other lines join it by that id.
 - Alerts on the sign-in lines (failure spikes per email key): Phase 0B, with the alerting.
+
+### Review
+
+| Round | Result | Findings and what was done |
+|---|---|---|
+| 1 | FAIL | 4, with failing tests first. (1) The auth library wrote its own plain, coloured lines to the console (every wrong password), and on an unexpected error the raw error, whose detail can quote an email: its logger now goes through our helper, the message only; a test watches the console during a refused sign-in. (2) One plain console line was left in the API ("Auth email not queued"): through the helper now. (3) V16.3.1 claimed more than was proved: a refused code at sign-in names no account. It is Partial, says so, and a refused code line has a test. (4) The 15-second limit could turn a write waiting behind a large import, or the chain check on a large log, into a server fault: a cancelled query now answers 503 "busy" with Retry-After, and the chain check takes its own 120 seconds; a 1,000-row import measured 3.6 s on the PC |

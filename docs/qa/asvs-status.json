@@ -868,15 +868,15 @@
     },
     "V16.2.4": {
       "status": "Met",
-      "note": "One format: the API's lines are pino JSON, and the worker's, start-up's and the pool's go through one helper writing JSON with pino's level numbers (packages/db/src/log.ts). Proved by platform.int.test.ts 'logs the client, the college and the person, and each sign-in step by its answer (ASVS V16.2.1, V16.3.1, V15.3.4)' and audit.int.test.ts, which reads the nightly chain head from a worker JSON line."
+      "note": "One format: the API's lines are pino JSON; the worker's, start-up's, the pool's and the auth library's own lines go through one helper writing JSON with pino's level numbers (packages/db/src/log.ts; the library's logger is set in packages/auth/src/auth.ts). Proved by platform.int.test.ts 'writes nothing but JSON lines to the console, the auth library included (review, 6 Dec 2026)' and 'logs the client, the college and the person, and each sign-in step by its answer (ASVS V16.2.1, V16.3.1, V15.3.4)', and by audit.int.test.ts, which reads the nightly chain head from a worker JSON line."
     },
     "V16.2.5": {
       "status": "Met",
-      "note": "Cookie, Authorization and Set-Cookie headers are redacted, logged URLs lose their query string and mask a reset token, database errors log only code, constraint and table, and a sign-in step logs the email only as a keyed hash (app.ts, modules/auth.ts). Proved by platform.int.test.ts 'logs URLs without query strings or reset tokens' and 'logs the client, the college and the person, and each sign-in step by its answer (ASVS V16.2.1, V16.3.1, V15.3.4)', which finds neither the email nor the session token in any line."
+      "note": "Cookie, Authorization and Set-Cookie headers are redacted, logged URLs lose their query string and mask a reset token, database errors log only code, constraint and table, a sign-in step logs the email only as a keyed hash, and the auth library's lines keep their message only, never the error object beside it (app.ts, modules/auth.ts, packages/auth/src/auth.ts). Proved by platform.int.test.ts 'logs URLs without query strings or reset tokens', 'logs the client, the college and the person, and each sign-in step by its answer (ASVS V16.2.1, V16.3.1, V15.3.4)' and 'writes nothing but JSON lines to the console, the auth library included (review, 6 Dec 2026)'."
     },
     "V16.3.1": {
-      "status": "Met",
-      "note": "Each sign-in step (password, code, backup code, passkey, password change, reset) is one line, event sign_in, with endpoint, status, the library's reason when refused, the person's id when known and a keyed hash of the email, on a request line that carries the client's address (apps/api/src/modules/auth.ts). Password and passkey changes are also audited. Proved by platform.int.test.ts 'logs the client, the college and the person, and each sign-in step by its answer (ASVS V16.2.1, V16.3.1, V15.3.4)'."
+      "status": "Partial",
+      "note": "Each sign-in step (password, code, backup code, passkey, password change, reset) is one line, event sign_in, with endpoint, status and the library's reason when refused, on a request that carries the client's address; the password step adds a keyed hash of the email, and a step that passes adds the person's id (apps/api/src/modules/auth.ts). Proved for the password step and a refused code by platform.int.test.ts 'logs the client, the college and the person, and each sign-in step by its answer (ASVS V16.2.1, V16.3.1, V15.3.4)'. Missing: a refused code or backup code at sign-in names no account (the library's own per-person lock counts them), and the passkey, change and reset lines have no test."
     },
     "V16.3.2": {
       "status": "Met",
@@ -892,7 +892,7 @@
     },
     "V16.4.1": {
       "status": "Met",
-      "note": "Every log line is JSON: pino for the API, and one helper for the worker, start-up and the pool (packages/db/src/log.ts), so a newline or quote inside a message is encoded and cannot split or fake a line."
+      "note": "Every log line is JSON: pino for the API, and one helper for the worker, start-up, the pool and the auth library (packages/db/src/log.ts), so a newline or quote inside a message is encoded and cannot split or fake a line. Proved by platform.int.test.ts 'writes nothing but JSON lines to the console, the auth library included (review, 6 Dec 2026)'."
     },
     "V16.4.2": {
       "status": "Partial",
