@@ -1,6 +1,6 @@
 # Incident runbook
 
-What to do when something goes wrong with security, privacy or availability. Read section 2 first in an emergency. The legal clocks in section 4 start when you become aware. Last updated 3 Dec 2026.
+What to do when something goes wrong with security, privacy or availability. Read section 2 first in an emergency. The legal clocks in section 4 start when you become aware. Last updated 6 Dec 2026, after the first walk-through (`docs/qa/phase-13.md`, 13q).
 
 ## 1. Severity
 
@@ -25,16 +25,16 @@ When unsure between two levels, take the higher.
 
 | Situation | Do |
 |---|---|
-| A user account is taken over | Block the account (ends every session). Reset its password. Remove unknown passkeys and devices. Read its audit trail. |
-| A staff or principal account is taken over | The above, then review every permission grant, mark change and deletion it made. Undo with the audit log. |
+| A user account is taken over | The principal blocks it on its People page at once: every session ends and sign-in is refused. Then the operator runs `pnpm admin account:lock --host <college host> --email <address> --reason "…"`. In one transaction, inside that college only (the app role under row-level security), it keeps the account blocked, ends its sessions, removes its passkeys and authenticator, ends reset and invite links, replaces the password with a one-time password (printed once, for the person) and writes the audit entry. Read the account's trail on the Audit screen, filtered to that person. Release its attendance phone if that was used. When it is safe, the principal unblocks it (or the operator runs `account:reopen`); the person signs in with the one-time password and sets a new password and MFA. Never unblock before `account:lock`: the phished password would work again. |
+| A staff or principal account is taken over | The above, then review every permission grant, mark change and deletion it made on the Audit screen. Grants: revoke on the person's page. Marks after sign-off: the reviewer amends them back with a reason, so the history shows both. A deletion still in its 15 days: undo it. If the principal's own account is the one taken over, no one in the college can block it: the operator runs `account:lock` at once, and `account:reopen` when it is safe. |
 | A secret has leaked | Rotate it now (`docs/RUNBOOK.md` section 8). Search logs for its use. Treat data it protected as exposed until shown otherwise. |
-| A bug shows one college's or student's data to another | Turn off the affected module for all tenants. Deploy the fix through dev. List exactly which rows were readable and by whom. |
+| A bug shows one college's or student's data to another | There is no per-module switch. Roll prod back to the previous image if the bug came with the last release; otherwise put Cloudflare Access in front of prod until the fix is out. Deploy the fix through dev. List exactly which rows were readable and by whom, from the request logs (they carry the person's and college's ids). |
 | The VM is compromised or encrypted | Snapshot it, then isolate it by removing its Tunnel. Build a new VM. Restore the database to a point before the intrusion. Rotate every secret. |
 | The database is damaged | Stop the app. Restore to a point in time. Check row counts and the audit chain before reopening. |
 | Backups are failing | Fix today. Take a manual full backup. Run a restore drill before trusting it. |
 | The site is down | Check the external monitor, then `/readyz`, the Tunnel, memory and disk. Roll back the last deploy if it started then. |
 | Email is suspended or bouncing | Pause invites. Check the SES configuration set. Switch to the fallback SMTP provider only with Kishan's decision. |
-| The AI budget is burning | Turn off the `ai_writing` module. Check the ledger for the account responsible. |
+| The AI budget is burning | The monthly stop (`ai.monthly_stop_paise`) halts it on its own. To stop at once for one college, the operator sets `ai.enabled` to false in its `tenant_settings`; for every college, remove the provider key from the env file and restart the app. Check `ai_usage` for the account responsible. |
 
 ## 4. Legal clocks
 
@@ -95,3 +95,4 @@ Fill these in before go-live. Keep a printed copy.
 
 - Once before go-live, and then every six months, walk through one S1 scenario on paper with the clock running.
 - The monthly restore drill is the practice for data loss.
+- Walk-throughs so far: 6 Dec 2026, a professor's account taken over (`docs/qa/phase-13.md`, 13q).
