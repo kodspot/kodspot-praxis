@@ -59,6 +59,8 @@ export interface AppOptions {
   breachCheck: boolean;
   version?: string;
   logger?: FastifyServerOptions['logger'];
+  /** Where the log lines go instead of stdout, with every other log setting kept: for tests. */
+  logStream?: { write: (line: string) => void };
   /** The built web app to serve. Locally the Vite dev server serves it instead. */
   webDist?: string;
   /** Where files live. Absent until set up (S3 comes with Phase 0B): photo routes then say so. */
@@ -85,9 +87,15 @@ export function loggedUrl(url: string): string {
 export async function buildApp(
   o: AppOptions,
 ): Promise<{ app: ReturnType<typeof Fastify>; router: Router }> {
+  // Dev and prod are reached only through the Cloudflare Tunnel, over HTTPS.
+  const secure = o.env.APP_ENV !== 'local';
+  // Behind the tunnel, Cloudflare sets this header and nothing else can reach the app.
+  const clientIp = (req: FastifyRequest) =>
+    (secure ? firstHeader(req.headers['cf-connecting-ip']) : undefined) ?? req.ip;
   const app = Fastify({
     logger: o.logger ?? {
       level: o.env.LOG_LEVEL,
+      ...(o.logStream ? { stream: o.logStream } : {}),
       // Logs carry ids, never cookies, tokens or personal data (SECURITY.md section 6).
       redact: ['req.headers.cookie', 'req.headers.authorization', 'res.headers["set-cookie"]'],
       serializers: {
@@ -95,7 +103,8 @@ export async function buildApp(
           method: req.method,
           url: loggedUrl(req.url),
           host: req.host,
-          remoteAddress: req.ip,
+          // The client, not the tunnel in front of the app (ASVS V15.3.4).
+          remoteAddress: clientIp(req),
         }),
       },
     },
@@ -103,12 +112,7 @@ export async function buildApp(
     bodyLimit: 1024 * 1024,
   });
 
-  // Dev and prod are reached only through the Cloudflare Tunnel, over HTTPS.
-  const secure = o.env.APP_ENV !== 'local';
   const originOf = (req: FastifyRequest) => `${secure ? 'https' : 'http'}://${req.host}`;
-  // Behind the tunnel, Cloudflare sets this header and nothing else can reach the app.
-  const clientIp = (req: FastifyRequest) =>
-    (secure ? firstHeader(req.headers['cf-connecting-ip']) : undefined) ?? req.ip;
   const resolveTenant = createTenantResolver(o.db);
 
   // Every route declares its access, or the app does not start (ADR-0003).
@@ -208,6 +212,8 @@ export async function buildApp(
         .send({ error: 'unknown_host', message: 'There is no college at this address.' });
     }
     req.tenant = tenant;
+    // Every later line of this request names its college (ASVS V16.2.1).
+    req.log = reply.log = req.log.child({ tenantId: tenant.id });
     return undefined;
   });
 
@@ -232,6 +238,8 @@ export async function buildApp(
       pending = req.tenant
         ? loadRequestUser(o.db, authFor(req), toHeaders(req.headers)).then((loaded) => {
             for (const cookie of loaded.setCookies) reply.header('set-cookie', cookie);
+            // And its person, once known.
+            if (loaded.user) req.log = reply.log = req.log.child({ userId: loaded.user.id });
             return loaded.user;
           })
         : Promise.resolve(null);
@@ -249,7 +257,7 @@ export async function buildApp(
     o.env.APP_ENV !== 'prod',
     o.env.APP_ENV === 'local' ? null : (o.env.TURNSTILE_SITE_KEY ?? null),
   );
-  registerAuth(router, { authFor, originOf, clientIp });
+  registerAuth(router, { authFor, originOf, clientIp, logKey: o.env.AUTH_SECRET });
   registerBranding(router);
   registerPeople(router, o.db, o.queue);
   registerAcademic(router, o.db);
@@ -300,6 +308,15 @@ export async function buildApp(
     // A database error's message and detail can quote values (the email in a duplicate key):
     // for those, only the code, constraint and table are logged.
     const fromDatabase = typeof error === 'object' && error !== null && 'severity' in error;
+    // A query cancelled at the statement time limit (it waited behind a long import, say): busy,
+    // not broken, so the phone's sync tries again.
+    if (fromDatabase && Reflect.get(error, 'code') === '57014') {
+      req.log.warn({ db: { code: '57014' } }, 'query cancelled at the time limit');
+      return reply
+        .code(503)
+        .header('retry-after', '5')
+        .send({ error: 'busy', message: 'The server is busy. Try again in a moment.' });
+    }
     req.log.error(
       fromDatabase
         ? {

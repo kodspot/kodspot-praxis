@@ -2,21 +2,28 @@
 // the generated authorisation matrix, and the dev-only test API.
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
+import { brotliCompressSync, brotliDecompressSync, gunzipSync, gzipSync } from 'node:zlib';
 import { join } from 'node:path';
 import { runWithTenant } from '@praxis/db';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { loggedUrl } from '../src/app.ts';
 import {
   closeDbs,
+  cookieFrom,
   db,
   newCollege,
   newPerson,
+  platformDb,
   signIn,
+  strongSession,
   startApp,
   TEST_API_SECRET,
   type College,
   type TestApp,
 } from './helpers.ts';
+
+/** A field of a parsed log line. */
+const field = (line: unknown, key: string): unknown => Reflect.get(Object(line), key);
 
 let app: TestApp;
 let a: College;
@@ -24,6 +31,18 @@ let b: College;
 
 beforeAll(async () => {
   app = await startApp();
+  // Before the app starts: a route that fails as a query past the time limit does.
+  app.router.open({
+    method: 'GET',
+    url: '/api/test-slow',
+    handler: async () => {
+      // As PostgreSQL reports a query past the statement time limit.
+      throw Object.assign(new Error('canceling statement due to statement timeout'), {
+        code: '57014',
+        severity: 'ERROR',
+      });
+    },
+  });
   [a, b] = await Promise.all([newCollege(), newCollege()]);
 });
 afterAll(async () => {
@@ -89,6 +108,8 @@ describe('platform', () => {
       expect(headers['referrer-policy']).toBe('strict-origin-when-cross-origin');
       expect(headers['cross-origin-opener-policy']).toBe('same-origin');
       expect(String(headers['permissions-policy'])).toContain('camera=(self)');
+      // API answers carry personal data: no browser or proxy keeps them (ASVS V14.2.2).
+      expect(headers['cache-control']).toBe('no-store');
     } finally {
       await secure.close();
     }
@@ -125,6 +146,104 @@ describe('platform', () => {
       actor_kind: 'platform',
       actor_id: null,
     });
+  });
+
+  it('logs the client, the college and the person, and each sign-in step by its answer (ASVS V16.2.1, V16.3.1, V15.3.4)', async () => {
+    const lines: unknown[] = [];
+    const logged = await startApp({
+      env: { APP_ENV: 'dev', TEST_API_SECRET: undefined, LOG_LEVEL: 'info' },
+      logStream: { write: (line) => void lines.push(JSON.parse(line)) },
+    });
+    try {
+      const person = await newPerson(a, 'student');
+      const from = { 'cf-connecting-ip': '203.0.113.7' };
+      await logged.inject(a.host, {
+        method: 'POST',
+        url: '/api/auth/sign-in/email',
+        headers: from,
+        payload: { email: person.email, password: 'not-the-password-at-all' },
+      });
+      const good = await logged.inject(a.host, {
+        method: 'POST',
+        url: '/api/auth/sign-in/email',
+        headers: from,
+        payload: { email: person.email, password: person.password },
+      });
+      const cookie = cookieFrom(good);
+      await logged.inject(a.host, { method: 'GET', url: '/api/me', cookie, headers: from });
+
+      // Each sign-in step, refused then passed, the person known once they are in.
+      const steps = lines.filter((l) => field(l, 'event') === 'sign_in');
+      expect(steps.map((l) => [field(l, 'status'), field(l, 'userId')])).toEqual([
+        [401, undefined],
+        [200, person.id],
+      ]);
+      // The lines so far all came with Cloudflare's header.
+      const withHeader = lines.length;
+      // A refused code is a line too, with the library's reason (it names no account: the
+      // library's own lock counts wrong codes per person).
+      const professor = await newPerson(a, 'professor');
+      await strongSession(logged, a, professor);
+      const pending = await signIn(logged, a, professor);
+      await logged.inject(a.host, {
+        method: 'POST',
+        url: '/api/auth/two-factor/verify-totp',
+        cookie: pending.cookie,
+        payload: { code: '000000' },
+      });
+      const code = lines.findLast((l) => field(l, 'event') === 'sign_in');
+      expect([field(code, 'endpoint'), field(code, 'status'), field(code, 'reason')]).toEqual([
+        'POST /api/auth/two-factor/verify-totp',
+        401,
+        'INVALID_CODE',
+      ]);
+      // The same email counts together, and is never written out.
+      expect(new Set(steps.map((l) => field(l, 'emailKey'))).size).toBe(1);
+      expect(JSON.stringify(lines)).not.toContain(person.email);
+      expect(JSON.stringify(lines)).not.toContain(cookie.split('=')[1]?.split(';')[0] ?? 'none');
+      // A request's lines name its college and person, and the client behind the tunnel.
+      const done = lines.find(
+        (l) => field(l, 'msg') === 'request completed' && field(l, 'userId') === person.id,
+      );
+      expect(field(done, 'tenantId')).toBe(a.id);
+      const incoming = lines
+        .slice(0, withHeader)
+        .filter((l) => field(l, 'msg') === 'incoming request');
+      expect(incoming.length).toBeGreaterThan(2);
+      for (const line of incoming)
+        expect(field(field(line, 'req'), 'remoteAddress')).toBe('203.0.113.7');
+    } finally {
+      await logged.close();
+    }
+  });
+
+  it('writes nothing but JSON lines to the console, the auth library included (review, 6 Dec 2026)', async () => {
+    const written: string[] = [];
+    const spies = (['log', 'info', 'warn', 'error', 'debug'] as const).map((method) =>
+      vi.spyOn(console, method).mockImplementation((...parts: unknown[]) => {
+        written.push(parts.map(String).join(' '));
+      }),
+    );
+    try {
+      const person = await newPerson(a, 'student');
+      // The library logs a refused password itself.
+      const refused = await signIn(app, a, { email: person.email, password: 'not-the-password-x' });
+      expect(refused.response.statusCode).toBe(401);
+    } finally {
+      for (const spy of spies) spy.mockRestore();
+    }
+    expect(written.length).toBeGreaterThan(0);
+    for (const line of written) {
+      expect(() => JSON.parse(line) as unknown).not.toThrow();
+      expect(line).not.toContain('@');
+    }
+  });
+
+  it('answers a cancelled query as busy, to be tried again, not as a fault (review, 6 Dec 2026)', async () => {
+    const slow = await app.inject(a.host, { method: 'GET', url: '/api/test-slow' });
+    expect(slow.statusCode).toBe(503);
+    expect(slow.json<{ error: string }>().error).toBe('busy');
+    expect(slow.headers['retry-after']).toBe('5');
   });
 
   it('logs URLs without query strings or reset tokens', () => {
@@ -172,6 +291,64 @@ describe('web app', () => {
       const api = await web.inject(a.host, { method: 'GET', url: '/api/nothing-here' });
       expect(api.statusCode).toBe(404);
       expect(api.json().error).toBe('not_found');
+    } finally {
+      await web.close();
+    }
+  });
+
+  it("escapes a college's own app name in its page (ASVS V1.1.2)", async () => {
+    const c = await newCollege();
+    // The principal types the app name; 40 characters at most.
+    const named = '</title><script>alert(1)</script>&"';
+    await platformDb
+      .updateTable('tenant_branding')
+      .set({ app_name: named })
+      .where('tenant_id', '=', c.id)
+      .executeTakeFirstOrThrow();
+    const dist = join(mkdtempSync(join(tmpdir(), 'praxis-web-')), 'dist');
+    mkdirSync(join(dist, 'assets'), { recursive: true });
+    writeFileSync(join(dist, 'index.html'), '<html><head><title>Praxis</title></head></html>');
+    const web = await startApp({ webDist: dist });
+    try {
+      const page = await web.inject(c.host, { method: 'GET', url: '/' });
+      expect(page.body).toContain(
+        '<title>&lt;/title&gt;&lt;script&gt;alert(1)&lt;/script&gt;&amp;&quot;</title>',
+      );
+      expect(page.body).not.toContain('<script>');
+    } finally {
+      await web.close();
+    }
+  });
+
+  it('sends build files compressed, as the browser takes them (Phase 13 performance)', async () => {
+    const dist = join(mkdtempSync(join(tmpdir(), 'praxis-web-')), 'dist');
+    mkdirSync(join(dist, 'assets'), { recursive: true });
+    writeFileSync(join(dist, 'index.html'), '<html><head><title>Praxis</title></head></html>');
+    // As the build leaves them: each file, and beside it its brotli and gzip copies.
+    const script = 'console.log("a build file");\n'.repeat(200);
+    writeFileSync(join(dist, 'assets', 'app-1234.js'), script);
+    writeFileSync(join(dist, 'assets', 'app-1234.js.br'), brotliCompressSync(script));
+    writeFileSync(join(dist, 'assets', 'app-1234.js.gz'), gzipSync(script));
+    const web = await startApp({ webDist: dist });
+    try {
+      const get = (encodings: string) =>
+        web.inject(a.host, {
+          method: 'GET',
+          url: '/assets/app-1234.js',
+          headers: { 'accept-encoding': encodings },
+        });
+      const br = await get('gzip, deflate, br');
+      expect(br.headers['content-encoding']).toBe('br');
+      expect(brotliDecompressSync(br.rawPayload).toString()).toBe(script);
+      expect(br.headers['content-type']).toContain('javascript');
+      expect(br.headers['cache-control']).toContain('immutable');
+      expect(String(br.headers.vary).toLowerCase()).toContain('accept-encoding');
+      const gz = await get('gzip');
+      expect(gz.headers['content-encoding']).toBe('gzip');
+      expect(gunzipSync(gz.rawPayload).toString()).toBe(script);
+      const plain = await get('identity');
+      expect(plain.headers['content-encoding']).toBeUndefined();
+      expect(plain.body).toBe(script);
     } finally {
       await web.close();
     }

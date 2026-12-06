@@ -4,6 +4,7 @@ import { randomBytes } from 'node:crypto';
 import { runWithTenant } from '@praxis/db';
 import { uuidv7 } from '@praxis/shared';
 import { syntheticJpeg } from '@praxis/storage/fixtures';
+import { MAX_UPLOAD_BYTES } from '../src/modules/photos.ts';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { todayIn } from '../src/modules/sessions.ts';
 import {
@@ -199,6 +200,25 @@ describe('J5.3: photos', () => {
       });
       expect(sent.statusCode).toBe(403);
     }
+  });
+
+  it('refuses a photo over 6 MB, asked for or sent (ASVS V5.2.1)', async () => {
+    const id = await recordFor(classmate, openSession);
+    const tooBig = await call('POST', `/api/records/${id}/photos`, classmate, {
+      byteSize: MAX_UPLOAD_BYTES + 1,
+    });
+    expect(tooBig.statusCode).toBe(400);
+    // Asked for small, sent large: cut off while it streams in.
+    const asked = await call('POST', `/api/records/${id}/photos`, classmate, { byteSize: 100 });
+    const { upload } = asked.json<{ upload: { url: string } }>();
+    const sent = await app.inject(a.host, {
+      method: 'PUT',
+      url: upload.url,
+      payload: Buffer.alloc(MAX_UPLOAD_BYTES + 1, 0xff),
+      headers: { 'content-type': 'image/jpeg' },
+    });
+    expect(sent.statusCode).toBe(413);
+    expect(await photosOn(classmate, id)).toEqual([]);
   });
 
   it('holds to the college limit per dish', async () => {

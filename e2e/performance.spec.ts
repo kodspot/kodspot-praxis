@@ -1,6 +1,8 @@
-// The interaction budget (DESIGN_SYSTEM.md section 8: interaction to next paint under 200 ms),
-// measured on the production build the students get, with the CPU slowed four times like a
-// mid-range phone. The development build is several times slower and is not what ships.
+// The performance budget (DESIGN_SYSTEM.md section 8), measured on the production build the
+// students get: the first load's script, the largest paint on a slow 4G phone, and the editor's
+// answer with the CPU slowed four times like a mid-range phone. The development build is several
+// times slower and is not what ships.
+import { gzipSync } from 'node:zlib';
 import {
   expect,
   test,
@@ -14,6 +16,74 @@ import {
 } from './support.ts';
 
 test.skip(({ browserName }) => browserName !== 'chromium', 'Staff sign in with a virtual passkey');
+
+test('the first load is 170 KB of script or less, compressed', async ({ request, baseURL }) => {
+  // Node does not resolve *.localhost as browsers do: the loopback address, the college by Host.
+  const get = (path: string) => {
+    const url = new URL(path, String(baseURL));
+    const host = url.host;
+    if (url.hostname.endsWith('.localhost')) url.hostname = '127.0.0.1';
+    return request.get(url.href, { headers: { host } });
+  };
+  const html = await (await get('/')).text();
+  // Every script the page asks for before it runs: its own tags and their preloads.
+  const scripts = new Set(
+    [
+      ...html.matchAll(
+        /<(?:script[^>]*\ssrc|link[^>]*rel="modulepreload"[^>]*\shref)="([^"]+\.js)"/g,
+      ),
+    ].map((m) => m[1] ?? ''),
+  );
+  // Not measured by halves: the preloads are found too, and each one answers as a script, not as
+  // the page a missing path would get (review, 6 Dec 2026).
+  expect(html).toMatch(/rel="modulepreload"/);
+  expect(scripts.size).toBe(
+    (html.match(/<script[^>]*\ssrc=/g) ?? []).length +
+      (html.match(/rel="modulepreload"/g) ?? []).length,
+  );
+  let bytes = 0;
+  for (const src of scripts) {
+    const response = await get(src);
+    expect(response.status(), src).toBe(200);
+    expect(response.headers()['content-type'], src).toContain('javascript');
+    bytes += gzipSync(await response.body(), { level: 9 }).length;
+  }
+  expect(Math.round(bytes / 102.4) / 10).toBeLessThanOrEqual(170);
+});
+
+test('the sign-in page shows its largest content within 2.5 s on a slow 4G phone', async ({
+  page,
+  browser,
+  baseURL,
+}) => {
+  // A server answers its first visits slowly while it warms up, as a student's never does: warm
+  // it from another browser profile, so this page still comes with nothing cached.
+  const warm = await browser.newContext({ baseURL: String(baseURL) });
+  await (await warm.newPage()).goto('/');
+  await warm.close();
+  // Lighthouse's mobile settings: 150 ms round trips, 1.6 Mbit/s down, the CPU four times slower.
+  const devtools = await page.context().newCDPSession(page);
+  await devtools.send('Network.enable');
+  await devtools.send('Network.emulateNetworkConditions', {
+    offline: false,
+    latency: 150,
+    downloadThroughput: (1.6 * 1024 * 1024) / 8,
+    uploadThroughput: (750 * 1024) / 8,
+  });
+  await devtools.send('Emulation.setCPUThrottlingRate', { rate: 4 });
+  await page.goto('/');
+  await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible();
+  const largest = await page.evaluate(
+    () =>
+      new Promise<number>((resolve) => {
+        new PerformanceObserver((list) =>
+          resolve(list.getEntries().at(-1)?.startTime ?? Infinity),
+        ).observe({ type: 'largest-contentful-paint', buffered: true });
+      }),
+  );
+  test.info().annotations.push({ type: 'largest paint', description: `${Math.round(largest)} ms` });
+  expect(largest).toBeLessThan(2500);
+});
 
 test('the editor answers within 200 ms with 60 lines on a slowed phone', async ({
   browser,

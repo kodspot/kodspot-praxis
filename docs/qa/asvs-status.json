@@ -4,12 +4,18 @@
       "status": "Partial",
       "note": "Zod parses each input once at the route boundary; React escapes all output. Full review in Phase 13."
     },
-    "V1.3": { "status": "Planned", "note": "Phase 5 (method text, photos) and Phase 13." },
+    "V1.3": {
+      "status": "Planned",
+      "note": "Phase 5 (method text, photos) and Phase 13."
+    },
     "V1.4": {
       "status": "N/A",
       "note": "Managed runtime (Node). Native code only in maintained libraries (sharp, Argon2)."
     },
-    "V1.5": { "status": "Met", "note": "JSON only; no object deserialisation of untrusted data." },
+    "V1.5": {
+      "status": "Met",
+      "note": "JSON only; no object deserialisation of untrusted data."
+    },
     "V2.1": {
       "status": "Partial",
       "note": "Zod contract per route; business rules per journey in SPEC.md. Grows with each phase."
@@ -38,17 +44,26 @@
       "status": "Met",
       "note": "HSTS one year, CSP with frame-ancestors 'none', nosniff, strict referrer policy; no CORS headers at all. Test: 'sends the security headers'."
     },
-    "V3.7": { "status": "Planned", "note": "Phase 13." },
+    "V3.7": {
+      "status": "Planned",
+      "note": "Phase 13."
+    },
     "V4.2": {
       "status": "Planned",
       "note": "Phase 0B: Cloudflare and Fastify parse message boundaries; checked when the edge is set up."
     },
-    "V4.3": { "status": "N/A", "note": "No GraphQL." },
+    "V4.3": {
+      "status": "N/A",
+      "note": "No GraphQL."
+    },
     "V4.4": {
       "status": "N/A",
       "note": "No WebSockets; live screens use server-sent events (Phase 8)."
     },
-    "V5.1": { "status": "Planned", "note": "Phase 5 (photos) and Phase 7 (PDFs)." },
+    "V5.1": {
+      "status": "Planned",
+      "note": "Phase 5 (photos) and Phase 7 (PDFs)."
+    },
     "V5.2": {
       "status": "Planned",
       "note": "Phase 5: presigned upload with signed type and size, magic-byte check, re-encode."
@@ -61,21 +76,54 @@
       "status": "Planned",
       "note": "Phase 5: 5-minute signed URLs after an authorisation check."
     },
-    "V6.6": { "status": "N/A", "note": "No SMS or email sign-in codes." },
-    "V6.8": { "status": "N/A", "note": "No external identity provider." },
-    "V7.6": { "status": "N/A", "note": "No federated sign-in." },
+    "V6.6": {
+      "status": "N/A",
+      "note": "No SMS or email sign-in codes."
+    },
+    "V6.8": {
+      "status": "N/A",
+      "note": "No external identity provider."
+    },
+    "V7.6": {
+      "status": "N/A",
+      "note": "No federated sign-in."
+    },
     "V9.1": {
       "status": "N/A",
       "note": "No self-contained tokens; sessions are server-side rows. Attendance codes (Phase 8) are short HMACs, covered by ADR-0008."
     },
-    "V9.2": { "status": "N/A", "note": "No self-contained tokens." },
-    "V10.1": { "status": "N/A", "note": "No OAuth or OIDC in the app." },
-    "V10.2": { "status": "N/A", "note": "No OAuth client." },
-    "V10.3": { "status": "N/A", "note": "No OAuth resource server." },
-    "V10.4": { "status": "N/A", "note": "No OAuth authorisation server." },
-    "V10.5": { "status": "N/A", "note": "No OIDC client." },
-    "V10.6": { "status": "N/A", "note": "No OpenID provider." },
-    "V10.7": { "status": "N/A", "note": "No OAuth consent." },
+    "V9.2": {
+      "status": "N/A",
+      "note": "No self-contained tokens."
+    },
+    "V10.1": {
+      "status": "N/A",
+      "note": "No OAuth or OIDC in the app."
+    },
+    "V10.2": {
+      "status": "N/A",
+      "note": "No OAuth client."
+    },
+    "V10.3": {
+      "status": "N/A",
+      "note": "No OAuth resource server."
+    },
+    "V10.4": {
+      "status": "N/A",
+      "note": "No OAuth authorisation server."
+    },
+    "V10.5": {
+      "status": "N/A",
+      "note": "No OIDC client."
+    },
+    "V10.6": {
+      "status": "N/A",
+      "note": "No OpenID provider."
+    },
+    "V10.7": {
+      "status": "N/A",
+      "note": "No OAuth consent."
+    },
     "V11.1": {
       "status": "Partial",
       "note": "SECURITY.md sections 1 and 8. A cryptographic inventory list in Phase 13."
@@ -96,7 +144,10 @@
       "status": "Planned",
       "note": "Phase 0B: TLS ends at Cloudflare; the tunnel is encrypted."
     },
-    "V12.2": { "status": "Planned", "note": "Phase 0B." },
+    "V12.2": {
+      "status": "Planned",
+      "note": "Phase 0B."
+    },
     "V12.3": {
       "status": "Planned",
       "note": "Phase 0B: services talk on a private Compose network; outbound calls use TLS."
@@ -125,7 +176,10 @@
       "status": "Partial",
       "note": "Strict TypeScript, Zod at every boundary, response schemas that drop undeclared fields; handlers read parsed fields only."
     },
-    "V16.1": { "status": "Planned", "note": "Phase 13: the log inventory." },
+    "V16.1": {
+      "status": "Planned",
+      "note": "Phase 13: the log inventory."
+    },
     "V16.2": {
       "status": "Partial",
       "note": "Structured JSON logs with request id and UTC time; cookies and tokens redacted. Retention and archive in Phase 0B."
@@ -134,16 +188,36 @@
       "status": "Planned",
       "note": "Phase 0B and 13: logs kept on the VM, archived monthly to S3 Mumbai, not writable by the app."
     },
-    "V17.1": { "status": "N/A", "note": "No WebRTC." },
-    "V17.2": { "status": "N/A", "note": "No WebRTC." },
-    "V17.3": { "status": "N/A", "note": "No WebRTC." }
+    "V17.1": {
+      "status": "N/A",
+      "note": "No WebRTC."
+    },
+    "V17.2": {
+      "status": "N/A",
+      "note": "No WebRTC."
+    },
+    "V17.3": {
+      "status": "N/A",
+      "note": "No WebRTC."
+    }
   },
   "requirements": {
+    "V1.1.1": {
+      "status": "Met",
+      "note": "Fastify parses each body and query once, and routes.ts passes them to Zod before any handler runs. web.ts decodes the path once and then checks it stays inside the build folder, and the auth wrapper (modules/auth.ts) checks the path as new URL() resolves it. Proved by platform.int.test.ts 'serves the built app with the college's name, caches hashed files, and keeps paths inside the build' (encoded ../ refused) and auth.int.test.ts 'serves only the endpoints the app uses' (/sign-out/../update-user refused)."
+    },
+    "V1.1.2": {
+      "status": "Met",
+      "note": "Output is encoded where it is used: React escapes JSX text, Kysely and sql`` templates send values as parameters, Typst gets JSON data, emails are plain text, and web.ts escapes the college's app name in the page. The icon (branding.ts) holds only initials, letters taken from the college's name, and a colour that a CHECK limits to #rrggbb, so no markup can reach it. Proved by platform.int.test.ts \"escapes a college's own app name in its page (ASVS V1.1.2)\"."
+    },
     "V1.2.1": {
       "status": "Met",
       "note": "React escapes all text; the API answers JSON only, serialised by Fastify."
     },
-    "V1.2.2": { "status": "Planned", "note": "Phase 1 onwards, as screens build links with data." },
+    "V1.2.2": {
+      "status": "Partial",
+      "note": "Query strings are built with URLSearchParams or encodeURIComponent (people.tsx, sessions.tsx, inbox.tsx). No user-supplied URL becomes a link: the notifications_link_check CHECK limits notification links to app paths, and sw.js accepts only links that start with '/'. Path segments are put into fetch paths without encoding (router.tsx passes path.split('/')[2] to record.tsx, share.tsx, reviews.tsx and announcements.tsx). The API's z.uuid() refuses anything that is not an id, but nothing encodes the segment or tests this."
+    },
     "V1.2.3": {
       "status": "Met",
       "note": "JSON is produced by serialisers, never by string building."
@@ -156,15 +230,117 @@
       "status": "Met",
       "note": "The app runs no OS commands. Typst (Phase 7) will run without a shell, with data passed as a file."
     },
-    "V1.2.6": { "status": "N/A", "note": "No LDAP." },
-    "V1.2.7": { "status": "N/A", "note": "No XPath." },
+    "V1.2.6": {
+      "status": "N/A",
+      "note": "No LDAP."
+    },
+    "V1.2.7": {
+      "status": "N/A",
+      "note": "No XPath."
+    },
     "V1.2.8": {
       "status": "N/A",
       "note": "No LaTeX. Typst templates receive data as JSON, never as markup."
     },
     "V1.2.9": {
-      "status": "Planned",
-      "note": "Phase 2: ingredient search must escape user text before any regular expression."
+      "status": "Met",
+      "note": "The only regular expression built from data, in stripPersonal (apps/api/src/writing.ts), escapes every metacharacter first; LIKE patterns escape backslash, % and _ (catalogue.ts, people.ts; audit.ts allows only [a-z_.]). Proved by writing.test.ts 'takes a name with full stops, brackets and other pattern characters as written (ASVS V1.2.9)'."
+    },
+    "V1.3.1": {
+      "status": "N/A",
+      "note": "No rich-text or HTML input exists: every text field is a plain TextAreaField, and React renders the stored text as text."
+    },
+    "V1.3.2": {
+      "status": "Met",
+      "note": "No eval, new Function or string timers appear in apps or packages. The CSP in app.ts allows 'wasm-unsafe-eval' for WebAssembly only and never 'unsafe-eval'. Semgrep p/default runs with --error in .github/workflows/ci.yml and flags these patterns."
+    },
+    "V1.3.3": {
+      "status": "Met",
+      "note": "Each dangerous context gets only safe data: SQL goes through Kysely parameters (the one sql.raw is a constant operator), LIKE text is escaped, Typst runs by execFile with fixed arguments and a template name taken from an enum plus a CHECK, and storage keys are built only by keyFor. Every string input has a Zod max length, under a 1 MB body limit. storage.test.ts 'builds keys by college, kind and media row, and refuses anything else' and the platform path test prove the file-system cases."
+    },
+    "V1.3.4": {
+      "status": "Met",
+      "note": "Users cannot upload SVG: uploads must be JPEG, which cleanJpeg checks by structure, and the only SVG served is the server-made icon with the name escaped (branding.ts). Proved by storage.test.ts 'refuses what is not a JPEG, a damaged one, and one past the pixel limit' and photos.int.test.ts 'refuses a renamed file that is not a JPEG, and a forged or expired upload address', both with an SVG that carries onload."
+    },
+    "V1.3.5": {
+      "status": "Met",
+      "note": "No Markdown, CSS, XSL or BBCode is accepted or rendered. Typst is the only template language, and user text reaches it as JSON strings that the templates show as text. Proved by journal.int.test.ts 'prints a student’s text as written, never as Typst markup (ASVS V1.3.7)'."
+    },
+    "V1.3.6": {
+      "status": "Met",
+      "note": "The only user-supplied address the server calls is a push endpoint. It is accepted only at the browsers' push services, over https on the default port (isPushEndpoint, checked in announcements.ts and again in worker push.ts), and redirects are refused (redirect: 'error'). Every other outbound call has a fixed host (Anthropic SDK, api.pwnedpasswords.com, SMTP from env). Proved by packages/shared/src/push.test.ts 'refuses any other address, however it is dressed up'."
+    },
+    "V1.3.7": {
+      "status": "Met",
+      "note": "Templates are fixed files picked from an enum (Zod, plus CHECKs on pdf_exports and share_events template_key) and copied into a temporary folder; every value goes in as JSON data, never as Typst source (share-card.ts, worker journal.ts). Proved by journal.int.test.ts 'prints a student’s text as written, never as Typst markup (ASVS V1.3.7)', with *bold*, #strong[...], $...$, #read(...) and = in a student's method."
+    },
+    "V1.3.8": {
+      "status": "N/A",
+      "note": "There is no Java or JNDI: the stack is Node."
+    },
+    "V1.3.9": {
+      "status": "N/A",
+      "note": "No memcache, Redis or other external cache is used: the queue and state live in PostgreSQL."
+    },
+    "V1.3.10": {
+      "status": "N/A",
+      "note": "No printf-style formatting is applied to user text: dates go through Intl formatters, and logs pass data as pino objects under fixed messages."
+    },
+    "V1.3.11": {
+      "status": "Met",
+      "note": "Mail goes through nodemailer, which encodes headers. Recipients are validated with z.email() (apps/api/src/people.ts), and subjects and bodies are plain text built in worker email.ts. The refusal of a bad address is proved by people.int.test.ts 'reports every problem per row, and a second run of the same file creates no one' ('Bad email.'), and email.int.test.ts checks what is sent."
+    },
+    "V2.1.1": {
+      "status": "Partial",
+      "note": "Field rules live in each route's Zod schema and in the CHECK constraints in packages/db/schema.sql, and SPEC.md section 4 lists the paper-sheet fields. No document lists each field's format. SECURITY.md section 1 says an OpenAPI file is generated, but nothing generates one (fastify-type-provider-zod is a dependency but is not used)."
+    },
+    "V2.1.2": {
+      "status": "Met",
+      "note": "SPEC.md acceptance criteria define the combined rules: J1.1 and J1.3 (a student needs a URN and date of birth), J3.1 and J3.5 (1 to 6 dishes for a kitchen lab, none for an outside activity), J4.5 (another dish only when the session allows it, and only from the syllabus), J5.5 (what submit needs) and J9 (the share gate). The tests cite these by number."
+    },
+    "V2.1.3": {
+      "status": "Met",
+      "note": "SECURITY.md section 6 lists every limit per person, session, college and IP, and SPEC.md section 7 lists the per-college defaults (AI uses per day, monthly stop, photos per dish, picks per dish). The rateLimit settings in apps/api/src/modules match that table."
+    },
+    "V2.2.1": {
+      "status": "Met",
+      "note": "Every params, query and body is checked against its route's Zod schema before the handler runs (routes.ts), and job payloads are parsed in worker main.ts. Raw inputs are checked by shape: photo bytes by cleanJpeg, push keys by isP256Point, auth bodies by Better Auth. Integration tests send bad input straight to the API and expect 400, for example records.int.test.ts 'refuses an empty header change, a quantity with no unit, another college’s ingredient'."
+    },
+    "V2.2.2": {
+      "status": "Met",
+      "note": "Validation runs on the server in routes.ts. The integration tests call the API without the web app (app.inject) and get the same refusals; the web forms only repeat the rules for usability."
+    },
+    "V2.2.3": {
+      "status": "Met",
+      "note": "The server checks combined rules: a student needs a URN and date of birth (superRefine in people.ts), a quantity needs a unit, a menu must suit its session kind, and an off-menu dish needs the session's permission and must be in the syllabus. Proved by people.int.test.ts 'refuses a duplicate email or URN, a student without a date of birth, and an unknown batch', records.int.test.ts 'only when the session allows it, and only from the syllabus' and sessions.int.test.ts 'refuses a menu that breaks the rules'."
+    },
+    "V2.3.1": {
+      "status": "Met",
+      "note": "Each handler locks the row and checks its current status before changing it (lockDraft in records.ts; marking, rights and removal do the same), so a step cannot be skipped or repeated, and offline replays are idempotent by client id. Proved by records.int.test.ts 'names what is missing, then signs off, locks and records the change' (incomplete gets 400, a second submit 409), marking.int.test.ts 'returns a submitted record for correction: draft again, with the note (J7.7)', attendance.int.test.ts 'refuses scans once the professor closes the window (J6.5)' and sync.int.test.ts 'makes one photo however often the same one is sent'."
+    },
+    "V2.3.2": {
+      "status": "Met",
+      "note": "The documented limits are enforced and tested: photos per dish (photos.int.test.ts 'holds to the college limit per dish'), AI uses per day and the monthly stop (writing.int.test.ts 'stops at the daily limit with a clear reason' and 'stops when the month’s budget is spent, when switched off, and when the provider fails'), showcase picks (showcase.int.test.ts 'lets the batch’s professor pick up to 3 reviewed records of a dish (J11.1)') and the bulk-removal gate (removal.int.test.ts 'needs a fresh check and a typed confirmation for more than 5 at once (J12.4)')."
+    },
+    "V2.3.3": {
+      "status": "Partial",
+      "note": "Each business operation runs in one database transaction together with its audit entry, status history and queued job (db.transaction() and inTransaction across the modules; people.ts queues the invite in the caller's transaction). No test forces a failure part-way through and checks that nothing of the operation remains."
+    },
+    "V2.3.4": {
+      "status": "Met",
+      "note": "Limited resources are taken under a lock: the AI daily count under a per-college advisory lock (writing.ts), photo slots under the record's row lock, showcase picks under a per-dish advisory lock, and the bulk-removal count under a per-actor lock. A unique key allows one attendance entry per student and session. Proved by writing.int.test.ts 'lets only as many taps through as the limit allows, even at the same moment' and removal.int.test.ts 'counts calls sent at the same moment against each other'."
+    },
+    "V2.4.1": {
+      "status": "Partial",
+      "note": "Every API call is limited (300 a minute per signed session, 1,200 per IP), and so are costly routes, AI uses per student with a monthly stop, sign-in and reset (Turnstile), and share cards (a bounded queue). Proved by platform.int.test.ts 'lets a class on one IP open and install the app at once, and still limits the API', attendance.int.test.ts 'limits scans to 10 a minute per student, however many times they sign in' and the writing and auth lock tests. Missing: the journal-export and share-card limits count per sign-in, so a student who signs in several times multiplies them."
+    },
+    "V3.2.1": {
+      "status": "Met",
+      "note": "Every response carries its own content type and nosniff (helmet in app.ts). API responses are JSON, photos are served as image/jpeg only after cleanJpeg has accepted them, journals and data bundles are sent as attachments, and the CSP covers every response. Proved by platform.int.test.ts 'sends the security headers' and the content-type checks in the photos, showcase, sharing, attendance, journal and bundle integration tests."
+    },
+    "V3.2.2": {
+      "status": "Met",
+      "note": "The web app renders all text through React JSX, and there is no dangerouslySetInnerHTML, innerHTML, insertAdjacentHTML or document.write in apps/web or packages/ui. Semgrep p/default in CI flags such sinks."
     },
     "V3.5.1": {
       "status": "Met",
@@ -174,20 +350,77 @@
       "status": "N/A",
       "note": "The app does not rely on CORS preflight; there is no CORS."
     },
-    "V3.5.3": { "status": "Met", "note": "Changes use POST; GET never changes state." },
+    "V3.5.3": {
+      "status": "Met",
+      "note": "Changes use POST; GET never changes state."
+    },
     "V3.5.4": {
       "status": "Met",
       "note": "Each college is its own host (ADR-0010); dev and prod are separate hosts."
     },
-    "V3.5.5": { "status": "N/A", "note": "No postMessage." },
+    "V3.5.5": {
+      "status": "N/A",
+      "note": "No postMessage."
+    },
+    "V3.7.1": {
+      "status": "Met",
+      "note": "The client is React 19.3 in current browsers, with WebAssembly for the grammar checker and the QR reader; there are no plugins, Flash, Java applets or ActiveX. CSP object-src 'none' blocks plugin content, proved by platform.int.test.ts 'sends the security headers', and Trivy in CI scans the dependencies."
+    },
+    "V3.7.2": {
+      "status": "N/A",
+      "note": "Nothing redirects to another host: the API sends no redirects, notification links must be app paths (CHECK notifications_link_check), sw.js opens only links that start with '/', and Better Auth's trustedOrigins is the college's own origin. The journal-download redirect to a presigned S3 address that is planned for Phase 0B (journal.ts:208) will go only to the configured bucket."
+    },
     "V4.1.1": {
       "status": "Met",
       "note": "Fastify sets Content-Type with charset on every JSON and HTML response."
     },
-    "V4.1.2": { "status": "Planned", "note": "Phase 0B: Cloudflare redirects HTTP to HTTPS." },
+    "V4.1.2": {
+      "status": "Planned",
+      "note": "The app never redirects; outside the PC it sends HSTS (one year, subdomains) and upgrade-insecure-requests (apps/api/src/app.ts). The HTTP-to-HTTPS redirect is a Cloudflare setting for Phase 0B, and it must leave /api/ paths unredirected."
+    },
     "V4.1.3": {
       "status": "Met",
       "note": "The client IP is taken only from cf-connecting-ip in dev and prod, which only Cloudflare can set: the VM has no inbound route."
+    },
+    "V4.2.1": {
+      "status": "Partial",
+      "note": "Node's HTTP parser keeps its strict defaults: no insecureHTTPParser option appears anywhere in apps/ or packages/, so by default the app server refuses a request that carries both Transfer-Encoding and Content-Length. The Cloudflare edge and Tunnel come with Phase 0B, and no test sends a smuggling request yet."
+    },
+    "V5.1.1": {
+      "status": "Met",
+      "note": "SECURITY.md section 6 has one table per upload: dish photos (JPEG, 6 MB, 12 million pixels, signed address for 15 minutes, refused ones marked rejected), attendance selfies (JPEG, 700,000 base64 characters, 4 million pixels) and nothing else."
+    },
+    "V5.2.1": {
+      "status": "Met",
+      "note": "Photo bodies are capped at 6 MB while they stream in (apps/api/src/app.ts, 413), other bodies at 1 MB, selfies at 700,000 characters, and decoding stops above 12 or 4 million pixels. Proved by photos.int.test.ts 'refuses a photo over 6 MB, asked for or sent (ASVS V5.2.1)' and storage.test.ts 'refuses what is not a JPEG, a damaged one, and one past the pixel limit'."
+    },
+    "V5.2.2": {
+      "status": "Met",
+      "note": "Only JPEG is accepted. The image/jpeg body parser runs on the upload route alone, and cleanJpeg (packages/storage/src/jpeg.ts) checks the start bytes, parses every marker and rewrites the file without metadata or trailing data. No filename or extension is taken. Tests: photos.int.test.ts 'refuses a renamed file that is not a JPEG, and a forged or expired upload address' and 'refuses a JPEG body anywhere but the upload address'; storage.test.ts 'refuses what is not a JPEG, a damaged one, and one past the pixel limit'."
+    },
+    "V5.2.3": {
+      "status": "N/A",
+      "note": "The app accepts no compressed files. Uploads are raw JPEG photos, base64 JPEG selfies and CSV text inside JSON; fflate only writes the data bundle (apps/worker/src/bundle.ts)."
+    },
+    "V5.3.1": {
+      "status": "Met",
+      "note": "Files are written only through packages/storage, under keys from keyFor and outside the build folder that apps/api/src/modules/web.ts serves. They are read back only by guarded routes that send them as image/jpeg with nosniff. Tests: storage.test.ts 'puts, gets and removes, and never leaves its folder'; photos.int.test.ts 'keeps the picture without EXIF or GPS, with its credit, for those who may read the record'."
+    },
+    "V5.3.2": {
+      "status": "Met",
+      "note": "Every storage key comes from keyFor or incomingKey (packages/storage/src/index.ts), which accept only UUIDs and a short lower-case variant. The disk adapter refuses any path outside its folder, and no user filename is ever used. Tests: storage.test.ts 'builds keys by college, kind and media row, and refuses anything else' and 'puts, gets and removes, and never leaves its folder'."
+    },
+    "V5.4.1": {
+      "status": "Met",
+      "note": "No route takes a filename (photos arrive as bytes), and downloads are named by the server: journal.ts sends attachment; filename=\"journal-<date>.pdf\" and rights.ts sends \"praxis-my-data.zip\". Browser tests check the names: journal.spec.ts 'a student makes their journal in a design of their choice and downloads it' and rights.spec.ts 'the principal answers an access request with a bundle; the student downloads it'."
+    },
+    "V5.4.2": {
+      "status": "Met",
+      "note": "Served filenames are fixed ASCII or an ISO date, never user text. The share card's local filename is the dish name reduced to [a-z0-9-] (apps/web/src/screens/share.tsx). The browser tests above check the names, and sharing.spec.ts 'a student shares a reviewed dish with a caption that fits the platform' checks the card's."
+    },
+    "V5.4.3": {
+      "status": "Planned",
+      "note": "No antivirus scan. Accepted files are JPEGs rewritten marker by marker, which drops metadata and trailing payloads but copies the image data unchanged. Not yet scheduled."
     },
     "V6.1.1": {
       "status": "Met",
@@ -195,7 +428,7 @@
     },
     "V6.1.2": {
       "status": "Planned",
-      "note": "Phase 1: a list of college and product words refused in passwords."
+      "note": "Not built: no list of college, product or role words exists in the docs or code. packages/auth/src/password.ts checks only length (12 to 128) and Have I Been Pwned. Not yet scheduled."
     },
     "V6.1.3": {
       "status": "Met",
@@ -209,13 +442,22 @@
       "status": "Met",
       "note": "Change password screen. Browser test: forced first password."
     },
-    "V6.2.3": { "status": "Met", "note": "The current password is required to change it." },
+    "V6.2.3": {
+      "status": "Met",
+      "note": "The current password is required to change it."
+    },
     "V6.2.4": {
       "status": "Met",
       "note": "Breach check on every new password (Have I Been Pwned). Test: 'refuses a new password found in known breaches'."
     },
-    "V6.2.5": { "status": "Met", "note": "No composition rules." },
-    "V6.2.6": { "status": "Met", "note": "type=password with a show toggle." },
+    "V6.2.5": {
+      "status": "Met",
+      "note": "No composition rules."
+    },
+    "V6.2.6": {
+      "status": "Met",
+      "note": "type=password with a show toggle."
+    },
     "V6.2.7": {
       "status": "Met",
       "note": "Paste and password managers work; autocomplete attributes are set."
@@ -224,10 +466,22 @@
       "status": "Met",
       "note": "The exact string is hashed; no trimming or case change."
     },
-    "V6.2.9": { "status": "Met", "note": "Up to 128 characters." },
-    "V6.2.10": { "status": "Met", "note": "No forced rotation." },
-    "V6.2.11": { "status": "Planned", "note": "Phase 1, with V6.1.2." },
-    "V6.2.12": { "status": "Met", "note": "Breach check on change and reset. Test as V6.2.4." },
+    "V6.2.9": {
+      "status": "Met",
+      "note": "Up to 128 characters."
+    },
+    "V6.2.10": {
+      "status": "Met",
+      "note": "No forced rotation."
+    },
+    "V6.2.11": {
+      "status": "Planned",
+      "note": "Not built: no way of setting a password (change, reset, invite link, one-time password) checks context words. Not yet scheduled; it would go with V6.1.2 in the auth before-hook and the invite route."
+    },
+    "V6.2.12": {
+      "status": "Met",
+      "note": "Breach check on change and reset. Test as V6.2.4."
+    },
     "V6.3.1": {
       "status": "Met",
       "note": "Each attempt is counted before its password is checked, so parallel guesses share no count: delays from the third failure, pause after five, lock after ten, unknown emails too. In-session authenticator codes lock after five wrong. Tests: 'delays from the third failure and pauses after five', 'counts parallel guesses one by one', 'locks codes typed inside a session after 5 wrong ones'."
@@ -238,39 +492,48 @@
     },
     "V6.3.3": {
       "status": "Partial",
-      "note": "Staff must use MFA (tests). Students may sign in with a password alone; ASVS L2 asks for MFA for everyone. Decision for Kishan."
+      "note": "Staff must set up and pass TOTP or a passkey before any other screen (auth.int.test.ts 'makes a professor set up an authenticator before anything else, then asks for it at sign-in'). Students can add a passkey but may sign in with a password alone ('does not ask students for MFA'). ASVS L2 asks for MFA for everyone; docs/SECURITY.md section 10 leaves this to Kishan, with no written rationale or mitigations yet."
     },
     "V6.3.4": {
       "status": "Met",
       "note": "No other sign-in paths; sign-up is off. Test: 'has no public sign-up'."
     },
     "V6.4.1": {
-      "status": "Partial",
-      "note": "One-time passwords are random and must be changed at first sign-in, but do not expire yet. Invites with expiry in Phase 1."
+      "status": "Met",
+      "note": "One-time passwords are 120 random bits (apps/api/src/people.ts oneTimePassword), force a change at first sign-in, cannot be kept, and stop signing in after 7 days unused (packages/auth/src/auth.ts session hook). Invite links work once, for 7 days. Proved by auth.int.test.ts 'lets a one-time password expire after 7 days unused (V6.4.1)', 'forces a new password at first sign-in, then ends the other sessions' and 'refuses the same password as the forced new one', and people.int.test.ts 'refuses an expired invite link'."
     },
-    "V6.4.2": { "status": "Met", "note": "No password hints or secret questions." },
+    "V6.4.2": {
+      "status": "Met",
+      "note": "No password hints or secret questions."
+    },
     "V6.4.3": {
-      "status": "Planned",
-      "note": "Phase 1 (email). A reset does not sign in, so MFA still applies."
+      "status": "Met",
+      "note": "A reset by email ends every session and signs no one in, so staff still pass their factor at the next sign-in. The token works once, for one hour, and only at its own college (auth.int.test.ts 'emails a link that sets a new password once, ends every session, and says so', \"works only at the person's own college\"; staff factor at sign-in: 'makes a professor set up an authenticator before anything else, then asks for it at sign-in')."
     },
     "V6.4.4": {
       "status": "Planned",
-      "note": "Phase 1: the principal resets a lost factor after checking identity in person."
+      "note": "Not built: backup codes are the only way back after losing a phone. No route or admin command lets the principal or super-admin reset a lost factor after checking identity. Not yet scheduled; it is needed before Phase 14's 'MFA enrolled for all staff'."
     },
     "V6.5.1": {
-      "status": "Partial",
-      "note": "Backup codes work once, at sign-in and at the staff check (tests: signs in with a backup code once; a backup code passes the check inside a session). TOTP reuse inside its 30-second window to be checked in Phase 13."
+      "status": "Met",
+      "note": "Backup codes, reset links and invite links each work once, and an authenticator code passes once: each code that passes is kept as a hash for 90 seconds and the same code again is refused, at sign-in or inside a session, one of two at once (takeCode in packages/auth/src/sign-in-guard.ts, table auth_code_uses). Proved by auth.int.test.ts 'takes an authenticator code once: not again at sign-in, inside a session, or twice at once (V6.5.1)', 'signs in with a backup code once, and never twice with the same code', and people.int.test.ts 'lets an invite link set the first password once; no forced change afterwards'."
     },
     "V6.5.2": {
       "status": "Partial",
-      "note": "Backup codes are stored encrypted by the auth library, not hashed. Revisit in Phase 13."
+      "note": "Backup codes are 10 random letters and digits (about 60 bits), stored encrypted with XChaCha20-Poly1305 under the SHA-256 of AUTH_SECRET by the auth library's default, not hashed. Missing: a salted hash per code, or codes of at least 112 bits under a standard hash (slice 13j)."
     },
     "V6.5.3": {
       "status": "Met",
       "note": "TOTP seeds and backup codes come from the CSPRNG (auth library)."
     },
-    "V6.5.4": { "status": "Met", "note": "6-digit TOTP; 10-character backup codes." },
-    "V6.5.5": { "status": "Met", "note": "TOTP period 30 seconds." },
+    "V6.5.4": {
+      "status": "Met",
+      "note": "6-digit TOTP; 10-character backup codes."
+    },
+    "V6.5.5": {
+      "status": "Met",
+      "note": "TOTP period 30 seconds."
+    },
     "V7.1.1": {
       "status": "Met",
       "note": "SECURITY.md section 3: idle and absolute limits per role."
@@ -279,19 +542,25 @@
       "status": "Met",
       "note": "SECURITY.md section 3: any number of devices, each listed and revocable."
     },
-    "V7.1.3": { "status": "N/A", "note": "No SSO." },
+    "V7.1.3": {
+      "status": "N/A",
+      "note": "No SSO."
+    },
     "V7.2.1": {
       "status": "Met",
       "note": "Every request checks the session server-side, plus our per-role rules."
     },
-    "V7.2.2": { "status": "Met", "note": "Random reference tokens, one per sign-in." },
+    "V7.2.2": {
+      "status": "Met",
+      "note": "Random reference tokens, one per sign-in."
+    },
     "V7.2.3": {
       "status": "Met",
       "note": "Tokens from the CSPRNG (auth library), unique by constraint."
     },
     "V7.2.4": {
       "status": "Partial",
-      "note": "A new token at every sign-in. The passkey re-check makes a new session but does not yet end the old one (Phase 13)."
+      "note": "Every password or passkey sign-in makes a new session token. Missing: the TOTP check inside a session keeps the same token, and the passkey check makes a new session but leaves the old one valid (packages/auth/src/auth.ts after-hook; @better-auth/passkey verify-authentication)."
     },
     "V7.3.1": {
       "status": "Met",
@@ -301,7 +570,10 @@
       "status": "Met",
       "note": "Absolute limits per role. Test: 'ends a student session 30 days after sign-in'."
     },
-    "V7.4.1": { "status": "Met", "note": "Sign-out deletes the session row." },
+    "V7.4.1": {
+      "status": "Met",
+      "note": "Sign-out deletes the session row."
+    },
     "V7.4.2": {
       "status": "Met",
       "note": "A blocked account is refused and its session deleted on the next request. Test: 'refuses a blocked person'."
@@ -310,10 +582,13 @@
       "status": "Met",
       "note": "A password change ends every other session (test); the security screen offers 'sign out everywhere else' at any time (browser test)."
     },
-    "V7.4.4": { "status": "Met", "note": "Sign out on the home screen." },
+    "V7.4.4": {
+      "status": "Met",
+      "note": "Sign out on the home screen."
+    },
     "V7.4.5": {
-      "status": "Planned",
-      "note": "Phase 1: the principal blocks a person, which ends their sessions."
+      "status": "Partial",
+      "note": "The principal ends all of one person's sessions by blocking them or by giving a one-time password (auth.int.test.ts 'refuses a blocked person, even with the right password, and ends their sessions'; removal.int.test.ts 'ends every session at once on a block and refuses sign-in; an unblock restores it (J12.1)'). Missing: ending a person's sessions without blocking them or replacing their password, and ending every user's sessions; the admin CLI has only tenant:create and catalogue:import."
     },
     "V7.5.1": {
       "status": "Met",
@@ -321,24 +596,27 @@
     },
     "V7.5.2": {
       "status": "Partial",
-      "note": "Our own routes list sessions (ids only, no tokens) and end all others, whatever the session's age (test with a 2-day-old session; browser test). Ending one chosen session, and a fresh check before ending sessions, come in Phase 13."
+      "note": "GET /api/me/sessions lists a person's sessions (id, device, last use, no tokens), and POST /api/me/sessions/sign-out-others ends all the others (apps/api/src/modules/core.ts; auth.int.test.ts 'lists and ends sessions without tokens, however old the session is; an old one cannot add a passkey'; auth.spec.ts 'a person sees where they are signed in and signs out everywhere else'). Missing: ending one chosen session, and a fresh factor or password check before ending sessions."
     },
-    "V8.1.1": { "status": "Met", "note": "SECURITY.md section 4." },
+    "V8.1.1": {
+      "status": "Met",
+      "note": "SECURITY.md section 4."
+    },
     "V8.1.2": {
-      "status": "Planned",
-      "note": "Field rules per module; marks visibility in Phase 6."
+      "status": "Partial",
+      "note": "Field rules are written module by module in docs/SECURITY.md sections 2a and 4. Rating and marks are hidden from students by the college's setting; a signed-off review changes only with a check and a reason; email and date-of-birth changes need a fresh check; showcase names depend on consent. Missing: one table per resource saying which role reads and writes which fields, by status."
     },
     "V8.2.1": {
       "status": "Met",
       "note": "A route without a permission cannot register (a test goes around the router to Fastify itself); every guarded route checks the permission; can() refuses a record-level rule called without its record. Tests: registry and authorisation matrix."
     },
     "V8.2.2": {
-      "status": "Partial",
-      "note": "Tenant isolation by row-level security, proved by tests. Own-record and own-batch rules arrive with records (Phase 4)."
+      "status": "Met",
+      "note": "Forced row-level security keeps colleges apart. Every handler loads the object and checks can() against its owner or the batch's teachers, and answers 404 otherwise. Tests: catalog.int.test.ts 'gives every tenant table tenant_id, forced row-level security and only the tenant policy'; platform.int.test.ts \"refuses every guarded route when signed out and with another college's session\"; records.int.test.ts 'hides it from other students, lets its teachers and the principal read it'; marking.int.test.ts 'lets only the professors of the batch review, and never a student (J7.6)'."
     },
     "V8.2.3": {
-      "status": "Partial",
-      "note": "Response schemas drop undeclared fields. Per-field permissions in Phase 6."
+      "status": "Met",
+      "note": "Each of our JSON routes declares a response schema whose parse drops undeclared fields (apps/api/src/routes.ts); body schemas list only writable fields; hidden rating and marks are left out of students' answers. Tests: marking.int.test.ts 'leaves hidden ratings and marks out of the student’s answers (J7.3)'; people.int.test.ts 'needs a fresh check to change an email or date of birth, or to put a teacher on a batch, but not for a name'."
     },
     "V8.3.1": {
       "status": "Met",
@@ -348,26 +626,134 @@
       "status": "Met",
       "note": "Row-level security on every tenant table, composite tenant keys, tenant-aware pool. Tests: catalog, isolation under concurrency, cross-college cookie."
     },
-    "V11.4.1": { "status": "Met", "note": "SHA-256 and HMAC-SHA-256 only." },
+    "V11.1.1": {
+      "status": "Partial",
+      "note": "RUNBOOK.md section 8 says where secrets live and when each is rotated, but no written key lifecycle (generation, cryptoperiod, destruction, who holds which key) follows a standard such as NIST SP 800-57. The API must hold the VAPID private key as well as the worker, because vapidKeys() in packages/db/src/push.ts returns null unless all three VAPID variables are set, so one private key sits in two processes."
+    },
+    "V11.1.2": {
+      "status": "Met",
+      "note": "SECURITY.md section 11 lists every key and secret (AUTH_SECRET, DATA_ENCRYPTION_KEY and its HKDF purposes, the VAPID pair, window secrets, device keys, passkeys, password hashes, reset and invite tokens, TEST_API_SECRET, the service secrets), the algorithm, what it protects and who holds it."
+    },
+    "V11.2.1": {
+      "status": "Met",
+      "note": "Every primitive comes from node:crypto (packages/db/src/sealing.ts, apps/api/src/modules/attendance.ts), WebCrypto (packages/shared/src/attendance.ts, apps/web/src/attendance.ts), @node-rs/argon2, or the pinned Better Auth, @noble/ciphers, SimpleWebAuthn and web-push libraries; a grep finds no home-made cipher, MAC or hash. packages/auth/src/password.test.ts proves the Argon2id parameters."
+    },
+    "V11.2.2": {
+      "status": "Partial",
+      "note": "Argon2id hashes carry their own parameters; sealed values (sealing.ts) carry no key id, so rotating DATA_ENCRYPTION_KEY drops them, which is accepted for short-lived data (attendance.int.test.ts 'closes a window whose secret no longer opens (a rotated key), and carries on'). Better Auth takes versioned secrets, but the app passes one AUTH_SECRET, and our own cookie check and upload signing read it too: rotating it today makes authenticator secrets and backup codes unreadable (RUNBOOK section 8). Versioned secrets come with the VM's secrets in Phase 0B."
+    },
+    "V11.2.3": {
+      "status": "Partial",
+      "note": "AES-256-GCM, HKDF and HMAC-SHA-256, P-256 ECDSA, XChaCha20-Poly1305, Argon2id and 32-byte random secrets all give at least 128 bits, and RUNBOOK section 8 makes secrets with openssl rand -base64 32. Below that: passkeys accept RS256 through SimpleWebAuthn's default algorithm list (a 2048-bit RSA key gives about 112 bits), a choice for Kishan since dropping it locks out some Windows Hello laptops."
+    },
+    "V11.3.1": {
+      "status": "Met",
+      "note": "No ECB, CBC, RSA encryption or PKCS#1 v1.5 encryption padding appears in apps, packages or scripts (grep). Encryption is AES-256-GCM (packages/db/src/sealing.ts), XChaCha20-Poly1305 in Better Auth for TOTP secrets, and aes128gcm in web-push."
+    },
+    "V11.3.2": {
+      "status": "Met",
+      "note": "sealing.ts uses AES-256-GCM with a random 12-byte IV and a 16-byte tag, and the auth library uses XChaCha20-Poly1305. Tests: attendance.int.test.ts 'keeps the window secret encrypted, and clears it once the window runs out' and apps/worker/test/email.int.test.ts 'sends the reset link with the token the API sealed for this email'."
+    },
+    "V11.3.3": {
+      "status": "Met",
+      "note": "The GCM tag, with the row id as associated data, refuses a changed value or one moved to another row. Tests: attendance.int.test.ts 'closes a window whose secret no longer opens (a rotated key), and carries on' and apps/worker/test/email.int.test.ts 'sends no reset link without the token sealed for this very email, or to an inactive person'."
+    },
+    "V11.4.1": {
+      "status": "Met",
+      "note": "SHA-256 and HMAC-SHA-256 only."
+    },
     "V11.4.2": {
       "status": "Met",
       "note": "Argon2id, 19 MiB, 2 iterations, 1 lane. Test: 'uses Argon2id with 19 MiB, 2 iterations and 1 lane'."
     },
-    "V11.4.3": { "status": "Met", "note": "The audit chain uses SHA-256." },
-    "V11.4.4": { "status": "N/A", "note": "No keys are derived from passwords." },
+    "V11.4.3": {
+      "status": "Met",
+      "note": "The audit chain uses SHA-256."
+    },
+    "V11.4.4": {
+      "status": "N/A",
+      "note": "No keys are derived from passwords."
+    },
     "V11.5.1": {
       "status": "Met",
       "note": "node:crypto randomBytes and randomUUID for every secret; UUIDv7 only for ids."
     },
+    "V11.6.1": {
+      "status": "Met",
+      "note": "Device keys are P-256 ECDSA keys made by WebCrypto that cannot be exported (apps/web/src/attendance.ts). The API accepts them only as P-256 JWKs and verifies each scan with node:crypto (apps/api/src/modules/attendance.ts); SimpleWebAuthn checks passkeys. Proved by attendance.int.test.ts 'refuses a scan its phone did not sign: another key, or another code (ASVS V11.6.1)'."
+    },
+    "V12.1.1": {
+      "status": "Planned",
+      "note": "Phase 0B: TLS ends at Cloudflare, and the minimum version (1.2, with 1.3 preferred) is a zone setting. Nothing in the repo sets or checks it."
+    },
+    "V12.1.2": {
+      "status": "Planned",
+      "note": "Phase 0B: cipher suites are Cloudflare edge settings. Nothing in the repo sets or checks them."
+    },
+    "V12.1.3": {
+      "status": "N/A",
+      "note": "No client certificate is used for identity anywhere; dev's Cloudflare Access uses a login or a service-token header."
+    },
+    "V12.2.1": {
+      "status": "Partial",
+      "note": "Outside local, the API sends HSTS (one year, includeSubDomains) and upgrade-insecure-requests, builds only https origins, and sets __Host- Secure cookies (apps/api/src/app.ts:106-142). Test: platform.int.test.ts 'sends the security headers'. HTTPS at the edge and the redirect from HTTP come with Cloudflare in Phase 0B."
+    },
+    "V12.2.2": {
+      "status": "Planned",
+      "note": "Phase 0B: Cloudflare's edge certificates for the prod and dev hosts."
+    },
+    "V12.3.1": {
+      "status": "Partial",
+      "note": "Outbound HTTP calls always use https: Have I Been Pwned (packages/auth/src/password.ts), the Anthropic SDK, Turnstile through Better Auth, and push endpoints, which isPushEndpoint accepts only as https (push.test.ts). SMTP has requireTLS outside local (apps/worker/src/main.ts:43, untested). Database connections have no TLS setting (createDb in packages/db/src/index.ts:38, DATABASE_URL_APP in env.ts) although SECURITY.md section 8 claims it; the tunnel and SSM access are Phase 0B."
+    },
+    "V12.3.2": {
+      "status": "Partial",
+      "note": "fetch and nodemailer keep Node's default certificate checks, and no code sets rejectUnauthorized or NODE_TLS_REJECT_UNAUTHORIZED (grep), but no test or lint rule guards that. The database client would check a certificate only with sslmode=verify-full, which nothing requires (Phase 0B)."
+    },
+    "V12.3.3": {
+      "status": "Planned",
+      "note": "Phase 0B: ARCHITECTURE.md section 1 plans the internal HTTP hops (cloudflared to the app, the app to Bugsink) as plain HTTP on a private Compose network, so they need TLS or a recorded exception."
+    },
+    "V12.3.4": {
+      "status": "Planned",
+      "note": "Phase 0B: no internal TLS or internal CA is set up yet; this follows the decision for V12.3.3."
+    },
+    "V13.1.1": {
+      "status": "Partial",
+      "note": "ARCHITECTURE.md section 1 shows S3, SES, the Anthropic API, browser push services, Bugsink and GitHub. SECURITY.md sections 2 and 4 name Have I Been Pwned and the push endpoint, which is the only address a user supplies (allowlisted, ADR-0019). Missing: one list of every connection, including Turnstile's siteverify and Have I Been Pwned as outbound calls, with protocol and port."
+    },
+    "V13.2.1": {
+      "status": "Partial",
+      "note": "The API and the worker both reach PostgreSQL as praxis_app with a fixed SCRAM password (packages/db/src/cluster.ts, scripts/stack.ts), and the worker reaches SES with fixed SMTP credentials. Both are long-lived secrets, and one database role serves both processes. Short-lived credentials (an instance role for S3) and per-environment accounts are Phase 0B."
+    },
+    "V13.2.2": {
+      "status": "Partial",
+      "note": "praxis_app cannot bypass RLS, change the schema, colleges, domains or permissions, or update or delete the audit log (packages/db/test/catalog.int.test.ts 'keeps the app role inside the rules'), and the CI image job checks that the container runs as node. The API and the worker share that one role, and per-environment S3 and SES permissions are Phase 0B."
+    },
+    "V13.2.3": {
+      "status": "Partial",
+      "note": "In prod the env schema refuses Cloudflare test keys and the test API secret (packages/shared/src/env.test.ts 'refuses Turnstile test keys in prod', 'refuses the test API secret in prod'), and scripts/setup-local.ts makes random local database passwords. Nothing checks the VM's database, SMTP or S3 credentials; Phase 0B."
+    },
+    "V13.2.4": {
+      "status": "Partial",
+      "note": "The only address a user can supply, a push endpoint, must match an allowlist of push services (packages/shared/src/push.ts, push.test.ts). The worker checks it again and follows no redirect (apps/worker/src/push.ts:28), and every other outbound host is fixed in code or config. There is no allowlist for outbound traffic at the network layer yet (VM security group or firewall, Phase 0B)."
+    },
+    "V13.2.5": {
+      "status": "Partial",
+      "note": "At the application layer this is the same as V13.2.4, and Typst reads files only under its --root temp folder (apps/worker/src/journal.ts, apps/api/src/share-card.ts). The server-level allowlist for outbound traffic is Phase 0B."
+    },
     "V13.3.1": {
       "status": "Partial",
-      "note": "Secrets live only in root-readable env files on the VM and in Kishan's password manager. No vault on a single VM."
+      "note": "No secret is in the repo or the image: gitleaks scans the whole history in CI (ci.yml step 'Secrets in the history (gitleaks)'), and .gitignore and .dockerignore exclude .env*, secrets/ and .local/. On the VM, secrets will sit in a root-readable env file (RUNBOOK.md section 8), not a secrets manager; Phase 0B."
     },
     "V13.3.2": {
       "status": "Partial",
-      "note": "The app's database role cannot bypass row-level security; per-bucket storage users in Phase 0B."
+      "note": "The database role has least privilege (catalog.int.test.ts 'keeps the app role inside the rules'), but secrets are not split by process. The API must hold VAPID_PRIVATE_KEY to serve the public key (apps/api/src/app.ts:262). The worker's schema requires TURNSTILE_SECRET_KEY and AUTH_SECRET, which it never uses outside local (packages/shared/src/env.ts:82-84). RUNBOOK.md section 8 plans one env file per environment for both."
     },
-    "V13.4.1": { "status": "Met", "note": ".git is excluded from the image (.dockerignore)." },
+    "V13.4.1": {
+      "status": "Met",
+      "note": ".git is excluded from the image (.dockerignore)."
+    },
     "V13.4.2": {
       "status": "Met",
       "note": "NODE_ENV=production; source maps removed from the image; the design preview and test API are off in prod."
@@ -376,53 +762,157 @@
       "status": "Met",
       "note": "No directory listings: files are served by exact path only."
     },
-    "V13.4.4": { "status": "Met", "note": "TRACE is not routed." },
+    "V13.4.4": {
+      "status": "Met",
+      "note": "TRACE is not routed."
+    },
     "V13.4.5": {
       "status": "Met",
       "note": "Only the documented health endpoints are public; no API documentation is exposed."
     },
-    "V14.3.1": {
-      "status": "Planned",
-      "note": "Phase 5: offline data cleared at sign-out, with a warning for unsynced work."
+    "V14.2.1": {
+      "status": "Partial",
+      "note": "Session cookies, reset tokens and invite tokens never travel in a URL: the tokens sit in the fragment (apps/web/src/screens/reset.tsx, welcome.tsx), and logged URLs drop the query string (platform.int.test.ts 'logs URLs without query strings or reset tokens'). Two query strings still carry sensitive values: the people search term, which can be a name, email or URN (apps/web/src/screens/people.tsx), and the photo upload's signed token, which lasts 15 minutes (apps/api/src/modules/photos.ts)."
     },
-    "V14.3.2": { "status": "Met", "note": "Every API response sends Cache-Control: no-store." },
+    "V14.2.2": {
+      "status": "Met",
+      "note": "Every /api/ answer gets Cache-Control: no-store unless a route sets its own (apps/api/src/app.ts), files go out private, and Typst work folders are removed after each run. Proved by platform.int.test.ts 'sends the security headers' (no-store on a JSON answer) and the 'private, no-store' checks in bundle, sharing and attendance integration tests."
+    },
+    "V14.2.3": {
+      "status": "Met",
+      "note": "The CSP allows scripts and connections only to self and Turnstile (platform.int.test.ts 'sends the security headers'). apps/web/package.json has no analytics or tracker package, and Better Auth telemetry is off (packages/auth/src/auth.ts:200). AI text loses names, URNs, emails and phone numbers before it is sent (apps/api/src/writing.test.ts 'stripPersonal ...'), and the breach check sends only 5 hash characters (auth.int.test.ts 'refuses a new password found in known breaches, sending only 5 hash characters')."
+    },
+    "V14.2.4": {
+      "status": "Partial",
+      "note": "Built and tested: retention, erasure, sealed and hashed reset tokens, encrypted attendance secrets, and the masking of free text in the audit view (retention.int.test.ts, removal.int.test.ts, apps/api/test/audit.int.test.ts). Disk, S3 and backup encryption, plus log retention (400 days) and log access on the VM, come with Phase 0B."
+    },
+    "V14.3.1": {
+      "status": "Partial",
+      "note": "Sign-out empties IndexedDB and clears the device owner once the server has ended the session. When another person signs in, the stores are emptied first. A session that ends elsewhere drops the cached copies (apps/web/src/offline/store.ts, sign-out.tsx:38, api.ts:105). No test checks that the stores are empty afterwards, no Clear-Site-Data header is sent, and the in-memory query cache is not cleared at sign-out."
+    },
+    "V14.3.2": {
+      "status": "Met",
+      "note": "Every API response sends Cache-Control: no-store."
+    },
     "V14.3.3": {
       "status": "Partial",
-      "note": "localStorage holds only the chosen look. Offline drafts in IndexedDB from Phase 5."
+      "note": "localStorage holds the chosen look and the device owner's user id, and the attendance key is a non-extractable CryptoKey. IndexedDB holds the signed-in person's bootstrap and, for a student, their own records and waiting photos, unencrypted. This is by design for offline work (ADR-0004, PRIVACY.md section 8): it is an exception Kishan needs to accept and record, not a pass."
+    },
+    "V15.1.1": {
+      "status": "Met",
+      "note": "SECURITY.md section 6 sets the time to fix a known weakness in something we ship: critical within 48 hours, high within 14 days, the rest with the next routine update, and a review of dependencies at least every 3 months."
+    },
+    "V15.1.2": {
+      "status": "Partial",
+      "note": "pnpm-lock.yaml lists every package at an exact version. pnpm-workspace.yaml allows registry packages only (blockExoticSubdeps), with a 7-day minimum release age and trustPolicy no-downgrade. No SBOM is produced; Trivy, already in CI, could write a CycloneDX file."
+    },
+    "V15.1.3": {
+      "status": "Met",
+      "note": "SECURITY.md sections 4 and 6, ARCHITECTURE.md item 8, ADR-0005, ADR-0006 and ADR-0020 name the heavy work: Argon2, Typst PDFs and share cards, AI rewrites, uploads and bundles. They also give the defenses: rate limits, the worker queue, time and memory limits, and for share cards two at a time with 20 waiting and a 503 beyond that."
     },
     "V15.2.1": {
       "status": "Partial",
-      "note": "Pinned versions, a 7-day release age, Trivy and the dependency audit in CI. Remediation time frames in Phase 13."
+      "note": "Trivy fails CI on HIGH or CRITICAL findings in the lockfile and in the image, and pnpm waits 7 days before installing any release. There are no documented time frames to measure against (V15.1.1), the scans run only on pull requests and pushes, and the repo has no update-bot config, although SECURITY.md section 6 and ADR-0005 promise automated security-update PRs."
     },
     "V15.2.2": {
-      "status": "Partial",
-      "note": "1 MiB body limit and rate limits; slow work moves to the job queue (Phases 5 and 7)."
+      "status": "Met",
+      "note": "Built and tested: the share-card limiter (apps/api/src/share-card.test.ts, CardsBusy), the AI limits (writing.int.test.ts 'lets only as many taps through as the limit allows, even at the same moment'), the scan limit (attendance.int.test.ts 'limits scans to 10 a minute per student, however many times they sign in') and the API rate limit (platform.int.test.ts). PDFs and bundles run in the worker with a 60-second Typst limit, and CI runs the whole-class scan load test (pnpm load:attendance)."
     },
     "V15.2.3": {
       "status": "Met",
       "note": "The test API and design preview do not exist in prod. Test: 'does not exist in prod'."
     },
+    "V15.3.1": {
+      "status": "Met",
+      "note": "apps/api/src/routes.ts parses every handler result through the route's response schema, which drops undeclared fields. Every JSON route declares one; the exceptions return files or fixed data: file downloads, the auth proxy, /healthz, /readyz and /version (core.ts) and the attendance window's event stream (attendance.ts). Tests prove hidden fields stay out: marking.int.test.ts 'leaves hidden ratings and marks out of the student’s answers (J7.3)' and journal.int.test.ts 'leaves out marks and ratings the college hides from students (J8.3)'."
+    },
+    "V15.3.2": {
+      "status": "Partial",
+      "note": "The push worker (the only call to an address a user supplies) and the password breach check refuse redirects (apps/worker/src/push.ts, packages/auth/src/password.ts). The Anthropic SDK and the auth library's Turnstile check follow redirects by default, to fixed hosts, and no test covers redirects."
+    },
+    "V15.3.3": {
+      "status": "Met",
+      "note": "Each route parses its body with its own Zod object, which drops unknown keys; handlers write named columns only and tenant_id comes from the session setting. Proved by people.int.test.ts 'drops fields a route does not declare, and refuses __proto__ and a repeated parameter' (status, roles, tenantId and a flag sent alongside a name change are dropped)."
+    },
+    "V15.3.4": {
+      "status": "Partial",
+      "note": "Behind the tunnel, the logs, the rate limits and the auth library's session records all use Cloudflare's cf-connecting-ip (apps/api/src/app.ts; passed to the library in a header the client cannot set, modules/auth.ts), proved for the logs by platform.int.test.ts 'logs the client, the college and the person, and each sign-in step by its answer (ASVS V16.2.1, V16.3.1, V15.3.4)'. The header is only trustworthy because nothing but Cloudflare can reach the app: zero inbound rules on the VM, Phase 0B."
+    },
+    "V15.3.5": {
+      "status": "Met",
+      "note": "tsconfig.base.json is strict, and CI runs pnpm typecheck and oxlint (correctness and suspicious rules). Every params, query and body object is parsed by Zod before the handler runs (routes.ts:209-211). Code uses === throughout, == only as a null check, and secrets are compared with timingSafeEqual."
+    },
+    "V15.3.6": {
+      "status": "Met",
+      "note": "Fastify's JSON parser refuses __proto__ and constructor keys, Zod rebuilds bodies from declared keys only, and no code deep-merges input. Proved by people.int.test.ts 'drops fields a route does not declare, and refuses __proto__ and a repeated parameter' (400, and the object prototype unchanged)."
+    },
+    "V15.3.7": {
+      "status": "Met",
+      "note": "The router parses params, query and body separately, each through its own schema (routes.ts), so sources never mix, and a repeated query key becomes an array that a string schema refuses. Proved by people.int.test.ts 'drops fields a route does not declare, and refuses __proto__ and a repeated parameter' (400 for q given twice)."
+    },
+    "V16.1.1": {
+      "status": "Planned",
+      "note": "No log inventory yet; SECURITY.md section 6 and PRIVACY.md section 7 (logs kept 400 days) cover parts of it. Writing it is slice 13n; where logs are stored, who reads them and how long they are kept on the VM is Phase 0B."
+    },
+    "V16.2.1": {
+      "status": "Met",
+      "note": "Every API line is pino JSON with the time and the request id; the incoming line adds method, path, host and the client's address behind the tunnel; later lines add the college id and, once known, the person's id; a refused permission adds the permission and route (apps/api/src/app.ts, routes.ts). Worker lines are JSON with the time (packages/db/src/log.ts). Proved by platform.int.test.ts 'logs the client, the college and the person, and each sign-in step by its answer (ASVS V16.2.1, V16.3.1, V15.3.4)'."
+    },
+    "V16.2.2": {
+      "status": "Partial",
+      "note": "Every line carries its time as epoch milliseconds, UTC: pino for the API, packages/db/src/log.ts for the rest. Clock sync on the VM (chrony) is Phase 0B."
+    },
+    "V16.2.3": {
+      "status": "Partial",
+      "note": "The API and worker write only to stdout (the app.ts logger and console calls in apps/worker/src/main.ts); no error tracker or log service is wired in. There is no inventory to check this against (V16.1.1), and where stdout goes is Phase 0B."
+    },
+    "V16.2.4": {
+      "status": "Met",
+      "note": "One format: the API's lines are pino JSON; the worker's, start-up's, the pool's and the auth library's own lines go through one helper writing JSON with pino's level numbers (packages/db/src/log.ts; the library's logger is set in packages/auth/src/auth.ts). Proved by platform.int.test.ts 'writes nothing but JSON lines to the console, the auth library included (review, 6 Dec 2026)' and 'logs the client, the college and the person, and each sign-in step by its answer (ASVS V16.2.1, V16.3.1, V15.3.4)', and by audit.int.test.ts, which reads the nightly chain head from a worker JSON line."
+    },
+    "V16.2.5": {
+      "status": "Met",
+      "note": "Cookie, Authorization and Set-Cookie headers are redacted, logged URLs lose their query string and mask a reset token, database errors log only code, constraint and table, a sign-in step logs the email only as a keyed hash, and the auth library's lines keep their message only, never the error object beside it (app.ts, modules/auth.ts, packages/auth/src/auth.ts). Proved by platform.int.test.ts 'logs URLs without query strings or reset tokens', 'logs the client, the college and the person, and each sign-in step by its answer (ASVS V16.2.1, V16.3.1, V15.3.4)' and 'writes nothing but JSON lines to the console, the auth library included (review, 6 Dec 2026)'."
+    },
     "V16.3.1": {
       "status": "Partial",
-      "note": "Every request is logged with route and status. Named sign-in events with the user id in Phase 13."
+      "note": "Each sign-in step (password, code, backup code, passkey, password change, reset) is one line, event sign_in, with endpoint, status and the library's reason when refused, on a request that carries the client's address; the password step adds a keyed hash of the email, and a step that passes adds the person's id (apps/api/src/modules/auth.ts). Proved for the password step and a refused code by platform.int.test.ts 'logs the client, the college and the person, and each sign-in step by its answer (ASVS V16.2.1, V16.3.1, V15.3.4)'. Missing: a refused code or backup code at sign-in names no account (the library's own per-person lock counts them), and the passkey, change and reset lines have no test."
     },
     "V16.3.2": {
       "status": "Met",
       "note": "Refused access is logged with the user id, permission and route."
     },
-    "V16.3.3": { "status": "Planned", "note": "Phase 13." },
-    "V16.3.4": { "status": "Met", "note": "Unexpected errors are logged with the request id." },
+    "V16.3.3": {
+      "status": "Partial",
+      "note": "Permission refusals are logged with user, permission and route (routes.ts:244), and admin, permission, marks and attendance changes go to the audit log, with tests. Validation failures, CSRF refusals, rate-limit hits and sign-in failures appear only as status codes, and no document lists the security events."
+    },
+    "V16.3.4": {
+      "status": "Met",
+      "note": "Unexpected errors are logged with the request id."
+    },
+    "V16.4.1": {
+      "status": "Met",
+      "note": "Every log line is JSON: pino for the API, and one helper for the worker, start-up, the pool and the auth library (packages/db/src/log.ts), so a newline or quote inside a message is encoded and cannot split or fake a line. Proved by platform.int.test.ts 'writes nothing but JSON lines to the console, the auth library included (review, 6 Dec 2026)'."
+    },
+    "V16.4.2": {
+      "status": "Partial",
+      "note": "The audit log refuses updates and deletes, even for the platform role, and its hash chain is checked every night (packages/db/test/audit.int.test.ts 'refuses updates and deletes, even for the platform role'; apps/api/test/audit.int.test.ts 'finds an entry changed behind the app’s back, on demand and at night'). Request and worker logs go to stdout, and protecting them on the VM and in the S3 archive is Phase 0B."
+    },
+    "V16.4.3": {
+      "status": "Planned",
+      "note": "Phase 0B: shipping logs off the VM, Bugsink, and the S3 archive. Until then, the nightly chain head, meant to show a rewrite afterwards, sits in logs on the same VM."
+    },
     "V16.5.1": {
       "status": "Met",
       "note": "A generic message and the request id; never a stack trace."
     },
     "V16.5.2": {
-      "status": "Partial",
-      "note": "The web app shows an error state with retry. Graceful fallbacks for AI and email in Phases 5 and 1."
+      "status": "Met",
+      "note": "Outages degrade to a clear state, with retries where they make sense: AI (writing.int.test.ts 'stops when the month’s budget is spent, when switched off, and when the provider fails' and 'says AI is unavailable when the server has no provider'), email (email.int.test.ts 'records a failure without the address and leaves the email queued for a retry') and push (push.int.test.ts 'drops a browser the push service has forgotten, and retries only those it was busy for'). Missing storage answers 503, the invite breach check answers 503 after 5 seconds, and outbound calls carry timeouts."
     },
     "V16.5.3": {
-      "status": "Partial",
-      "note": "Deny by default in routing and row-level security. Full review in Phase 13."
+      "status": "Met",
+      "note": "A route that declares no access stops start-up, access is checked before input is read, Zod refuses bad input before the handler runs, and with no tenant in context the database returns no rows (platform.int.test.ts 'refuses to start a route that declares no access' and the authorisation matrix test; packages/db/test/tenancy.int.test.ts). Unexpected errors answer a bare 500 with a request id (app.ts:315), and the breach check fails closed."
     }
   }
 }

@@ -311,3 +311,230 @@ After review round 1, `pnpm test:all` on 6 Dec 2026: type-check, lint, format, 8
 |---|---|---|
 | 1 | FAIL | 5, each with a failing test first. (1) The erasure went ahead while the student's own request for their data was open, though the warning tells them to ask: it now waits while such a request is unanswered or its bundle is being made or still to be downloaded (Rule 8(2)). (2) A first warning given late (a mistyped course end, a lowered setting, a worker that was down) left about 3 days' notice: the erasure now comes no sooner than 30 days after the first warning, and the second warning 48 hours before it. (3) DATA_MODEL lacked the two email templates and the setting: added. (4) The tombstone kept the warning stage and time: cleared on erasure. (5) The emails' send-time date and their call-off, and the audit and status entries, had no test: added. For Kishan: an email that fails for good still counts as a warning given (the inbox entry stands); and in production the second warning can state a date a day later than the first, never sooner |
 | 2 | PASS | All five fixed, nothing new. For Kishan: an access request the principal never answers holds the erasure for as long as it stays open; the 60- and 80-day rights warnings to the principal make it visible |
+
+## 13g: the accessibility pass on every screen and state
+
+6 Dec 2026. Branch `phase-13g-accessibility-pass`, on top of 13f (13e, 13f and this wait for CI). Synthetic data only.
+
+### Result
+
+axe (WCAG 2.2 AA; serious and critical findings fail the test) now runs on every address of the app for each role (principal, professor, student):
+
+- as it opens, or as it refuses that role, on phone and laptop;
+- while it loads, and when the server fails, on the phone (the states are the same components on both layouts, and the laptop's layout is covered as it opens);
+- offline, on the production build with the service worker;
+- and the four signed-out screens.
+
+That is 21 addresses (with a made-up id for the five that take one, so their "not found" state) for 3 roles in 4 states, on top of the screens the journey tests already check.
+
+### Found and fixed
+
+- **No h1 outside the app shell.** Sign-in and its code step, choosing a password, the step-up check, the privacy notice, forgot and reset, welcome and account security titled themselves with an h2, so a screen reader user jumping to the page's heading found none. Each now has one h1, at the same size. Account security's parts moved from h3 to h2, so no level is skipped.
+- **A refused or missing screen lost its title.** The catalogue, the import and sessions when refused, and one announcement when refused, missing, failing or loading, showed only the state, with no h1. They keep their title above it, as every other screen does.
+- **The phone's tab bar ran off the screen.** A principal has eleven places (twelve on dev). The bar squeezed them all in at 31 px each: below the 44 px the design system asks for, and Privacy, Security and Design were past the edge, out of reach. The bar now holds five at most; past five, the fifth is "More", a sheet with the rest. The entries are in order of importance for the role, on the laptop's rail too, so a professor's Reviews and a student's Attendance and Journal stay in the bar. "More" is the browser's own modal dialog (focus held inside, Escape closes it, the page behind inert, checked by axe while open): the app's sheet would have added its dialog library, 22 KB, to the first load. The test came first and failed at 31 px.
+
+Found in the tests, fixed there:
+
+- The accessibility check could measure a button mid-fade; it now waits for fades and moves to end (found in 13f).
+- A page with a DevTools session of its own (the virtual passkey) ignores Playwright's offline switch on its later visits: the offline sweep opens a new page of the same phone.
+- Playwright's clock jumps in one go, but each retry is set only once the one before has failed: the error and offline sweeps move it in steps until the screen settles.
+- The catalogue journey failed twice in full runs on the laptop, at its accessibility check with the dish sheet open: once with axe's own helper page closed, once timed out at 90 s. The local test colleges keep everything every run has made (1,512 dishes and about 3,300 ingredients by now, all synthetic), and axe copied every node's result into a second page. It now runs in the page and keeps only the violations in full: that check went from 18 to 12 seconds, and a planted low-contrast line is still caught in either mode. A real college's catalogue is far smaller (13b). The local colleges still grow with each run; clearing them would delete data, so it waits for Kishan.
+- The rights journey opened "Rights requests" from the tab bar; on a phone it is under "More" now, through a helper that opens a place either way (a locator change, no assertion touched).
+
+### Evidence
+
+`pnpm test:all` on 6 Dec 2026: type-check, lint, format, 80 unit, 285 integration and 97 browser tests passed (7 skipped: the phone-only sweeps on the laptop). The run before the axe change had 1 failure, the catalogue check above. Each finding's test failed before its fix: the tab bar at 31 px; the sweeps at the first screen without an h1 (account security, then the import, then one missing announcement). After the switch to the browser's dialog: type-check, lint, the tab bar test, the principal's sweep and the rights journeys passed again.
+
+First-load JavaScript: 170.8 KB compressed (budget 170 KB). 13f measured 170.2 KB the same way (gzip level 9 of the scripts index.html loads), so this slice adds 0.6 KB: the tab bar's logic, two icons, the titles. The budget was already full after 13a; the savings belong to the performance slice of this phase, which also has to make Lighthouse CI enforce it (CI does not measure it yet).
+
+After review round 1: `pnpm test:all` with the full WCAG 2.2 AA rule set back, target size included: type-check, lint, format, 80 unit, 285 integration and 99 browser tests passed (7 skipped, the phone-only sweeps on the laptop). Target size found nothing on any screen.
+
+### What this slice did not check
+
+- A person with a screen reader (TalkBack, VoiceOver) and a keyboard-only walk through the twelve journeys: axe finds what a machine can. Worth one sitting before launch (Phase 14).
+- Screens full of real-shaped data (long names, many photos, long lists): the sweep signs in a fresh synthetic person, so most lists are empty and the made-up ids are "not found". The journey tests cover the filled screens they visit.
+- WebKit (Safari on iOS): every project is Chromium.
+- Every screen in dark mode and in the other two directions: the design preview checks those six on its sample screens; the sweep runs the college's own direction in light mode.
+- For Kishan: the order chosen for each role's tab bar on a phone. Principal: Today, Sessions, Inbox, People, More. Professor: Today, Reviews, Sessions, Inbox, More. Student: Today, Attendance, Journal, Inbox, More (Privacy and Security). Any order is one line to change.
+
+### Review
+
+| Round | Result | Findings and what was done |
+|---|---|---|
+| 1 | FAIL | 1, with a failing test first. The check's new options call came after its tag list and replaced it, so axe ran its default rules: WCAG 2.2 target size (which axe runs only when asked by tag) went unchecked on every screen, and best-practice rules came in. The options now come first and the check pins its rule set; two crowded 16 px buttons must be reported as target size (the test failed before, passes now). With target size back, the full run found no screen with a target too small. Also: a tap on the "More" sheet's own edge closed it (its padding is now inside, test first), and focus going back to "More" after Escape is asserted |
+
+| 2 | PASS | The fix and both smaller points checked; nothing new |
+
+## 13h: the performance budget
+
+6 Dec 2026. Branch `phase-13h-performance-budget`, on top of 13g (13e to 13h wait for CI). Synthetic data only.
+
+### Result
+
+The three budgets of DESIGN_SYSTEM.md section 8 are now tests on the production build, in every run (ADR-0022):
+
+| Budget | Before | Now |
+|---|---|---|
+| First-load script, gzip level 9: 170 KB or less | 170.8 KB after 13g, measured by hand | 155.9 KB, a test |
+| Sign-in page's largest paint on a slow 4G phone (150 ms round trips, 1.6 Mbit/s, CPU four times slower): under 2.5 s | Never measured; 4.0 to 4.2 s when first measured | 1.83 to 1.88 s over three runs, a test |
+| The editor's answer with 60 lines on a slowed CPU: under 200 ms | A test since Phase 5 | Unchanged |
+
+What changed:
+
+- **The server sends compressed files.** Every build file went out uncompressed: 532 KB of script on the wire for the sign-in page. The build now writes a brotli and a gzip copy beside each text file, and the server sends the one the browser takes: about 140 KB. Cloudflare compresses at its edge in production, but the origin never did, through the tunnel or in tests. Only static build files are compressed ahead, never the page or an API answer, so the compression side channels have nothing secret to read.
+- **The auth library loads after the page.** Better Auth's client, with passkeys, was in the first load for every screen. It now loads at the page's `load` event, before anyone can tap "Sign in"; every sign-in, step-up, password, passkey and sign-out path goes through one `auth()`. 15 KB off the first load.
+
+Found on the way: the paint test's first visit after the build server starts is slow while the server warms up (4.2 s, once 11.7 s, on this PC); a student's server is long warm. The test warms it from another browser profile first, so its own visit still comes with nothing cached.
+
+### Evidence
+
+`pnpm test:all` on 6 Dec 2026: type-check, lint, format, 81 unit, 286 integration and 101 browser tests passed (7 skipped, the phone-only sweeps on the laptop), the three budget tests among them. Tests first: the server's compressed copies (integration: brotli, gzip and plain as the browser asks, the cache header and the path checks kept) failed before `preCompressed`; the build step's copies have a unit test; the paint test failed at 4.0 to 4.2 s before. The sign-in, passkey, step-up and reset journeys passed on the phone after the auth library moved.
+
+### What this slice did not check
+
+- Real phones on a real 4G network (Phase 0B): DevTools throttling stands in.
+- A passkey sign-in on Safari on an iPhone now that the library loads after the page. Better Auth asks the server before it calls WebAuthn, so nothing new waits between the tap and the prompt, but only Chromium was tried (Phase 0B, real phones).
+- Lighthouse itself. The plan named Lighthouse CI; ADR-0022 says why these tests instead, and Kishan may still ask for it.
+- The paint of other screens: only the sign-in page, the first one anyone sees, is measured.
+- The other two directions' fonts (Pass, Glasshouse): the test runs the college's own direction.
+
+
+### Review
+
+| Round | Result | Findings and what was done |
+|---|---|---|
+| 1 | PASS | Nothing blocking. One gap closed after it: the size test could have passed with its preloads unmatched, or counted the page a missing script path gets; it now requires the preloads, counts every script tag and preload, and takes only answers of 200 that are scripts. For Phase 0B: a passkey tapped before the auth library arrives, on a slow network on an iPhone, may need a second tap |
+
+## 13i: the ASVS Level 2 checklist, item by item
+
+6 Dec 2026. Branch `phase-13i-asvs-checklist`, on top of 13h (13e to 13i wait for CI). Synthetic data only.
+
+### Result
+
+Every Level 1 and 2 requirement still marked partly met or planned (112 of 253) was checked against the code as it is now, chapter by chapter, by four read-only reviews, and their findings checked again here. Every test the checklist names as proof exists (107 names, checked by script). `docs/qa/asvs-l2.md` now reads:
+
+| | Before (4 Dec) | Now |
+|---|---|---|
+| Met | 73 | 122 |
+| Partly met | 60 | 44 |
+| Planned | 52 | 12 |
+| Not applicable | 68 | 75 |
+
+"Met" still means built and proved by a test or a setting CI checks; a stale "planned for Phase 5" became what the code does today.
+
+Proofs added in this slice, each a new test:
+
+- A scan signed by another key, or over another code, is refused and marks no one (V11.6.1). The device signature had no test.
+- A college app name with markup comes out escaped in its page (V1.1.2). The icon holds only initials and a colour a CHECK limits to `#rrggbb`, so no markup can reach it.
+- Names with full stops, brackets and other pattern characters are taken out of AI text as written (V1.2.9).
+- A student's Typst-like text prints as written in the journal, never as markup (V1.3.5, V1.3.7).
+- A photo over 6 MB is refused, asked for or sent (V5.2.1).
+- An API answer carries `no-store` (V14.2.2).
+- Fields a route does not declare are dropped, `__proto__` is refused, and a parameter given twice is refused (V15.3.3, V15.3.6, V15.3.7).
+
+Fixed: the password breach check no longer follows a redirect (V15.3.2).
+
+SECURITY.md corrected where it said more than the code does: no OpenAPI file is generated; uploads are JPEG only, to the API's own signed address for 15 minutes (a table per upload now, V5.1.1), with no parent-letter scans; the CSP lists no storage host; the logs do not carry user and college ids yet; CI has no separate dependency audit, ZAP is not in CI yet, and no update bot is set up; database traffic inside the VM is not encrypted. Added: every key and algorithm (section 11, V11.1.2) and the time to fix a known weakness (critical 48 hours, high 14 days, V15.1.1). RUNBOOK section 8: secrets are made with `openssl rand -base64 32`, and rotating `AUTH_SECRET` makes authenticator secrets unreadable, which it did not say.
+
+### Found, for the next slices
+
+| Slice | What | ASVS |
+|---|---|---|
+| 13j, sign-in hardening | An authenticator code can be used again within its 90 seconds; an unused one-time password never expires; a passkey check leaves the earlier session valid; `AUTH_SECRET` cannot be rotated without losing authenticator secrets (the library takes old keys alongside new); backup codes are encrypted, not hashed, and about 60 bits | V6.5.1, V6.4.1, V7.2.4, V11.2.2, V6.5.2 |
+| 13k, logs | Who and where on every line (user and college id, the client's address behind the tunnel), a named event per sign-in attempt, JSON lines from the worker; a statement time limit on the API's database pool | V16.2.1, V16.3.1, V15.3.4, V16.2.4, V16.4.1 |
+| 13l, smaller fixes | The in-memory cache survives a change of person on a shared computer until each screen refetches; the journal export limit counts per sign-in, not per student; the API holds the push private key and the worker secrets it does not use; ids from the address bar go into API paths unchecked; the people search term (a name, email or URN) travels in the query string | V14.3.1, V2.4.1, V13.3.2, V1.2.2, V14.2.1 |
+| 13m, sessions and proofs | A person ends one chosen session, after a fresh check; the principal ends someone's sessions without blocking them; a test that an operation failing part-way leaves nothing behind | V7.5.2, V7.4.5, V2.3.3 |
+| 13n, documents | The log inventory (what is logged, where, for how long, who reads it; the storage half waits for Phase 0B); one table of which role reads and writes which fields, by status; a software bill of materials from Trivy in CI | V16.1.1, V8.1.2, V15.1.2 |
+| Phase 0B | An OpenAPI file from the route contracts, which the ZAP API scan needs, and with it a document of each field's format | V2.1.1 |
+
+### For Kishan
+
+- MFA or a passkey for students too (V6.3.3, ASVS Level 2 asks for every user; the spec asks it of staff only).
+- A way back for staff who lose their only factor, after checking who they are (V6.4.4): today only backup codes.
+- Passkeys signed with RSA (about 112 bits): keep, or drop and lose some Windows Hello laptops (V11.2.3).
+- Secrets in a root-only env file on the VM, or AWS SSM Parameter Store (V13.3.1); SSM is a service to add.
+- Database traffic inside the VM: TLS to PostgreSQL, or a recorded exception (V12.3.1).
+- The phone keeps a student's records and waiting photos unencrypted for offline work: accept and record it (V14.3.3).
+- No antivirus scan of photos (V5.4.3), and no check of passwords against the college's and the product's own words (V6.1.2, V6.2.11).
+- An update bot or a nightly scan run (V15.2.1): both need CI, which GitHub refuses over billing.
+
+### Evidence
+
+`pnpm test:all` on 6 Dec 2026: type-check, lint, format, 82 unit and 291 integration tests passed, then the browser layer alone: 101 passed (7 skipped, the phone-only sweeps on the laptop). Twice before that the browser layer did not start: Vite 8 kept a lock naming a dev server that had already stopped, and on this PC asking Windows about a dead process answers "no permission" rather than "no such process", so Vite took it for alive; the stale lock was removed. The first of those runs also had one integration test, a queue job, time out at 30 s while that server was still shutting down; it passed in the next run.
+
+### What this slice did not check
+
+- The 73 requirements already met on 4 Dec were not checked again here; the reviewer's pass over the whole diff since Phase 0 comes at the end of the phase.
+- Cloudflare's and the VM's settings (TLS versions, certificates, the redirect to HTTPS, network allowlists): Phase 0B.
+- The read-only reviews ran no tests; every test they name was found to exist, and the new ones ran.
+
+### Review
+
+| Round | Result | Findings and what was done |
+|---|---|---|
+| 1 | FAIL | 2. (1) The new escaping test also checked the icon, which can never carry markup (initials and a CHECK-ed colour): it now claims the page only, and the V1.1.2 note says why the icon is safe. (2) Three notes misstated the code: the upload token lasts 15 minutes, not 5 (V14.2.1); backup codes are encrypted with XChaCha20-Poly1305, not AES (V6.5.2); the routes without an answer schema also include /healthz, /readyz, /version and the attendance stream (V15.3.1). Corrected. Also: eight open items had no slice; each now has one (13l, 13m, 13n) or waits for Phase 0B |
+| 2 | PASS | Both fixed; every open item placed. The V16.1.1 note now names 13n |
+
+## 13j: sign-in hardening
+
+6 Dec 2026. Branch `phase-13j-sign-in-hardening`, on top of 13i (13e to 13j wait for CI). Synthetic data only.
+
+### Result
+
+| Finding (13i) | Now | Proof |
+|---|---|---|
+| An authenticator code worked again for up to 90 seconds, at sign-in or inside a session (V6.5.1) | Each code that passes is kept as a hash of the person's id and the code (`auth_code_uses`, a day at most, at once on erasure); the same code again is refused, "That code was just used. Wait for the next one."; of two sent at once, one gets in; a sign-in it would have opened is closed again | API: refused at sign-in (and nothing opened), refused inside a session, two at once give one 200 and one 401 |
+| A one-time password never expired (V6.4.1) | One left unchanged for 7 days stops signing in, "This one-time password has expired. Ask your college for a new one."; a chosen password never expires | API: refused at 8 days, accepted at 6, a 400-day-old chosen password still signs in |
+
+Moved: a passkey check that leaves the earlier session valid (V7.2.4) needs a passkey sign-in, which only the browser tests can make; it goes to 13m with the other session work. Rotating `AUTH_SECRET` without losing authenticator secrets (V11.2.2): the auth library takes versioned secrets, but our own cookie check and upload signing read `AUTH_SECRET` too, so it is a change to the env contract, made with the VM's secrets in Phase 0B (RUNBOOK section 8 says what a rotation breaks until then). Hashing backup codes (V6.5.2): low risk next to the authenticator secret under the same key, and they lock after 5 wrong; left Partial.
+
+Found on the way: the queue's integration test timed out in two of four full runs. It drained the shared email queue one job a poll and looked only at the first of each batch, while a full run leaves hundreds of other files' emails ahead of its own. It now takes 100 at a time and looks at each; the next full run passed.
+
+### Evidence
+
+`pnpm test:int` on 6 Dec 2026: 293 passed (27 files), with the two new tests, which failed first (a used code: 200 instead of 401; an 8-day-old one-time password: 200 instead of 403), and the nightly sweep's new check of spent codes. Then `pnpm test:all`: type-check, lint, format, 82 unit, 293 integration and 101 browser tests passed (7 skipped, the phone-only sweeps on the laptop).
+
+### What this slice did not check
+
+- The two new messages on a phone: the codes map to them in the web app (unit test for the code step), but no browser test types a used code or an expired password.
+- A sign-in whose session is closed again leaves the library's own record of that two-step sign-in spent: the screen sends the person back to the password step.
+
+
+### Review
+
+| Round | Result | Findings and what was done |
+|---|---|---|
+| 1 | FAIL | 1, with a failing test first. At sign-in the library grants a "trusted device" for 30 days inside its own endpoint, before the reused code is found: a captured code sent with `trustDevice: true` got the 401 but kept the grant, and the next password sign-in skipped the code (the test saw it). The app never asks for one, so the flag is now always turned off on code checks. Also: a used code at sign-in sends the person back to the password step, since the library has already spent that sign-in |
+| 2 | PASS | The fix and its test hold; nothing new |
+
+## 13k: the logs
+
+6 Dec 2026. Branch `phase-13k-logs`, on top of 13j (13e to 13k wait for CI). Synthetic data only.
+
+### Result
+
+| Finding (13i) | Now | Proof |
+|---|---|---|
+| Request lines named no college or person, and behind the tunnel showed the tunnel's address (V16.2.1, V15.3.4) | From the moment each is known, a request's lines carry its college id and its person's id; the incoming line carries the client's address, Cloudflare's `cf-connecting-ip` | API, the app's own log settings with the lines captured: the completed line names the college and the person, every incoming line the client's address |
+| No named event for a sign-in attempt (V16.3.1) | Each step (password, code, backup code, passkey, password change, reset) is one line, `event: sign_in`: endpoint, status, the reason when refused, the person when known, and the email as a keyed hash so one account's failures count together | API: a wrong then a right password give two lines, 401 then 200 with the person, one email key, and neither the email nor the session token anywhere in the log |
+| Worker and start-up lines were plain text, with no time; a newline in a message could split one (V16.2.4, V16.4.1) | One helper writes JSON with pino's level numbers for the worker, start-up and the database pool; the alert texts (`AUDIT CHAIN HEAD`, `AUDIT CHAIN BROKEN`, `Retention for`) stay in `msg` | The nightly chain check's line is read back as JSON |
+| No time limit on a query: a few slow ones could hold every connection of the API | The API's pool cancels any query past 15 seconds; the worker, which does the long nightly work, keeps none | A pool with a 100 ms limit cancels a 1-second query and its connection works on |
+
+The ASVS checklist: 128 met, 38 partly met, 12 planned, 75 not applicable.
+
+### Evidence
+
+`pnpm test:all` on 6 Dec 2026: type-check, lint, format, 82 unit, 295 integration and 101 browser tests passed (7 skipped, the phone-only sweeps on the laptop). The log test fails with the old settings: with the tunnel's address and no college on the lines, it found no line naming the college.
+
+### What this slice did not check
+
+- Where the lines go on the VM, how long they are kept and who reads them (Phase 0B), and the log inventory (13n).
+- The "incoming request" line is written before the college is known, so it carries the request id, not the college; the request's other lines join it by that id.
+- Alerts on the sign-in lines (failure spikes per email key): Phase 0B, with the alerting.
+
+### Review
+
+| Round | Result | Findings and what was done |
+|---|---|---|
+| 1 | FAIL | 4, with failing tests first. (1) The auth library wrote its own plain, coloured lines to the console (every wrong password), and on an unexpected error the raw error, whose detail can quote an email: its logger now goes through our helper, the message only; a test watches the console during a refused sign-in. (2) One plain console line was left in the API ("Auth email not queued"): through the helper now. (3) V16.3.1 claimed more than was proved: a refused code at sign-in names no account. It is Partial, says so, and a refused code line has a test. (4) The 15-second limit could turn a write waiting behind a large import, or the chain check on a large log, into a server fault: a cancelled query now answers 503 "busy" with Retry-After, and the chain check takes its own 120 seconds; a 1,000-row import measured 3.6 s on the PC |
+| 2 | PASS | All four fixed, nothing new. For Phase 0B: the 120-second chain check is longer than Cloudflare's usual 100-second limit, which only a very large log would reach; and whether accepting an invite should write a sign-in line |

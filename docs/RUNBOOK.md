@@ -109,7 +109,8 @@ Never restore prod data into dev. Dev holds synthetic data only.
 
 - Live only in `/opt/praxis/<env>/.env` on the VM (root-readable) and in Kishan's password manager.
 - Never in the repo, CI logs, chat or screenshots. Claude Code cannot read env files.
-- Rotate on any suspicion, when a person with access leaves, and yearly: database passwords, `AUTH_SECRET` (signs everyone out), storage keys, `DATA_ENCRYPTION_KEY` (between classes: a window open at that moment is closed the next time it is used, and the professor opens it again; a reset email still queued is not sent, and the person asks again. The API and the worker must get the new key together), SMTP credentials, Anthropic key, Access service token. VAPID keys only on suspicion: a new pair ends every push subscription, and everyone has to turn notifications on again (ADR-0019).
+- Make each secret with `openssl rand -base64 32`; never type one.
+- Rotate on any suspicion, when a person with access leaves, and yearly: database passwords, `AUTH_SECRET` (signs everyone out, and makes every authenticator-app secret and backup code unreadable: staff who use an authenticator app must set it up again, so rotate it only with that plan, until the auth library is given the old key alongside the new one), storage keys, `DATA_ENCRYPTION_KEY` (between classes: a window open at that moment is closed the next time it is used, and the professor opens it again; a reset email still queued is not sent, and the person asks again. The API and the worker must get the new key together), SMTP credentials, Anthropic key, Access service token. VAPID keys only on suspicion: a new pair ends every push subscription, and everyone has to turn notifications on again (ADR-0019).
 - Web push keys, once per environment: `pnpm --filter @praxis/worker exec web-push generate-vapid-keys` gives `VAPID_PUBLIC_KEY` and `VAPID_PRIVATE_KEY`; `VAPID_SUBJECT` is `mailto:` an address that reads mail from push services. All three go in the env file of both the app and the worker. Without them push is off and the inbox still carries announcements.
 - The pgBackRest cipher pass must exist in two places. Without it the backups cannot be read.
 
@@ -127,7 +128,7 @@ Imports validate every row, report errors without changing anything, and are saf
 
 | When | What |
 |---|---|
-| Daily, automatic | Backup and heartbeat; retention job (`retention-nightly`, 03:00 India time: erasures due, the locked archive, selfies, journal files, the AI cache, old emails, sessions and invites; one log line per college, `Retention for <college id>: {...}`); error and disk alerts |
+| Daily, automatic | Backup and heartbeat; retention job (`retention-nightly`, 03:00 India time: erasures due, the locked archive, selfies, journal files, the AI cache, old emails, sessions and invites; one log line per college, `Retention for <college id>: {...}`; every worker line is JSON, its text in `msg`); error and disk alerts |
 | Weekly | Read the alert mail; check both AWS bills; apply security-update PRs |
 | Monthly | Read the restore-drill report; review Access users; check the AI spend ledger |
 | Each term | Review who has catalogue-edit grants; test sign-in on a real iPhone and Android |

@@ -133,3 +133,29 @@ export async function clearCodeChecks(db: Db, userId: string): Promise<void> {
     .where('user_id', '=', userId)
     .execute();
 }
+
+/** How long a code that passed stays spent: the library takes it one 30-second step either side. */
+export const CODE_REUSE_MS = 90_000;
+
+/**
+ * Spends an authenticator code that just passed (ASVS V6.5.1). False if it already passed for this
+ * person within the last 90 seconds: the primary key lets one of two at once through.
+ */
+export async function takeCode(db: Db, userId: string, code: string, now: Date): Promise<boolean> {
+  await db
+    .deleteFrom('auth_code_uses')
+    .where('user_id', '=', userId)
+    .where('used_at', '<', new Date(now.getTime() - CODE_REUSE_MS))
+    .execute();
+  const taken = await db
+    .insertInto('auth_code_uses')
+    .values({
+      user_id: userId,
+      code_hash: createHash('sha256').update(`${userId}:${code}`).digest(),
+      used_at: now,
+    })
+    .onConflict((oc) => oc.columns(['tenant_id', 'user_id', 'code_hash']).doNothing())
+    .returning('user_id')
+    .executeTakeFirst();
+  return taken !== undefined;
+}

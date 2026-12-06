@@ -951,6 +951,21 @@ ALTER TABLE ONLY public.auth_accounts FORCE ROW LEVEL SECURITY;
 
 
 --
+-- Name: auth_code_uses; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.auth_code_uses (
+    tenant_id uuid DEFAULT public.current_tenant_id() NOT NULL,
+    user_id uuid NOT NULL,
+    code_hash bytea NOT NULL,
+    used_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT auth_code_uses_code_hash_check CHECK ((length(code_hash) = 32))
+);
+
+ALTER TABLE ONLY public.auth_code_uses FORCE ROW LEVEL SECURITY;
+
+
+--
 -- Name: auth_passkeys; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -2258,6 +2273,14 @@ ALTER TABLE ONLY public.auth_accounts
 
 ALTER TABLE ONLY public.auth_accounts
     ADD CONSTRAINT auth_accounts_tenant_id_id_key UNIQUE (tenant_id, id);
+
+
+--
+-- Name: auth_code_uses auth_code_uses_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.auth_code_uses
+    ADD CONSTRAINT auth_code_uses_pkey PRIMARY KEY (tenant_id, user_id, code_hash);
 
 
 --
@@ -4009,6 +4032,22 @@ ALTER TABLE ONLY public.auth_accounts
 
 
 --
+-- Name: auth_code_uses auth_code_uses_tenant_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.auth_code_uses
+    ADD CONSTRAINT auth_code_uses_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES public.tenants(id);
+
+
+--
+-- Name: auth_code_uses auth_code_uses_tenant_id_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.auth_code_uses
+    ADD CONSTRAINT auth_code_uses_tenant_id_user_id_fkey FOREIGN KEY (tenant_id, user_id) REFERENCES public.users(tenant_id, id) ON DELETE CASCADE;
+
+
+--
 -- Name: auth_passkeys auth_passkeys_tenant_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -4981,6 +5020,12 @@ ALTER TABLE public.audit_log ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.auth_accounts ENABLE ROW LEVEL SECURITY;
 
 --
+-- Name: auth_code_uses; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.auth_code_uses ENABLE ROW LEVEL SECURITY;
+
+--
 -- Name: auth_passkeys; Type: ROW SECURITY; Schema: public; Owner: -
 --
 
@@ -5258,6 +5303,13 @@ CREATE POLICY tenant_isolation ON public.audit_log TO praxis_app USING ((tenant_
 --
 
 CREATE POLICY tenant_isolation ON public.auth_accounts TO praxis_app USING ((tenant_id = public.current_tenant_id())) WITH CHECK ((tenant_id = public.current_tenant_id()));
+
+
+--
+-- Name: auth_code_uses tenant_isolation; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY tenant_isolation ON public.auth_code_uses TO praxis_app USING ((tenant_id = public.current_tenant_id())) WITH CHECK ((tenant_id = public.current_tenant_id()));
 
 
 --
@@ -5661,4 +5713,5 @@ INSERT INTO public.schema_migrations (version) VALUES
     ('20261205190000'),
     ('20261205200000'),
     ('20261205210000'),
-    ('20261206080000');
+    ('20261206080000'),
+    ('20261206090000');

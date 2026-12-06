@@ -1,6 +1,7 @@
+import { Ellipsis, X } from 'lucide-react';
 import { m } from 'motion/react';
-import type { MouseEvent, ReactNode } from 'react';
-import { Avatar } from './basics.tsx';
+import { useId, useRef, type MouseEvent, type ReactNode } from 'react';
+import { Avatar, IconButton } from './basics.tsx';
 
 export interface NavItem {
   key: string;
@@ -9,9 +10,26 @@ export interface NavItem {
   href: string;
 }
 
+/** A phone's tab bar holds five, each wide enough to tap: past that, the fifth is "More". */
+const TABS = 5;
+
+const TAB =
+  'relative flex min-h-14 flex-1 flex-col items-center justify-center gap-0.5 text-[11px] font-semibold text-text-muted aria-[current=page]:text-text data-current:text-text';
+
+function TabHighlight() {
+  return (
+    <m.span
+      layoutId="tab-active"
+      className="absolute inset-x-2 inset-y-1 rounded-md bg-accent-soft in-data-[direction=pass]:rounded-pill"
+      transition={{ type: 'spring', stiffness: 500, damping: 38 }}
+    />
+  );
+}
+
 /**
  * Bottom tabs on a phone, a side rail on a laptop (DESIGN_SYSTEM.md section 9). Primary actions
- * sit in the bottom third. In the glasshouse direction the tab bar floats.
+ * sit in the bottom third. In the glasshouse direction the tab bar floats. On a phone, the first
+ * entries are tabs and the rest are under "More" (the order of `nav` is the order of importance).
  */
 export function AppShell({
   brand,
@@ -20,6 +38,7 @@ export function AppShell({
   user,
   banner,
   onNavigate,
+  moreLabel = 'More',
   children,
 }: {
   brand: { name: string; mark?: ReactNode };
@@ -28,8 +47,16 @@ export function AppShell({
   user: { name: string; role: string };
   banner?: ReactNode;
   onNavigate?: (href: string) => void;
+  moreLabel?: string;
   children: ReactNode;
 }) {
+  // The platform's own modal dialog: focus held inside, Escape closes it, the page behind inert;
+  // and no script added to the first load (Sheet's dialog library is about 20 KB).
+  const more = useRef<HTMLDialogElement>(null);
+  const moreTitle = useId();
+  const tabs = nav.length > TABS ? nav.slice(0, TABS - 1) : nav;
+  const rest = nav.slice(tabs.length);
+  const restActive = rest.some((item) => item.key === active);
   const go = (event: MouseEvent<HTMLAnchorElement>, href: string) => {
     if (!onNavigate || event.metaKey || event.ctrlKey || event.shiftKey) return;
     event.preventDefault();
@@ -96,26 +123,73 @@ export function AppShell({
           aria-label="Main"
           className="glass fixed inset-x-0 bottom-0 z-30 flex border-t border-border bg-surface-raised/95 px-2 pb-[max(env(safe-area-inset-bottom),0.5rem)] pt-1.5 @5xl:hidden in-data-[direction=glass]:inset-x-3 in-data-[direction=glass]:bottom-3 in-data-[direction=glass]:rounded-lg in-data-[direction=glass]:border in-data-[direction=glass]:shadow-overlay"
         >
-          {nav.map((item) => (
+          {tabs.map((item) => (
             <a
               key={item.key}
               href={item.href}
               onClick={(e) => go(e, item.href)}
               aria-current={item.key === active ? 'page' : undefined}
-              className="relative flex min-h-14 flex-1 flex-col items-center justify-center gap-0.5 text-[11px] font-semibold text-text-muted aria-[current=page]:text-text"
+              className={TAB}
             >
-              {item.key === active ? (
-                <m.span
-                  layoutId="tab-active"
-                  className="absolute inset-x-2 inset-y-1 rounded-md bg-accent-soft in-data-[direction=pass]:rounded-pill"
-                  transition={{ type: 'spring', stiffness: 500, damping: 38 }}
-                />
-              ) : null}
+              {item.key === active ? <TabHighlight /> : null}
               <span className="relative [&>svg]:size-5.5">{item.icon}</span>
               <span className="relative">{item.label}</span>
             </a>
           ))}
+          {rest.length > 0 ? (
+            <button
+              type="button"
+              aria-haspopup="dialog"
+              data-current={restActive || undefined}
+              onClick={() => more.current?.showModal()}
+              className={TAB}
+            >
+              {restActive ? <TabHighlight /> : null}
+              <span className="relative [&>svg]:size-5.5">
+                <Ellipsis aria-hidden />
+              </span>
+              <span className="relative">{moreLabel}</span>
+            </button>
+          ) : null}
         </nav>
+        <dialog
+          ref={more}
+          aria-labelledby={moreTitle}
+          // A tap on the backdrop closes it, as a sheet's does (the padding is inside, so a tap
+          // on the sheet's own edge does not).
+          onClick={(e) => {
+            if (e.target === e.currentTarget) e.currentTarget.close();
+          }}
+          className="glass mx-0 mb-0 mt-auto max-h-[88dvh] w-full max-w-none overflow-y-auto rounded-t-lg border border-border bg-surface-raised p-0 text-text shadow-overlay backdrop:bg-black/40"
+        >
+          <div className="p-6">
+            <div className="mb-4 flex items-center gap-3">
+              <h2 id={moreTitle} className="flex-1 font-display text-xl font-semibold">
+                {moreLabel}
+              </h2>
+              <IconButton label="Close" onClick={() => more.current?.close()}>
+                <X aria-hidden className="size-5" />
+              </IconButton>
+            </div>
+            <nav aria-label={moreLabel} className="flex flex-col gap-1">
+              {rest.map((item) => (
+                <a
+                  key={item.key}
+                  href={item.href}
+                  onClick={(e) => {
+                    more.current?.close();
+                    go(e, item.href);
+                  }}
+                  aria-current={item.key === active ? 'page' : undefined}
+                  className="flex min-h-12 items-center gap-3 rounded-md px-3 font-medium text-text-muted transition-colors hover:bg-surface-sunken hover:text-text aria-[current=page]:bg-accent-soft aria-[current=page]:text-text"
+                >
+                  <span className="[&>svg]:size-5">{item.icon}</span>
+                  {item.label}
+                </a>
+              ))}
+            </nav>
+          </div>
+        </dialog>
       </div>
     </div>
   );

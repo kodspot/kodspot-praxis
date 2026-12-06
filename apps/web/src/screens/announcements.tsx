@@ -228,19 +228,27 @@ function One({ id }: { id: string }) {
       {an.detail.back}
     </Button>
   );
-  if (one.error instanceof ApiError && one.error.status === 403)
-    return <NoPermissionState title={an.list.noPermission} />;
-  if (one.error instanceof ApiError && one.error.status === 404)
-    return <EmptyState title={an.detail.notFound}>{back}</EmptyState>;
-  if (one.error)
-    return (
+  const state =
+    one.error instanceof ApiError && one.error.status === 403 ? (
+      <NoPermissionState title={an.list.noPermission} />
+    ) : one.error instanceof ApiError && one.error.status === 404 ? (
+      <EmptyState title={an.detail.notFound}>{back}</EmptyState>
+    ) : one.error ? (
       <ErrorState
         title={navigator.onLine ? an.list.unreachable : t.app.offlineAction}
         onRetry={() => void one.refetch()}
         retryLabel={t.app.retry}
       />
+    ) : one.data ? null : (
+      <LoadingList rows={4} label={an.detail.loading} />
     );
-  if (!one.data) return <LoadingList rows={4} label={an.detail.loading} />;
+  if (state || !one.data)
+    return (
+      <>
+        <PageHeader title={an.list.title} />
+        {state}
+      </>
+    );
   const a = one.data;
   return (
     <>

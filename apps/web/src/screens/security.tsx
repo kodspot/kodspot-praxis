@@ -1,6 +1,5 @@
 // Account security: add a passkey, or set up an authenticator app with backup codes. Loaded only
 // when needed, so its QR encoder stays out of the first download.
-import { authClient } from '@praxis/auth/client';
 import {
   Badge,
   Button,
@@ -13,8 +12,9 @@ import {
 import { Fingerprint, ShieldCheck, Smartphone } from 'lucide-react';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { encode } from 'uqr';
+import { auth } from '../auth-client.ts';
 import { apiJson, field, isStaff, type Me } from '../api.ts';
-import { AuthLayout } from '../brand.tsx';
+import { AuthLayout, AuthTitle } from '../brand.tsx';
 import { t } from '../messages.ts';
 import { codeError, SignOutButton, useAuthAction, useRefreshBootstrap } from './auth.tsx';
 import { sec } from '../messages-security.ts';
@@ -40,7 +40,7 @@ export function SecurityScreen({
 
   const addPasskey = () =>
     run(async () => {
-      const result = await authClient.passkey.addPasskey();
+      const result = await (await auth()).passkey.addPasskey();
       if (result?.error) {
         return 'code' in result.error && result.error.code === 'STRONG_AUTH_REQUIRED'
           ? sec.reauth
@@ -56,7 +56,7 @@ export function SecurityScreen({
     event.preventDefault();
     const password = field(new FormData(event.currentTarget), 'password');
     return run(async () => {
-      const { data, error: failure } = await authClient.twoFactor.enable({ password });
+      const { data, error: failure } = await (await auth()).twoFactor.enable({ password });
       if (failure && 'code' in failure && failure.code === 'STRONG_AUTH_REQUIRED')
         return sec.reauth;
       if (failure || data?.method !== 'totp') return t.password.failed;
@@ -67,7 +67,7 @@ export function SecurityScreen({
 
   const verify = (code: string) =>
     run(async () => {
-      const { error: failure } = await authClient.twoFactor.verifyTotp({ code });
+      const { error: failure } = await (await auth()).twoFactor.verifyTotp({ code });
       if (failure) return codeError(failure);
       setVerified(true);
       return undefined;
@@ -82,7 +82,7 @@ export function SecurityScreen({
       >
         <ShieldCheck className="size-6" />
       </span>
-      <Heading level={2}>{sec.title}</Heading>
+      <AuthTitle>{sec.title}</AuthTitle>
       <p className="mb-6 mt-2 text-text-muted">{isStaff(me) ? sec.staffLead : sec.studentLead}</p>
       {notice ? (
         <p className="mb-4 rounded-md bg-success-soft px-4 py-3 text-sm font-medium text-success">
@@ -100,7 +100,9 @@ export function SecurityScreen({
 
       {verified && totp ? (
         <div className="flex flex-col gap-4">
-          <Heading level={3}>{sec.backupTitle}</Heading>
+          <Heading level={2} className="text-lg">
+            {sec.backupTitle}
+          </Heading>
           <p className="text-text-muted">{sec.backupLead}</p>
           <ul className="tabular grid grid-cols-2 gap-2 rounded-md bg-surface-sunken p-4 font-mono text-sm">
             {totp.codes.map((code) => (
@@ -173,7 +175,7 @@ function Passkeys({ added }: { added: number }) {
   const load = useCallback(async () => {
     setFailed(false);
     try {
-      const { data, error: failure } = await authClient.passkey.listUserPasskeys();
+      const { data, error: failure } = await (await auth()).passkey.listUserPasskeys();
       if (failure || !data) return setFailed(true);
       return setKeys(data);
     } catch {
@@ -185,7 +187,7 @@ function Passkeys({ added }: { added: number }) {
   }, [load, added]);
   const remove = (id: string) =>
     run(async () => {
-      const { error: failure } = await authClient.passkey.deletePasskey({ id });
+      const { error: failure } = await (await auth()).passkey.deletePasskey({ id });
       if (failure)
         return 'code' in failure && failure.code === 'STRONG_AUTH_REQUIRED'
           ? sec.reauth
@@ -196,9 +198,9 @@ function Passkeys({ added }: { added: number }) {
   const when = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' });
   return (
     <section className="mt-8 border-t border-border pt-6" aria-labelledby="passkeys-title">
-      <h3 id="passkeys-title" className="font-display text-lg font-semibold">
+      <h2 id="passkeys-title" className="font-display text-lg font-semibold">
         {sec.passkeys}
-      </h3>
+      </h2>
       {error ? (
         <p
           role="alert"
@@ -291,9 +293,9 @@ function Sessions() {
   const when = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
   return (
     <section className="mt-8 border-t border-border pt-6" aria-labelledby="sessions-title">
-      <h3 id="sessions-title" className="font-display text-lg font-semibold">
+      <h2 id="sessions-title" className="font-display text-lg font-semibold">
         {sec.sessions}
-      </h3>
+      </h2>
       {failed ? (
         <ErrorState
           title={navigator.onLine ? t.app.unreachable : t.app.offlineAction}

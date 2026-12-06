@@ -192,7 +192,8 @@ describe('the audit log', () => {
       .orderBy('seq', 'desc')
       .limit(1)
       .executeTakeFirstOrThrow();
-    expect(lines).toContain(
+    // One JSON line, its message as the operator's alerts read it.
+    expect(lines.map((line) => Reflect.get(Object(JSON.parse(line)), 'msg'))).toContain(
       `AUDIT CHAIN HEAD college=${b.id} seq=${head.seq} hash=${head.hash.toString('hex')}`,
     );
   });

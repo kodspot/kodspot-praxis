@@ -1,6 +1,6 @@
 // Starts the API. Configuration comes only from the environment and is validated first.
 import { createAuthFactory } from '@praxis/auth';
-import { createDb, createQueue, ensureQueues, resetTokenKey } from '@praxis/db';
+import { createDb, createQueue, ensureQueues, resetTokenKey, log } from '@praxis/db';
 import { parseEnv } from '@praxis/shared';
 import { createDiskStorage } from '@praxis/storage';
 import { buildApp } from './app.ts';
@@ -8,9 +8,10 @@ import { authNotices } from './auth-notices.ts';
 import { anthropicProvider } from './writing.ts';
 
 const env = parseEnv(process.env);
-const db = createDb(env.DATABASE_URL_APP);
+// 15 seconds for any one query: answers wait on these, and the nightly work runs in the worker.
+const db = createDb(env.DATABASE_URL_APP, { statementTimeoutMs: 15_000 });
 const queue = createQueue(db, 'sender');
-queue.on('error', (error) => console.error(`Queue error: ${error.message}`));
+queue.on('error', (error) => log.error(`Queue error: ${error.message}`));
 const notices = authNotices(db, queue, resetTokenKey(env));
 const authFor = createAuthFactory({
   db,
@@ -31,7 +32,7 @@ void (async () => {
       await ensureQueues(queue);
       return;
     } catch (error) {
-      console.error(
+      log.error(
         `Job queue not started (try ${attempt}): ${error instanceof Error ? error.message : 'error'}`,
       );
       await new Promise((done) => setTimeout(done, Math.min(30_000, attempt * 2_000)));

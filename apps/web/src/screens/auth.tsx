@@ -1,13 +1,13 @@
 // Sign-in and the forced first steps: new password, MFA set-up for staff, passkey re-check.
-import { authClient } from '@praxis/auth/client';
-import { Button, Heading, OtpField, PasswordField, TextField } from '@praxis/ui';
+import { Button, OtpField, PasswordField, TextField } from '@praxis/ui';
 import { useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { Fingerprint, KeyRound } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
+import { auth } from '../auth-client.ts';
 import { field } from '../api.ts';
 import { codeError, RESTART } from '../auth-errors.ts';
-import { AuthLayout } from '../brand.tsx';
+import { AuthLayout, AuthTitle } from '../brand.tsx';
 import { CAPTCHA_CODES, useCaptcha } from '../captcha.tsx';
 import { t } from '../messages.ts';
 import { SignOut } from '../sign-out.tsx';
@@ -43,6 +43,7 @@ function signInError(code: string | undefined): string {
   if (code && CAPTCHA_CODES.has(code)) return t.signIn.captcha;
   if (code === 'SIGN_IN_PAUSED') return t.signIn.paused;
   if (code === 'ACCOUNT_INACTIVE') return t.signIn.inactive;
+  if (code === 'PASSWORD_EXPIRED') return t.signIn.expired;
   return t.signIn.failed;
 }
 
@@ -101,7 +102,9 @@ export function SignInScreen({ college }: { college: string }) {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
     return run(async () => {
-      const { data, error: failure } = await authClient.signIn.email({
+      const { data, error: failure } = await (
+        await auth()
+      ).signIn.email({
         email: field(form, 'email'),
         password: field(form, 'password'),
         fetchOptions: { headers: captcha.headers() },
@@ -116,8 +119,10 @@ export function SignInScreen({ college }: { college: string }) {
 
   const onCode = (code: string) =>
     run(async () => {
-      const { error: failure } = await authClient.twoFactor.verifyTotp({ code });
-      if (failure?.code && RESTART.has(failure.code)) setStep('password');
+      const { error: failure } = await (await auth()).twoFactor.verifyTotp({ code });
+      // A used code also ends this sign-in: start again with the password, then the next code.
+      if (failure?.code && (RESTART.has(failure.code) || failure.code === 'CODE_ALREADY_USED'))
+        setStep('password');
       if (failure) return codeError(failure);
       await refresh();
       return undefined;
@@ -125,7 +130,7 @@ export function SignInScreen({ college }: { college: string }) {
 
   const onBackup = (code: string) =>
     run(async () => {
-      const { error: failure } = await authClient.twoFactor.verifyBackupCode({ code });
+      const { error: failure } = await (await auth()).twoFactor.verifyBackupCode({ code });
       if (failure?.code && RESTART.has(failure.code)) setStep('password');
       if (failure) return codeError(failure);
       await refresh();
@@ -134,7 +139,7 @@ export function SignInScreen({ college }: { college: string }) {
 
   const onPasskey = () =>
     run(async () => {
-      const result = await authClient.signIn.passkey();
+      const result = await (await auth()).signIn.passkey();
       if (result?.error) return t.signIn.passkeyFailed;
       await refresh();
       return undefined;
@@ -143,7 +148,7 @@ export function SignInScreen({ college }: { college: string }) {
   if (step === 'code') {
     return (
       <AuthLayout college={college}>
-        <Heading level={2}>{t.signIn.codeTitle}</Heading>
+        <AuthTitle>{t.signIn.codeTitle}</AuthTitle>
         <p className="mb-6 mt-2 text-text-muted">{t.signIn.codeLead}</p>
         <OtpField label={t.signIn.code} error={error} onComplete={onCode} disabled={busy} />
         <BackupCode busy={busy} onCode={(code) => void onBackup(code)} />
@@ -153,7 +158,7 @@ export function SignInScreen({ college }: { college: string }) {
 
   return (
     <AuthLayout college={college}>
-      <Heading level={2}>{t.signIn.title}</Heading>
+      <AuthTitle>{t.signIn.title}</AuthTitle>
       <p className="mb-6 mt-2 text-text-muted">{t.signIn.lead}</p>
       <form onSubmit={onPassword} className="flex flex-col gap-4" noValidate>
         <TextField
@@ -211,7 +216,9 @@ export function ChangePasswordScreen({ college }: { college: string }) {
     if (next.length < 12) return setError(t.password.tooShort);
     if (next !== field(form, 'repeat')) return setError(t.password.mismatch);
     return run(async () => {
-      const { error: failure } = await authClient.changePassword({
+      const { error: failure } = await (
+        await auth()
+      ).changePassword({
         currentPassword: field(form, 'current'),
         newPassword: next,
         revokeOtherSessions: true,
@@ -230,7 +237,7 @@ export function ChangePasswordScreen({ college }: { college: string }) {
       >
         <KeyRound className="size-6" />
       </span>
-      <Heading level={2}>{t.password.title}</Heading>
+      <AuthTitle>{t.password.title}</AuthTitle>
       <p className="mb-6 mt-2 text-text-muted">{t.password.lead}</p>
       <form onSubmit={onSubmit} className="flex flex-col gap-4" noValidate>
         <PasswordField
@@ -269,28 +276,28 @@ export function StepUpScreen({ college }: { college: string }) {
   const { busy, error, run } = useAuthAction();
   const withPasskey = () =>
     run(async () => {
-      const result = await authClient.signIn.passkey();
+      const result = await (await auth()).signIn.passkey();
       if (result?.error) return t.signIn.passkeyFailed;
       await refresh();
       return undefined;
     });
   const withBackup = (code: string) =>
     run(async () => {
-      const { error: failure } = await authClient.twoFactor.verifyBackupCode({ code });
+      const { error: failure } = await (await auth()).twoFactor.verifyBackupCode({ code });
       if (failure) return codeError(failure);
       await refresh();
       return undefined;
     });
   const withCode = (code: string) =>
     run(async () => {
-      const { error: failure } = await authClient.twoFactor.verifyTotp({ code });
+      const { error: failure } = await (await auth()).twoFactor.verifyTotp({ code });
       if (failure) return codeError(failure);
       await refresh();
       return undefined;
     });
   return (
     <AuthLayout college={college}>
-      <Heading level={2}>{t.security.stepUpTitle}</Heading>
+      <AuthTitle>{t.security.stepUpTitle}</AuthTitle>
       <p className="mb-6 mt-2 text-text-muted">{t.security.stepUpLead}</p>
       <div className="flex flex-col gap-5">
         <ErrorText error={error} />

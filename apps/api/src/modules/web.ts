@@ -31,8 +31,14 @@ export async function registerWeb(
       .replace('<title>Praxis</title>', `<title>${escapeHtml(tenant.appName)}</title>`)
       .replace('content="#f6f1e7"', `content="${escapeHtml(tenant.accentColor ?? '#f6f1e7')}"`);
 
-  // Its own cache header is off: the route below decides it per file.
-  await app.register(fastifyStatic, { root: dist, serve: false, cacheControl: false });
+  // Its own cache header is off: the route below decides it per file. A build file goes as its
+  // brotli or gzip copy (scripts/precompress.ts) when the browser takes it: a third of the bytes.
+  await app.register(fastifyStatic, {
+    root: dist,
+    serve: false,
+    cacheControl: false,
+    preCompressed: true,
+  });
 
   router.open({
     method: 'GET',

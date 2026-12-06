@@ -2,7 +2,6 @@
 // code on the professor's screen, or type the six digits under it. Optional steps follow the college's
 // settings: a fingerprint or face check, a selfie for those who agreed, the location for those who
 // agreed (only inside or outside is kept). Loaded when first opened.
-import { authClient } from '@praxis/auth/client';
 import {
   Button,
   Card,
@@ -14,6 +13,7 @@ import {
 } from '@praxis/ui';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
+import { auth } from '../auth-client.ts';
 import { Notice, Problem, useAction } from '../action.tsx';
 import { ApiError, apiJson, type Bootstrap, type Me } from '../api.ts';
 import { deviceKey, makeDeviceKey, readCode, signScan, type DeviceKey } from '../attendance.ts';
@@ -247,7 +247,7 @@ function Scanner({
                 loading={verify.busy}
                 onClick={() =>
                   void verify.run(async () => {
-                    const result = await authClient.signIn.passkey();
+                    const result = await (await auth()).signIn.passkey();
                     if (result?.error) {
                       verify.setError(t.signIn.passkeyFailed);
                       return;

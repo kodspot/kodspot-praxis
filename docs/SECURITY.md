@@ -1,29 +1,29 @@
 # Security
 
-The security rules for KodSpot Praxis and how each is proved. Target: OWASP ASVS 5.0, Level 2. Last updated 3 Dec 2026.
+The security rules for KodSpot Praxis and how each is proved. Target: OWASP ASVS 5.0, Level 2. Last updated 6 Dec 2026.
 
 ## 1. ASVS 5.0 chapter map
 
-This table maps at chapter level, with the chapter names of the official ASVS 5.0.0 file. The requirement-by-requirement Level 2 checklist is `docs/qa/asvs-l2.md`, generated from that file by `scripts/asvs.ts`. On 4 Dec 2026: 73 met, 60 partly met, 52 planned, 68 not applicable, of 253.
+This table maps at chapter level, with the chapter names of the official ASVS 5.0.0 file. The requirement-by-requirement Level 2 checklist is `docs/qa/asvs-l2.md`, generated from that file by `scripts/asvs.ts`. On 6 Dec 2026, after every open item was checked against the code: 128 met, 38 partly met, 12 planned, 75 not applicable, of 253 (13k). What is left, and the slice or decision each waits for, is in `docs/qa/phase-13.md` (13i).
 
 | Chapter | How we meet it |
 |---|---|
 | V1 Encoding and Sanitization | React escapes output. Student text is rendered as text, never as HTML. Typst and SQL inputs are passed as data, never built from strings. |
 | V2 Validation and Business Logic | Zod at every boundary. Status changes go through one transition function. Idempotency keys on writes. |
 | V3 Web Frontend Security | CSP, security headers, no third-party scripts except Turnstile, host-only cookies. |
-| V4 API and Web Service | One contract per route, OpenAPI generated, same-origin only, no CORS. |
+| V4 API and Web Service | One Zod contract per route for its parameters, query, body and answer (`apps/api/src/routes.ts`), same-origin only, no CORS. No OpenAPI file is generated yet; the ZAP API scan will need one (Phase 0B). |
 | V5 File Handling | Section 6. |
 | V6 Authentication | Section 2. |
 | V7 Session Management | Section 3. |
 | V8 Authorization | Sections 4 and 5. |
 | V9 Self-contained Tokens | Not used for sessions. Attendance codes are short-lived HMACs (ADR-0008). |
 | V10 OAuth and OIDC | Not used in the app. GitHub OIDC is used only by the deploy pipeline. |
-| V11 Cryptography | Argon2id, HMAC-SHA-256, WebCrypto P-256, TLS 1.2 or later. No home-made primitives. |
+| V11 Cryptography | Section 11 lists every key and algorithm. No home-made primitives. |
 | V12 Secure Communication | TLS at Cloudflare, encrypted Tunnel to the VM, no open inbound port. |
 | V13 Configuration | Env schema validated at start-up. Secrets outside the repo. Dev and prod fully separate. |
 | V14 Data Protection | PII inventory with retention, private buckets, encrypted backups, no personal data in logs. |
 | V15 Secure Coding and Architecture | Pinned dependencies, CI scans, route registry, reviewer agent. |
-| V16 Security Logging and Error Handling | Structured logs with ids, append-only audit log, alerts. |
+| V16 Security Logging and Error Handling | JSON request logs with request ids, an append-only hash-chained audit log; who and where on every line, and alerts, still to come (section 6). |
 | V17 WebRTC | Not used. |
 
 ## 2. Authentication
@@ -31,9 +31,10 @@ This table maps at chapter level, with the chapter names of the official ASVS 5.
 - Accounts are created only by the principal or super-admin. There is no public sign-up route.
 - Email and password. Passwords are 12 to 128 characters with no composition rules. Hashing is Argon2id (19 MiB memory, 2 iterations, 1 lane).
 - New and changed passwords are checked against known breaches through the Have I Been Pwned range API. Only the first 5 characters of a hash leave the server.
-- First sign-in forces a new password, and it must differ from the one-time password.
+- First sign-in forces a new password, and it must differ from the one-time password. A one-time password left unchanged for 7 days stops signing in ("ask your college for a new one"), as an invite link does. (Phase 13, ASVS V6.4.1.)
 - MFA is mandatory for principal, professors and super-admin: TOTP with backup codes, or a passkey with fingerprint or face. Enrolment is forced before any other screen.
 - Backup codes (shown once when the authenticator app is set up) work at sign-in and at the check, each once.
+- An authenticator code is taken once. The library accepts the code for this 30-second step and one either side and remembers none, so a code seen over a shoulder worked again for up to 90 seconds: each code that passes is now kept as a hash (with the person's id) for that time, and the same code again is refused, at sign-in or inside a session; of two sent at once, one gets in. (Phase 13, ASVS V6.5.1.)
 - The security screen lists a person's passkeys. Removing one needs the 10-minute check. For an account without the authenticator app, a password sign-in in the last 10 minutes by a session that has passed no check is also enough, so a student can remove a passkey someone else added; staff always pass the check first.
 - Every forced step (new password, MFA set-up, the check) offers Sign out.
 - A password change starts a new session, which has passed no check: staff pass it again.
@@ -130,7 +131,7 @@ Default permissions by role:
 - Free Cloudflare WAF rules and one rate-limit rule on the auth paths. Dev sits behind Cloudflare Access.
 
 **Headers**
-- `Content-Security-Policy`: `default-src 'self'`; scripts from self and Turnstile only, with `'wasm-unsafe-eval'` for the grammar checker; images from self, `blob:`, `data:` and the two storage hosts; `connect-src` self, storage hosts and Turnstile; `frame-ancestors 'none'`; `object-src 'none'`; `base-uri 'self'`; `form-action 'self'`.
+- `Content-Security-Policy`: `default-src 'self'`; scripts from self and Turnstile only, with `'wasm-unsafe-eval'` for the grammar checker; images from self, `blob:` and `data:`; `connect-src` self and Turnstile (files come through the API's own routes, so no storage host is listed); `frame-ancestors 'none'`; `object-src 'none'`; `base-uri 'self'`; `form-action 'self'`.
 - HSTS, `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`, `Cross-Origin-Opener-Policy: same-origin`.
 - `Permissions-Policy`: camera and geolocation for self only; everything else off.
 
@@ -159,23 +160,28 @@ A whole class shares the college's one public IP, so per-IP limits stay high and
 | The app itself: the page and its build files (`/`, `/sw.js`, `/precache.json`, `/theme.js`, `/assets/*`) | None. They come from the build folder without the database (the college is known from a one-minute cache), and each phone's service worker fetches all of them as it installs: one refused fails the install. `/readyz`, the college's manifest (`/manifest.webmanifest`, made from its branding) and everything under `/api/` keep their limits (found 5 Dec 2026, proved by an integration test: 60 phones on one address open and install the app) |
 
 **Uploads and files**
-- Upload goes straight to object storage by a presigned PUT that lives 5 minutes, with content type and exact size signed in.
-- Allowed types: JPEG, PNG, WebP for photos; PDF, JPEG, PNG for parent-letter scans. Size caps per kind.
+| Upload | Accepted | Limits | Refused |
+|---|---|---|---|
+| Dish photo | JPEG only, to the API's own upload address, signed with HMAC-SHA-256 and good for 15 minutes | 6 MB (counted as it streams in; more is cut off with 413), 12 million pixels | Marked `rejected`, never served; a body that is not a JPEG answers 400 |
+| Attendance selfie (only when the college turns it on) | JPEG, as base64 in the scan | 700,000 characters, 4 million pixels | The scan is refused |
+| Anything else | Nothing: there are no parent-letter scans, documents or archives in the app | | |
 - Dish photos (Phase 5): the phone re-encodes each photo before upload, which drops EXIF and GPS. The server then accepts JPEG only, checks the pixel count, and removes every metadata segment structurally (every APPn but JFIF and Adobe, comments, anything after the end of the image), wherever it sits, without re-encoding. Re-encoding on the server and thumbnail sizes are a later hardening step (ADR-0017, docs/qa/phase-5.md).
-- Buckets are private. Files are served by a 5-minute signed URL issued after an authorisation check.
+- Files are private and served only by guarded routes after an authorisation check. With S3 (Phase 0B), a journal download redirects to a presigned address that lives five minutes.
 
 **Secrets and supply chain**
 - No secrets in the repo. Claude Code is denied read access to env and secrets files.
-- Exact dependency versions. Automated security-update PRs.
-- CI scans: dependency audit, gitleaks, Semgrep, Trivy on the image. Every GitHub Action is pinned to a commit hash.
+- Exact dependency versions. pnpm installs registry packages only, and nothing released in the last 7 days. Automated security-update PRs are not set up yet (section 10).
+- CI scans: Trivy on the lockfile and on the image (high and critical findings fail the build), gitleaks over the whole history, Semgrep. Every GitHub Action is pinned to a commit hash.
+- Time to fix a known weakness in something we ship (set 6 Dec 2026 under Kishan's delegation; his to change): critical within 48 hours, high within 14 days, the rest with the next routine update. Dependencies are reviewed for updates at least every 3 months.
 - The deploy pipeline holds no long-lived cloud secret (GitHub OIDC).
 
 **Logging, audit, alerts**
-- Structured JSON logs carry request id, user id and tenant id. Never names, emails, URNs, tokens or text content. Logged URLs lose their query string, and a reset token in the path is masked.
+- Every log line is JSON, with pino's level numbers: the API's (pino), and the worker's, start-up's, the database pool's and the auth library's own (one helper, `log` in `packages/db`; the library's lines keep their message only, never the error beside it), so a newline in a message cannot split or fake a line. A request's lines carry its id, and from the moment each is known its college id and its person's id; the incoming line carries the method, path, host and the client's address (Cloudflare's `cf-connecting-ip` behind the tunnel, never the tunnel's own). Each sign-in step (password, code, backup code, passkey, password change, reset) is one line, `event: sign_in`, with its endpoint, status, the library's reason when refused, the person's id once the step passes, and at the password step the email only as a keyed hash (HMAC-SHA-256 under `AUTH_SECRET`, 16 hex characters), so wrong passwords for one account count together for the alerts while the address never shows. A refused code at sign-in names no account in its line: the library's own lock counts those per person. (Phase 13, 13k.) Never names, emails, URNs, tokens or text content. Logged URLs lose their query string, and a reset token in the path is masked.
 - The API's request limit is keyed by session only when the cookie's signature is ours; anything else counts against the IP.
+- Any one query of the API runs 15 seconds at most (`statement_timeout`), so a few slow ones cannot hold every connection; the worker, which does the long nightly work, has no such limit. A query cancelled there answers 503 "busy" with `Retry-After`, not a server fault, so a phone's sync tries again (a write can wait behind a large import, which holds the college's audit lock: 1,000 rows took 3.6 s on the PC). The principal's chain check, one statement over the whole log, takes its own 120 seconds.
 - The audit log is append-only and hash-chained. It covers admin, permission, catalogue, marks and attendance changes.
 - The principal reads it (`audit.read`, from Settings): newest first, by the start of an action's name, a person or a record, a page of 50 at a time. Some entries keep free text (a reason, a return note, feedback, a caption) that may name someone, an erased person too, and the log cannot forget it: the view shows ids, dates, numbers and short codes (statuses, field names) and "(text)" in place of any other text. The chain check reads every entry of the college and hashes it again with the insert trigger's own function: it names the first entry whose hash, link or number does not follow. The principal can run it (6 an hour); the worker runs it every night for every college, before that night's retention, logs a break as an error with ids only (`AUDIT CHAIN BROKEN college=… at=…`) for the operator's alerts, and logs the chain's head (`AUDIT CHAIN HEAD college=… seq=… hash=…`). The principal is not told by the night: they could be the one who changed it. Its limit, stated plainly: the hash has no key, so someone with the database owner's rights (past the append-only trigger) could change an entry and rewrite every hash after it, or cut the newest entries, and the check alone would pass. The head logged each night, kept 400 days in the logs outside the database, is what shows such a rewrite or cut afterwards; a keyed hash or a copy of the head kept elsewhere would show it at once (a choice for Kishan). A careless change is found at its entry, as the test proves. (Phase 13.)
-- Alerts: error spikes, sign-in failure spikes, backup failure, disk above 80%, site down.
+- Alerts (Phase 0B): error spikes, sign-in failure spikes, backup failure, disk above 80%, site down.
 
 ## 7. Threats specific to this product
 
@@ -194,14 +200,14 @@ A whole class shares the college's one public IP, so per-IP limits stay high and
 
 ## 8. Data protection
 
-- In transit: TLS everywhere, including database connections between containers on the private Compose network.
+- In transit: TLS at Cloudflare and to every outside service. Inside the VM, traffic between containers on the private Compose network (cloudflared to the app, the app and the worker to the database) is not encrypted today: TLS to PostgreSQL, or a recorded exception, is Kishan's decision before Phase 0B.
 - At rest: encrypted EBS volume, S3 server-side encryption, backups encrypted by pgBackRest with a key also held off the VM.
-- Field-level: attendance window secrets are encrypted with `DATA_ENCRYPTION_KEY`. TOTP secrets are encrypted by the auth library.
+- Field-level: attendance window secrets, and reset tokens on their way to the email job, are encrypted with `DATA_ENCRYPTION_KEY`. Authenticator secrets and backup codes are encrypted by the auth library with a key from `AUTH_SECRET`, so rotating it makes them unreadable (RUNBOOK section 8).
 - Nothing personal is sent to the AI provider.
 
 ## 9. Testing and review
 
-- ZAP baseline and API scan against dev, nightly and before each release.
+- ZAP baseline and API scan against dev, nightly and before each release: Phase 0B, once dev is live; not in CI yet.
 - The reviewer subagent runs at the end of every phase. Every FAIL is fixed.
 - A k6 run proves the rate limits hold under load.
 - Results are written to `docs/qa/`.
@@ -212,3 +218,23 @@ A whole class shares the college's one public IP, so per-IP limits stay high and
 - No automatic photo moderation at launch.
 - A live video relay of the attendance screen passes unless the location check is on (ADR-0008).
 - Branch protection on a private repo may need a paid GitHub plan. Until confirmed, a local hook and the Claude rules guard `main`: changes reach it only through a pull request that Claude merges after CI is green and the reviewer passes (Kishan, 4 Dec 2026).
+- Automated security-update PRs (Dependabot, or a nightly run of the scans) are promised above but not set up: GitHub refuses CI jobs over billing, so they would not run today.
+
+## 11. Keys and algorithms
+
+Every key the app holds, what it protects and who holds it (ASVS V11.1.2).
+
+| Key | Algorithm and use | Held by |
+|---|---|---|
+| `AUTH_SECRET` | The auth library signs session cookies with HMAC-SHA-256 and encrypts authenticator secrets and backup codes with XChaCha20-Poly1305 under its SHA-256. The API signs photo upload addresses with HMAC-SHA-256 | API; the worker's settings ask for it too, though it uses it only on the PC |
+| `DATA_ENCRYPTION_KEY` | AES-256-GCM, a key per purpose through HKDF-SHA-256, the row's id bound in: attendance window secrets, reset tokens on their way to the email job | API and worker |
+| VAPID key pair | ECDSA P-256 signs push requests; push bodies are encrypted with aes128gcm | Worker; the API serves the public key and, today, holds the private key too |
+| Attendance window secret | HMAC-SHA-256 over 5-second steps (ADR-0008) | Sealed in the database, one per window |
+| Device keys | ECDSA P-256, made by the phone's WebCrypto, cannot be exported; signs each scan | The phone; the API keeps the public key |
+| Passkeys | WebAuthn: ES256, EdDSA or RS256 (the library's defaults) | The person's authenticator; the API keeps the public key |
+| Passwords | Argon2id, 19 MiB, 2 passes, 1 lane | Hashes in the database |
+| Reset and invite tokens | 32 random bytes, stored as their SHA-256 | Database |
+| `TEST_API_SECRET` | Compared in constant time; the app refuses to start with it in prod | The PC and dev only |
+| Database, SMTP, storage and backup secrets | Passwords and keys for those services | Env files on the VM (Phase 0B) |
+
+Secrets are made with `openssl rand -base64 32` (RUNBOOK section 8), never typed.

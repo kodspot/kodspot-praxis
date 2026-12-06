@@ -83,7 +83,8 @@ Every screen implements all five. A test opens each state.
 - Every input has a visible label. Errors are text next to the field, not colour alone.
 - Status changes (saved, offline, synced) are announced through a live region.
 - The QR scanner has a manual fallback: the professor can mark attendance by hand.
-- axe runs on every screen state in CI.
+- Every screen has one h1, its title, in every state: loading, empty, error, refused, not found and offline. A refused or missing screen keeps its title above the state.
+- axe runs on every screen state in CI: every address, for every role, as it opens, while it loads, when the server fails, and offline (`e2e/accessibility.spec.ts`, `e2e/offline-states.spec.ts`). The check waits for fades and moves to end.
 
 ## 8. Performance budget
 
@@ -95,7 +96,7 @@ Every screen implements all five. A test opens each state.
 | Grammar checker | Loaded only when an editor opens |
 | Images | Thumbnails in lists, full size only on open |
 
-Lighthouse CI enforces the first three.
+`e2e/performance.spec.ts` enforces the first three on the production build, in every test run (ADR-0022). The server sends build files as brotli or gzip copies made at build time.
 
 ## 9. Phone and laptop
 
@@ -103,7 +104,7 @@ Both are first-class for professors and the principal. The same components adapt
 
 | Screen | Phone | Laptop |
 |---|---|---|
-| Navigation | Bottom tab bar | Side rail |
+| Navigation | Bottom tab bar: five at most, each 44 px or wider; past five, the fifth is "More", a sheet with the rest. The order of the entries is the order of importance for the role (today, then the role's daily work, then the inbox) | Side rail, same order |
 | Record editor | One column, sticky save state, camera button in thumb reach | Two columns: lines on the left, method and photos on the right |
 | Review queue | One record at a time, swipe to the next | List on the left, record in the middle, review panel on the right |
 | People, catalogue, audit | Cards with a search bar | Data tables with sort and filters |

@@ -14,12 +14,12 @@ All the commands below exist (Phase 0A). Browser tests run on phone and laptop p
 | Authorisation matrix | Generated from the route registry | Every PR | Every route refuses every role on another tenant's and another student's resource |
 | End to end | Playwright 1.65 | After each dev deploy | Every journey passes for every role, on phone and desktop projects, in Chromium and WebKit |
 | Offline | Playwright with the network off | After each dev deploy | Drafts, photos and submit sync once on reconnect |
-| Accessibility | @axe-core/playwright 4.14 | After each dev deploy | No violations on any screen state |
+| Accessibility | @axe-core/playwright 4.14 | After each dev deploy | No violations on any screen state: `e2e/accessibility.spec.ts` visits every address for each role as it opens (phone and laptop), while it loads and when the server fails (phone; the same components on both layouts), and signed out; `e2e/offline-states.spec.ts` does every address offline on the build with the service worker |
 | Visual | Playwright screenshots | After each dev deploy | No unexpected difference from the baseline |
 | PDF | Text extraction and page PNG snapshots | Every PR that touches templates | Every sheet field is present; snapshots match; size and page limits hold |
 | Load | k6 | Nightly, and before go-live | 100 students submit within 60 s; p95 under 800 ms; errors under 1% |
 | Security | ZAP baseline and API scan, Semgrep, gitleaks, dependency audit, Trivy | PR (static scans), nightly (ZAP) | No high findings; no secrets; no critical vulnerabilities |
-| Performance | Lighthouse CI, mobile preset | After each dev deploy | LCP under 2.5 s; JS budget holds |
+| Performance | Playwright on the production build, Lighthouse's mobile settings through DevTools (ADR-0022) | Every run, and after each dev deploy | First-load script 170 KB or less (gzip); sign-in page's largest paint under 2.5 s on slow 4G; editor answers under 200 ms |
 
 ## 2. Commands
 

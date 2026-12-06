@@ -179,6 +179,7 @@ export async function erasePerson(
     await trx.deleteFrom('auth_accounts').where('user_id', '=', userId).execute();
     await trx.deleteFrom('auth_passkeys').where('user_id', '=', userId).execute();
     await trx.deleteFrom('auth_two_factors').where('user_id', '=', userId).execute();
+    await trx.deleteFrom('auth_code_uses').where('user_id', '=', userId).execute();
     // Verifications name the person by address, or carry their id (a reset token).
     await trx
       .deleteFrom('auth_verifications')
@@ -334,6 +335,8 @@ export async function runRetention(deps: RetentionDeps, now: Date): Promise<Rete
   await db.deleteFrom('auth_verifications').where('expires_at', '<=', now).execute();
   await db.deleteFrom('email_messages').where('created_at', '<=', ago(90)).execute();
   await db.deleteFrom('auth_sessions').where('expires_at', '<=', ago(30)).execute();
+  // Spent authenticator codes matter for 90 seconds; a day covers any clock.
+  await db.deleteFrom('auth_code_uses').where('used_at', '<=', ago(1)).execute();
   await db
     .deleteFrom('invites')
     .where((eb) => eb.or([eb('used_at', '<=', ago(30)), eb('expires_at', '<=', ago(30))]))

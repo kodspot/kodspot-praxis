@@ -3,7 +3,7 @@
 // entries keep free text (a reason, a note, feedback, a caption) that may name someone, an erased
 // person too, and the log cannot forget it: the view shows ids, dates, numbers and short codes
 // (statuses, field names) and puts "(text)" for any other text (review, 6 Dec 2026).
-import { verifyAuditChain, type Db } from '@praxis/db';
+import { sql, verifyAuditChain, type Db } from '@praxis/db';
 import { z } from 'zod';
 import type { Router } from '../routes.ts';
 
@@ -133,6 +133,11 @@ export function registerAudit(router: Router, db: Db): void {
     permission: 'audit.read',
     rateLimit: { max: 6, timeWindow: '1 hour', per: 'session' },
     response: z.object({ checked: z.number(), brokenAt: z.number().nullable() }),
-    handler: async () => verifyAuditChain(db),
+    // One statement over the whole log: its own time limit, not the API's 15 seconds.
+    handler: async () =>
+      db.transaction().execute(async (trx) => {
+        await sql`set local statement_timeout = '120s'`.execute(trx);
+        return verifyAuditChain(trx);
+      }),
   });
 }

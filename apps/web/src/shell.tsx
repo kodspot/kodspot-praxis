@@ -61,17 +61,8 @@ export function Shell({
   });
   const nav: NavItem[] = [
     { key: 'home', label: t.nav.today, icon: <Home />, href: '/' },
-    ...(can(me, 'people.read')
-      ? [{ key: 'people', label: t.nav.people, icon: <UsersRound />, href: '/people' }]
-      : []),
-    ...(can(me, 'academic.read')
-      ? [{ key: 'academic', label: t.nav.academic, icon: <GraduationCap />, href: '/academic' }]
-      : []),
-    ...(can(me, 'sessions.manage')
-      ? [{ key: 'sessions', label: t.nav.sessions, icon: <CalendarDays />, href: '/sessions' }]
-      : []),
-    ...(can(me, 'catalogue.read')
-      ? [{ key: 'catalogue', label: t.nav.catalogue, icon: <ChefHat />, href: '/catalogue' }]
+    ...(can(me, 'records.review')
+      ? [{ key: 'reviews', label: t.nav.reviews, icon: <ClipboardCheck />, href: '/reviews' }]
       : []),
     ...(can(me, 'attendance.scan')
       ? [{ key: 'attendance', label: t.nav.attendance, icon: <QrCode />, href: '/attendance' }]
@@ -79,8 +70,8 @@ export function Shell({
     ...(can(me, 'journal.export')
       ? [{ key: 'journal', label: t.nav.journal, icon: <BookOpen />, href: '/journal' }]
       : []),
-    ...(can(me, 'records.review')
-      ? [{ key: 'reviews', label: t.nav.reviews, icon: <ClipboardCheck />, href: '/reviews' }]
+    ...(can(me, 'sessions.manage')
+      ? [{ key: 'sessions', label: t.nav.sessions, icon: <CalendarDays />, href: '/sessions' }]
       : []),
     {
       key: 'inbox',
@@ -88,6 +79,15 @@ export function Shell({
       icon: <Inbox />,
       href: '/inbox',
     },
+    ...(can(me, 'people.read')
+      ? [{ key: 'people', label: t.nav.people, icon: <UsersRound />, href: '/people' }]
+      : []),
+    ...(can(me, 'academic.read')
+      ? [{ key: 'academic', label: t.nav.academic, icon: <GraduationCap />, href: '/academic' }]
+      : []),
+    ...(can(me, 'catalogue.read')
+      ? [{ key: 'catalogue', label: t.nav.catalogue, icon: <ChefHat />, href: '/catalogue' }]
+      : []),
     ...(can(me, 'announcements.publish')
       ? [
           {
@@ -118,6 +118,7 @@ export function Shell({
       user={{ name: me.name, role: me.roles.map((r) => ROLE_NAMES[r] ?? r).join(', ') }}
       banner={<SyncBanner online={online} />}
       onNavigate={(href) => void navigate({ to: href })}
+      moreLabel={t.nav.more}
     >
       {children}
     </AppShell>

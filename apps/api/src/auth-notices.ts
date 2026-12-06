@@ -2,7 +2,16 @@
 // password changed or a passkey was added. Queued in the background, after the library has
 // answered, so a reset request for an unknown address takes as long as one for a known address.
 import type { AuthNotice } from '@praxis/auth';
-import { currentTenantId, inTransaction, QUEUES, seal, sql, type Db, type Queue } from '@praxis/db';
+import {
+  currentTenantId,
+  inTransaction,
+  log,
+  QUEUES,
+  seal,
+  sql,
+  type Db,
+  type Queue,
+} from '@praxis/db';
 
 /** At most this many reset emails per person an hour, so the form cannot flood a mailbox. */
 export const RESETS_PER_HOUR = 3;
@@ -58,7 +67,7 @@ export function authNotices(
         );
       });
     } catch (error) {
-      console.error(
+      log.error(
         `Auth email not queued (${notice.kind}): ${error instanceof Error ? error.name : 'error'}`,
       );
     }

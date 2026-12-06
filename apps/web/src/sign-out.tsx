@@ -2,10 +2,10 @@
 // is told it will be deleted and decides. The device is emptied only once the server has ended the
 // session, so a failed sign-out loses nothing. The warning is inline, not a dialog: this sits on
 // screens of the first load, which stays within its size budget.
-import { authClient } from '@praxis/auth/client';
 import { Button } from '@praxis/ui';
 import { useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
+import { auth } from './auth-client.ts';
 import { t } from './messages.ts';
 import { releaseDevice } from './offline/store.ts';
 import { anythingKept, syncAll } from './offline/sync.ts';
@@ -29,7 +29,7 @@ export function SignOut() {
       }
       // The next person on this phone must not get this person's notifications.
       await import('./push.ts').then((push) => push.turnOffPush()).catch(() => undefined);
-      const { error: failed } = await authClient.signOut();
+      const { error: failed } = await (await auth()).signOut();
       if (failed) {
         setError(t.signOut.failed);
         return;

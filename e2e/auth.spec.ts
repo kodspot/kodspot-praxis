@@ -115,6 +115,26 @@ test('the sign-in page is accessible', async ({ page }) => {
   await expectAccessible(page);
 });
 
+test('the accessibility check holds to WCAG 2.2 AA, target size included (review, 6 Dec 2026)', async ({
+  page,
+}) => {
+  await page.goto('/');
+  await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible();
+  // Two 16 px buttons side by side: too small to tap, and too close for the spacing exception.
+  await page.evaluate(() => {
+    const row = document.createElement('div');
+    for (const name of ['Smaller', 'Smallest']) {
+      const button = document.createElement('button');
+      button.textContent = name;
+      button.style.cssText =
+        'width:16px;height:16px;padding:0;margin:0;overflow:hidden;font-size:4px';
+      row.append(button);
+    }
+    document.querySelector('main')?.append(row);
+  });
+  await expect(expectAccessible(page)).rejects.toThrow(/target-size/);
+});
+
 test('the accessibility check waits for a button to finish fading back in (found 6 Dec 2026)', async ({
   page,
 }) => {

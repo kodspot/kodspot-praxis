@@ -13,10 +13,16 @@ it('sends a job and a worker receives it, as the app role', async () => {
     await queue.createQueue(QUEUES.email);
     const job: EmailJob = { tenantId: randomUUID(), emailId: randomUUID() };
     const received = new Promise<EmailJob>((resolve) => {
-      void queue.work<EmailJob>(QUEUES.email, { pollingIntervalSeconds: 0.5 }, async ([first]) => {
-        // The queue is shared with other test files: wait for this test's own job.
-        if (first?.data.emailId === job.emailId) resolve(first.data);
-      });
+      // The queue is shared with other test files, whose emails no worker sends here: hundreds can
+      // wait ahead of this test's job in a full run. Taken 100 at a time, and every one looked at.
+      void queue.work<EmailJob>(
+        QUEUES.email,
+        { pollingIntervalSeconds: 0.5, batchSize: 100 },
+        async (jobs) => {
+          const mine = jobs.find((j) => j.data.emailId === job.emailId);
+          if (mine) resolve(mine.data);
+        },
+      );
     });
     await queue.send(QUEUES.email, job);
     expect(await received).toEqual(job);
