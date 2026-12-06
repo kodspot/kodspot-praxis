@@ -198,3 +198,4 @@ export { SETTING_DEFAULTS, setSettings, setting, type SettingKey } from './setti
 export { isP256Point, vapidKeys, type VapidKeys } from './push.ts';
 export { resetTokenKey, seal, sealingKey, unseal } from './sealing.ts';
 export { rightsManagers, tellRightsManagers } from './rights.ts';
+export { verifyAuditChain, type ChainCheck } from './audit.ts';
