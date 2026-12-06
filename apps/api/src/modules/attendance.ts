@@ -608,6 +608,8 @@ export function registerAttendance(
           'w.options',
           's.batch_id',
         ])
+        // Never for a cancelled session, even if a window slipped in as it was cancelled.
+        .where('s.status', '!=', SESSION_STATUS.archived)
         .$if(parsed !== null, (q) => q.where('w.id', '=', parsed?.windowId ?? ''))
         .$if(parsed === null, (q) =>
           q
@@ -802,7 +804,15 @@ export function registerAttendance(
           });
         } catch (error) {
           // The student stays marked; the professor sees the photo is missing.
-          req.log.error({ err: error, entryId: entry.id }, 'selfie not stored');
+          // Not the error itself: a database error's message and detail can quote values.
+          req.log.error(
+            {
+              entryId: entry.id,
+              reason: error instanceof Error ? error.name : 'error',
+              db: { code: Reflect.get(Object(error), 'code') },
+            },
+            'selfie not stored',
+          );
           finalFlags = [...entry.flags, 'no_selfie'];
           await db
             .updateTable('attendance_entries')

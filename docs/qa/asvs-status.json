@@ -864,7 +864,7 @@
     },
     "V16.2.3": {
       "status": "Partial",
-      "note": "The API and worker write only to stdout (the app.ts logger and console calls in apps/worker/src/main.ts); no error tracker or log service is wired in. There is no inventory to check this against (V16.1.1), and where stdout goes is Phase 0B."
+      "note": "The API and worker write only to standard output, in the logs SECURITY.md section 13 lists; no error tracker or log service is wired in. Where standard output goes on the VM, and that nothing writes elsewhere there, is Phase 0B."
     },
     "V16.2.4": {
       "status": "Met",

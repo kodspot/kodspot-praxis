@@ -223,7 +223,9 @@ describe('J6: attendance', () => {
     const code = (await codeNow(window)).qr;
     expect((await call('POST', `/api/sessions/${sessionId}/cancel`, teacher)).statusCode).toBe(200);
     // The window that was open takes no more scans, and no new one opens.
-    expect((await scan(someone.cookie, someone.device, code)).statusCode).not.toBe(200);
+    expect((await scan(someone.cookie, someone.device, code)).json<{ error: string }>().error).toBe(
+      'bad_code',
+    );
     expect((await open(sessionId)).response.statusCode).toBe(404);
     expect((await open(sessionId, boss)).response.statusCode).toBe(404);
   });
