@@ -473,3 +473,4 @@ SECURITY.md corrected where it said more than the code does: no OpenAPI file is 
 | Round | Result | Findings and what was done |
 |---|---|---|
 | 1 | FAIL | 2. (1) The new escaping test also checked the icon, which can never carry markup (initials and a CHECK-ed colour): it now claims the page only, and the V1.1.2 note says why the icon is safe. (2) Three notes misstated the code: the upload token lasts 15 minutes, not 5 (V14.2.1); backup codes are encrypted with XChaCha20-Poly1305, not AES (V6.5.2); the routes without an answer schema also include /healthz, /readyz, /version and the attendance stream (V15.3.1). Corrected. Also: eight open items had no slice; each now has one (13l, 13m, 13n) or waits for Phase 0B |
+| 2 | PASS | Both fixed; every open item placed. The V16.1.1 note now names 13n |

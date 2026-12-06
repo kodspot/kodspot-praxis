@@ -607,7 +607,7 @@ Every Level 1 and Level 2 requirement of the official ASVS 5.0.0 list, with wher
 
 | ID | L | Requirement | Status | Evidence or plan |
 |---|---|---|---|---|
-| V16.1.1 | 2 | Verify that an inventory exists documenting the logging performed at each layer of the application's technology stack, what events are being logged, log formats, where that logging is stored, how it is used, how access to it is controlled, and for how long logs are kept. | Planned | No log inventory exists; SECURITY.md section 6 and PRIVACY.md section 7 (logs kept 400 days) cover parts of it. Where logs are stored, who reads them and how long they are kept is Phase 0B; writing the inventory itself is not yet scheduled. |
+| V16.1.1 | 2 | Verify that an inventory exists documenting the logging performed at each layer of the application's technology stack, what events are being logged, log formats, where that logging is stored, how it is used, how access to it is controlled, and for how long logs are kept. | Planned | No log inventory yet; SECURITY.md section 6 and PRIVACY.md section 7 (logs kept 400 days) cover parts of it. Writing it is slice 13n; where logs are stored, who reads them and how long they are kept on the VM is Phase 0B. |
 
 ### V16.2 General Logging
 
