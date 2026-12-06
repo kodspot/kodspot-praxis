@@ -746,3 +746,9 @@ Each fix began with a test that failed.
 
 - The live roster's error path (3.3) and the nightly job's keep-going path (4.4) run only in code review.
 - The reviewers ran nothing; their reading was bounded by the files listed in each report.
+
+### Review
+
+| Round | Result | Findings and what was done |
+|---|---|---|
+| 1 | FAIL | 3. (1) The live roster's new error log wrote the whole error, and a database error can quote values: it now logs the window, the error's name and the database code, constraint and table, as the rest of the API does. (2) The nightly job kept only its first failure, and the bundle step outside the catch could replace it: the bundle step is caught too, and two or more failures are thrown together, the count and the first message in the line. (3) The erasure trace check no longer searched the archive's unreadable contents for the person's name in someone else's row: it searches them again, as the owner role |

@@ -4,7 +4,7 @@
 // the statutory hold; more than 5 at once needs a fresh check and a typed confirmation; every step
 // is audited.
 import { createHash, randomBytes } from 'node:crypto';
-import { runWithTenant, sql } from '@praxis/db';
+import { createDb, runWithTenant, sql, type Db } from '@praxis/db';
 import { uuidv7 } from '@praxis/shared';
 import sharp from 'sharp';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -138,6 +138,12 @@ async function traces(needles: string[], personId: string, skip: string[] = []):
       const rows = await sql<{ n: string }>`select count(*) as n from ${sql.table(table)}
         where user_id = ${personId}`.execute(platformDb);
       if (Number(rows.rows[0]?.n) > 0) found.push(`${table}.${column}`);
+      // And the person in anyone else's row: read as the owner, who holds the database's keys.
+      for (const needle of needles) {
+        const hits = await sql<{ n: string }>`select count(*) as n from ${sql.table(table)}
+          where ${sql.ref(column)}::text ilike ${`%${needle}%`}`.execute(owner);
+        if (Number(hits.rows[0]?.n) > 0) found.push(`${table}.${column}`);
+      }
       continue;
     }
     for (const needle of needles) {
@@ -149,7 +155,12 @@ async function traces(needles: string[], personId: string, skip: string[] = []):
   return found;
 }
 
+let owner: Db;
+
 beforeAll(async () => {
+  const url = process.env.TEST_DATABASE_URL_OWNER;
+  if (!url) throw new Error('TEST_DATABASE_URL_OWNER is not set');
+  owner = createDb(url, { max: 1 });
   app = await startApp();
   a = await newCollege();
   const [principal, prof] = await Promise.all([
@@ -196,6 +207,7 @@ beforeAll(async () => {
   await call('POST', `/api/academic/batches/${batchId}/faculty`, boss, { userId: prof.id });
 });
 afterAll(async () => {
+  await owner.destroy();
   await app.close();
   await closeDbs();
 });

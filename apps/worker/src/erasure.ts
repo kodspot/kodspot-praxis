@@ -430,9 +430,18 @@ export async function runRetention(deps: RetentionDeps, now: Date): Promise<Rete
     .where('closes_at', '<=', now)
     .execute();
   // Last: without storage it throws, and nothing above waits on it.
-  report.bundles = await expireBundles(deps, now);
+  await keepGoing(async () => {
+    report.bundles = await expireBundles(deps, now);
+  });
   // The first failure fails the night for this college, once everything else has run.
-  if (failures.length > 0) throw failures[0];
+  // Every failure is reported, not only the first: an erasure that keeps failing is a legal duty
+  // missed, and must not hide behind storage being down (review, 6 Dec 2026).
+  if (failures.length === 1) throw failures[0];
+  if (failures.length > 1)
+    throw new AggregateError(
+      failures,
+      `${failures.length} steps of the night failed; the first: ${failures[0] instanceof Error ? failures[0].message : 'error'}`,
+    );
   return report;
 }
 

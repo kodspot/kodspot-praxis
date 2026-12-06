@@ -668,8 +668,20 @@ export function registerAttendance(
           await new Promise((done) => setTimeout(done, ROSTER_EVERY_MS));
         }
       } catch (error) {
-        // The screen sees the stream end and reconnects; the error is logged, not swallowed.
-        req.log.error({ err: error }, 'attendance roster stream failed');
+        // The screen sees the stream end and reconnects. Not the error itself: a database
+        // error's message and detail can quote values.
+        req.log.error(
+          {
+            windowId: w.id,
+            reason: error instanceof Error ? error.name : 'error',
+            db: {
+              code: Reflect.get(Object(error), 'code'),
+              constraint: Reflect.get(Object(error), 'constraint'),
+              table: Reflect.get(Object(error), 'table'),
+            },
+          },
+          'attendance roster stream failed',
+        );
       } finally {
         reply.raw.end();
       }
