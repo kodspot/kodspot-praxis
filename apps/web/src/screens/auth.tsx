@@ -120,7 +120,9 @@ export function SignInScreen({ college }: { college: string }) {
   const onCode = (code: string) =>
     run(async () => {
       const { error: failure } = await (await auth()).twoFactor.verifyTotp({ code });
-      if (failure?.code && RESTART.has(failure.code)) setStep('password');
+      // A used code also ends this sign-in: start again with the password, then the next code.
+      if (failure?.code && (RESTART.has(failure.code) || failure.code === 'CODE_ALREADY_USED'))
+        setStep('password');
       if (failure) return codeError(failure);
       await refresh();
       return undefined;

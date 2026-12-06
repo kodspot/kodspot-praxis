@@ -362,6 +362,10 @@ function buildAuth(o: AuthOptions, origin: string, appName: string) {
               code: 'CODES_PAUSED',
             });
           }
+          // No "trusted device": the app never asks for one, and the library would grant it for
+          // 30 days before a code is found to be reused (review, 6 Dec 2026).
+          const body: Record<string, unknown> = { ...ctx.body };
+          return { context: { body: { ...body, trustDevice: false } } };
         }
         if (FACTOR_PATHS.has(ctx.path)) {
           const current = await getSessionFromCtx(ctx);

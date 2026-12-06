@@ -1168,12 +1168,26 @@ describe('sign-in hardening (ASVS review, 6 Dec 2026)', () => {
     const secret = await enrolTotp(professor, first.cookie);
     const used = totp(secret, t0);
 
-    // At sign-in: the same code again is refused, and opens nothing.
+    // At sign-in: the same code again is refused, and opens nothing, not even a "trusted device"
+    // asked for alongside it (review, 6 Dec 2026).
     const again = await signIn(app, a, professor);
-    const refused = await verifyCode(again.cookie, used);
+    const refused = await app.inject(a.host, {
+      method: 'POST',
+      url: '/api/auth/two-factor/verify-totp',
+      cookie: again.cookie,
+      payload: { code: used, trustDevice: true },
+    });
     expect(refused.statusCode).toBe(401);
     expect(refused.json<{ code: string }>().code).toBe('CODE_ALREADY_USED');
-    expect((await me(a, cookieFrom(refused) || again.cookie)).statusCode).toBe(401);
+    const leftover = [again.cookie, cookieFrom(refused)].filter(Boolean).join('; ');
+    expect((await me(a, leftover)).statusCode).toBe(401);
+    const next = await app.inject(a.host, {
+      method: 'POST',
+      url: '/api/auth/sign-in/email',
+      cookie: leftover,
+      payload: { email: professor.email, password: professor.password },
+    });
+    expect(next.json()).toMatchObject({ twoFactorRedirect: true });
 
     // The next code works once; inside the session it is not taken a second time.
     const strong = await signInWithCode(professor, secret, t0 + 30_000);

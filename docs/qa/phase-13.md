@@ -497,5 +497,11 @@ Found on the way: the queue's integration test timed out in two of four full run
 ### What this slice did not check
 
 - The two new messages on a phone: the codes map to them in the web app (unit test for the code step), but no browser test types a used code or an expired password.
-- A sign-in whose session is closed again leaves the library's own record of that two-step sign-in spent: the person signs in again with their password, as after a wrong code limit.
+- A sign-in whose session is closed again leaves the library's own record of that two-step sign-in spent: the screen sends the person back to the password step.
 
+
+### Review
+
+| Round | Result | Findings and what was done |
+|---|---|---|
+| 1 | FAIL | 1, with a failing test first. At sign-in the library grants a "trusted device" for 30 days inside its own endpoint, before the reused code is found: a captured code sent with `trustDevice: true` got the 401 but kept the grant, and the next password sign-in skipped the code (the test saw it). The app never asks for one, so the flag is now always turned off on code checks. Also: a used code at sign-in sends the person back to the password step, since the library has already spent that sign-in |
