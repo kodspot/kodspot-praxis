@@ -24,7 +24,7 @@
     "db:migrate": "node scripts/db.ts migrate",
     "db:rollback": "node scripts/db.ts rollback",
     "test:int": "vitest run --project int",
-    "load:attendance": "vitest run --project load",
+    "load": "vitest run --project load",
     "db:seed": "node scripts/seed.ts",
     "admin": "node apps/api/src/admin.ts",
     "dev": "node scripts/dev.ts",

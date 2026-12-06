@@ -94,7 +94,7 @@ jobs:
           git diff --exit-code -I '^-- Dumped' packages/db/schema.sql packages/db/src/types.ts
       - run: pnpm test:int
       # PLAN.md Phase 8: a whole class scanning within 30 seconds.
-      - run: pnpm load:attendance
+      - run: pnpm load
 
   image:
     name: Docker image
