@@ -13,6 +13,7 @@ import {
   can,
   codeMatches,
   parseQr,
+  SESSION_STATUS,
   setResourceRule,
   STEP_SECONDS,
   uuidv7,
@@ -138,6 +139,8 @@ async function sessionFor(db: Db, user: RequestUser, id: string) {
       'b.name as batch_name',
     ])
     .where('s.id', '=', id)
+    // A cancelled session is not found by anyone, here as in the sessions module.
+    .where('s.status', '!=', SESSION_STATUS.archived)
     .executeTakeFirst();
   if (!session) throw notFound();
   const members = await batchMembers(db, session.batch_id);

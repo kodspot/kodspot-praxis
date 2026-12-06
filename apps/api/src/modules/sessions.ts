@@ -575,6 +575,13 @@ export function registerSessions(router: Router, db: Db): void {
           .returning('id')
           .executeTakeFirst();
         if (!cancelled) throw notFound();
+        // An attendance window still open stops with it: no scan marks a cancelled session.
+        await trx
+          .updateTable('attendance_windows')
+          .set({ closed_at: new Date(), secret_encrypted: null })
+          .where('session_id', '=', session.id)
+          .where('closed_at', 'is', null)
+          .execute();
         await recordStatus(trx, {
           entityType: 'activity_session',
           entityId: session.id,

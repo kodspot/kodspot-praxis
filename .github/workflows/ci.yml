@@ -4,6 +4,10 @@ on:
   pull_request:
   push:
     branches: [main]
+  # Every night (03:00 India time): a weakness published today in something we ship is found
+  # without waiting for the next pull request (ASVS V15.2.1).
+  schedule:
+    - cron: '30 21 * * *'
 
 permissions:
   contents: read
@@ -118,6 +122,18 @@ jobs:
         run: >
           docker run --rm -v /var/run/docker.sock:/var/run/docker.sock ghcr.io/aquasecurity/trivy:0.77.0
           image --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 praxis:ci
+      # Everything in the image, by name and version (ASVS V15.1.2), kept with the run.
+      - name: Software bill of materials (CycloneDX)
+        run: >
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v "$PWD:/out"
+          ghcr.io/aquasecurity/trivy:0.77.0
+          image --format cyclonedx --output /out/sbom.cdx.json praxis:ci
+          && test -s sbom.cdx.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sbom
+          path: sbom.cdx.json
+          retention-days: 90
 
   e2e:
     # One job per layout: together they passed 15 minutes once the accessibility sweeps came.

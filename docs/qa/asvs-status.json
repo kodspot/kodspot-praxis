@@ -603,8 +603,8 @@
       "note": "SECURITY.md section 4."
     },
     "V8.1.2": {
-      "status": "Partial",
-      "note": "Field rules are written module by module in docs/SECURITY.md sections 2a and 4. Rating and marks are hidden from students by the college's setting; a signed-off review changes only with a check and a reason; email and date-of-birth changes need a fresh check; showcase names depend on consent. Missing: one table per resource saying which role reads and writes which fields, by status."
+      "status": "Met",
+      "note": "SECURITY.md section 12 has one table per resource (person, grant, consent, batch, catalogue, session, work record, photos, review, attendance, journal, share, showcase, announcement, rights request, settings, audit log) saying which role reads and writes which fields, and the status or setting each depends on, drawn from the routes' permission keys, bodies and answer schemas."
     },
     "V8.2.1": {
       "status": "Met",
@@ -803,16 +803,16 @@
       "note": "SECURITY.md section 6 sets the time to fix a known weakness in something we ship: critical within 48 hours, high within 14 days, the rest with the next routine update, and a review of dependencies at least every 3 months."
     },
     "V15.1.2": {
-      "status": "Partial",
-      "note": "pnpm-lock.yaml lists every package at an exact version. pnpm-workspace.yaml allows registry packages only (blockExoticSubdeps), with a 7-day minimum release age and trustPolicy no-downgrade. No SBOM is produced; Trivy, already in CI, could write a CycloneDX file."
+      "status": "Met",
+      "note": "pnpm-lock.yaml lists every package at an exact version; pnpm-workspace.yaml allows registry packages only, with a 7-day minimum release age. Every CI run writes a CycloneDX bill of materials of the built image with Trivy and keeps it 90 days (.github/workflows/ci.yml, step 'Software bill of materials (CycloneDX)', which fails on an empty file)."
     },
     "V15.1.3": {
       "status": "Met",
       "note": "SECURITY.md sections 4 and 6, ARCHITECTURE.md item 8, ADR-0005, ADR-0006 and ADR-0020 name the heavy work: Argon2, Typst PDFs and share cards, AI rewrites, uploads and bundles. They also give the defenses: rate limits, the worker queue, time and memory limits, and for share cards two at a time with 20 waiting and a 503 beyond that."
     },
     "V15.2.1": {
-      "status": "Partial",
-      "note": "Trivy fails CI on HIGH or CRITICAL findings in the lockfile and in the image, and pnpm waits 7 days before installing any release. There are no documented time frames to measure against (V15.1.1), the scans run only on pull requests and pushes, and the repo has no update-bot config, although SECURITY.md section 6 and ADR-0005 promise automated security-update PRs."
+      "status": "Met",
+      "note": "Trivy fails CI on HIGH or CRITICAL findings in the lockfile and in the image, on every pull request, every push to main and every night (the schedule in .github/workflows/ci.yml), against the time frames in SECURITY.md section 6 (critical 48 hours, high 14 days); pnpm waits 7 days before installing any release."
     },
     "V15.2.2": {
       "status": "Met",
@@ -851,8 +851,8 @@
       "note": "The router parses params, query and body separately, each through its own schema (routes.ts), so sources never mix, and a repeated query key becomes an array that a string schema refuses. Proved by people.int.test.ts 'drops fields a route does not declare, and refuses __proto__ and a repeated parameter' (400 for q given twice)."
     },
     "V16.1.1": {
-      "status": "Planned",
-      "note": "No log inventory yet; SECURITY.md section 6 and PRIVACY.md section 7 (logs kept 400 days) cover parts of it. Writing it is slice 13n; where logs are stored, who reads them and how long they are kept on the VM is Phase 0B."
+      "status": "Partial",
+      "note": "SECURITY.md section 13 is the log inventory: each log, the layer that writes it, what a line holds and never holds, how long it is kept and who reads it. Where the lines are stored and who can reach them on the VM is set up in Phase 0B; until then they go to standard output."
     },
     "V16.2.1": {
       "status": "Met",
