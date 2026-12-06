@@ -1,10 +1,10 @@
 // Running a change against the API from a screen: busy state, the server's message and field
 // problems, the offline case, and the fresh passkey or code check that sensitive actions need
 // (SECURITY.md section 2), after which the action runs again by itself.
-import { authClient } from '@praxis/auth/client';
 import { Button, OtpField, Sheet } from '@praxis/ui';
 import { Fingerprint } from 'lucide-react';
 import { useState } from 'react';
+import { auth } from './auth-client.ts';
 import { ApiError } from './api.ts';
 import { p } from './messages-people.ts';
 import { t } from './messages.ts';
@@ -42,7 +42,7 @@ export function useRecheck(lead: string = p.recheck.lead) {
           disabled={busy}
           onClick={() =>
             void run(async () => {
-              const result = await authClient.signIn.passkey();
+              const result = await (await auth()).signIn.passkey();
               if (result?.error) return t.signIn.passkeyFailed;
               await retry();
               return undefined;
@@ -57,7 +57,7 @@ export function useRecheck(lead: string = p.recheck.lead) {
           disabled={busy}
           onComplete={(code) =>
             void run(async () => {
-              const { error: failure } = await authClient.twoFactor.verifyTotp({ code });
+              const { error: failure } = await (await auth()).twoFactor.verifyTotp({ code });
               if (failure) return codeError(failure);
               await retry();
               return undefined;

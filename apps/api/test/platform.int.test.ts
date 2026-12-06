@@ -2,6 +2,7 @@
 // the generated authorisation matrix, and the dev-only test API.
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
+import { brotliCompressSync, brotliDecompressSync, gunzipSync, gzipSync } from 'node:zlib';
 import { join } from 'node:path';
 import { runWithTenant } from '@praxis/db';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -172,6 +173,40 @@ describe('web app', () => {
       const api = await web.inject(a.host, { method: 'GET', url: '/api/nothing-here' });
       expect(api.statusCode).toBe(404);
       expect(api.json().error).toBe('not_found');
+    } finally {
+      await web.close();
+    }
+  });
+
+  it('sends build files compressed, as the browser takes them (Phase 13 performance)', async () => {
+    const dist = join(mkdtempSync(join(tmpdir(), 'praxis-web-')), 'dist');
+    mkdirSync(join(dist, 'assets'), { recursive: true });
+    writeFileSync(join(dist, 'index.html'), '<html><head><title>Praxis</title></head></html>');
+    // As the build leaves them: each file, and beside it its brotli and gzip copies.
+    const script = 'console.log("a build file");\n'.repeat(200);
+    writeFileSync(join(dist, 'assets', 'app-1234.js'), script);
+    writeFileSync(join(dist, 'assets', 'app-1234.js.br'), brotliCompressSync(script));
+    writeFileSync(join(dist, 'assets', 'app-1234.js.gz'), gzipSync(script));
+    const web = await startApp({ webDist: dist });
+    try {
+      const get = (encodings: string) =>
+        web.inject(a.host, {
+          method: 'GET',
+          url: '/assets/app-1234.js',
+          headers: { 'accept-encoding': encodings },
+        });
+      const br = await get('gzip, deflate, br');
+      expect(br.headers['content-encoding']).toBe('br');
+      expect(brotliDecompressSync(br.rawPayload).toString()).toBe(script);
+      expect(br.headers['content-type']).toContain('javascript');
+      expect(br.headers['cache-control']).toContain('immutable');
+      expect(String(br.headers.vary).toLowerCase()).toContain('accept-encoding');
+      const gz = await get('gzip');
+      expect(gz.headers['content-encoding']).toBe('gzip');
+      expect(gunzipSync(gz.rawPayload).toString()).toBe(script);
+      const plain = await get('identity');
+      expect(plain.headers['content-encoding']).toBeUndefined();
+      expect(plain.body).toBe(script);
     } finally {
       await web.close();
     }

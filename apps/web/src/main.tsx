@@ -9,6 +9,7 @@ import { RouterProvider } from '@tanstack/react-router';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { ApiError, SIGNED_OUT } from './api.ts';
+import { auth } from './auth-client.ts';
 import { router } from './router.tsx';
 
 // Set by Vite at build time (vite.config.ts), so each release gets a new service-worker cache.
@@ -44,6 +45,8 @@ createRoot(root).render(
 
 // Loaded apart from the first screen (its size budget); in time for the install offer.
 void import('./push.ts').then((push) => push.listenForInstallOffer());
+// The auth library too: once the page has loaded, before anyone taps "Sign in" (auth-client.ts).
+window.addEventListener('load', () => void auth().catch(() => undefined), { once: true });
 if (import.meta.env.PROD && 'serviceWorker' in navigator) {
   void navigator.serviceWorker.register(`/sw.js?v=${PRAXIS_BUILD_ID}`);
 }

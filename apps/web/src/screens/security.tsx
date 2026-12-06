@@ -1,6 +1,5 @@
 // Account security: add a passkey, or set up an authenticator app with backup codes. Loaded only
 // when needed, so its QR encoder stays out of the first download.
-import { authClient } from '@praxis/auth/client';
 import {
   Badge,
   Button,
@@ -13,6 +12,7 @@ import {
 import { Fingerprint, ShieldCheck, Smartphone } from 'lucide-react';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { encode } from 'uqr';
+import { auth } from '../auth-client.ts';
 import { apiJson, field, isStaff, type Me } from '../api.ts';
 import { AuthLayout, AuthTitle } from '../brand.tsx';
 import { t } from '../messages.ts';
@@ -40,7 +40,7 @@ export function SecurityScreen({
 
   const addPasskey = () =>
     run(async () => {
-      const result = await authClient.passkey.addPasskey();
+      const result = await (await auth()).passkey.addPasskey();
       if (result?.error) {
         return 'code' in result.error && result.error.code === 'STRONG_AUTH_REQUIRED'
           ? sec.reauth
@@ -56,7 +56,7 @@ export function SecurityScreen({
     event.preventDefault();
     const password = field(new FormData(event.currentTarget), 'password');
     return run(async () => {
-      const { data, error: failure } = await authClient.twoFactor.enable({ password });
+      const { data, error: failure } = await (await auth()).twoFactor.enable({ password });
       if (failure && 'code' in failure && failure.code === 'STRONG_AUTH_REQUIRED')
         return sec.reauth;
       if (failure || data?.method !== 'totp') return t.password.failed;
@@ -67,7 +67,7 @@ export function SecurityScreen({
 
   const verify = (code: string) =>
     run(async () => {
-      const { error: failure } = await authClient.twoFactor.verifyTotp({ code });
+      const { error: failure } = await (await auth()).twoFactor.verifyTotp({ code });
       if (failure) return codeError(failure);
       setVerified(true);
       return undefined;
@@ -175,7 +175,7 @@ function Passkeys({ added }: { added: number }) {
   const load = useCallback(async () => {
     setFailed(false);
     try {
-      const { data, error: failure } = await authClient.passkey.listUserPasskeys();
+      const { data, error: failure } = await (await auth()).passkey.listUserPasskeys();
       if (failure || !data) return setFailed(true);
       return setKeys(data);
     } catch {
@@ -187,7 +187,7 @@ function Passkeys({ added }: { added: number }) {
   }, [load, added]);
   const remove = (id: string) =>
     run(async () => {
-      const { error: failure } = await authClient.passkey.deletePasskey({ id });
+      const { error: failure } = await (await auth()).passkey.deletePasskey({ id });
       if (failure)
         return 'code' in failure && failure.code === 'STRONG_AUTH_REQUIRED'
           ? sec.reauth

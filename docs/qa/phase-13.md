@@ -364,3 +364,37 @@ After review round 1: `pnpm test:all` with the full WCAG 2.2 AA rule set back, t
 | 1 | FAIL | 1, with a failing test first. The check's new options call came after its tag list and replaced it, so axe ran its default rules: WCAG 2.2 target size (which axe runs only when asked by tag) went unchecked on every screen, and best-practice rules came in. The options now come first and the check pins its rule set; two crowded 16 px buttons must be reported as target size (the test failed before, passes now). With target size back, the full run found no screen with a target too small. Also: a tap on the "More" sheet's own edge closed it (its padding is now inside, test first), and focus going back to "More" after Escape is asserted |
 
 | 2 | PASS | The fix and both smaller points checked; nothing new |
+
+## 13h: the performance budget
+
+6 Dec 2026. Branch `phase-13h-performance-budget`, on top of 13g (13e to 13h wait for CI). Synthetic data only.
+
+### Result
+
+The three budgets of DESIGN_SYSTEM.md section 8 are now tests on the production build, in every run (ADR-0022):
+
+| Budget | Before | Now |
+|---|---|---|
+| First-load script, gzip level 9: 170 KB or less | 170.8 KB after 13g, measured by hand | 155.9 KB, a test |
+| Sign-in page's largest paint on a slow 4G phone (150 ms round trips, 1.6 Mbit/s, CPU four times slower): under 2.5 s | Never measured; 4.0 to 4.2 s when first measured | 1.83 to 1.88 s over three runs, a test |
+| The editor's answer with 60 lines on a slowed CPU: under 200 ms | A test since Phase 5 | Unchanged |
+
+What changed:
+
+- **The server sends compressed files.** Every build file went out uncompressed: 532 KB of script on the wire for the sign-in page. The build now writes a brotli and a gzip copy beside each text file, and the server sends the one the browser takes: about 140 KB. Cloudflare compresses at its edge in production, but the origin never did, through the tunnel or in tests. Only static build files are compressed ahead, never the page or an API answer, so the compression side channels have nothing secret to read.
+- **The auth library loads after the page.** Better Auth's client, with passkeys, was in the first load for every screen. It now loads at the page's `load` event, before anyone can tap "Sign in"; every sign-in, step-up, password, passkey and sign-out path goes through one `auth()`. 15 KB off the first load.
+
+Found on the way: the paint test's first visit after the build server starts is slow while the server warms up (4.2 s, once 11.7 s, on this PC); a student's server is long warm. The test warms it from another browser profile first, so its own visit still comes with nothing cached.
+
+### Evidence
+
+`pnpm test:all` on 6 Dec 2026: type-check, lint, format, 81 unit, 286 integration and 101 browser tests passed (7 skipped, the phone-only sweeps on the laptop), the three budget tests among them. Tests first: the server's compressed copies (integration: brotli, gzip and plain as the browser asks, the cache header and the path checks kept) failed before `preCompressed`; the build step's copies have a unit test; the paint test failed at 4.0 to 4.2 s before. The sign-in, passkey, step-up and reset journeys passed on the phone after the auth library moved.
+
+### What this slice did not check
+
+- Real phones on a real 4G network (Phase 0B): DevTools throttling stands in.
+- A passkey sign-in on Safari on an iPhone now that the library loads after the page. Better Auth asks the server before it calls WebAuthn, so nothing new waits between the tap and the prompt, but only Chromium was tried (Phase 0B, real phones).
+- Lighthouse itself. The plan named Lighthouse CI; ADR-0022 says why these tests instead, and Kishan may still ask for it.
+- The paint of other screens: only the sign-in page, the first one anyone sees, is measured.
+- The other two directions' fonts (Pass, Glasshouse): the test runs the college's own direction.
+

@@ -19,7 +19,7 @@ All the commands below exist (Phase 0A). Browser tests run on phone and laptop p
 | PDF | Text extraction and page PNG snapshots | Every PR that touches templates | Every sheet field is present; snapshots match; size and page limits hold |
 | Load | k6 | Nightly, and before go-live | 100 students submit within 60 s; p95 under 800 ms; errors under 1% |
 | Security | ZAP baseline and API scan, Semgrep, gitleaks, dependency audit, Trivy | PR (static scans), nightly (ZAP) | No high findings; no secrets; no critical vulnerabilities |
-| Performance | Lighthouse CI, mobile preset | After each dev deploy | LCP under 2.5 s; JS budget holds |
+| Performance | Playwright on the production build, Lighthouse's mobile settings through DevTools (ADR-0022) | Every run, and after each dev deploy | First-load script 170 KB or less (gzip); sign-in page's largest paint under 2.5 s on slow 4G; editor answers under 200 ms |
 
 ## 2. Commands
 

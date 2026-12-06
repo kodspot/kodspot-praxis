@@ -1,11 +1,11 @@
 // A forgotten password (J1.10): /forgot asks for the link, /reset#<token> sets the new password.
 // As in the invite link, the token sits in the fragment, so it never reaches a server log or a
 // Referer; it is read once and wiped from the address bar and history.
-import { authClient } from '@praxis/auth/client';
 import { Button, PasswordField, TextField } from '@praxis/ui';
 import { Link, useNavigate } from '@tanstack/react-router';
 import { KeyRound, MailCheck } from 'lucide-react';
 import { useEffect, useState, type FormEvent } from 'react';
+import { auth } from '../auth-client.ts';
 import { field } from '../api.ts';
 import { AuthLayout, AuthTitle } from '../brand.tsx';
 import { CAPTCHA_CODES, useCaptcha } from '../captcha.tsx';
@@ -27,7 +27,9 @@ export function ForgotScreen({ college }: { college: string }) {
     event.preventDefault();
     const email = field(new FormData(event.currentTarget), 'email').trim();
     return run(async () => {
-      const { error: failure } = await authClient.requestPasswordReset({
+      const { error: failure } = await (
+        await auth()
+      ).requestPasswordReset({
         email,
         fetchOptions: { headers: captcha.headers() },
       });
@@ -93,7 +95,7 @@ export function ResetScreen({ college }: { college: string }) {
     if (next.length < 12) return setError(t.password.tooShort);
     if (next !== field(form, 'repeat')) return setError(t.password.mismatch);
     return run(async () => {
-      const { error: failure } = await authClient.resetPassword({ newPassword: next, token });
+      const { error: failure } = await (await auth()).resetPassword({ newPassword: next, token });
       if (failure?.code === 'PASSWORD_COMPROMISED') return t.password.breached;
       if (failure?.code === 'INVALID_TOKEN') {
         setExpired(true);

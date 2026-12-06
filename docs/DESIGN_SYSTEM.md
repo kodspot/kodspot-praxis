@@ -96,7 +96,7 @@ Every screen implements all five. A test opens each state.
 | Grammar checker | Loaded only when an editor opens |
 | Images | Thumbnails in lists, full size only on open |
 
-Lighthouse CI enforces the first three.
+`e2e/performance.spec.ts` enforces the first three on the production build, in every test run (ADR-0022). The server sends build files as brotli or gzip copies made at build time.
 
 ## 9. Phone and laptop
 

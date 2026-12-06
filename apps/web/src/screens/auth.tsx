@@ -1,10 +1,10 @@
 // Sign-in and the forced first steps: new password, MFA set-up for staff, passkey re-check.
-import { authClient } from '@praxis/auth/client';
 import { Button, OtpField, PasswordField, TextField } from '@praxis/ui';
 import { useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { Fingerprint, KeyRound } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
+import { auth } from '../auth-client.ts';
 import { field } from '../api.ts';
 import { codeError, RESTART } from '../auth-errors.ts';
 import { AuthLayout, AuthTitle } from '../brand.tsx';
@@ -101,7 +101,9 @@ export function SignInScreen({ college }: { college: string }) {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
     return run(async () => {
-      const { data, error: failure } = await authClient.signIn.email({
+      const { data, error: failure } = await (
+        await auth()
+      ).signIn.email({
         email: field(form, 'email'),
         password: field(form, 'password'),
         fetchOptions: { headers: captcha.headers() },
@@ -116,7 +118,7 @@ export function SignInScreen({ college }: { college: string }) {
 
   const onCode = (code: string) =>
     run(async () => {
-      const { error: failure } = await authClient.twoFactor.verifyTotp({ code });
+      const { error: failure } = await (await auth()).twoFactor.verifyTotp({ code });
       if (failure?.code && RESTART.has(failure.code)) setStep('password');
       if (failure) return codeError(failure);
       await refresh();
@@ -125,7 +127,7 @@ export function SignInScreen({ college }: { college: string }) {
 
   const onBackup = (code: string) =>
     run(async () => {
-      const { error: failure } = await authClient.twoFactor.verifyBackupCode({ code });
+      const { error: failure } = await (await auth()).twoFactor.verifyBackupCode({ code });
       if (failure?.code && RESTART.has(failure.code)) setStep('password');
       if (failure) return codeError(failure);
       await refresh();
@@ -134,7 +136,7 @@ export function SignInScreen({ college }: { college: string }) {
 
   const onPasskey = () =>
     run(async () => {
-      const result = await authClient.signIn.passkey();
+      const result = await (await auth()).signIn.passkey();
       if (result?.error) return t.signIn.passkeyFailed;
       await refresh();
       return undefined;
@@ -211,7 +213,9 @@ export function ChangePasswordScreen({ college }: { college: string }) {
     if (next.length < 12) return setError(t.password.tooShort);
     if (next !== field(form, 'repeat')) return setError(t.password.mismatch);
     return run(async () => {
-      const { error: failure } = await authClient.changePassword({
+      const { error: failure } = await (
+        await auth()
+      ).changePassword({
         currentPassword: field(form, 'current'),
         newPassword: next,
         revokeOtherSessions: true,
@@ -269,21 +273,21 @@ export function StepUpScreen({ college }: { college: string }) {
   const { busy, error, run } = useAuthAction();
   const withPasskey = () =>
     run(async () => {
-      const result = await authClient.signIn.passkey();
+      const result = await (await auth()).signIn.passkey();
       if (result?.error) return t.signIn.passkeyFailed;
       await refresh();
       return undefined;
     });
   const withBackup = (code: string) =>
     run(async () => {
-      const { error: failure } = await authClient.twoFactor.verifyBackupCode({ code });
+      const { error: failure } = await (await auth()).twoFactor.verifyBackupCode({ code });
       if (failure) return codeError(failure);
       await refresh();
       return undefined;
     });
   const withCode = (code: string) =>
     run(async () => {
-      const { error: failure } = await authClient.twoFactor.verifyTotp({ code });
+      const { error: failure } = await (await auth()).twoFactor.verifyTotp({ code });
       if (failure) return codeError(failure);
       await refresh();
       return undefined;

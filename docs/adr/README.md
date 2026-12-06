@@ -25,6 +25,7 @@ One file per significant decision. A decision is changed by adding a new ADR tha
 | [0019](0019-web-push.md) | Web push for announcements |
 | [0020](0020-share-cards-on-request.md) | Share cards made on request, not kept |
 | [0021](0021-erasure-and-locked-archive.md) | Erasure, the tombstone and the locked archive |
+| [0022](0022-performance-budgets-in-playwright.md) | The performance budgets are Playwright tests, and the server sends compressed files |
 
 ## Template
 
