@@ -1,6 +1,6 @@
 # ADR-0011: Domain and email sending
 
-Status: Accepted (Kishan, 3 Dec 2026), subject to the Phase 0 deliverability test
+Status: Accepted (Kishan, 3 Dec 2026), subject to the Phase 0 deliverability test. Amended 7 Dec 2026: the domain is `kodspot.app`, not `kodspot.online` (ADR-0023). Where this record says `kodspot.online`, read `kodspot.app`, registered at Cloudflare Registrar (not Hostinger).
 
 ## Context
 

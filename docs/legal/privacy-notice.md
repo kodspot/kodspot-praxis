@@ -45,7 +45,8 @@ We do not use advertising trackers. We do not do face matching.
 | Company | What for |
 |---|---|
 | Amazon Web Services | The server, file storage and email, in Mumbai |
-| Cloudflare | Network security and the "are you human" check |
+| Cloudflare | Network security, the "are you human" check, and forwarding mail you send to our support and privacy addresses |
+| Hostinger | Our mailbox, where that mail arrives (in the EU) |
 | Anthropic | Rewriting method text when you ask. No personal data is sent. |
 | Google, Apple, Mozilla | Delivering push notifications to your browser |
 | [Brevo] | [Email, only if switched on during an outage] |

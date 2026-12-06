@@ -1,10 +1,10 @@
 // The super-admin CLI (RUNBOOK section 9). Never in request code.
-//   pnpm admin tenant:create --name "…" --short-name "…" --slug kle --host praxis.kodspot.online
+//   pnpm admin tenant:create --name "…" --short-name "…" --slug kle --host praxis.kodspot.app
 //                            [--app-name "…"] [--principal-email principal@college.edu --principal-name "…"]
-//   pnpm admin catalogue:import --host praxis.kodspot.online [--ingredients ingredients.csv]
+//   pnpm admin catalogue:import --host praxis.kodspot.app [--ingredients ingredients.csv]
 //                               [--dishes dishes.csv] [--dry-run]
-//   pnpm admin account:lock --host praxis.kodspot.online --email … --reason "…"
-//   pnpm admin account:reopen --host praxis.kodspot.online --email … --reason "…"
+//   pnpm admin account:lock --host praxis.kodspot.app --email … --reason "…"
+//   pnpm admin account:reopen --host praxis.kodspot.app --email … --reason "…"
 import { randomBytes } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';

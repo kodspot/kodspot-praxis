@@ -12,7 +12,7 @@ export interface Mailer {
   db: Db;
   transport: Pick<Transporter, 'sendMail'>;
   from: string;
-  /** The web app's address for a college host, such as https://praxis.kodspot.online. */
+  /** The web app's address for a college host, such as https://praxis.kodspot.app. */
   origin: (host: string) => string;
   /** Opens the reset tokens the API sealed (resetTokenKey in packages/db). */
   resetKey: Buffer;

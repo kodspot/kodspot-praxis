@@ -1,19 +1,19 @@
 # Runbook
 
-How to set up, deploy and operate KodSpot Praxis. Written before the system exists: every procedure here is the intended one and is verified, and corrected, as it is first used. "Runbooks verified" is a launch exit criterion. Last updated 3 Dec 2026.
+How to set up, deploy and operate KodSpot Praxis. Written before the system exists: every procedure here is the intended one and is verified, and corrected, as it is first used. "Runbooks verified" is a launch exit criterion. Last updated 7 Dec 2026.
 
 ## 1. Accounts and who holds them
 
 | Account | Used for | Holder |
 |---|---|---|
-| GitHub | Private repo, Actions, GHCR | Kishan |
-| AWS company account (has the credits) | EC2 VM, disk, snapshots, S3, SSM, budgets | Kishan |
-| AWS personal account (has SES) | SES identity for `kodspot.online`, send-only SMTP user | Kishan |
-| Cloudflare (KodSpot) | DNS for `kodspot.online`, Tunnel, Access, WAF, Turnstile | Kishan |
+| GitHub | Repo (public until launch, then private), Actions, GHCR | Kishan |
+| AWS company account (has the credits) | EC2 VM, disk, snapshots, S3, SSM. It also runs other KodSpot products: never touch their instances | Kishan |
+| AWS personal account (has SES) | **Email only**: SES identity `kodspot.app`, configuration set `praxis-transactional`, send-only user `praxis-ses-smtp`. It also sends for `kodspot.com`: never change that identity | Kishan |
+| Cloudflare (KodSpot account) | Registrar and DNS for `kodspot.app`, Tunnel, Access, WAF, Turnstile, Email Routing | Kishan |
 | Anthropic | API key for "Improve my method" | Kishan |
 | External monitor | Site-down and backup heartbeat checks | Kishan |
 
-**Never touch:** DNS for `kodspot.in` or `kodspot.com`, or the other product's SES identities, configuration sets or credentials.
+**Never touch:** DNS for `kodspot.in`, `kodspot.com` or `kodspot.online`, or the other product's SES identities, configuration sets or credentials. In Cloudflare, check the zone name says `kodspot.app` before changing anything; in AWS, check the account shown at the top right.
 
 ## 2. Local setup (Windows 11)
 
@@ -36,38 +36,39 @@ Notes for this machine: the project path contains a space, so quote it. The PC a
 
 ## 4. First-time cloud setup
 
-Do these once, in this order. Each needs Kishan, because each creates billable or account-level resources.
+Done 6 and 7 December 2026 (ADR-0009, ADR-0017, ADR-0023). Kishan keeps a private illustrated guide with every screen, outside Git. Account numbers and addresses are not written in this repository.
 
-**AWS company account**
+**AWS company account, Mumbai**
 
-1. Budgets with alerts at $5, $15 and $30 a month. Repeat on the personal account.
-2. EC2 `t4g.medium`, Ubuntu 24.04 LTS arm64, `ap-south-1`, 40 GB encrypted gp3, one public IPv4.
-3. Security group with zero inbound rules.
-4. Instance role with SSM access only. Shell access is through SSM Session Manager.
-5. Four S3 buckets: a files bucket and a backup bucket for each of prod and dev (for example `praxis-prod-files` and `praxis-prod-backup`; S3 names are global, so adjust if taken). All private, with versioning and encryption on. Set old versions to expire, so a deleted file does not live on as a hidden version; the number of days is fixed in Phase 0B. The files buckets also get a 2-day expiry on `incoming/` and CORS for the app's own origins.
-6. Four IAM users: for each environment, an app user limited to its files bucket and a backup user limited to its backup bucket.
-7. A weekly EBS snapshot policy.
-8. A GitHub OIDC role allowed to run only the deploy SSM command. The dev role trusts the `main` branch; the prod role trusts `v*` tags.
+1. VM `praxis-vm-prod-dev`: `t4g.medium`, Ubuntu 24.04 LTS **Arm** (pick the architecture before the type), 40 GB encrypted gp3, auto-assigned public IPv4 (no Elastic IP: only a stop and start changes it), termination protection, metadata V2 only, credit specification Unlimited.
+2. Security group `praxis-vm-sg`: no web ports, since traffic arrives through the Tunnel. **Temporary exception to ADR-0009** (from 6 Dec 2026): one inbound rule, SSH from the operator's IPv4 `/32`, used to build the server before deploys run through SSM. It is removed before dev carries any test traffic (`docs/qa/phase-0b.md`, open items).
+3. Instance role `praxis-vm-role` with `AmazonSSMManagedInstanceCore`.
+4. Four private buckets, General purpose, **Account Regional namespace** (AWS appends `-<account id>-ap-south-1-an`): `praxis-prod-files-…`, `praxis-prod-backup-…`, `praxis-dev-files-…`, `praxis-dev-backup-…`. ACLs disabled, all public access blocked, versioning on, SSE-S3 with Bucket Key.
+5. Lifecycle rules. Files buckets: `incoming-2-days` (prefix `incoming/`, current versions expire after 2 days, noncurrent after 1) and `old-versions-1-day` (noncurrent after 1 day, expired delete markers, incomplete multipart uploads after 1 day), so a deleted or erased file is gone within about two days and the retention promises of `docs/PRIVACY.md` section 7 hold (a selfie lives 7 days, not 37). Backup buckets: `old-versions-7-days` (noncurrent after 7 days, delete markers, multipart after 1 day); pgBackRest keeps 28 days of backups, so with those 7 days erased data leaves the backups within 35. "Newer versions to retain" stays empty, or erased files would survive.
+6. CORS on the files buckets, `PUT` and `GET` from the app's own origins only: prod `https://praxis.kodspot.app`; dev `https://praxis-dev.kodspot.app` and `https://praxis-dev-b.kodspot.app`.
+7. Four IAM users, each with one inline policy for one bucket (`s3:ListBucket` on the bucket; `GetObject`, `PutObject`, `DeleteObject` on its objects): `praxis-prod-app`, `praxis-prod-backup`, `praxis-dev-app`, `praxis-dev-backup`. Access keys downloaded as CSV and never opened in a spreadsheet (one key was corrupted that way and replaced). Each key was tested from the VM against its own bucket and refused on the other three.
+8. Cost alarm: Cost Anomaly Detection, not a fixed budget, because the account carries other products and an account-wide budget would only be noise. The personal account, which runs only email, gets a small budget alarm (step 14).
+9. Still to do: Cost Anomaly Detection, a weekly EBS snapshot policy, and the GitHub OIDC roles for deploys (dev trusts `main`, prod trusts `v*` tags).
 
-**AWS personal account (SES)**
+**Cloudflare, `kodspot.app`**
 
-9. Confirm SES in Mumbai has production access.
-10. Add the `kodspot.online` domain identity with DKIM and a custom MAIL FROM of `mail.kodspot.online`.
-11. Create a configuration set used only by Praxis, with bounce and complaint events sent to an SNS topic.
-12. Create a send-only IAM user limited to that identity and configuration set, and make its SMTP credentials.
+10. Registered at Cloudflare Registrar (1 year, auto-renew, WHOIS privacy). DNSSEC on.
+11. SSL/TLS Full (strict); Always Use HTTPS; minimum TLS 1.2; TLS 1.3; Opportunistic Encryption; Automatic HTTPS Rewrites; Certificate Transparency Monitoring to Kishan. HSTS after launch. Do not use the "Email Security" wizard: it does not know about SES.
+12. Email Routing: `support@`, `privacy@` and `dmarc@kodspot.app` forward to Kishan's inbox; catch-all disabled (drop). It owns the root MX and SPF records.
+13. Still to do: Tunnels (one per environment), Access on the dev hosts with one service token for tests, Turnstile for prod.
 
-**Cloudflare**
+**AWS personal account (SES), Mumbai**
 
-13. DNS records for `praxis`, `praxis-dev` and `praxis-dev-b` on `kodspot.online`, plus the SES DKIM, MAIL FROM and DMARC records.
-14. Two Tunnels, one per environment.
-15. An Access application covering both dev hosts, with Kishan's login and one service token for tests.
-16. Turnstile widget for prod.
+14. Production access confirmed. Still to do: a monthly budget alarm (a leaked sending key would show here first), and an SNS topic with an event destination on `praxis-transactional` for bounces and complaints, subscribed to the app's bounce webhook once the Tunnel is up (ADR-0011). Identity `kodspot.app`: Easy DKIM RSA 2048, custom MAIL FROM `mail.kodspot.app`, "Publish to Route53" unticked. Configuration set `praxis-transactional`.
+15. DNS records in Cloudflare, all **DNS only**: three DKIM `CNAME` records `<token>._domainkey` → `<token>.dkim.amazonses.com`; `mail` `MX 10 feedback-smtp.ap-south-1.amazonses.com`; `mail` `TXT "v=spf1 include:amazonses.com ~all"`; `_dmarc` `TXT "v=DMARC1; p=none; rua=mailto:dmarc@kodspot.app; fo=1"`.
+16. Send-only user `praxis-ses-smtp`: an ordinary IAM user (not "Mail Manager SMTP", which is paid) with one inline policy allowing `ses:SendRawEmail` on the identity and the configuration set, only when `ses:FromAddress` is `*@kodspot.app`. Its SMTP password is derived from the access key on the VM (the AWS SigV4 SMTP derivation for `ap-south-1`).
+17. Tested 7 Dec 2026: sent from `no-reply@kodspot.app` to `support@kodspot.app` and delivered to the inbox with SPF, DKIM and DMARC passing; the same key sending as `@kodspot.com` was refused (`554 Access denied`).
 
 **The VM**
 
-17. Install Docker. Add 2 GB of swap. Configure chrony with the AWS time service and Indian NTP servers.
-18. Create `/opt/praxis/dev` and `/opt/praxis/prod`, each with its Compose file and a root-only `.env`.
-19. Start both projects. Check `/healthz` and `/readyz` through each host.
+18. Docker and Compose, container logs capped (`20m` × 5), 2 GB swap (`vm.swappiness=10`), chrony on the Amazon Time Sync service with the Indian NTP pool as fallback, unattended security upgrades (no automatic reboot), SSM agent running.
+19. `/opt/praxis` is root-only (`700`). Per environment, `/opt/praxis/<env>/` holds root-only env files: `storage.env` (files bucket and app key), `backup.env` (pgBackRest repository and backup key) and, for prod only, `mail.env` (SES SMTP). Secrets are written there by scripts and never printed.
+20. Still to do: the Compose projects, then check `/healthz` and `/readyz` through each host.
 
 ## 5. Health checks
 

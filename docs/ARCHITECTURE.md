@@ -114,7 +114,7 @@ Code is organised by module inside `apps/api/src/modules/<name>` and `apps/web/s
 
 | | Local | Dev | Prod |
 |---|---|---|---|
-| Host | `*.localhost` | `praxis-dev.kodspot.online`, `praxis-dev-b.kodspot.online` | `praxis.kodspot.online` |
+| Host | `*.localhost` | `praxis-dev.kodspot.app`, `praxis-dev-b.kodspot.app` | `praxis.kodspot.app` |
 | Runs on | Your PC: PostgreSQL from the project folder, no Docker | The VM, project `praxis-dev` | The VM, project `praxis-prod` |
 | Data | Synthetic | Synthetic only | Real |
 | Access | Open | Cloudflare Access login | Public |

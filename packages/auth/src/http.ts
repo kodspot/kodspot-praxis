@@ -30,7 +30,7 @@ export function signedSessionToken(
 
 export interface PlainRequest {
   method: string;
-  /** Absolute URL, for example https://praxis.kodspot.online/api/auth/sign-in/email */
+  /** Absolute URL, for example https://praxis.kodspot.app/api/auth/sign-in/email */
   url: string;
   headers: Record<string, string | string[] | undefined>;
   body: unknown;

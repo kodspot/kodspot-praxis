@@ -19,18 +19,18 @@ Inside the app users see the college's logo and name: login, header, PWA icon an
 
 | Stage | Host | Tenant |
 |---|---|---|
-| Prod | `praxis.kodspot.online` | The college |
-| Dev | `praxis-dev.kodspot.online` | Synthetic college A |
-| Dev | `praxis-dev-b.kodspot.online` | Synthetic college B, for isolation tests |
+| Prod | `praxis.kodspot.app` | The college |
+| Dev | `praxis-dev.kodspot.app` | Synthetic college A |
+| Dev | `praxis-dev-b.kodspot.app` | Synthetic college B, for isolation tests |
 | Local | `<name>.localhost` | Any |
 
-**Later, for SaaS:** a product domain with `<college>.<domain>`, covered by one free wildcard certificate at one level, and college-owned domains through Cloudflare for SaaS. The base domain is a config value.
+**Later, for SaaS:** each college gets `<college>.kodspot.app`, covered by the free wildcard certificate (one level), and college-owned domains come through Cloudflare for SaaS. The base domain is a config value. Amended 7 Dec 2026: the product domain is `kodspot.app` (ADR-0023).
 
 ## Alternatives considered
 
 - **Path-based tenants** (`/college-a/...`). All colleges would share cookies, storage, passkeys and a single installed app with one icon and name.
 - **One shared PWA with a college switcher.** No per-college icon or name on the home screen.
-- **Deeper subdomains** (`college.praxis.kodspot.online`). Needs a paid certificate.
+- **Deeper subdomains** (`college.praxis.kodspot.app`). Needs a paid certificate.
 
 ## Consequences
 

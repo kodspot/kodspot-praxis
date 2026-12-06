@@ -80,7 +80,7 @@ The college logo is tenant data. A placeholder is used until the real file arriv
 
 **Browser QA script.** Open dev without the Access login. Sign in on a real phone. Open college B's host with college A's cookie. Check `/version` after a deploy.
 
-**Risks.** Cloud setup depends on Kishan's time. Inbox placement for `kodspot.online`. Memory on the 4 GB VM with both stacks.
+**Risks.** Cloud setup depends on Kishan's time. Inbox placement for `kodspot.app` (first test: SPF, DKIM and DMARC pass, inbox). Memory on the 4 GB VM with both stacks.
 
 **Exit criteria.** Dev reachable behind Access with isolation tests passing on it. A restore-drill report exists. Reviewer PASS. `docs/qa/phase-0b.md` written.
 
@@ -326,7 +326,7 @@ The college logo is tenant data. A placeholder is used until the real file arriv
 
 **Deliverables.** Prod environment configured. The college set up: branding, host, modules, settings. Catalogue and people imported. A restore drill run on prod's own backups. Monitoring and alerts verified on prod. Every runbook procedure performed once and corrected. College acceptance testing on dev with the principal and two professors. Checks on a real iPhone and a mid-range Android. The go-live checklist.
 
-**Go-live checklist.** DPA signed. Privacy notice and terms published. Parent letters recorded for minors. MFA enrolled for all staff. Backups green for 7 days and a restore proved. Billing alerts set on both AWS accounts. Incident contacts filled in and printed. Rollback rehearsed. A support contact agreed with the college.
+**Go-live checklist.** DPA signed. Privacy notice and terms published. Parent letters recorded for minors. MFA enrolled for all staff. Backups green for 7 days and a restore proved. Cost alerts set on both AWS accounts (Cost Anomaly Detection on the company account, a budget alarm on the personal one: RUNBOOK section 4). Incident contacts filled in and printed. Rollback rehearsed. A support contact agreed with the college.
 
 **Areas touched.** `infra/`, configuration, docs.
 

@@ -16,7 +16,7 @@ Use **Better Auth 1.7.28**, pinned to the exact version, behind our own interfac
 - Sessions are rows in PostgreSQL. The cookie is `__Host-` prefixed, HttpOnly, Secure and SameSite, set for the host only.
 - Auth tables are renamed with an `auth_` prefix and carry `tenant_id` with row-level security. The library runs on the tenant-aware pool (ADR-0002).
 - Built on top by us: sign-up off, forced first password, forced MFA enrolment for staff, passkey re-check before sensitive staff actions, per-role session lifetimes, tenant match on every request.
-- The passkey relying-party id is the exact host, `praxis.kodspot.online`.
+- The passkey relying-party id is the exact host, `praxis.kodspot.app`.
 - Every auth rule in `docs/SECURITY.md` has its own test.
 
 ## Alternatives considered

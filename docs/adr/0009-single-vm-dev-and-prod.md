@@ -33,4 +33,4 @@ Memory plan in MB: prod app 300 (limit 512), worker 300 (768), PostgreSQL 600 (1
 - A VM failure takes down dev and prod together. Recovery is a new VM plus a database restore; the target is under 2 hours and is proved by the restore drill.
 - Heavy tests (k6, ZAP) run at night IST. The one full-class load run before go-live targets the prod stack with a synthetic college.
 - The monthly restore drill uses a throwaway stack, never dev, because dev may hold only synthetic data.
-- Image architectures other than Typst's were not re-verified on 3 Dec 2026 (network error). Check Bugsink's arm64 image at setup.
+- Image architectures other than Typst's were not re-verified on 3 Dec 2026 (network error). Check Bugsink's arm64 image at setup. Amended 7 Dec 2026: Bugsink publishes an arm64 image (`docs/qa/phase-0b.md`).
