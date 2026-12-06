@@ -39,6 +39,8 @@ Three token sets are built on the same components and shown at `/dev/ui` on four
 
 Kishan picks one on his own phone. The other two token sets are then deleted.
 
+**Until he does, the app is Mise** (the default in `index.html`), the starting bet of the kickoff proposal: Mise's structure with livelier motion. Pass and Glasshouse stay at `/dev/ui`, so the choice is still his. With no look saved on the device, Mise follows the device's light or dark setting, also when it changes (`apps/web/public/theme.js`). The first polish pass (6 Dec 2026, `docs/qa/ui-1.md`): a warm light and a faint paper grain behind light Mise, an ember glow behind dark; each screen arrives with a short rise and cards one after another (`.page-in`, `.stagger`, both off under reduced motion); a thin warm line under the phone header; a solid tab bar; icon tiles on the home cards; the date on the home page.
+
 Built in Phase 0A: `/dev/ui` shows student home, record editor, attendance, professor review, the five states and a component sheet, in each direction, light or dark, in a phone frame or at laptop width. "Use this look on this device" keeps the choice on that phone, so the real app can be tried in it. Dish pictures are original plates drawn as SVG from the dish name until real photos exist. axe finds no serious or critical issue on any of these screens in any direction.
 
 ## 4. Components

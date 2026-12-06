@@ -8,7 +8,14 @@
     var mode = localStorage.getItem('praxis.mode');
     if (mode === 'light' || mode === 'dark') root.dataset.mode = mode;
     else if (root.dataset.direction === 'pass') root.dataset.mode = 'dark';
-    else if (window.matchMedia('(prefers-color-scheme: dark)').matches) root.dataset.mode = 'dark';
+    else {
+      // No look chosen on this device: follow its light or dark setting, now and when it changes.
+      var dark = window.matchMedia('(prefers-color-scheme: dark)');
+      root.dataset.mode = dark.matches ? 'dark' : 'light';
+      dark.addEventListener('change', function (e) {
+        root.dataset.mode = e.matches ? 'dark' : 'light';
+      });
+    }
   } catch {
     // Storage blocked: keep the defaults in the HTML.
   }

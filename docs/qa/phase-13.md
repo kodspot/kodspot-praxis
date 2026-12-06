@@ -800,3 +800,6 @@ On paper, with the clock running, against `docs/INCIDENT_RUNBOOK.md` and the app
 | Round | Result | Findings and what was done |
 |---|---|---|
 | 1 | FAIL | 3. (1) The reopen order could not be done: a one-time password is refused on a blocked account, so the principal had to unblock first, when the phished password works again and the attacker could enrol their own factor. (2) The operator's database steps were free-hand statements as a role that passes row-level security, with no audit entry. (3) A taken-over principal had no way back. All three: `pnpm admin account:lock` and `account:reopen`, scoped by row-level security, one transaction, audited, tested; the runbook uses them |
+| 2 | PASS | All three fixed; no new problems. Notes kept as they are: `account:lock` does not email the person (the operator is in touch during an incident), and `account:reopen` sets active even for an account that was only invited (the one-time password must still be changed) |
+
+13q merged on 6 Dec 2026 (#32), its exact head commit green on all eight checks.
