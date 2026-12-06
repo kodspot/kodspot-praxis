@@ -106,7 +106,7 @@ export const at = {
     latitude: 'Latitude',
     longitude: 'Longitude',
     radius: 'Within (metres)',
-    here: 'Use where I am now',
+    here: 'Use where I am now (stand at the college)',
     hereFailed: 'This device did not give its position. Type the numbers instead.',
   },
 } as const;

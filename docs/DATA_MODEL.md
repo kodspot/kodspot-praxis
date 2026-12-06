@@ -293,6 +293,7 @@ Legal basis codes, all for the lawyer to confirm:
 | `import_runs.started_by` | Identity (a staff member's id) | With the run: 1 year | EMP |
 | `activity_sessions.created_by` | Identity (a staff member's id) | With the session | EMP |
 | `tenant_settings.updated_by` | Identity (a staff member's id) | With the setting | EMP |
+| `tenant_settings` `attendance.latitude`, `attendance.longitude` | The college's place for the attendance location check, to 4 decimals (about 11 metres). Not a person's: the screen asks the principal to stand at the college when using their own position | With the setting; earlier values in the audit log | EDU |
 | `users.image` | Image | Never stored: the auth library's update-user endpoint, which would set it, is not served | none |
 | `notifications` | Usage | 1 year | EDU |
 | `email_messages` (`error` may quote an address) | Contact-related | 90 days | SEC |

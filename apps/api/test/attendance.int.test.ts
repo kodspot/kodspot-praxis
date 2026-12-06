@@ -748,6 +748,17 @@ describe('the principal’s attendance settings', () => {
       expect(audited.after).toMatchObject({ windowMinutes: 15, selfie: true });
       expect(audited.before).toMatchObject({ windowMinutes: 10, selfie: false });
 
+      // A stored value outside the rules (from before this screen) still opens the screen, and
+      // the principal can put it right (review, 6 Dec 2026).
+      await setting('attendance.radius_m', 30);
+      const odd = await call('GET', '/api/settings/attendance', boss);
+      expect(odd.statusCode).toBe(200);
+      expect(odd.json<{ radiusM: number }>().radiusM).toBe(30);
+      expect(
+        (await call('PUT', '/api/settings/attendance', boss, chosen)).json<{ radiusM: number }>()
+          .radiusM,
+      ).toBe(250);
+
       // The next window takes them: 15 minutes, and its options.
       const { response } = await open(await session());
       const window = response.json<{

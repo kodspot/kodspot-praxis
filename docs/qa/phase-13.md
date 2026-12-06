@@ -690,3 +690,9 @@ Type-check and lint clean; the attendance, showcase and platform integration sui
 ### What this slice did not check
 
 - "Use where I am now" on a real phone: the test types the numbers, since a test browser has no position.
+
+### Review
+
+| Round | Result | Findings and what was done |
+|---|---|---|
+| 1 | FAIL | 2. (1) "Use where I am now" stored the device's position to about a metre, in the setting and the audit log, unclassed: pressed at home it is a person's exact spot. The button now says to stand at the college, the place is kept to 4 decimals (about 11 metres), and DATA_MODEL classes it. (2) The answer was checked against the write rules, so a value stored before them (a 30-metre radius) would have made the card fail with no way to fix it from the screen: the answer is now the stored values as they are; a test stores 30 metres, reads it, and saves over it |

@@ -248,8 +248,8 @@ function AttendanceForm({ initial }: { initial: AttendanceSettings }) {
       (position) =>
         setText((all) => ({
           ...all,
-          latitude: position.coords.latitude.toFixed(5),
-          longitude: position.coords.longitude.toFixed(5),
+          latitude: position.coords.latitude.toFixed(4),
+          longitude: position.coords.longitude.toFixed(4),
         })),
       () => setHereFailed(true),
       { enableHighAccuracy: true, timeout: 10_000 },

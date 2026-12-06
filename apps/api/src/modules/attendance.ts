@@ -230,6 +230,16 @@ export function registerAttendance(
 ): void {
   // The principal's attendance settings (J6, SPEC D15): how long a window stays open, and the
   // three options a scan is checked against. The location check needs the college's place.
+  // What is stored, as it is: the answer is never refused for a value set before these rules.
+  const StoredAttendanceSettings = z.object({
+    windowMinutes: z.number(),
+    userVerification: z.boolean(),
+    location: z.boolean(),
+    latitude: z.number(),
+    longitude: z.number(),
+    radiusM: z.number(),
+    selfie: z.boolean(),
+  });
   const AttendanceSettings = z
     .object({
       windowMinutes: z.number().int().min(1).max(120),
@@ -264,7 +274,7 @@ export function registerAttendance(
     method: 'GET',
     url: '/api/settings/attendance',
     permission: 'settings.manage',
-    response: AttendanceSettings,
+    response: StoredAttendanceSettings,
     handler: () => readSettings(),
   });
   router.guarded({
@@ -272,7 +282,7 @@ export function registerAttendance(
     url: '/api/settings/attendance',
     permission: 'settings.manage',
     body: AttendanceSettings,
-    response: AttendanceSettings,
+    response: StoredAttendanceSettings,
     handler: async ({ user, body, req }) => {
       const before = await readSettings();
       await db.transaction().execute(async (trx) => {
@@ -280,8 +290,10 @@ export function registerAttendance(
           'attendance.window_minutes': body.windowMinutes,
           'attendance.user_verification': body.userVerification,
           'attendance.location': body.location,
-          'attendance.latitude': body.latitude,
-          'attendance.longitude': body.longitude,
+          // Four decimals (about 11 metres): enough for a check of 50 metres or more, and not a
+          // person's exact spot if the button was pressed away from the college.
+          'attendance.latitude': Math.round(body.latitude * 1e4) / 1e4,
+          'attendance.longitude': Math.round(body.longitude * 1e4) / 1e4,
           'attendance.radius_m': body.radiusM,
           'attendance.selfie': body.selfie,
         });
