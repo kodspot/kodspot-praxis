@@ -3,6 +3,7 @@
 import { randomBytes } from 'node:crypto';
 import { hashToken, unseal, type Db } from '@praxis/db';
 import type { Transporter } from 'nodemailer';
+import { plannedErasure } from './retention.ts';
 
 /** An invite link works once, for this long. */
 export const INVITE_DAYS = 7;
@@ -208,6 +209,26 @@ async function compose(
           ? `Your ${app} password was changed`
           : `A passkey was added to your ${app} account`,
       text: [greeting, '', what, '', ifNot, '', 'Powered by KodSpot'].join('\n'),
+    };
+  }
+  if (row.template === 'retention_first' || row.template === 'retention_last') {
+    // Read again at send time: a course end moved later, or an erasure done, calls it off.
+    const when = await plannedErasure(mailer.db, row.userId ?? '', Date.now());
+    if (!when) return null;
+    return {
+      subject:
+        row.template === 'retention_first'
+          ? `Your ${app} records will be erased on ${when}`
+          : `In two days: your ${app} records will be erased`,
+      text: [
+        greeting,
+        '',
+        `${college.name} keeps your lab records, photos, marks and attendance on ${app} until a year after your course ends. Yours will be erased on ${when}.`,
+        '',
+        `To keep a copy, sign in and ask for your data under Privacy before then: ${mailer.origin(college.host)}/privacy`,
+        '',
+        'Powered by KodSpot',
+      ].join('\n'),
     };
   }
   throw new Error(`unknown email template ${row.template}`);

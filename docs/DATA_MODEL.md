@@ -55,13 +55,13 @@ create policy tenant_isolation on work_records to praxis_app
 | `tenants` | One row per college, plus one `platform` row for KodSpot | `kind`, `name`, `short_name`, `slug`, `status`, `timezone` |
 | `tenant_domains` | Host names that map to a tenant | `host` unique, `is_primary` |
 | `tenant_branding` | Logo, header, icons, app name, accent colour, PDF header text. One row per tenant; `tenant_id` is the key. | `logo_media_id`, `header_media_id`, `app_name`, `accent_color`, `pdf_header_text` |
-| `tenant_settings` | Module toggles and every configurable default. Keys in use: `ai.enabled`, `ai.daily_limit`, `ai.monthly_stop_paise`, `marking.enabled`, `marking.show_rating`, `marking.show_marks`, `marking.marks_max`, `attendance.window_minutes`, `attendance.user_verification`, `attendance.location`, `attendance.latitude`, `attendance.longitude`, `attendance.radius_m`, `attendance.selfie`, `sharing.reviewed_only`, `showcase.picks_per_dish`, `erasure.statutory_hold_days` (defaults in `packages/db/src/settings.ts`) and `records.photos_per_dish` (in the photos module) | `key`, `value jsonb`, `updated_by`; primary key `(tenant_id, key)` |
+| `tenant_settings` | Module toggles and every configurable default. Keys in use: `ai.enabled`, `ai.daily_limit`, `ai.monthly_stop_paise`, `marking.enabled`, `marking.show_rating`, `marking.show_marks`, `marking.marks_max`, `attendance.window_minutes`, `attendance.user_verification`, `attendance.location`, `attendance.latitude`, `attendance.longitude`, `attendance.radius_m`, `attendance.selfie`, `sharing.reviewed_only`, `showcase.picks_per_dish`, `erasure.statutory_hold_days`, `retention.after_course_days` (defaults in `packages/db/src/settings.ts`) and `records.photos_per_dish` (in the photos module) | `key`, `value jsonb`, `updated_by`; primary key `(tenant_id, key)` |
 
 ### People and access
 
 | Table | Holds | Key columns |
 |---|---|---|
-| `users` | Every person in a tenant | `email`, `name`, `urn`, `date_of_birth`, `minor_until` (computed from the date of birth), `status`, `must_change_password`, `deletion_scheduled_for`, `last_processed_at`; for the auth library: `email_verified`, `image` (never used), `two_factor_enabled` |
+| `users` | Every person in a tenant | `email`, `name`, `urn`, `date_of_birth`, `minor_until` (computed from the date of birth), `status`, `must_change_password`, `deletion_scheduled_for`, `retention_stage` (0, 1 or 2: the course-end warnings given) and `retention_warned_at`, `last_processed_at`; for the auth library: `email_verified`, `image` (never used), `two_factor_enabled` |
 | `auth_sessions`, `auth_accounts`, `auth_verifications`, `auth_passkeys`, `auth_two_factors` | Tables owned by the auth library, renamed with the `auth_` prefix and snake_case columns | `auth_sessions.last_seen_at` and `last_strong_auth_at` are ours |
 | `auth_sign_in_attempts` | Failed sign-ins per email, for delays and the temporary lock | `email_hash` (SHA-256 of the lower-cased email), `window_started_at`, `window_failures`, `consecutive_failures`, `locked_until` |
 | `user_devices` | The one phone a student marks attendance from (J6.4): the public half of a key made on the phone (ECDSA P-256, the private half never leaves it). One active per student and one student per key; a release by staff sets `revoked_at` | `user_id`, `public_key` (JWK), `key_thumbprint` (RFC 7638), `bound_at`, `revoked_at`, `revoked_by` |
@@ -129,8 +129,8 @@ create policy tenant_isolation on work_records to praxis_app
 | Table | Holds | Key columns |
 |---|---|---|
 | `announcements` | What the principal publishes (J10). Publishing copies it into each recipient's `notifications` in the same transaction; those copies are the record of who got it and who read it. The audience is everyone (invited or active, not the author), one role, or one batch (its students and professors) | `author_id`, `title` (120), `body` (2,000), `audience_type` (`everyone`, `role`, `batch`), `audience_role_id`, `audience_batch_id`, `published_at` |
-| `notifications` | Each person's inbox. A read receipt is `read_at` on the row. `type` is `record_reviewed`, `record_returned`, `export_ready`, `export_failed`, `announcement`, `rights_raised` and `rights_due` (to the principal), or `rights_updated` (to the person); a rights entry never holds the person's name or words; an announcement's copy has `source_announcement_id`, one per person. `pushed_at` is set once one of the person's browsers took the push, or none was left to try. | `user_id`, `type`, `title`, `body`, `link`, `source_announcement_id`, `pushed_at`, `read_at` |
-| `email_messages` | Delivery state of sent mail. No body is stored. `template` is `invite`, `deletion_notice`, `password_reset`, `password_changed` or `passkey_added` | `user_id`, `requested_by`, `template`, `status`, `provider_message_id`, `error`, `sent_at`, `bounced_at` |
+| `notifications` | Each person's inbox. A read receipt is `read_at` on the row. `type` is `record_reviewed`, `record_returned`, `export_ready`, `export_failed`, `announcement`, `rights_raised` and `rights_due` (to the principal), `rights_updated` (to the person), or `retention_warning` (to a student whose records go a year after their course ended); a rights entry never holds the person's name or words; an announcement's copy has `source_announcement_id`, one per person. `pushed_at` is set once one of the person's browsers took the push, or none was left to try. | `user_id`, `type`, `title`, `body`, `link`, `source_announcement_id`, `pushed_at`, `read_at` |
+| `email_messages` | Delivery state of sent mail. No body is stored. `template` is `invite`, `deletion_notice`, `password_reset`, `password_changed`, `passkey_added`, `retention_first` or `retention_last` | `user_id`, `requested_by`, `template`, `status`, `provider_message_id`, `error`, `sent_at`, `bounced_at` |
 | `invites` | A single-use invite link for a new person (J1.2). Only a SHA-256 hash of the token is stored; the link lives 7 days. | `user_id`, `token_hash`, `expires_at`, `used_at`, `created_by` |
 
 ### Showcase, exports, sharing
@@ -250,6 +250,7 @@ Legal basis codes, all for the lawyer to confirm:
 | `users.email` | Contact | Until the account is erased | EDU, EMP |
 | `users.urn` | Identity | Until the account is erased | EDU |
 | `users.date_of_birth`, `minor_until` | Child | Only while under 18. Cleared on the 18th birthday. Never stored for adults. | EDU |
+| `users.retention_stage`, `retention_warned_at` | Usage | Until the account is erased | EDU |
 | `batch_members` | Academic | Course end + 1 year | EDU |
 | `work_records`, `record_ingredient_lines`, `record_revisions` | Academic | Course end + 1 year | EDU |
 | `ingredient_requests.requested_by`, `resolved_by`, `name`, `note` | Usage (who asked, who decided; the name and note are free text) | 1 year after the decision; an open request no record uses, 1 year after it was made. Lines keep their text. | EDU |

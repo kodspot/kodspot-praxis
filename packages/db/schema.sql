@@ -1355,7 +1355,7 @@ CREATE TABLE public.notifications (
     CONSTRAINT notifications_body_check CHECK ((length(body) <= 2000)),
     CONSTRAINT notifications_link_check CHECK ((link ~ '^/[A-Za-z0-9/_-]{0,200}$'::text)),
     CONSTRAINT notifications_title_check CHECK (((length(title) >= 1) AND (length(title) <= 200))),
-    CONSTRAINT notifications_type_check CHECK ((type = ANY (ARRAY['record_reviewed'::text, 'record_returned'::text, 'export_ready'::text, 'export_failed'::text, 'announcement'::text, 'rights_raised'::text, 'rights_updated'::text, 'rights_due'::text])))
+    CONSTRAINT notifications_type_check CHECK ((type = ANY (ARRAY['record_reviewed'::text, 'record_returned'::text, 'export_ready'::text, 'export_failed'::text, 'announcement'::text, 'rights_raised'::text, 'rights_updated'::text, 'rights_due'::text, 'retention_warning'::text])))
 );
 
 ALTER TABLE ONLY public.notifications FORCE ROW LEVEL SECURITY;
@@ -1903,8 +1903,12 @@ CREATE TABLE public.users (
     two_factor_enabled boolean DEFAULT false NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    retention_stage smallint DEFAULT 0 NOT NULL,
+    retention_warned_at timestamp with time zone,
+    CONSTRAINT users_check CHECK (((retention_stage = 0) = (retention_warned_at IS NULL))),
     CONSTRAINT users_email_check CHECK (((email = lower(email)) AND ((length(email) >= 3) AND (length(email) <= 254)))),
     CONSTRAINT users_name_check CHECK (((length(name) >= 1) AND (length(name) <= 200))),
+    CONSTRAINT users_retention_stage_check CHECK ((retention_stage = ANY (ARRAY[0, 1, 2]))),
     CONSTRAINT users_status_check CHECK ((status = ANY (ARRAY['invited'::text, 'active'::text, 'blocked'::text, 'deletion_pending'::text, 'erased'::text]))),
     CONSTRAINT users_urn_check CHECK (((length(urn) >= 1) AND (length(urn) <= 40)))
 );
@@ -5656,4 +5660,5 @@ INSERT INTO public.schema_migrations (version) VALUES
     ('20261205180000'),
     ('20261205190000'),
     ('20261205200000'),
-    ('20261205210000');
+    ('20261205210000'),
+    ('20261206080000');

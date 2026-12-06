@@ -84,13 +84,13 @@ The retention engine is a nightly job. Every rule below is a tenant setting with
 
 | Data | Kept | Then |
 |---|---|---|
-| Student records, photos, assessments, attendance | Until course end + 1 year | Erased after two warnings (30 days and 48 hours before) |
+| Student records, photos, assessments, attendance | Until course end + 1 year (`retention.after_course_days`, 365): from the latest course end of the student's batches | Erased after two warnings, by inbox and email: 30 days before, and again 48 hours before. The erasure comes no sooner than 30 days after the first warning and 48 hours after the second, however late the first came (a mistyped course end never erases anyone at short notice), through the same erasure as an account deletion. Not while the student's own request for their data is unanswered, or its bundle is being made or still to be downloaded: the warning tells them to ask, and the erasure waits. A course end moved later starts the warnings over. Staff, and students in no batch, are not erased this way. (Built in Phase 13.) |
 | Selfies | 7 days, or at once when consent is withdrawn | File and row deleted |
 | Access-request bundles | 7 days | File deleted by the nightly job; the request says it expired, and a new one can be made |
 | PDF export files, share images | 30 days | File deleted; can be made again. From Phase 7 an export past 30 days is refused for download at once; the retention engine (Phase 12) deletes the file |
 | AI cache, offline command ids | 30 days | Deleted |
 | Email delivery rows | 90 days | Deleted |
-| Catalogue import runs (who started them) | 1 year | Deleted |
+| Catalogue import runs (who started them) | 1 year | Deleted (the nightly job, from Phase 13) |
 | Ingredient requests (who asked, who decided, the note) | 1 year after the decision; an open request no record uses, 1 year after it was made | Deleted; the lines that used it keep their text |
 | Auth sessions | Expiry + 30 days | Deleted |
 | Logs | 400 days | Deleted |

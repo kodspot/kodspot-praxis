@@ -6,14 +6,25 @@
 // the data first goes to the locked archive, which the app can neither read nor show, and is
 // erased for good when the hold ends. Files always go through the archive's purge, which removes
 // the file before its row, so a failure leaves something to try again the next night.
-import { recordStatus, setting, sql, writeAudit, type Db } from '@praxis/db';
+import {
+  currentTenantId,
+  recordStatus,
+  setting,
+  sql,
+  writeAudit,
+  type Db,
+  type Queue,
+} from '@praxis/db';
 import type { Storage } from '@praxis/storage';
 import { expireBundles } from './bundle.ts';
 import { rightsNightly } from './rights.ts';
+import { courseEndNightly } from './retention.ts';
 
 export interface RetentionDeps {
   db: Db;
   storage: Storage | undefined;
+  /** For the course-end warning emails; without it, the inbox entries only. */
+  queue?: Queue | undefined;
 }
 
 const DAY = 86_400_000;
@@ -191,6 +202,8 @@ export async function erasePerson(
         two_factor_enabled: false,
         status: 'erased',
         deletion_scheduled_for: null,
+        retention_stage: 0,
+        retention_warned_at: null,
         last_processed_at: now,
       })
       .where('id', '=', userId)
@@ -221,6 +234,10 @@ export interface RetentionReport {
   rightsWarned: number;
   /** Access-request bundles past their 7 days, their files removed. */
   bundles: number;
+  /** Students warned that their records go a year after their course ended. */
+  retentionWarned: number;
+  /** Students whose records were due, handed to the erasure. */
+  retentionDue: number;
 }
 
 /** One night's retention for the current college (PRIVACY.md section 7). */
@@ -233,9 +250,19 @@ export async function runRetention(deps: RetentionDeps, now: Date): Promise<Rete
     exports: 0,
     rightsWarned: 0,
     bundles: 0,
+    retentionWarned: 0,
+    retentionDue: 0,
   };
   // First: the 90-day warnings must not wait on a file the night cannot remove (review, 5 Dec 2026).
   report.rightsWarned = await rightsNightly(db, now);
+
+  // A year after their course ended (PRIVACY.md section 7): warned, and when due, erased below.
+  const tenantId = currentTenantId();
+  if (tenantId) {
+    const courseEnd = await courseEndNightly(deps, tenantId, now);
+    report.retentionWarned = courseEnd.warned;
+    report.retentionDue = courseEnd.due;
+  }
 
   // Deletions whose grace has ended (J12.3).
   const due = await db
@@ -315,6 +342,29 @@ export async function runRetention(deps: RetentionDeps, now: Date): Promise<Rete
     .deleteFrom('pdf_exports')
     .where('created_at', '<=', ago(365))
     .where('media_id', 'is', null)
+    .execute();
+  // A year on: who ran a catalogue import; an ingredient request settled, or open and used by no
+  // record (the lines that used one keep their own text).
+  await db.deleteFrom('import_runs').where('created_at', '<=', ago(365)).execute();
+  await db
+    .deleteFrom('ingredient_requests')
+    .where((eb) =>
+      eb.or([
+        eb('resolved_at', '<=', ago(365)),
+        eb.and([
+          eb('status', '=', 'open'),
+          eb('created_at', '<=', ago(365)),
+          eb.not(
+            eb.exists(
+              eb
+                .selectFrom('record_ingredient_lines as l')
+                .select('l.id')
+                .whereRef('l.request_id', '=', 'ingredient_requests.id'),
+            ),
+          ),
+        ]),
+      ]),
+    )
     .execute();
   // Last: without storage it throws, and nothing above waits on it.
   report.bundles = await expireBundles(deps, now);
