@@ -752,3 +752,4 @@ Each fix began with a test that failed.
 | Round | Result | Findings and what was done |
 |---|---|---|
 | 1 | FAIL | 3. (1) The live roster's new error log wrote the whole error, and a database error can quote values: it now logs the window, the error's name and the database code, constraint and table, as the rest of the API does. (2) The nightly job kept only its first failure, and the bundle step outside the catch could replace it: the bundle step is caught too, and two or more failures are thrown together, the count and the first message in the line. (3) The erasure trace check no longer searched the archive's unreadable contents for the person's name in someone else's row: it searches them again, as the owner role |
+| 2 | PASS | All three fixed. A note taken up: when several steps of a college's night fail, the worker's log line now names each one by its error name and database code, not only "AggregateError" |
