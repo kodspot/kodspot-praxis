@@ -10,6 +10,13 @@ const local = {
   TURNSTILE_SECRET_KEY: '1x0000000000000000000000000000000AA',
   LOG_LEVEL: '',
 };
+// Prod needs file storage (ADR-0017); synthetic values.
+const s3 = {
+  STORAGE_REGION: 'ap-south-1',
+  STORAGE_BUCKET: 'praxis-dev-files-000000000000-ap-south-1-an',
+  STORAGE_ACCESS_KEY_ID: 'SYNTHETICKEYID000000',
+  STORAGE_SECRET_ACCESS_KEY: 'synthetic-secret-synthetic-secret',
+};
 
 describe('parseEnv', () => {
   it('accepts a complete local configuration and applies defaults', () => {
@@ -64,6 +71,7 @@ describe('parseEnv', () => {
     const prod = {
       ...local,
       APP_ENV: 'prod',
+      ...s3,
       TURNSTILE_SITE_KEY: '0x4AAAAAAAsynthetic',
       TURNSTILE_SECRET_KEY: '0x4AAAAAAAsynthetic-secret',
       DATA_ENCRYPTION_KEY: 'k'.repeat(32),
@@ -119,6 +127,7 @@ describe('parseWorkerEnv', () => {
     const prod = {
       ...local,
       APP_ENV: 'prod',
+      ...s3,
       TURNSTILE_SITE_KEY: 'real-site-key',
       TURNSTILE_SECRET_KEY: 'real-secret-key',
       SMTP_HOST: 'email-smtp.ap-south-1.amazonaws.com',
@@ -134,5 +143,27 @@ describe('parseWorkerEnv', () => {
     expect(
       parseWorkerEnv({ ...prod, SES_CONFIGURATION_SET: 'praxis-transactional' }).mail,
     ).toMatchObject({ configurationSet: 'praxis-transactional' });
+  });
+});
+
+describe('file storage settings', () => {
+  it('takes all four or none, and refuses a half-set (which would silently drop files)', () => {
+    expect(parseEnv({ ...local, ...s3 }).STORAGE_BUCKET).toBe(s3.STORAGE_BUCKET);
+    const { STORAGE_SECRET_ACCESS_KEY: _s, ...half } = s3;
+    expect(() => parseEnv({ ...local, ...half })).toThrow(/STORAGE_ variables/);
+  });
+  it('is required in prod, and rejects a malformed bucket name', () => {
+    const prod = {
+      ...local,
+      APP_ENV: 'prod',
+      TURNSTILE_SITE_KEY: 'real-site-key',
+      TURNSTILE_SECRET_KEY: 'real-secret-key',
+      DATA_ENCRYPTION_KEY: 'k'.repeat(32),
+    };
+    expect(() => parseEnv(prod)).toThrow(/STORAGE_BUCKET: is required in prod/);
+    expect(parseEnv({ ...prod, ...s3 }).APP_ENV).toBe('prod');
+    expect(() => parseEnv({ ...prod, ...s3, STORAGE_BUCKET: 'Bad_Bucket' })).toThrow(
+      /STORAGE_BUCKET/,
+    );
   });
 });

@@ -232,8 +232,7 @@ export function registerJournal(
     },
   });
 
-  // The file, to the student whose export it is. On S3 (Phase 0B) this becomes a redirect to a
-  // presigned address that lives five minutes.
+  // The file, to the student whose export it is, read from storage by the API (on S3 too).
   router.guarded({
     method: 'GET',
     url: '/api/journal/exports/:id/file',

@@ -23,6 +23,10 @@ const dev = parseWorkerEnv({
 const prod = parseWorkerEnv({
   ...base,
   APP_ENV: 'prod',
+  STORAGE_REGION: 'ap-south-1',
+  STORAGE_BUCKET: 'praxis-prod-files-000000000000-ap-south-1-an',
+  STORAGE_ACCESS_KEY_ID: 'SYNTHETICKEYID000000',
+  STORAGE_SECRET_ACCESS_KEY: 'synthetic-secret-synthetic-secret',
   SMTP_HOST: 'email-smtp.ap-south-1.amazonaws.com',
   SMTP_USER: 'synthetic-user',
   SMTP_PASSWORD: 'synthetic-password',

@@ -13,6 +13,21 @@ const shape = {
   TURNSTILE_SITE_KEY: z.string().min(1),
   TURNSTILE_SECRET_KEY: z.string().min(1),
   TEST_API_SECRET: z.string().min(32).optional(),
+  /** File storage on S3 Mumbai (ADR-0017): all four or none. Required in prod; the PC uses a folder. */
+  STORAGE_REGION: z
+    .string()
+    .regex(/^[a-z]{2}-[a-z]+-\d$/)
+    .optional(),
+  // No dots: a dotted name breaks TLS at the bucket's own address.
+  STORAGE_BUCKET: z
+    .string()
+    .regex(/^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/)
+    .optional(),
+  STORAGE_ACCESS_KEY_ID: z
+    .string()
+    .regex(/^[A-Z0-9]{16,128}$/)
+    .optional(),
+  STORAGE_SECRET_ACCESS_KEY: z.string().min(20).optional(),
   /** "Improve my method" (ADR-0007). Without it the feature says it is unavailable. */
   ANTHROPIC_API_KEY: z.string().min(1).optional(),
   /** Encrypts attendance window secrets at rest (ADR-0008). Required outside local. */
@@ -48,6 +63,20 @@ function checkProd(
   } & Record<string, unknown>,
   ctx: z.RefinementCtx,
 ): void {
+  const files = [
+    env.STORAGE_REGION,
+    env.STORAGE_BUCKET,
+    env.STORAGE_ACCESS_KEY_ID,
+    env.STORAGE_SECRET_ACCESS_KEY,
+  ];
+  if (files.some((v) => v !== undefined) && files.some((v) => v === undefined))
+    ctx.addIssue({
+      code: 'custom',
+      path: ['STORAGE_BUCKET'],
+      message: 'needs all four STORAGE_ variables',
+    });
+  if (env.APP_ENV === 'prod' && env.STORAGE_BUCKET === undefined)
+    ctx.addIssue({ code: 'custom', path: ['STORAGE_BUCKET'], message: 'is required in prod' });
   const vapid = [env.VAPID_PUBLIC_KEY, env.VAPID_PRIVATE_KEY, env.VAPID_SUBJECT];
   if (vapid.some((v) => v !== undefined) && vapid.some((v) => v === undefined))
     ctx.addIssue({

@@ -1,7 +1,7 @@
 // Dish photos on a record (J5.3, J5.4). A photo is a media row: made with an upload address, the
 // bytes go there, then the server checks them (a JPEG, within a pixel limit) and keeps only the
-// picture, with no EXIF or GPS. On disk (PC and CI) the address is a signed route here; on S3
-// (Phase 0B) it is a presigned URL, so the screen does the same thing either way.
+// picture, with no EXIF or GPS. The address is a signed route here, on the PC and on S3 alike: the
+// app writes the bytes to storage, and the browser never talks to S3 (ADR-0017 amendment).
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import { recordStatus, sql, writeAudit, type Db } from '@praxis/db';
 import { can, RECORD_STATUS, uuidv7, type RequestUser } from '@praxis/shared';
@@ -275,7 +275,7 @@ export function registerPhotos(
     },
   });
 
-  // The upload address on disk: the signature stands in for a session, as a presigned S3 URL does.
+  // The upload address: the signature stands in for a session, for one upload that expires.
   router.open({
     method: 'PUT',
     url: UPLOAD_ROUTE,

@@ -21,7 +21,7 @@ Set up with Kishan, screen by screen. What was built is in `docs/RUNBOOK.md` sec
 ### Not checked
 
 - DNSSEC was still pending at Cloudflare; it completes on its own.
-- The S3 CORS rules were first saved with `kodspot.online` origins; Kishan replaces them with the `kodspot.app` text in the runbook.
+- The S3 CORS rules saved during setup are not used (files pass through the app, 0B-c); they can be deleted.
 - Inbox placement at Gmail, Outlook and Yahoo (the plan's seed-inbox test) waits for the app to send its own mail.
 
 ### Open items (blocking where marked)
@@ -30,7 +30,6 @@ Set up with Kishan, screen by screen. What was built is in `docs/RUNBOOK.md` sec
 |---|---|---|
 | Remove the temporary SSH rule (exception to ADR-0009 since 6 Dec 2026) once deploys run through SSM | Kishan | Dev carrying any test traffic |
 | Files buckets: replace `old-versions-30-days` with `old-versions-1-day`, so deleted files do not outlive the retention schedule | Kishan | Any real file in prod |
-| CORS on both files buckets: the `kodspot.app` origins | Kishan | Photo upload on dev |
 | Budget alarm on the personal (email) account; Cost Anomaly Detection on the company account | Kishan | Go-live |
 | SNS topic and event destination for bounces and complaints on `praxis-transactional` | Kishan, then Claude for the webhook | Inviting real people |
 | pgBackRest retention of 28 days (35 with the 7-day version clean-up) | Claude | Backups slice |
@@ -66,3 +65,20 @@ Set up with Kishan, screen by screen. What was built is in `docs/RUNBOOK.md` sec
 | 1 | FAIL | 5. (1) The platform role's URL (it bypasses row-level security) was in the API's and the worker's environment: it now lives only in `admin.env`, read by a short-lived `admin` service through `infra/admin.sh`; checked on dev, the API sees none of the platform, superuser or Postgres passwords. (2) The migrate step got the app's secrets: it now gets `db.env` only. (3) Dev had no CPU cap: every container of an environment runs in one systemd slice, and dev's is capped at one CPU and 1.5 GB in all (checked: `CPUQuotaPerSecUSec=1s`, the API's cgroup is under `praxis-dev.slice`). (4) A prod deploy could migrate without a backup: `deploy.sh prod` is refused until the backups slice. (5) Prod would not start without `SES_CONFIGURATION_SET`: `init-env.sh prod` adds it. RUNBOOK section 9 and the incident runbook use `admin.sh` |
 | 2 | FAIL | 1 new, from the round 1 fix: `catalogue:import` could not read a CSV, the admin container having no mount. `admin.sh` now mounts the folder it runs from at `/import`, read-only; checked on dev, an import reads `/import/probe.csv` and answers with its column check. Also: two ellipses in RUNBOOK section 9 were written in a legacy encoding; the file is UTF-8 again. The two synthetic dev colleges (`praxis-dev`, `praxis-dev-b`) were created with `admin.sh` |
 | 3 | PASS | The import fix is right and adds nothing new |
+
+## 0B-c: file storage on S3 (7 Dec 2026)
+
+| What | Evidence |
+|---|---|
+| The adapter (`packages/storage/src/s3.ts`) | Its SigV4 signer gives exactly the signature of AWS's published S3 example (GET with a Range header); PUT, GET, DELETE go to the bucket's regional address; a missing file is `null`; any other status fails loudly with the call and status only; a key that could reach another path is refused (`s3.test.ts`) |
+| Settings | `STORAGE_REGION`, `STORAGE_BUCKET`, `STORAGE_ACCESS_KEY_ID`, `STORAGE_SECRET_ACCESS_KEY`: all four or none, required in prod (`env.test.ts`). `storageFor` gives the API and the worker the same store: a folder on the PC, S3 when set |
+| On the real dev bucket | From the dev API container, through `storageFor`: put, get back the same bytes, delete, then get answers `null`; a file never written answers `null` |
+| Decision | Files pass through the app (ADR-0017 amendment): no S3 origin in the CSP, no CORS on the buckets |
+
+### Review
+
+| Round | Result | Findings and what was done |
+|---|---|---|
+| 1 | FAIL | 1. SECURITY.md (Journal, Files) and three code comments still described presigned S3 addresses: all now say the API reads the file and the guarded route serves it. Also taken up: `STORAGE_ENDPOINT` left `.env.example`; bucket names may not contain dots (they break TLS at the bucket address) |
+| 2 | PASS | The wording matches the code; nothing new |
+| 3 | CI | The secret scan (Semgrep) blocked synthetic test values shaped like AWS key ids: they are now `SYNTHETICKEYID000000`, and AWS's documentation key in the signer test is assembled from two parts |

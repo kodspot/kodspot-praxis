@@ -16,7 +16,7 @@ import {
 import { parseWorkerEnv } from '@praxis/shared';
 import { createTransport } from 'nodemailer';
 import { z } from 'zod';
-import { createDiskStorage } from '@praxis/storage';
+import { storageFor } from '@praxis/storage';
 import { markFailed, sendEmail, type Mailer } from './email.ts';
 import { mailHeaders, transportOptions } from './mail-transport.ts';
 import { markExportFailed, renderExport } from './journal.ts';
@@ -75,11 +75,8 @@ await queue.work<EmailJob, unknown, { includeMetadata: true }>(
     });
   },
 );
-// shortcut: files on disk on the PC only; dev and prod get S3 Mumbai with Phase 0B (ADR-0017).
-const storage =
-  env.APP_ENV === 'local'
-    ? createDiskStorage(process.env.STORAGE_DIR ?? '.local/storage')
-    : undefined;
+// A folder on the PC, S3 Mumbai on dev and prod (ADR-0017).
+const storage = storageFor(env);
 // `pnpm stack:up` puts Typst in .local/typst on the PC; the image has it on the PATH.
 const typst =
   process.env.TYPST_BIN ??
