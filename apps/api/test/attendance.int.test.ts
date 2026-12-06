@@ -759,6 +759,29 @@ describe('the principal’s attendance settings', () => {
           .radiusM,
       ).toBe(250);
 
+      // A place sent to six decimals is kept, and audited, to four (review, 6 Dec 2026).
+      await call('PUT', '/api/settings/attendance', boss, {
+        ...chosen,
+        latitude: 15.849712,
+        longitude: 74.497734,
+      });
+      expect(
+        (await call('GET', '/api/settings/attendance', boss)).json<{
+          latitude: number;
+          longitude: number;
+        }>(),
+      ).toMatchObject({ latitude: 15.8497, longitude: 74.4977 });
+      const precise = await runWithTenant(a.id, () =>
+        db
+          .selectFrom('audit_log')
+          .select('after')
+          .where('action', '=', 'settings.attendance_changed')
+          .orderBy('seq', 'desc')
+          .limit(1)
+          .executeTakeFirstOrThrow(),
+      );
+      expect(precise.after).toMatchObject({ latitude: 15.8497, longitude: 74.4977 });
+
       // The next window takes them: 15 minutes, and its options.
       const { response } = await open(await session());
       const window = response.json<{

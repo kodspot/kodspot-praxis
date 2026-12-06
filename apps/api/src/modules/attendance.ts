@@ -285,24 +285,30 @@ export function registerAttendance(
     response: StoredAttendanceSettings,
     handler: async ({ user, body, req }) => {
       const before = await readSettings();
+      // Four decimals (about 11 metres): enough for a check of 50 metres or more, and not a
+      // person's exact spot if the button was pressed away from the college. The audit entry
+      // holds the same.
+      const saved = {
+        ...body,
+        latitude: Math.round(body.latitude * 1e4) / 1e4,
+        longitude: Math.round(body.longitude * 1e4) / 1e4,
+      };
       await db.transaction().execute(async (trx) => {
         await setSettings(trx, user.id, {
-          'attendance.window_minutes': body.windowMinutes,
-          'attendance.user_verification': body.userVerification,
-          'attendance.location': body.location,
-          // Four decimals (about 11 metres): enough for a check of 50 metres or more, and not a
-          // person's exact spot if the button was pressed away from the college.
-          'attendance.latitude': Math.round(body.latitude * 1e4) / 1e4,
-          'attendance.longitude': Math.round(body.longitude * 1e4) / 1e4,
-          'attendance.radius_m': body.radiusM,
-          'attendance.selfie': body.selfie,
+          'attendance.window_minutes': saved.windowMinutes,
+          'attendance.user_verification': saved.userVerification,
+          'attendance.location': saved.location,
+          'attendance.latitude': saved.latitude,
+          'attendance.longitude': saved.longitude,
+          'attendance.radius_m': saved.radiusM,
+          'attendance.selfie': saved.selfie,
         });
         await writeAudit(trx, {
           actorId: user.id,
           action: 'settings.attendance_changed',
           entityType: 'tenant_settings',
           before,
-          after: body,
+          after: saved,
           requestId: req.id,
         });
       });
