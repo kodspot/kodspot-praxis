@@ -18,6 +18,7 @@ import { createTransport } from 'nodemailer';
 import { z } from 'zod';
 import { createDiskStorage } from '@praxis/storage';
 import { markFailed, sendEmail, type Mailer } from './email.ts';
+import { mailHeaders, transportOptions } from './mail-transport.ts';
 import { markExportFailed, renderExport } from './journal.ts';
 import { pushAnnouncement, sendWithFetch } from './push.ts';
 import { collegeIds, runRetention } from './erasure.ts';
@@ -36,18 +37,12 @@ const BundleJobData = z.object({ tenantId: z.uuid(), requestId: z.uuid() });
 
 const env = parseWorkerEnv(process.env);
 const db = createDb(env.DATABASE_URL_APP, { max: 4 });
-const transport = createTransport({
-  host: env.mail.host,
-  port: env.mail.port,
-  secure: env.mail.port === 465,
-  // Mailpit on the PC speaks plain SMTP; SES must use TLS.
-  requireTLS: env.APP_ENV !== 'local',
-  ...(env.mail.auth ? { auth: env.mail.auth } : {}),
-});
+const transport = createTransport(transportOptions(env));
 const mailer: Mailer = {
   db,
   transport,
   from: env.mail.from,
+  headers: mailHeaders(env),
   origin: (host) =>
     env.APP_ENV === 'local' ? `http://${host}:${env.APP_PUBLIC_PORT ?? 5173}` : `https://${host}`,
   resetKey: resetTokenKey(env),

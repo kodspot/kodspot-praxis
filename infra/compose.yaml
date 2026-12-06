@@ -1,0 +1,88 @@
+# One Compose project per environment on the VM (ADR-0009): `praxis-dev` and `praxis-prod`, each in
+# /opt/praxis/<env> with its own network, database, keys and Tunnel. Nothing is shared but the kernel.
+# Started by infra/deploy.sh, which sets PRAXIS_IMAGE to the digest that passed CI.
+# No port is published: cloudflared reaches the API on the project's private network.
+
+name: praxis-${PRAXIS_ENV:?PRAXIS_ENV is dev or prod}
+
+x-app: &app
+  image: ${PRAXIS_IMAGE:?PRAXIS_IMAGE is the image digest to run}
+  restart: unless-stopped
+  env_file: [app.env, storage.env]
+  environment:
+    APP_VERSION: ${PRAXIS_IMAGE}
+  read_only: true
+  tmpfs: [/tmp]
+  security_opt: [no-new-privileges:true]
+  cap_drop: [ALL]
+  logging: { driver: json-file, options: { max-size: 20m, max-file: '5' } }
+
+services:
+  db:
+    image: postgres:18.7-bookworm
+    restart: unless-stopped
+    env_file: [db.env]
+    environment:
+      POSTGRES_INITDB_ARGS: --data-checksums
+    volumes: [pgdata:/var/lib/postgresql]
+    shm_size: 128m
+    healthcheck:
+      test: [CMD-SHELL, pg_isready -U postgres -d postgres]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    mem_limit: ${PRAXIS_DB_MEM:-320m}
+    logging: { driver: json-file, options: { max-size: 20m, max-file: '5' } }
+
+  # Runs once per deploy, before the app starts: roles, migrations, permission syncs.
+  migrate:
+    <<: *app
+    restart: 'no'
+    env_file: [app.env, db.env]
+    command: [node, apps/api/src/migrate.ts]
+    depends_on: { db: { condition: service_healthy } }
+    mem_limit: 256m
+
+  api:
+    <<: *app
+    depends_on:
+      db: { condition: service_healthy }
+      migrate: { condition: service_completed_successfully }
+    mem_limit: ${PRAXIS_API_MEM:-256m}
+
+  worker:
+    <<: *app
+    env_file: [app.env, storage.env, mail.env]
+    command: [node, apps/worker/src/main.ts]
+    healthcheck: { disable: true }
+    depends_on:
+      db: { condition: service_healthy }
+      migrate: { condition: service_completed_successfully }
+    mem_limit: ${PRAXIS_WORKER_MEM:-384m}
+
+  cloudflared:
+    image: cloudflare/cloudflared:2026.12.0
+    restart: unless-stopped
+    command: [tunnel, --no-autoupdate, run]
+    env_file: [tunnel.env]
+    profiles: [tunnel]
+    depends_on: [api]
+    read_only: true
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
+    mem_limit: 64m
+    logging: { driver: json-file, options: { max-size: 20m, max-file: '5' } }
+
+  # Dev only: catches every email (ADR-0011). Its web view is reached through the Tunnel, behind Access.
+  mailpit:
+    image: axllent/mailpit:v1.34.1
+    restart: unless-stopped
+    profiles: [dev]
+    environment:
+      MP_SMTP_AUTH_ACCEPT_ANY: '1'
+      MP_SMTP_AUTH_ALLOW_INSECURE: '1'
+      MP_MAX_MESSAGES: '2000'
+    mem_limit: 48m
+
+volumes:
+  pgdata:

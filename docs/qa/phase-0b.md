@@ -41,3 +41,20 @@ Set up with Kishan, screen by screen. What was built is in `docs/RUNBOOK.md` sec
 |---|---|---|
 | 1 | FAIL | 6. (1) The files buckets kept deleted files 30 days as hidden versions, breaking the 7-day selfie and 35-day backup promises: the rule becomes 1 day, and pgBackRest keeps 28 days. (2) The SSH rule contradicted ADR-0009 without a record: now a dated, temporary exception with removal as a blocking item. (3) Dropping the budget alarm contradicted the go-live checklist: Cost Anomaly Detection on the company account, a budget alarm on the personal one. (4) The SES bounce and complaint destination was lost from the steps: back as an open item. (5) The mailbox the forwarded mail lands in (Hostinger, EU) was not named: added to PRIVACY sections 7 to 9 and both legal drafts. (6) The Cloudflare sign-in address and a named unrelated service were published: removed. Also: ADR-0011's note now names the registrar, ADR-0009 records the Bugsink check |
 | 2 | PASS | All six and both minor points fixed. Note taken up: the first commit, which still held the Cloudflare sign-in address, was folded into one before anything was pushed |
+
+## 0B-b: the app runs on the VM (7 Dec 2026)
+
+| What | Evidence |
+|---|---|
+| Image built on the VM from the branch (Arm) | `docker build` completed; the web app, the worker, Typst and dbmate are in it |
+| `infra/init-env.sh dev` | Five root-only files, values never shown: `db.env` 6, `app.env` 10, `mail.env` 5 (Mailpit), plus `storage.env` and `backup.env` from 0B-a |
+| `infra/deploy.sh dev` | PostgreSQL 18.7 healthy; the migrate service created the three roles and the database, applied every migration and ran the three syncs; API, worker and Mailpit healthy |
+| From the project network | `/healthz` 200, `/readyz` 200, `/version` names the image |
+| Memory | API 92 MB of 256, worker 76 of 384, PostgreSQL 70 of 320, Mailpit 6 of 48 |
+| A second deploy | Nothing to apply; the same image runs again |
+| Bug found, test first | The worker required TLS everywhere but the PC, so every dev email to Mailpit (plain SMTP, private network) would have failed. `apps/worker/src/mail-transport.test.ts` failed, then passes: TLS is required in prod only. Prod mail also names the SES configuration set (`X-SES-CONFIGURATION-SET`), which prod now requires (`packages/shared/src/env.test.ts`) |
+
+### Not checked
+
+- Prod is not started yet: it waits for its Turnstile keys and the Tunnel.
+- File storage on dev and prod: the S3 adapter is the next slice; until then the photo routes say storage is unavailable.

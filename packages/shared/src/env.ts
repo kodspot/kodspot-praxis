@@ -87,6 +87,11 @@ const workerSchema = z
     SMTP_USER: z.string().min(1).optional(),
     SMTP_PASSWORD: z.string().min(1).optional(),
     MAIL_FROM: z.string().min(3).optional(),
+    /** Named on every message, so SES reports its bounces and complaints (ADR-0011). Prod only. */
+    SES_CONFIGURATION_SET: z
+      .string()
+      .regex(/^[A-Za-z0-9_-]{1,64}$/)
+      .optional(),
     /** The port the web app is reached on, for links in mail. On the PC only (Vite's 5173). */
     APP_PUBLIC_PORT: z.coerce.number().int().min(1).max(65_535).optional(),
   })
@@ -97,19 +102,36 @@ const workerSchema = z
       if (!env[key])
         ctx.addIssue({ code: 'custom', path: [key], message: 'is required outside local' });
     }
+    if (env.APP_ENV === 'prod' && !env.SES_CONFIGURATION_SET)
+      ctx.addIssue({
+        code: 'custom',
+        path: ['SES_CONFIGURATION_SET'],
+        message: 'is required in prod',
+      });
     if (env.APP_PUBLIC_PORT !== undefined) {
       ctx.addIssue({ code: 'custom', path: ['APP_PUBLIC_PORT'], message: 'is for local only' });
     }
   })
-  .transform(({ SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASSWORD, MAIL_FROM, ...env }) => ({
-    ...env,
-    mail: {
-      host: SMTP_HOST ?? '127.0.0.1',
-      port: SMTP_PORT ?? (env.APP_ENV === 'local' ? 11_025 : 587),
-      auth: SMTP_USER && SMTP_PASSWORD ? { user: SMTP_USER, pass: SMTP_PASSWORD } : undefined,
-      from: MAIL_FROM ?? 'Praxis <praxis@mail.localhost>',
-    },
-  }));
+  .transform(
+    ({
+      SMTP_HOST,
+      SMTP_PORT,
+      SMTP_USER,
+      SMTP_PASSWORD,
+      MAIL_FROM,
+      SES_CONFIGURATION_SET,
+      ...env
+    }) => ({
+      ...env,
+      mail: {
+        host: SMTP_HOST ?? '127.0.0.1',
+        port: SMTP_PORT ?? (env.APP_ENV === 'local' ? 11_025 : 587),
+        auth: SMTP_USER && SMTP_PASSWORD ? { user: SMTP_USER, pass: SMTP_PASSWORD } : undefined,
+        from: MAIL_FROM ?? 'Praxis <praxis@mail.localhost>',
+        configurationSet: SES_CONFIGURATION_SET,
+      },
+    }),
+  );
 
 export type Env = z.infer<typeof schema>;
 export type WorkerEnv = z.output<typeof workerSchema>;
