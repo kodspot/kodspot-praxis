@@ -24,4 +24,11 @@ export const sc = {
     from: (batch: string) => batch,
     photo: (n: number) => `Showcased dish, photo ${n}`,
   },
+  settings: {
+    title: 'Showcase',
+    loading: 'Loading the showcase setting',
+    unreachable: 'The showcase setting could not be loaded.',
+    picksPerDish: 'Records of one dish a batch may show',
+    hint: 'A lower number takes nothing out of the showcase: it stops new picks.',
+  },
 } as const;

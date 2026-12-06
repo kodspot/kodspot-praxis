@@ -404,8 +404,8 @@ Field-level rules for the three default roles, as the API applies them (ASVS V8.
 |---|---|---|---|---|
 | `marking.enabled`, `marking.show_rating`, `marking.show_marks`, `marking.marks_max` | reads, writes | reads `enabled` and `marks_max` on the review screen | — | Changes are audited |
 | `sharing.reviewed_only` | reads, writes | — | — | Changes are audited |
-| `attendance.user_verification`, `attendance.location`, `attendance.selfie` | — | — | reads (on the scan screen) | No API route writes them |
-| `showcase.picks_per_dish` | reads (on a record's showcase panel) | reads (same) | — | No API route writes it |
+| `attendance.window_minutes`, `attendance.user_verification`, `attendance.location`, `attendance.latitude`, `attendance.longitude`, `attendance.radius_m`, `attendance.selfie` | reads, writes | reads the three options on an open window | reads the three options on the scan screen | The location check needs a place and at least 50 metres. Changes are audited |
+| `showcase.picks_per_dish` | reads, writes (1 to 12) | reads (on a record's showcase panel) | — | Changes are audited. A lower number removes nothing; it stops new picks |
 | `journal.per_hour`, `ai.*`, `erasure.statutory_hold_days`, `retention.after_course_days` | — | — | — | Used by the server only; no API route reads or writes them |
 | college name, short name, app name, accent colour | reads | reads | reads | Public on the college's host; no API route writes them |
 

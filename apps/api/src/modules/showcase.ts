@@ -2,7 +2,7 @@
 // a dish (up to 3 a batch by default). Students of other batches cooking that dish see the picks'
 // photos and captions on their record, never the rest of the record (J11.5). The student's name
 // shows only while they consent, read each time, so withdrawing hides it at once (J11.3, J11.4).
-import { setting, sql, writeAudit, type Db } from '@praxis/db';
+import { setSettings, setting, sql, writeAudit, type Db } from '@praxis/db';
 import { can, RECORD_STATUS, setResourceRule, USER_STATUS, type RequestUser } from '@praxis/shared';
 import type { Storage } from '@praxis/storage';
 import { z } from 'zod';
@@ -66,6 +66,39 @@ const ready = (db: Db, recordId: string) =>
     .execute();
 
 export function registerShowcase(router: Router, db: Db, storage: Storage | undefined): void {
+  // The principal's choice (J11.1): how many records of a dish a batch may have in the showcase.
+  const ShowcaseSettings = z.object({ picksPerDish: z.number().int().min(1).max(12) });
+  const readSettings = async () => ({ picksPerDish: await setting(db, 'showcase.picks_per_dish') });
+  router.guarded({
+    method: 'GET',
+    url: '/api/settings/showcase',
+    permission: 'settings.manage',
+    response: ShowcaseSettings,
+    handler: () => readSettings(),
+  });
+  router.guarded({
+    method: 'PUT',
+    url: '/api/settings/showcase',
+    permission: 'settings.manage',
+    body: ShowcaseSettings,
+    response: ShowcaseSettings,
+    handler: async ({ user, body, req }) => {
+      const before = await readSettings();
+      await db.transaction().execute(async (trx) => {
+        await setSettings(trx, user.id, { 'showcase.picks_per_dish': body.picksPerDish });
+        await writeAudit(trx, {
+          actorId: user.id,
+          action: 'settings.showcase_changed',
+          entityType: 'tenant_settings',
+          before,
+          after: body,
+          requestId: req.id,
+        });
+      });
+      return readSettings();
+    },
+  });
+
   // For the review screen: whether this record is picked, and how many of its dish its batch has.
   router.guarded({
     method: 'GET',

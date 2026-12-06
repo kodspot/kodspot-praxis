@@ -680,3 +680,95 @@ describe('J6: attendance', () => {
     expect(flagged.json<{ flags: string[] }>().flags).toContain('not_verified');
   });
 });
+
+describe('the principal’s attendance settings', () => {
+  const defaults = {
+    windowMinutes: 10,
+    userVerification: true,
+    location: false,
+    latitude: 0,
+    longitude: 0,
+    radiusM: 0,
+    selfie: false,
+  };
+
+  it('reads and changes them, audited; a professor cannot; the location check needs a place', async () => {
+    await clear(
+      'attendance.window_minutes',
+      'attendance.user_verification',
+      'attendance.location',
+      'attendance.latitude',
+      'attendance.longitude',
+      'attendance.radius_m',
+      'attendance.selfie',
+    );
+    try {
+      expect((await call('GET', '/api/settings/attendance', boss)).json()).toEqual(defaults);
+      expect((await call('GET', '/api/settings/attendance', teacher)).statusCode).toBe(403);
+      expect((await call('PUT', '/api/settings/attendance', teacher, defaults)).statusCode).toBe(
+        403,
+      );
+
+      // The location check without a place, or with one that is nowhere, is refused.
+      const nowhere = await call('PUT', '/api/settings/attendance', boss, {
+        ...defaults,
+        location: true,
+      });
+      expect(nowhere.statusCode).toBe(400);
+      const offMap = await call('PUT', '/api/settings/attendance', boss, {
+        ...defaults,
+        location: true,
+        latitude: 95,
+        longitude: 74.5,
+        radiusM: 200,
+      });
+      expect(offMap.statusCode).toBe(400);
+
+      const chosen = {
+        windowMinutes: 15,
+        userVerification: false,
+        location: true,
+        latitude: 15.8497,
+        longitude: 74.4977,
+        radiusM: 250,
+        selfie: true,
+      };
+      const saved = await call('PUT', '/api/settings/attendance', boss, chosen);
+      expect(saved.json()).toEqual(chosen);
+      expect((await call('GET', '/api/settings/attendance', boss)).json()).toEqual(chosen);
+      const audited = await runWithTenant(a.id, () =>
+        db
+          .selectFrom('audit_log')
+          .select(['before', 'after'])
+          .where('action', '=', 'settings.attendance_changed')
+          .orderBy('seq', 'desc')
+          .limit(1)
+          .executeTakeFirstOrThrow(),
+      );
+      expect(audited.after).toMatchObject({ windowMinutes: 15, selfie: true });
+      expect(audited.before).toMatchObject({ windowMinutes: 10, selfie: false });
+
+      // The next window takes them: 15 minutes, and its options.
+      const { response } = await open(await session());
+      const window = response.json<{
+        serverTime: number;
+        closesAt: string;
+        options: { userVerification: boolean; location: boolean; selfie: boolean };
+      }>();
+      const minutes = (Date.parse(window.closesAt) - window.serverTime) / 60_000;
+      expect(minutes).toBeGreaterThan(14.9);
+      expect(minutes).toBeLessThanOrEqual(15);
+      expect(window.options).toEqual({ userVerification: false, location: true, selfie: true });
+    } finally {
+      await clear(
+        'attendance.window_minutes',
+        'attendance.user_verification',
+        'attendance.location',
+        'attendance.latitude',
+        'attendance.longitude',
+        'attendance.radius_m',
+        'attendance.selfie',
+      );
+    }
+  });
+});

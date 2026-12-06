@@ -7,7 +7,16 @@
 // selfie for students who consent. A professor corrects an entry by hand with a reason.
 import { createHash, createPublicKey, randomBytes, verify } from 'node:crypto';
 import { STRONG_AUTH_WINDOW_MS } from '@praxis/auth';
-import { recordStatus, seal, sealingKey, setting, unseal, writeAudit, type Db } from '@praxis/db';
+import {
+  recordStatus,
+  seal,
+  sealingKey,
+  setSettings,
+  setting,
+  unseal,
+  writeAudit,
+  type Db,
+} from '@praxis/db';
 import {
   ATTENDANCE_STATUS,
   can,
@@ -219,6 +228,76 @@ export function registerAttendance(
   storage: Storage | undefined,
   key: Buffer,
 ): void {
+  // The principal's attendance settings (J6, SPEC D15): how long a window stays open, and the
+  // three options a scan is checked against. The location check needs the college's place.
+  const AttendanceSettings = z
+    .object({
+      windowMinutes: z.number().int().min(1).max(120),
+      userVerification: z.boolean(),
+      location: z.boolean(),
+      latitude: z.number().min(-90).max(90),
+      longitude: z.number().min(-180).max(180),
+      radiusM: z.number().int().min(0).max(5000),
+      selfie: z.boolean(),
+    })
+    .superRefine((s, ctx) => {
+      if (!s.location) return;
+      if (s.radiusM < 50)
+        ctx.addIssue({ code: 'custom', path: ['radiusM'], message: 'At least 50 metres.' });
+      if (s.latitude === 0 && s.longitude === 0)
+        ctx.addIssue({ code: 'custom', path: ['latitude'], message: "Set the college's place." });
+    });
+  const readSettings = async () => {
+    const [windowMinutes, userVerification, location, latitude, longitude, radiusM, selfie] =
+      await Promise.all([
+        setting(db, 'attendance.window_minutes'),
+        setting(db, 'attendance.user_verification'),
+        setting(db, 'attendance.location'),
+        setting(db, 'attendance.latitude'),
+        setting(db, 'attendance.longitude'),
+        setting(db, 'attendance.radius_m'),
+        setting(db, 'attendance.selfie'),
+      ]);
+    return { windowMinutes, userVerification, location, latitude, longitude, radiusM, selfie };
+  };
+  router.guarded({
+    method: 'GET',
+    url: '/api/settings/attendance',
+    permission: 'settings.manage',
+    response: AttendanceSettings,
+    handler: () => readSettings(),
+  });
+  router.guarded({
+    method: 'PUT',
+    url: '/api/settings/attendance',
+    permission: 'settings.manage',
+    body: AttendanceSettings,
+    response: AttendanceSettings,
+    handler: async ({ user, body, req }) => {
+      const before = await readSettings();
+      await db.transaction().execute(async (trx) => {
+        await setSettings(trx, user.id, {
+          'attendance.window_minutes': body.windowMinutes,
+          'attendance.user_verification': body.userVerification,
+          'attendance.location': body.location,
+          'attendance.latitude': body.latitude,
+          'attendance.longitude': body.longitude,
+          'attendance.radius_m': body.radiusM,
+          'attendance.selfie': body.selfie,
+        });
+        await writeAudit(trx, {
+          actorId: user.id,
+          action: 'settings.attendance_changed',
+          entityType: 'tenant_settings',
+          before,
+          after: body,
+          requestId: req.id,
+        });
+      });
+      return readSettings();
+    },
+  });
+
   // The student's phone (J6.4): whether this account has one set up, and whether it is this one.
   router.guarded({
     method: 'GET',

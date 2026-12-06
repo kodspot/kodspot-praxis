@@ -16,9 +16,11 @@ import { Link } from '@tanstack/react-router';
 import { useState } from 'react';
 import { Notice, Problem, useAction } from '../action.tsx';
 import { ApiError, apiJson, can, type Bootstrap, type Me } from '../api.ts';
+import { at } from '../messages-attendance.ts';
 import { au } from '../messages-audit.ts';
 import { m } from '../messages-marking.ts';
 import { sh } from '../messages-sharing.ts';
+import { sc } from '../messages-showcase.ts';
 import { t } from '../messages.ts';
 import { Shell } from '../shell.tsx';
 
@@ -51,6 +53,8 @@ export default function SettingsScreen({ data, me }: { data: Bootstrap; me: Me }
       <div className="flex flex-col gap-5">
         <MarkingForm initial={query.data} />
         <SharingCard />
+        <AttendanceCard />
+        <ShowcaseCard />
         {can(me, 'audit.read') ? (
           <Card className="flex max-w-xl flex-col gap-2 p-5">
             <h2 className="font-display text-xl font-semibold">{au.title}</h2>
@@ -182,6 +186,223 @@ function SharingCard() {
       <Notice>{notice}</Notice>
       <Problem>{action.error}</Problem>
       {body}
+    </Card>
+  );
+}
+
+interface AttendanceSettings {
+  windowMinutes: number;
+  userVerification: boolean;
+  location: boolean;
+  latitude: number;
+  longitude: number;
+  radiusM: number;
+  selfie: boolean;
+}
+
+/** How attendance is taken (J6): the window's length, and what a scan is checked against. */
+function AttendanceCard() {
+  const query = useQuery({
+    queryKey: ['settings', 'attendance'],
+    queryFn: () => apiJson<AttendanceSettings>('/api/settings/attendance'),
+  });
+  return (
+    <Card className="flex max-w-xl flex-col gap-4 p-5">
+      <h2 className="font-display text-lg font-semibold">{at.settings.title}</h2>
+      {query.error ? (
+        <ErrorState
+          title={navigator.onLine ? at.settings.unreachable : t.app.offlineAction}
+          onRetry={() => void query.refetch()}
+          retryLabel={t.app.retry}
+        />
+      ) : query.data ? (
+        <AttendanceForm initial={query.data} />
+      ) : (
+        <LoadingList rows={2} label={at.settings.loading} />
+      )}
+    </Card>
+  );
+}
+
+function AttendanceForm({ initial }: { initial: AttendanceSettings }) {
+  const queryClient = useQueryClient();
+  const action = useAction();
+  const [values, setValues] = useState(initial);
+  // Typed as text, so a half-typed number is not rewritten under the person's fingers.
+  const [text, setText] = useState({
+    windowMinutes: String(initial.windowMinutes),
+    latitude: String(initial.latitude),
+    longitude: String(initial.longitude),
+    radiusM: String(initial.radiusM || 200),
+  });
+  const [notice, setNotice] = useState<string>();
+  const [hereFailed, setHereFailed] = useState(false);
+  const set = (key: 'userVerification' | 'location' | 'selfie') => (checked: boolean) =>
+    setValues((all) => ({ ...all, [key]: checked }));
+  const type = (key: keyof typeof text) => (e: { target: { value: string } }) =>
+    setText((all) => ({ ...all, [key]: e.target.value }));
+  const here = () => {
+    setHereFailed(false);
+    if (!('geolocation' in navigator)) return setHereFailed(true);
+    navigator.geolocation.getCurrentPosition(
+      (position) =>
+        setText((all) => ({
+          ...all,
+          latitude: position.coords.latitude.toFixed(5),
+          longitude: position.coords.longitude.toFixed(5),
+        })),
+      () => setHereFailed(true),
+      { enableHighAccuracy: true, timeout: 10_000 },
+    );
+  };
+  return (
+    <>
+      <Notice>{notice}</Notice>
+      <Problem>{action.error}</Problem>
+      <TextField
+        label={at.settings.windowMinutes}
+        type="number"
+        inputMode="numeric"
+        min={1}
+        max={120}
+        value={text.windowMinutes}
+        error={action.issues.windowMinutes}
+        onChange={type('windowMinutes')}
+      />
+      <div>
+        <Switch
+          label={at.settings.userVerification}
+          checked={values.userVerification}
+          onCheckedChange={set('userVerification')}
+        />
+        <p className="text-sm text-text-muted">{at.settings.userVerificationHint}</p>
+      </div>
+      <div>
+        <Switch
+          label={at.settings.selfie}
+          checked={values.selfie}
+          onCheckedChange={set('selfie')}
+        />
+        <p className="text-sm text-text-muted">{at.settings.selfieHint}</p>
+      </div>
+      <div>
+        <Switch
+          label={at.settings.location}
+          checked={values.location}
+          onCheckedChange={set('location')}
+        />
+        <p className="text-sm text-text-muted">{at.settings.locationHint}</p>
+      </div>
+      {values.location ? (
+        <>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <TextField
+              label={at.settings.latitude}
+              inputMode="decimal"
+              value={text.latitude}
+              error={action.issues.latitude}
+              onChange={type('latitude')}
+            />
+            <TextField
+              label={at.settings.longitude}
+              inputMode="decimal"
+              value={text.longitude}
+              error={action.issues.longitude}
+              onChange={type('longitude')}
+            />
+          </div>
+          <Button variant="secondary" onClick={here}>
+            {at.settings.here}
+          </Button>
+          {hereFailed ? <Problem>{at.settings.hereFailed}</Problem> : null}
+          <TextField
+            label={at.settings.radius}
+            type="number"
+            inputMode="numeric"
+            min={50}
+            max={5000}
+            value={text.radiusM}
+            error={action.issues.radiusM}
+            onChange={type('radiusM')}
+          />
+        </>
+      ) : null}
+      <Button
+        loading={action.busy}
+        onClick={() =>
+          void action.run(async () => {
+            const saved = await apiJson<AttendanceSettings>('/api/settings/attendance', 'PUT', {
+              ...values,
+              windowMinutes: Number(text.windowMinutes),
+              // With the check off, the place is kept as it was.
+              latitude: values.location ? Number(text.latitude) : initial.latitude,
+              longitude: values.location ? Number(text.longitude) : initial.longitude,
+              radiusM: values.location ? Number(text.radiusM) : initial.radiusM,
+            });
+            setValues(saved);
+            setNotice(m.settings.saved);
+            await queryClient.invalidateQueries({ queryKey: ['settings', 'attendance'] });
+          })
+        }
+      >
+        {m.settings.save}
+      </Button>
+    </>
+  );
+}
+
+/** How many records of one dish a batch may show (J11.1). */
+function ShowcaseCard() {
+  const queryClient = useQueryClient();
+  const action = useAction();
+  const [picks, setPicks] = useState<string>();
+  const [notice, setNotice] = useState<string>();
+  const query = useQuery({
+    queryKey: ['settings', 'showcase'],
+    queryFn: () => apiJson<{ picksPerDish: number }>('/api/settings/showcase'),
+  });
+  return (
+    <Card className="flex max-w-xl flex-col gap-4 p-5">
+      <h2 className="font-display text-lg font-semibold">{sc.settings.title}</h2>
+      <Notice>{notice}</Notice>
+      <Problem>{action.error}</Problem>
+      {query.error ? (
+        <ErrorState
+          title={navigator.onLine ? sc.settings.unreachable : t.app.offlineAction}
+          onRetry={() => void query.refetch()}
+          retryLabel={t.app.retry}
+        />
+      ) : query.data ? (
+        <>
+          <TextField
+            label={sc.settings.picksPerDish}
+            description={sc.settings.hint}
+            type="number"
+            inputMode="numeric"
+            min={1}
+            max={12}
+            value={picks ?? String(query.data.picksPerDish)}
+            error={action.issues.picksPerDish}
+            onChange={(e) => setPicks(e.target.value)}
+          />
+          <Button
+            loading={action.busy}
+            onClick={() =>
+              void action.run(async () => {
+                await apiJson('/api/settings/showcase', 'PUT', {
+                  picksPerDish: Number(picks ?? query.data.picksPerDish),
+                });
+                setNotice(m.settings.saved);
+                await queryClient.invalidateQueries({ queryKey: ['settings', 'showcase'] });
+              })
+            }
+          >
+            {m.settings.save}
+          </Button>
+        </>
+      ) : (
+        <LoadingList rows={1} label={sc.settings.loading} />
+      )}
     </Card>
   );
 }

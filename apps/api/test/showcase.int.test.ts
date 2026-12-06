@@ -31,7 +31,7 @@ let newBatch = '';
 const reviewed: { id: string; cookie: string; photo: string }[] = [];
 let unreviewed = { id: '', photo: '' };
 
-type Method = 'GET' | 'POST' | 'PATCH';
+type Method = 'GET' | 'POST' | 'PATCH' | 'PUT';
 const call = (method: Method, url: string, cookie: string, payload?: object) =>
   app.inject(a.host, { method, url, cookie, ...(payload ? { payload } : {}) });
 const tag = () => randomBytes(3).toString('hex');
@@ -328,5 +328,31 @@ describe('J11: the showcase', () => {
     );
     expect(left.map((p) => p.record_id)).not.toContain(gone?.id);
     expect((await showcase(newcomer)).picks).toHaveLength(2);
+  });
+});
+
+describe('the principal’s showcase setting', () => {
+  it('reads and changes how many picks a dish may have, audited; a professor cannot', async () => {
+    expect((await call('GET', '/api/settings/showcase', boss)).json()).toEqual({ picksPerDish: 3 });
+    expect(
+      (await call('PUT', '/api/settings/showcase', teacher, { picksPerDish: 5 })).statusCode,
+    ).toBe(403);
+    expect(
+      (await call('PUT', '/api/settings/showcase', boss, { picksPerDish: 0 })).statusCode,
+    ).toBe(400);
+    expect((await call('PUT', '/api/settings/showcase', boss, { picksPerDish: 5 })).json()).toEqual(
+      {
+        picksPerDish: 5,
+      },
+    );
+    const audited = await runWithTenant(a.id, () =>
+      db
+        .selectFrom('audit_log')
+        .select(['before', 'after'])
+        .where('action', '=', 'settings.showcase_changed')
+        .executeTakeFirstOrThrow(),
+    );
+    expect([audited.before, audited.after]).toEqual([{ picksPerDish: 3 }, { picksPerDish: 5 }]);
+    await call('PUT', '/api/settings/showcase', boss, { picksPerDish: 3 });
   });
 });

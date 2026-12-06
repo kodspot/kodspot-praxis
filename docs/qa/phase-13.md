@@ -655,3 +655,38 @@ Type-check and lint clean, the unit and integration suites. The new CI steps (th
 |---|---|---|
 | 1 | FAIL | 7, all small. The field table: date of birth is written without the fresh check when a student is added, and is read in a data bundle; the scan's position and selfie depend on the student's consent. Both cells corrected. The log inventory said no line holds a database error's message: the "selfie not stored" line did, and now logs the code only; queue and pool faults are named in the inventory. CI: the nightly run and a push to main shared a concurrency group and could cancel each other (the event is in the group now); the bill of materials is written even when the scan before it fails. Attendance: a window slipping in at the moment of a cancel could still take scans; the scan itself now refuses a cancelled session. One stale checklist note (V16.2.3) updated |
 | 2 | PASS | All seven fixed, nothing new |
+
+13n merged on 6 Dec 2026 (#29), its exact head commit green on all eight checks, the bill of materials among them.
+
+## 13o: the attendance and showcase settings
+
+6 Dec 2026. Branch `phase-13o-settings`. Synthetic data only.
+
+### Result
+
+Until now the principal could change only the marking and sharing settings; how attendance is taken and how much a batch may show were defaults that only a database change could alter. Settings now has two more cards:
+
+- **Attendance:** how long a window stays open (1 to 120 minutes); fingerprint, face or screen lock at the scan; a selfie at the scan; and the check that the phone is at the college, with the college's place (latitude, longitude, "Use where I am now") and a distance of 50 metres or more. The next window opened takes them.
+- **Showcase:** how many records of one dish a batch may show (1 to 12).
+
+Each change is audited with the values before and after. Only the principal reads or writes them.
+
+| What | Evidence |
+|---|---|
+| Read, change, audited; a professor refused | API: defaults read; a professor gets 403 on both; the change comes back, and the audit entry holds before and after |
+| The location check needs a place | API: on without a place, or with a latitude off the map, is refused. Browser: "Set the college's place." beside the field |
+| The next window takes the settings | API: 15 minutes and the three options on a window opened after the change |
+| The screens | Browser, phone and laptop: both cards saved, still there after a reload, accessible; the principal's sweep of every screen still passes |
+
+### Left out, and why
+
+- **A map to pick the place** (the plan's words). A map needs tiles from another company's servers: a new sub-processor, new hosts in the CSP, and each principal's address sent to them. Two numbers and "Use where I am now" do the job standing in the college. For Kishan, if he wants the map.
+- **The other settings** (`journal.per_hour`, the AI limits, the retention days, the erasure hold): server rules or lawyer's points, not a principal's day-to-day choice; the super-admin sets them.
+
+### Evidence
+
+Type-check and lint clean; the attendance, showcase and platform integration suites (41); the settings, audit and principal-sweep browser tests on phone and laptop. The full run is CI's, on the pull request.
+
+### What this slice did not check
+
+- "Use where I am now" on a real phone: the test types the numbers, since a test browser has no position.

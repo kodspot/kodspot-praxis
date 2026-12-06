@@ -90,4 +90,23 @@ export const at = {
     released: 'Released. The student can set up their new phone now.',
     notBound: 'This student has no phone set up.',
   },
+  settings: {
+    title: 'Attendance',
+    loading: 'Loading the attendance settings',
+    unreachable: 'The attendance settings could not be loaded.',
+    windowMinutes: 'A window stays open for (minutes)',
+    userVerification: 'Fingerprint, face or screen lock at the scan',
+    userVerificationHint:
+      'Stops a shared sign-in. Without it the student is still marked, with a flag.',
+    selfie: 'A selfie at the scan',
+    selfieHint: 'Only from students who agreed to it; deleted after 7 days.',
+    location: 'Check the phone is at the college',
+    locationHint:
+      'Only inside or outside is kept, never the position, and only for students who agreed to it.',
+    latitude: 'Latitude',
+    longitude: 'Longitude',
+    radius: 'Within (metres)',
+    here: 'Use where I am now',
+    hereFailed: 'This device did not give its position. Type the numbers instead.',
+  },
 } as const;
