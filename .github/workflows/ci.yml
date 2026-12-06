@@ -120,9 +120,20 @@ jobs:
           image --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 praxis:ci
 
   e2e:
-    name: Browser tests
+    # One job per layout: together they passed 15 minutes once the accessibility sweeps came.
+    name: Browser tests (${{ matrix.name }})
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: phone
+            projects: --project=phone
+          - name: laptop
+            projects: --project=laptop
+          - name: offline and performance
+            projects: --project=offline --project=performance
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
@@ -138,11 +149,11 @@ jobs:
       - run: pnpm stack:up
       - run: pnpm db:migrate
       - run: pnpm db:seed
-      - run: pnpm e2e
+      - run: pnpm e2e ${{ matrix.projects }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
         with:
-          name: playwright-report
+          name: playwright-report-${{ strategy.job-index }}
           path: |
             playwright-report/
             test-results/
