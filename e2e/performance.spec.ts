@@ -34,11 +34,19 @@ test('the first load is 170 KB of script or less, compressed', async ({ request,
       ),
     ].map((m) => m[1] ?? ''),
   );
-  expect(scripts.size).toBeGreaterThan(1);
+  // Not measured by halves: the preloads are found too, and each one answers as a script, not as
+  // the page a missing path would get (review, 6 Dec 2026).
+  expect(html).toMatch(/rel="modulepreload"/);
+  expect(scripts.size).toBe(
+    (html.match(/<script[^>]*\ssrc=/g) ?? []).length +
+      (html.match(/rel="modulepreload"/g) ?? []).length,
+  );
   let bytes = 0;
   for (const src of scripts) {
-    const body = await (await get(src)).body();
-    bytes += gzipSync(body, { level: 9 }).length;
+    const response = await get(src);
+    expect(response.status(), src).toBe(200);
+    expect(response.headers()['content-type'], src).toContain('javascript');
+    bytes += gzipSync(await response.body(), { level: 9 }).length;
   }
   expect(Math.round(bytes / 102.4) / 10).toBeLessThanOrEqual(170);
 });

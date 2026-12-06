@@ -398,3 +398,9 @@ Found on the way: the paint test's first visit after the build server starts is 
 - The paint of other screens: only the sign-in page, the first one anyone sees, is measured.
 - The other two directions' fonts (Pass, Glasshouse): the test runs the college's own direction.
 
+
+### Review
+
+| Round | Result | Findings and what was done |
+|---|---|---|
+| 1 | PASS | Nothing blocking. One gap closed after it: the size test could have passed with its preloads unmatched, or counted the page a missing script path gets; it now requires the preloads, counts every script tag and preload, and takes only answers of 200 that are scripts. For Phase 0B: a passkey tapped before the auth library arrives, on a slow network on an iPhone, may need a second tap |
