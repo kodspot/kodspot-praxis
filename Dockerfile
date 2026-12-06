@@ -38,7 +38,9 @@ RUN pnpm install --frozen-lockfile --ignore-scripts --prod --filter "@praxis/api
 FROM node:26.13.1-bookworm-slim
 # Security updates for the base system. npm and corepack are not needed to run the app, and npm
 # brings its own vulnerable packages, so they go.
-RUN apt-get update && apt-get upgrade -y --no-install-recommends && rm -rf /var/lib/apt/lists/* \n  && rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack \n    /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack
+RUN apt-get update && apt-get upgrade -y --no-install-recommends && rm -rf /var/lib/apt/lists/* \
+  && rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack \
+    /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack
 ENV NODE_ENV=production WEB_DIST=/app/web PORT=3000
 WORKDIR /app
 COPY --from=deps --chown=node:node /app /app

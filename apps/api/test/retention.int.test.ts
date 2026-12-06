@@ -110,6 +110,20 @@ afterAll(async () => {
   await closeDbs();
 });
 
+const daysAgo = (days: number) => new Date(Date.now() - days * DAY);
+/** A failed sign-in counter, its window started then (inside the college's context). */
+const attempt = (started: Date) =>
+  db
+    .insertInto('auth_sign_in_attempts')
+    .values({
+      email_hash: randomBytes(32),
+      window_started_at: started,
+      window_failures: 1,
+      consecutive_failures: 1,
+    })
+    .returning('email_hash')
+    .executeTakeFirstOrThrow();
+
 describe('retention at course end', () => {
   it('warns 30 days and 48 hours before, then erases no sooner than 48 hours after the second warning', async () => {
     const { student } = await studentOfBatch('2026-06-30');
@@ -332,5 +346,112 @@ describe('retention at course end', () => {
     // Open a year and used by no record: gone too. A new one stays.
     expect(await left('ingredient_requests', open)).toBe(0);
     expect(await left('ingredient_requests', fresh)).toBe(1);
+  });
+
+  it('clears the date of birth at 18, and keeps notices, announcements, AI use and failed sign-ins no longer than DATA_MODEL says (review, 6 Dec 2026)', async () => {
+    const adult = await newPerson(a, 'student');
+    const minor = await newPerson(a, 'student');
+    const ids = await runWithTenant(a.id, async () => {
+      await db
+        .updateTable('users')
+        .set({ date_of_birth: '2007-01-01' })
+        .where('id', '=', adult.id)
+        .execute();
+      await db
+        .updateTable('users')
+        .set({ date_of_birth: '2015-01-01' })
+        .where('id', '=', minor.id)
+        .execute();
+      const announcement = (made: Date) =>
+        db
+          .insertInto('announcements')
+          .values({
+            author_id: adult.id,
+            title: 'Notice',
+            body: 'Text',
+            audience_type: 'everyone',
+            published_at: made,
+          })
+          .returning('id')
+          .executeTakeFirstOrThrow();
+      const notification = (made: Date, source?: string) =>
+        db
+          .insertInto('notifications')
+          .values({
+            user_id: adult.id,
+            type: source ? 'announcement' : 'record_reviewed',
+            title: 'Notice',
+            created_at: made,
+            source_announcement_id: source ?? null,
+          })
+          .returning('id')
+          .executeTakeFirstOrThrow();
+      const usage = (made: Date) =>
+        db
+          .insertInto('ai_usage')
+          .values({
+            user_id: adult.id,
+            feature: 'improve_method',
+            model: 'test',
+            input_hash: randomBytes(32),
+            created_at: made,
+          })
+          .returning('id')
+          .executeTakeFirstOrThrow();
+      const oldAnnouncement = await announcement(daysAgo(400));
+      return {
+        oldAnnouncement: oldAnnouncement.id,
+        newAnnouncement: (await announcement(new Date())).id,
+        oldNotification: (await notification(daysAgo(400), oldAnnouncement.id)).id,
+        newNotification: (await notification(new Date())).id,
+        oldUsage: (await usage(daysAgo(400))).id,
+        newUsage: (await usage(daysAgo(300))).id,
+        oldAttempt: (await attempt(daysAgo(2))).email_hash,
+        newAttempt: (await attempt(new Date())).email_hash,
+      };
+    });
+    await night(new Date());
+    const count = (table: 'announcements' | 'notifications' | 'ai_usage', id: string) =>
+      runWithTenant(a.id, async () =>
+        Number(
+          (
+            await db
+              .selectFrom(table)
+              .select((eb) => eb.fn.countAll().as('n'))
+              .where('id', '=', id)
+              .executeTakeFirstOrThrow()
+          ).n,
+        ),
+      );
+    const attempts = (hash: Buffer) =>
+      runWithTenant(a.id, async () =>
+        Number(
+          (
+            await db
+              .selectFrom('auth_sign_in_attempts')
+              .select((eb) => eb.fn.countAll().as('n'))
+              .where('email_hash', '=', hash)
+              .executeTakeFirstOrThrow()
+          ).n,
+        ),
+      );
+    const born = (id: string) =>
+      runWithTenant(a.id, () =>
+        db
+          .selectFrom('users')
+          .select('date_of_birth')
+          .where('id', '=', id)
+          .executeTakeFirstOrThrow(),
+      );
+    expect((await born(adult.id)).date_of_birth).toBeNull();
+    expect((await born(minor.id)).date_of_birth).not.toBeNull();
+    expect(await count('announcements', ids.oldAnnouncement)).toBe(0);
+    expect(await count('announcements', ids.newAnnouncement)).toBe(1);
+    expect(await count('notifications', ids.oldNotification)).toBe(0);
+    expect(await count('notifications', ids.newNotification)).toBe(1);
+    expect(await count('ai_usage', ids.oldUsage)).toBe(0);
+    expect(await count('ai_usage', ids.newUsage)).toBe(1);
+    expect(await attempts(ids.oldAttempt)).toBe(0);
+    expect(await attempts(ids.newAttempt)).toBe(1);
   });
 });

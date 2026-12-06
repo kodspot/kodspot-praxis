@@ -181,9 +181,14 @@ await queue.work(QUEUES.retention, async () => {
       log.info(`Retention for ${tenantId}: ${JSON.stringify(report)}`);
     } catch (error) {
       failed.push(tenantId);
-      log.error(
-        `Retention for ${tenantId} failed: ${error instanceof Error ? error.name : 'error'}`,
+      // Each failed step by name and database code, never its message (it can quote values).
+      const steps = error instanceof AggregateError ? error.errors : [error];
+      const what = steps.map((e: unknown) =>
+        [e instanceof Error ? e.name : 'error', Reflect.get(Object(e), 'code')]
+          .filter(Boolean)
+          .join(' '),
       );
+      log.error(`Retention for ${tenantId} failed: ${what.join(', ')}`);
     }
   }
   if (failed.length > 0) throw new Error(`Retention failed for ${failed.length} colleges`);

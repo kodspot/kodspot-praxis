@@ -220,6 +220,52 @@ describe('rule 4: the newest text wins and the other is kept', () => {
   });
 });
 
+/** New lines, as a device sends them: no id. */
+const fresh = (n: number) =>
+  Array.from({ length: n }, (_, i) => ({
+    ingredientId: null,
+    ingredientName: `Spice ${i}`,
+    quantity: 1,
+    unitId: units.g,
+    miseEnPlace: null,
+    isManual: true,
+  }));
+
+describe('limits a client cannot step past (review, 6 Dec 2026)', () => {
+  it('keeps at most 20 conflict revisions of a section', async () => {
+    const id = await freshRecord();
+    const start = await read(id);
+    // A client that always sends the first version makes a conflict on every save.
+    for (let i = 0; i < 25; i++)
+      await call('PATCH', `/api/records/${id}`, pupil, {
+        method: `Save ${i}`,
+        baseVersions: { method: start.methodVersion },
+      });
+    const kept = await runWithTenant(a.id, () =>
+      db.selectFrom('record_revisions').select('content').where('record_id', '=', id).execute(),
+    );
+    expect(kept.length).toBeLessThanOrEqual(20);
+    // The newest are the ones kept.
+    expect(kept.map((r) => r.content)).toContain('Save 23');
+  });
+
+  it('refuses a table that would leave a record with over 200 lines, sent in pieces', async () => {
+    const id = await freshRecord();
+    // Knowing none of the three lines keeps them: 3 + 198 is too many.
+    const more = await call('PUT', `/api/records/${id}/lines`, pupil, {
+      knownIds: [],
+      lines: fresh(198),
+    });
+    expect(more.statusCode).toBe(400);
+    expect((await read(id)).lines).toHaveLength(3);
+    // 3 + 197 is the limit.
+    expect(
+      (await call('PUT', `/api/records/${id}/lines`, pupil, { knownIds: [], lines: fresh(197) }))
+        .statusCode,
+    ).toBe(200);
+  });
+});
+
 describe('rule 5: lines merge by id; a removal is a tombstone', () => {
   it('keeps edits to different lines from two devices, and lines one device never saw', async () => {
     const id = await freshRecord();

@@ -698,3 +698,58 @@ Type-check and lint clean; the attendance, showcase and platform integration sui
 | 1 | FAIL | 2. (1) "Use where I am now" stored the device's position to about a metre, in the setting and the audit log, unclassed: pressed at home it is a person's exact spot. The button now says to stand at the college, the place is kept to 4 decimals (about 11 metres), and DATA_MODEL classes it. (2) The answer was checked against the write rules, so a value stored before them (a 30-metre radius) would have made the card fail with no way to fix it from the screen: the answer is now the stored values as they are; a test stores 30 metres, reads it, and saves over it |
 | 2 | FAIL | 1: the audit entry still held the place as sent, and an API caller could send it to a metre. It now holds the same four decimals as the setting; a test sends six and finds four in both |
 | 3 | PASS | The fix and its test hold; nothing new |
+
+13o merged on 6 Dec 2026 (#30), its exact head commit green on all checks.
+
+## Whole-project review (the Phase 13 exit gate)
+
+6 Dec 2026. Branch `phase-13p-whole-review-fixes`. Five read-only reviewers, one per area, each over the whole of main at 44ce88c. Synthetic data only.
+
+| Area | Result | Findings |
+|---|---|---|
+| 1. Sign-in, sessions, the platform layer | PASS | None |
+| 2. The lab loop (records, photos, marking, journal, AI) | FAIL | 2 |
+| 3. Attendance and sharing | FAIL | 4 |
+| 4. People and their data lifecycle | FAIL | 4, and 1 lesser |
+| 5. Schema, RLS, the web app, the deploy surface | FAIL | 3, and 1 low |
+
+None let one college reach another's data, or one person another's.
+
+### What was found, and what was done
+
+Each fix began with a test that failed.
+
+| # | Finding | Fix | Test |
+|---|---|---|---|
+| 2.1 | A record's 200-line cap held per request only: lines kept from "another device" were added on top, without end. A client that always sent an old version wrote a 20,000-character revision on every save | The cap is on the record after the merge (400 above 200). Conflict revisions keep the newest 20 per record and section | sync: "refuses a table that would leave a record with over 200 lines, sent in pieces"; "keeps at most 20 conflict revisions of a section" |
+| 2.2 | A photo that reached the server after the window was stored as late, but no screen said so | The record shows "Sent after the photo window closed: Photo n" | Browser, records: the badge on a late photo |
+| 3.1 | The six typed digits are easy to forward, and nothing marked a typed entry | Flag `typed_code`, shown on the roster as "Typed" and to the student. ADR-0008 records the fallback and its limit | attendance J6.2: the QR scan unflagged, the typed one flagged |
+| 3.2 | Two professors opening at once, or a correction racing a scan, answered 500 | The second open returns the first's window; the correction takes over the scan's entry (its history says "present" before) | attendance: three rounds of both races at once |
+| 3.3 | The live roster stream had no end on an error: the screen froze | try/finally ends the response; the error is logged; the screen reconnects | Not tested: a database failure mid-stream cannot be made on demand in the suite |
+| 3.4 | A window past its time kept its secret until someone next used attendance | The nightly job closes such windows | Covered by the nightly run; the request-time close is tested |
+| 4.1 | The date of birth was never cleared at 18, though PRIVACY and DATA_MODEL say it is | The nightly job clears it | retention: "clears the date of birth at 18, …" |
+| 4.2 | Five retention rules were never enforced: notifications, announcements, shares (a year), AI use (13 months), failed sign-ins (a day) | The nightly job deletes them | Same test (shares by code review: a share needs a whole record to set up) |
+| 4.3 | Erasure left the plain hash of the person's address in the sign-in counter | Erasure deletes it | removal: "erases at once …" checks the counter is gone |
+| 4.4 | One failing file or person stopped the rest of the night for that college | Each step is tried on its own; the first error fails the night once everything else has run | Not tested on its own: needs a storage that fails for one key only |
+| 4.5 | The principal could write a name back onto an erased person | Erased people answer 404 to every change | removal: PATCH answers 404 after erasure |
+| 5.1 | The super-admin role could rewrite the consent ledger and status history, and read the erasure archive's contents | Migration `20261206100000_platform_ledgers`: those rights revoked; the archive readable by column, without its contents | catalog: four new checks on the platform role; the erasure trace check now proves the person has no archive row |
+| 5.2 | No deploy path: the image cannot migrate | RUNBOOK section 6 says so. A Phase 0B task, with the cloud accounts | — |
+| 5.3 | RUNBOOK told prod rollback to use the down steps, several of which destroy data | Roll back by image; undo a schema only from the pre-deploy backup | — |
+| 5.low | A Dockerfile line held a literal `\n` | Line continuations restored | The image build in CI |
+
+### For Phase 0B
+
+- Photo uploads: `photos.ts` says they become presigned S3 PUTs, while SECURITY.md and the CSP (`connect-src 'self'`) assume files only go through the API. Phase 0B decides one and makes the two agree.
+- An unknown host gets its 404 from the tenant lookup before the rate limiter counts it: one database lookup each. It matters only if the tunnel accepts any subdomain.
+
+### What this did not check
+
+- The live roster's error path (3.3) and the nightly job's keep-going path (4.4) run only in code review.
+- The reviewers ran nothing; their reading was bounded by the files listed in each report.
+
+### Review
+
+| Round | Result | Findings and what was done |
+|---|---|---|
+| 1 | FAIL | 3. (1) The live roster's new error log wrote the whole error, and a database error can quote values: it now logs the window, the error's name and the database code, constraint and table, as the rest of the API does. (2) The nightly job kept only its first failure, and the bundle step outside the catch could replace it: the bundle step is caught too, and two or more failures are thrown together, the count and the first message in the line. (3) The erasure trace check no longer searched the archive's unreadable contents for the person's name in someone else's row: it searches them again, as the owner role |
+| 2 | PASS | All three fixed. A note taken up: when several steps of a college's night fail, the worker's log line now names each one by its error name and database code, not only "AggregateError" |

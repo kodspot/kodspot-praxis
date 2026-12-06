@@ -3,8 +3,8 @@
 // erased: no personal field of theirs is left in any table, proved by a scan, at both readings of
 // the statutory hold; more than 5 at once needs a fresh check and a typed confirmation; every step
 // is audited.
-import { randomBytes } from 'node:crypto';
-import { runWithTenant, sql } from '@praxis/db';
+import { createHash, randomBytes } from 'node:crypto';
+import { createDb, runWithTenant, sql, type Db } from '@praxis/db';
 import { uuidv7 } from '@praxis/shared';
 import sharp from 'sharp';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -120,16 +120,32 @@ async function studentWithWork() {
   return { person: { ...person, ...marks }, cookie, recordId, key };
 }
 
-/** Every text-like column of every table, as the platform role sees it, for any of the needles. */
-async function traces(needles: string[], skip: string[] = []): Promise<string[]> {
-  const columns = await sql<{ table_name: string; column_name: string }>`
-    select table_name, column_name from information_schema.columns
+/** Every text-like column of every table, as the platform role sees it, for any of the needles. A
+ * column no role may read (the erasure archive's payload) must hold no row of the person at all. */
+async function traces(needles: string[], personId: string, skip: string[] = []): Promise<string[]> {
+  const columns = await sql<{ table_name: string; column_name: string; readable: boolean }>`
+    select table_name, column_name,
+      has_column_privilege(current_user, format('public.%I', table_name), column_name, 'select')
+        as readable
+    from information_schema.columns
     where table_schema = 'public' and data_type in ('text', 'character varying', 'jsonb', 'json')`.execute(
     platformDb,
   );
   const found: string[] = [];
-  for (const { table_name: table, column_name: column } of columns.rows) {
+  for (const { table_name: table, column_name: column, readable } of columns.rows) {
     if (skip.includes(table)) continue;
+    if (!readable) {
+      const rows = await sql<{ n: string }>`select count(*) as n from ${sql.table(table)}
+        where user_id = ${personId}`.execute(platformDb);
+      if (Number(rows.rows[0]?.n) > 0) found.push(`${table}.${column}`);
+      // And the person in anyone else's row: read as the owner, who holds the database's keys.
+      for (const needle of needles) {
+        const hits = await sql<{ n: string }>`select count(*) as n from ${sql.table(table)}
+          where ${sql.ref(column)}::text ilike ${`%${needle}%`}`.execute(owner);
+        if (Number(hits.rows[0]?.n) > 0) found.push(`${table}.${column}`);
+      }
+      continue;
+    }
     for (const needle of needles) {
       const hits = await sql<{ n: string }>`select count(*) as n from ${sql.table(table)}
         where ${sql.ref(column)}::text ilike ${`%${needle}%`}`.execute(platformDb);
@@ -139,7 +155,12 @@ async function traces(needles: string[], skip: string[] = []): Promise<string[]>
   return found;
 }
 
+let owner: Db;
+
 beforeAll(async () => {
+  const url = process.env.TEST_DATABASE_URL_OWNER;
+  if (!url) throw new Error('TEST_DATABASE_URL_OWNER is not set');
+  owner = createDb(url, { max: 1 });
   app = await startApp();
   a = await newCollege();
   const [principal, prof] = await Promise.all([
@@ -186,6 +207,7 @@ beforeAll(async () => {
   await call('POST', `/api/academic/batches/${batchId}/faculty`, boss, { userId: prof.id });
 });
 afterAll(async () => {
+  await owner.destroy();
   await app.close();
   await closeDbs();
 });
@@ -310,6 +332,21 @@ describe('J12: block and delete', () => {
   it('erases at once after the grace when there is no hold: no trace in any table (J12.3)', async () => {
     await setting('erasure.statutory_hold_days', 0);
     const { person, recordId, key } = await studentWithWork();
+    // A sign-in counter keyed by the hash of their address, locked past the erasure, so only the
+    // erasure can remove it (review, 6 Dec 2026).
+    const hash = createHash('sha256').update(person.email.trim().toLowerCase()).digest();
+    await runWithTenant(a.id, () =>
+      db
+        .insertInto('auth_sign_in_attempts')
+        .values({
+          email_hash: hash,
+          window_started_at: new Date(),
+          window_failures: 5,
+          consecutive_failures: 5,
+          locked_until: new Date(Date.now() + 40 * DAY),
+        })
+        .execute(),
+    );
     await call('POST', `/api/people/${person.id}/delete`, boss, { reason: 'Asked to be erased' });
     // Day 14: still there. Day 16: erased.
     const report14 = await runWithTenant(a.id, () =>
@@ -326,7 +363,19 @@ describe('J12: block and delete', () => {
       db.selectFrom('work_records').select('id').where('id', '=', recordId).execute(),
     );
     expect(record).toEqual([]);
-    expect(await traces([person.name, person.email, person.urn])).toEqual([]);
+    expect(await traces([person.name, person.email, person.urn], person.id)).toEqual([]);
+    const attempts = await runWithTenant(a.id, () =>
+      db
+        .selectFrom('auth_sign_in_attempts')
+        .select('email_hash')
+        .where('email_hash', '=', hash)
+        .execute(),
+    );
+    expect(attempts).toEqual([]);
+    // Nothing can be written back onto the empty record (review, 6 Dec 2026).
+    expect(
+      (await call('PATCH', `/api/people/${person.id}`, boss, { name: 'Back again' })).statusCode,
+    ).toBe(404);
     expect((await signIn(app, a, person)).response.statusCode).not.toBe(200);
     // Not in the principal's list either.
     expect(
@@ -345,7 +394,9 @@ describe('J12: block and delete', () => {
     );
     expect(await statusOf(person.id)).toBe('erased');
     // Nowhere the app reads; the file waits for the hold.
-    expect(await traces([person.name, person.email, person.urn], ['erasure_archive'])).toEqual([]);
+    expect(
+      await traces([person.name, person.email, person.urn], person.id, ['erasure_archive']),
+    ).toEqual([]);
     expect(await app.storage.get(key)).not.toBeNull();
     // The app's own role can see that the archive holds someone, never what.
     const held = await runWithTenant(a.id, () =>
@@ -371,7 +422,7 @@ describe('J12: block and delete', () => {
     );
     expect(later.archivePurged).toBeGreaterThanOrEqual(1);
     expect(await app.storage.get(key)).toBeNull();
-    expect(await traces([person.name, person.email, person.urn])).toEqual([]);
+    expect(await traces([person.name, person.email, person.urn], person.id)).toEqual([]);
     await setting('erasure.statutory_hold_days', 0);
   });
 
@@ -573,7 +624,7 @@ describe('J12: block and delete', () => {
     await runWithTenant(a.id, () =>
       runRetention({ db, storage: app.storage }, new Date(Date.now() + 16 * DAY)),
     );
-    expect(await traces([name, prof.email])).toEqual([]);
+    expect(await traces([name, prof.email], prof.id)).toEqual([]);
   });
 
   it('asks for a fresh check from the sixth block or deletion in 10 minutes, one at a time too', async () => {

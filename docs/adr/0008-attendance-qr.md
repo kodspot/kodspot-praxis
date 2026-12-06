@@ -35,6 +35,7 @@ The professor shows a QR code and the whole class scans it. The design must resi
 
 ## Consequences
 
+- **Typed digits:** for a phone whose camera cannot read the code, the six digits under it are accepted too, for a window open for one of the student's classes. Six digits are easy to pass on by message within their 10 seconds, so a typed entry is marked `typed_code` on the roster, like the other flags, for the professor to weigh (review, 6 Dec 2026). The device signature still has to match, so the forwarded digits only work on the absent student's own phone.
 - **Known limit:** a live video relay of the professor's screen to a student at home passes every check unless the location check is on. The professor's headcount against the live count is the last control.
 - Scanning needs network. The offline fallback is manual marking.
 - Clearing browser storage or reinstalling loses the device key, so re-binding must be quick for the professor to approve.

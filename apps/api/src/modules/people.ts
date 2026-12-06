@@ -41,6 +41,8 @@ async function findPerson(db: Db, user: RequestUser, id: string) {
   const person = await visibleTo(db, user)
     .select(['users.id', 'users.status', 'users.email', 'users.urn'])
     .where('users.id', '=', id)
+    // An erased person is an empty record: nothing is written back onto it.
+    .where('users.status', '!=', 'erased')
     .executeTakeFirst();
   if (!person) throw notFound();
   return person;

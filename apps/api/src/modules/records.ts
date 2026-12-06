@@ -32,6 +32,8 @@ setResourceRule(
 setResourceRule('records.write', (user, record) => record.studentId === user.id);
 
 const MAX_LINES = 200;
+/** Conflict revisions kept per record and section. */
+const KEPT_REVISIONS = 20;
 const MAX_OPEN_REQUESTS = 20;
 const QUEUE = 200;
 const IdParams = z.object({ id: z.uuid() });
@@ -654,6 +656,26 @@ export function registerRecords(router: Router, db: Db): void {
               .insertInto('record_revisions')
               .values({ record_id: record.id, section, content: stored, reason: 'conflict' })
               .execute();
+            // The newest few are enough to recover from; a client that always sends an old
+            // version must not grow the table without end (review, 6 Dec 2026).
+            await trx
+              .deleteFrom('record_revisions')
+              .where('record_id', '=', record.id)
+              .where('section', '=', section)
+              .where('reason', '=', 'conflict')
+              .where(
+                'id',
+                'not in',
+                trx
+                  .selectFrom('record_revisions')
+                  .select('id')
+                  .where('record_id', '=', record.id)
+                  .where('section', '=', section)
+                  .where('reason', '=', 'conflict')
+                  .orderBy('id', 'desc')
+                  .limit(KEPT_REVISIONS),
+              )
+              .execute();
             conflicts.push(section);
           }
         }
@@ -922,6 +944,9 @@ export function registerRecords(router: Router, db: Db): void {
               .execute();
           after += 1;
         }
+        // The cap is on the record, not on one request: lines kept from another device count.
+        if (after > MAX_LINES)
+          throw invalid('lines', `A record holds at most ${MAX_LINES} ingredient lines.`);
         if (removed.length > 0) {
           await trx
             .updateTable('record_ingredient_lines')

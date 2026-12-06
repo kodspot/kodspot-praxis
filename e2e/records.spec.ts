@@ -296,6 +296,30 @@ test('a student fills a sheet from the catalogue, rescales it and requests an in
   await expect(pupil.getByText(/Signed off by Synthetic Tester on/)).toBeVisible();
   await expect(pupil.getByRole('button', { name: 'Add an ingredient' })).toHaveCount(0);
   await expectAccessible(pupil);
+
+  // A photo that reached the server after the window closed says so on the record, for the
+  // professor to weigh (ADR-0004 rule 9; review, 6 Dec 2026).
+  const recordApi = /\/api\/records\/[0-9a-f-]{36}$/;
+  // Read in the page: the test runner cannot reach the dev server by the college's host name.
+  const shown: unknown = await pupil.evaluate(async (id) => {
+    const response = await fetch(`/api/records/${id}`);
+    const body: unknown = await response.json();
+    return body;
+  }, recordId);
+  const photos: unknown = Reflect.get(Object(shown), 'photos');
+  await pupil.route(recordApi, (route) =>
+    route.fulfill({
+      json: {
+        ...Object(shown),
+        photos: Array.isArray(photos)
+          ? photos.map((p: unknown) => ({ ...Object(p), late: true }))
+          : [],
+      },
+    }),
+  );
+  await pupil.reload();
+  await expect(pupil.getByText('Sent after the photo window closed: Photo 1')).toBeVisible();
+  await pupil.unroute(recordApi);
 });
 
 test('an address that is not an id asks the server for nothing of that name (ASVS V1.2.2)', async ({

@@ -13,6 +13,7 @@ import {
   sealingKey,
   setSettings,
   setting,
+  sql,
   unseal,
   writeAudit,
   type Db,
@@ -486,32 +487,49 @@ export function registerAttendance(
         setting(db, 'attendance.selfie'),
       ]);
       const secret = randomBytes(32);
-      const created = await db.transaction().execute(async (trx) => {
-        const id = uuidv7();
-        const row = await trx
-          .insertInto('attendance_windows')
-          .values({
-            id,
-            session_id: session.id,
-            opened_by: user.id,
-            closes_at: new Date(Date.now() + Math.max(1, minutes) * 60_000),
-            secret_encrypted: seal(key, id, secret),
-            step_seconds: STEP_SECONDS,
-            options: JSON.stringify({ userVerification, location, selfie }),
-          })
-          .returningAll()
-          .executeTakeFirstOrThrow();
-        await writeAudit(trx, {
-          actorId: user.id,
-          action: 'attendance.window_opened',
-          entityType: 'activity_session',
-          entityId: session.id,
-          after: { windowId: row.id, minutes },
-          requestId: req.id,
+      const created = await db
+        .transaction()
+        .execute(async (trx) => {
+          const id = uuidv7();
+          const row = await trx
+            .insertInto('attendance_windows')
+            .values({
+              id,
+              session_id: session.id,
+              opened_by: user.id,
+              closes_at: new Date(Date.now() + Math.max(1, minutes) * 60_000),
+              secret_encrypted: seal(key, id, secret),
+              step_seconds: STEP_SECONDS,
+              options: JSON.stringify({ userVerification, location, selfie }),
+            })
+            .returningAll()
+            .executeTakeFirstOrThrow();
+          await writeAudit(trx, {
+            actorId: user.id,
+            action: 'attendance.window_opened',
+            entityType: 'activity_session',
+            entityId: session.id,
+            after: { windowId: row.id, minutes },
+            requestId: req.id,
+          });
+          return row;
+        })
+        .catch(async (error: unknown) => {
+          // Another professor of the class opened it a moment before: theirs is the window.
+          if (Reflect.get(Object(error), 'code') !== '23505') throw error;
+          const theirs = await db
+            .selectFrom('attendance_windows')
+            .selectAll()
+            .where('session_id', '=', session.id)
+            .where('closed_at', 'is', null)
+            .executeTakeFirstOrThrow();
+          const theirSecret = await secretOf(db, key, theirs);
+          if (!theirSecret) throw error;
+          return { row: theirs, secret: theirSecret };
         });
-        return row;
-      });
-      return windowView(created, secret);
+      return 'row' in created
+        ? windowView(created.row, created.secret)
+        : windowView(created, secret);
     },
   });
 
@@ -628,27 +646,45 @@ export function registerAttendance(
       const ended = new AbortController();
       req.raw.on('close', () => ended.abort());
       let last = '';
-      while (!ended.signal.aborted) {
-        const [entries, state] = await Promise.all([
-          entriesOf(db, w.session_id),
-          db
-            .selectFrom('attendance_windows')
-            .select(['closed_at', 'closes_at'])
-            .where('id', '=', w.id)
-            .executeTakeFirstOrThrow(),
-        ]);
-        const payload = JSON.stringify(entries);
-        if (payload !== last) {
-          reply.raw.write(`event: roster\ndata: ${payload}\n\n`);
-          last = payload;
-        } else reply.raw.write(': still here\n\n');
-        if (state.closed_at || state.closes_at.getTime() <= Date.now()) {
-          reply.raw.write('event: closed\ndata: {}\n\n');
-          break;
+      try {
+        while (!ended.signal.aborted) {
+          const [entries, state] = await Promise.all([
+            entriesOf(db, w.session_id),
+            db
+              .selectFrom('attendance_windows')
+              .select(['closed_at', 'closes_at'])
+              .where('id', '=', w.id)
+              .executeTakeFirstOrThrow(),
+          ]);
+          const payload = JSON.stringify(entries);
+          if (payload !== last) {
+            reply.raw.write(`event: roster\ndata: ${payload}\n\n`);
+            last = payload;
+          } else reply.raw.write(': still here\n\n');
+          if (state.closed_at || state.closes_at.getTime() <= Date.now()) {
+            reply.raw.write('event: closed\ndata: {}\n\n');
+            break;
+          }
+          await new Promise((done) => setTimeout(done, ROSTER_EVERY_MS));
         }
-        await new Promise((done) => setTimeout(done, ROSTER_EVERY_MS));
+      } catch (error) {
+        // The screen sees the stream end and reconnects. Not the error itself: a database
+        // error's message and detail can quote values.
+        req.log.error(
+          {
+            windowId: w.id,
+            reason: error instanceof Error ? error.name : 'error',
+            db: {
+              code: Reflect.get(Object(error), 'code'),
+              constraint: Reflect.get(Object(error), 'constraint'),
+              table: Reflect.get(Object(error), 'table'),
+            },
+          },
+          'attendance roster stream failed',
+        );
+      } finally {
+        reply.raw.end();
       }
-      reply.raw.end();
       return reply;
     },
   });
@@ -790,6 +826,8 @@ export function registerAttendance(
       const verified =
         !!user.strongAuthAt && now - user.strongAuthAt.getTime() < STRONG_AUTH_WINDOW_MS;
       if (options.userVerification && !verified) flags.push('not_verified');
+      // Six digits are easy to pass on by message; the professor sees which scans were typed.
+      if (!parsed) flags.push('typed_code');
       const consent =
         options.location || options.selfie
           ? new Map((await privacyState(db, user.id)).purposes.map((p) => [p.key, p.on]))
@@ -975,12 +1013,17 @@ export function registerAttendance(
                 student_id: params.studentId,
                 method: 'manual',
               })
-              .returning('id')
+              // A scan landed after the read above: correct that entry (review, 6 Dec 2026).
+              .onConflict((oc) =>
+                oc.columns(['tenant_id', 'session_id', 'student_id']).doUpdateSet(changes),
+              )
+              .returning(['id', sql<string | null>`old.status`.as('was')])
               .executeTakeFirstOrThrow();
+        const was = old?.status ?? ('was' in row && typeof row.was === 'string' ? row.was : null);
         await recordStatus(trx, {
           entityType: 'attendance_entry',
           entityId: row.id,
-          from: old?.status ?? null,
+          from: was,
           to: body.status,
           actorId: user.id,
           reason: body.reason,
@@ -990,7 +1033,7 @@ export function registerAttendance(
           action: 'attendance.corrected',
           entityType: 'attendance_entry',
           entityId: row.id,
-          ...(old ? { before: { status: old.status } } : {}),
+          ...(was ? { before: { status: was } } : {}),
           after: { status: body.status, reason: body.reason },
           requestId: req.id,
         });
