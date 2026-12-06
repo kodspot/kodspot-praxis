@@ -576,3 +576,4 @@ Type-check and lint clean, 82 unit tests, the integration suite, and the browser
 |---|---|---|
 | 1 | FAIL | 4, all on the journal limit. (1) It counted files by when they last changed, and the night job changes them: ten journals expiring together would have locked a student out for an hour. (2) Making one journal again and again never raised the count. (3) Requests sent at the same moment all saw room. Now it counts the requests themselves (one audit entry each), inside the transaction, under a lock per person; the number is the college's setting. (4) V2.4.1 said met while share cards are still limited per sign-in: Partial again, with what holds them (the render queue) |
 
+| 2 | PASS | All four fixed, nothing new |
