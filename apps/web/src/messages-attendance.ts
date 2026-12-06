@@ -41,6 +41,7 @@ export const at = {
       no_selfie_consent: 'No selfie: you have not agreed to selfies.',
       no_selfie: 'No selfie was taken.',
       device_rebound: 'This phone was set up recently.',
+      typed_code: 'You typed the digits; your professor sees that.',
     } as Record<string, string>,
   },
   window: {
@@ -69,6 +70,7 @@ export const at = {
       no_selfie_consent: 'No selfie consent',
       no_selfie: 'No selfie',
       device_rebound: 'New phone',
+      typed_code: 'Typed',
     } as Record<string, string>,
     correct: 'Change',
     correctTitle: (name: string) => `Change attendance for ${name}`,

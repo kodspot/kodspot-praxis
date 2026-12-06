@@ -75,6 +75,7 @@ export const r = {
     credit: 'Courtesy credit (optional)',
     creditHint: 'Shown with the next photo you add, for example who plated it.',
     waiting: 'Waiting to upload',
+    late: (names: string) => `Sent after the photo window closed: ${names}`,
   },
   grammar: {
     check: 'Check spelling and grammar',

@@ -238,8 +238,12 @@ describe('J6: attendance', () => {
     const scanned = await scan(pupil, mine, (await codeNow(window)).qr);
     expect(scanned.statusCode).toBe(200);
     expect(scanned.json()).toMatchObject({ status: 'present', already: false });
-    // The typed digits work as well as the QR code.
-    expect((await scan(classmate, theirs, (await codeNow(window)).typed)).statusCode).toBe(200);
+    expect(scanned.json<{ flags: string[] }>().flags).not.toContain('typed_code');
+    // The typed digits work as well as the QR code, flagged: six digits are easy to pass on
+    // (review, 6 Dec 2026).
+    const typed = await scan(classmate, theirs, (await codeNow(window)).typed);
+    expect(typed.statusCode).toBe(200);
+    expect(typed.json<{ flags: string[] }>().flags).toContain('typed_code');
     await new Promise((done) => setTimeout(done, 2500));
     await call('POST', `/api/attendance/windows/${window.id}/close`, teacher);
     const events = (await stream).body;
@@ -360,6 +364,28 @@ describe('J6: attendance', () => {
     expect(await marked()).toHaveLength(0);
     expect((await scan(someone.cookie, someone.device, code)).statusCode).toBe(200);
     expect(await marked()).toHaveLength(1);
+  });
+
+  it('answers two opens at once with one window, and a correction racing a scan without an error (review, 6 Dec 2026)', async () => {
+    for (let round = 0; round < 3; round += 1) {
+      const sessionId = await session();
+      const [first, second] = await Promise.all([open(sessionId), open(sessionId)]);
+      expect(first.response.statusCode).toBe(200);
+      expect(second.response.statusCode).toBe(200);
+      expect(second.window.id).toBe(first.window.id);
+      const someone = await freshStudent();
+      const [scanned, corrected] = await Promise.all([
+        scan(someone.cookie, someone.device, (await codeNow(first.window)).qr),
+        call('PUT', `/api/sessions/${sessionId}/attendance/${someone.person.id}`, teacher, {
+          status: 'excused',
+          reason: 'At the sports meet',
+        }),
+      ]);
+      expect(scanned.statusCode).toBe(200);
+      expect(corrected.statusCode).toBe(200);
+      // Whichever came first, the correction stands.
+      expect(corrected.json()).toMatchObject({ status: 'excused' });
+    }
   });
 
   it('refuses scans once the professor closes the window (J6.5)', async () => {

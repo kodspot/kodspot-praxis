@@ -115,7 +115,17 @@ describe('catalog', () => {
         ('status history is append-only for the app',
           not has_table_privilege('praxis_app', 'public.status_events', 'update, delete')),
         ('app role cannot change the schema',
-          not has_schema_privilege('praxis_app', 'public', 'create'))
+          not has_schema_privilege('praxis_app', 'public', 'create')),
+        -- The super-admin role passes row-level security, so the ledgers are guarded by grants
+        -- (review, 6 Dec 2026).
+        ('consent ledger is append-only for the platform role',
+          not has_table_privilege('praxis_platform', 'public.consent_entries', 'update, delete')),
+        ('status history is append-only for the platform role',
+          not has_table_privilege('praxis_platform', 'public.status_events', 'update, delete')),
+        ('audit log is append-only for the platform role',
+          not has_table_privilege('praxis_platform', 'public.audit_log', 'update, delete')),
+        ('no role reads what the erasure archive holds',
+          not has_column_privilege('praxis_platform', 'public.erasure_archive', 'payload', 'select'))
       ) as v("check", ok)`.execute(appDb);
     expect(rows.filter((r) => !r.ok).map((r) => r.check)).toEqual([]);
   });

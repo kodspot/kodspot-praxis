@@ -79,6 +79,11 @@ Do these once, in this order. Each needs Kishan, because each creates billable o
 
 ## 6. Deploy
 
+> **Not built yet (Phase 0B).** Only `ci.yml` exists. The image holds the app and the worker, not
+> dbmate or the sync in `scripts/db.ts`, so it cannot migrate a database yet. Phase 0B adds a
+> migrate entry to the image (the dbmate binary and a small owner-role script that runs
+> `dbmate up` and the three syncs) and the two deploy workflows. The steps below are the target.
+
 **Dev** is automatic on merge to `main`.
 
 **Prod**
@@ -89,7 +94,7 @@ Do these once, in this order. Each needs Kishan, because each creates billable o
 4. The workflow takes a backup, runs migrations, deploys the same image digest that passed on dev, and runs the smoke test. After migrating it must also run the sync that `pnpm db:migrate` runs locally (permissions, system roles, default units, in `scripts/db.ts`): without it, existing colleges miss permissions added by a release, such as `sessions.*` in Phase 3.
 5. Check `/version`, sign in, open a record.
 
-**Rollback:** run "deploy-prod" with the previous tag. Migrations are backward compatible for one release, so the older image runs on the newer schema. If a migration must be undone, use its down step or follow its rollback note.
+**Rollback:** run "deploy-prod" with the previous tag. Roll back the image only: migrations are backward compatible for one release, so the older image runs on the newer schema. Never run a down step in prod: several destroy data (the erasure archive, announcements, the retention warnings, the audit chain's `actor_kind`). If a schema change itself must be undone, restore the backup taken before the deploy. Down steps are for local development only.
 
 ## 7. Database
 

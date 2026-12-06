@@ -1807,6 +1807,17 @@ export function ReadOnly({
             addLabel=""
             countLabel={r.photos.count(record.photos.length)}
           />
+          {record.photos.some((p) => p.late) ? (
+            <p className="mt-3">
+              <Badge tone="warning">
+                {r.photos.late(
+                  record.photos
+                    .flatMap((p, i) => (p.late ? [r.photos.name(i + 1)] : []))
+                    .join(', '),
+                )}
+              </Badge>
+            </p>
+          ) : null}
         </Card>
       ) : null}
       {record.method ? (

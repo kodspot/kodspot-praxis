@@ -191,6 +191,16 @@ export async function erasePerson(
     await trx.deleteFrom('user_permission_grants').where('user_id', '=', userId).execute();
     await trx.deleteFrom('invites').where('user_id', '=', userId).execute();
     await trx.deleteFrom('email_messages').where('user_id', '=', userId).execute();
+    // The sign-in counter is keyed by a plain hash of the address: anyone with it could confirm
+    // the person was here (review, 6 Dec 2026). Same hash as sign-in-guard's emailHash.
+    await trx
+      .deleteFrom('auth_sign_in_attempts')
+      .where(
+        'email_hash',
+        '=',
+        sql<Buffer>`sha256(convert_to(lower(btrim(${person.email})), 'UTF8'))`,
+      )
+      .execute();
     // The tombstone: no name, no address, nothing that says who it was.
     await trx
       .updateTable('users')
@@ -254,6 +264,15 @@ export async function runRetention(deps: RetentionDeps, now: Date): Promise<Rete
     retentionWarned: 0,
     retentionDue: 0,
   };
+  // A failure on one person or file is kept and the night goes on (review, 6 Dec 2026).
+  const failures: unknown[] = [];
+  const keepGoing = async (step: () => Promise<void>) => {
+    try {
+      await step();
+    } catch (error) {
+      failures.push(error);
+    }
+  };
   // First: the 90-day warnings must not wait on a file the night cannot remove (review, 5 Dec 2026).
   report.rightsWarned = await rightsNightly(db, now);
 
@@ -273,7 +292,9 @@ export async function runRetention(deps: RetentionDeps, now: Date): Promise<Rete
     .where('deletion_scheduled_for', '<=', now)
     .execute();
   for (const person of due)
-    if ((await erasePerson(deps, person.id, now)) === 'erased') report.erased += 1;
+    await keepGoing(async () => {
+      if ((await erasePerson(deps, person.id, now)) === 'erased') report.erased += 1;
+    });
 
   // The archive, when its time comes: the files first, then the row, audited.
   const archived = await db
@@ -281,20 +302,21 @@ export async function runRetention(deps: RetentionDeps, now: Date): Promise<Rete
     .select(['id', 'user_id', 'object_keys'])
     .where('erase_after', '<=', now)
     .execute();
-  for (const row of archived) {
-    await removeFiles(deps.storage, row.object_keys);
-    await db.transaction().execute(async (trx) => {
-      await trx.deleteFrom('erasure_archive').where('id', '=', row.id).execute();
-      await writeAudit(trx, {
-        actorKind: 'system',
-        action: 'person.archive_purged',
-        entityType: 'user',
-        entityId: row.user_id,
-        after: { files: row.object_keys.length },
+  for (const row of archived)
+    await keepGoing(async () => {
+      await removeFiles(deps.storage, row.object_keys);
+      await db.transaction().execute(async (trx) => {
+        await trx.deleteFrom('erasure_archive').where('id', '=', row.id).execute();
+        await writeAudit(trx, {
+          actorKind: 'system',
+          action: 'person.archive_purged',
+          entityType: 'user',
+          entityId: row.user_id,
+          after: { files: row.object_keys.length },
+        });
       });
+      report.archivePurged += 1;
     });
-    report.archivePurged += 1;
-  }
 
   // Selfies after their 7 days, or at once after consent was withdrawn: the file, then the row.
   const selfies = await db
@@ -303,11 +325,12 @@ export async function runRetention(deps: RetentionDeps, now: Date): Promise<Rete
     .where('kind', '=', 'selfie')
     .where('delete_after', '<=', now)
     .execute();
-  for (const selfie of selfies) {
-    await removeFiles(deps.storage, [selfie.object_key]);
-    await db.deleteFrom('media').where('id', '=', selfie.id).execute();
-    report.selfies += 1;
-  }
+  for (const selfie of selfies)
+    await keepGoing(async () => {
+      await removeFiles(deps.storage, [selfie.object_key]);
+      await db.deleteFrom('media').where('id', '=', selfie.id).execute();
+      report.selfies += 1;
+    });
 
   // Journal files past their 30 days: the file goes; the export can be made again.
   const exports = await db
@@ -316,18 +339,19 @@ export async function runRetention(deps: RetentionDeps, now: Date): Promise<Rete
     .select(['e.id', 'm.id as mediaId', 'm.object_key'])
     .where('e.expires_at', '<=', now)
     .execute();
-  for (const row of exports) {
-    await removeFiles(deps.storage, [row.object_key]);
-    await db.transaction().execute(async (trx) => {
-      await trx
-        .updateTable('pdf_exports')
-        .set({ status: 'expired', media_id: null })
-        .where('id', '=', row.id)
-        .execute();
-      await trx.deleteFrom('media').where('id', '=', row.mediaId).execute();
+  for (const row of exports)
+    await keepGoing(async () => {
+      await removeFiles(deps.storage, [row.object_key]);
+      await db.transaction().execute(async (trx) => {
+        await trx
+          .updateTable('pdf_exports')
+          .set({ status: 'expired', media_id: null })
+          .where('id', '=', row.id)
+          .execute();
+        await trx.deleteFrom('media').where('id', '=', row.mediaId).execute();
+      });
+      report.exports += 1;
     });
-    report.exports += 1;
-  }
 
   // Short-lived rows (PRIVACY.md section 7, DATA_MODEL.md section 8).
   const ago = (days: number) => new Date(now.getTime() - days * DAY);
@@ -337,6 +361,35 @@ export async function runRetention(deps: RetentionDeps, now: Date): Promise<Rete
   await db.deleteFrom('auth_sessions').where('expires_at', '<=', ago(30)).execute();
   // Spent authenticator codes matter for 90 seconds; a day covers any clock.
   await db.deleteFrom('auth_code_uses').where('used_at', '<=', ago(1)).execute();
+  // A failed sign-in counts for a day after the last failure or lock.
+  await db
+    .deleteFrom('auth_sign_in_attempts')
+    .where(
+      sql<boolean>`greatest(window_started_at, coalesce(locked_until, window_started_at)) <= ${ago(1)}`,
+    )
+    .execute();
+  // A year: notices, announcements with their copies, shares; AI use 13 months (the monthly
+  // budget reads the current month only).
+  await db.deleteFrom('notifications').where('created_at', '<=', ago(365)).execute();
+  await db
+    .deleteFrom('notifications')
+    .where((eb) =>
+      eb(
+        'source_announcement_id',
+        'in',
+        eb.selectFrom('announcements').select('id').where('published_at', '<=', ago(365)),
+      ),
+    )
+    .execute();
+  await db.deleteFrom('announcements').where('published_at', '<=', ago(365)).execute();
+  await db.deleteFrom('share_events').where('created_at', '<=', ago(365)).execute();
+  await db.deleteFrom('ai_usage').where('created_at', '<=', ago(395)).execute();
+  // The date of birth only says who is a minor; at 18 it says nothing more (PRIVACY.md 5.6).
+  await db
+    .updateTable('users')
+    .set({ date_of_birth: null })
+    .where('minor_until', '<=', sql<string>`${now}::date`)
+    .execute();
   await db
     .deleteFrom('invites')
     .where((eb) => eb.or([eb('used_at', '<=', ago(30)), eb('expires_at', '<=', ago(30))]))
@@ -369,8 +422,17 @@ export async function runRetention(deps: RetentionDeps, now: Date): Promise<Rete
       ]),
     )
     .execute();
+  // Windows past their time lose their secret even on a day nobody takes attendance.
+  await db
+    .updateTable('attendance_windows')
+    .set((eb) => ({ closed_at: eb.ref('closes_at'), secret_encrypted: null }))
+    .where('closed_at', 'is', null)
+    .where('closes_at', '<=', now)
+    .execute();
   // Last: without storage it throws, and nothing above waits on it.
   report.bundles = await expireBundles(deps, now);
+  // The first failure fails the night for this college, once everything else has run.
+  if (failures.length > 0) throw failures[0];
   return report;
 }
 
