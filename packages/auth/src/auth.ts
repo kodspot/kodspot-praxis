@@ -119,7 +119,7 @@ async function mayManageFactors(
   return !user?.two_factor_enabled && !ownPasskey && recent(session?.created_at);
 }
 
-/** Returns the auth instance for an origin such as https://praxis.kodspot.online. */
+/** Returns the auth instance for an origin such as https://praxis.kodspot.app. */
 export function createAuthFactory(options: AuthOptions): (origin: string, appName: string) => Auth {
   // Bounded: the API calls this only for a college's own host, spelled one way (see app.ts).
   const instances = new Map<string, Auth>();

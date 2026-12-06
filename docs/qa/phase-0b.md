@@ -1,0 +1,43 @@
+# Phase 0B: Foundation in the cloud
+
+Started 6 Dec 2026. Branch per slice. Synthetic data only; no real person's data has entered any environment.
+
+## 0B-a: the cloud accounts, the domain and email (6 and 7 Dec 2026)
+
+Set up with Kishan, screen by screen. What was built is in `docs/RUNBOOK.md` section 4; the domain decision is ADR-0023.
+
+| What | Evidence |
+|---|---|
+| VM `praxis-vm-prod-dev` (`t4g.medium`, Ubuntu 24.04 Arm, Mumbai, 40 GB encrypted) | Reached over SSH: `aarch64`, Ubuntu 24.04.5, 2 vCPU, 3.8 GB memory, 38 GB disk. Instance role readable from the metadata service (IMDSv2) |
+| Base system | Docker 29.10 with Compose 5.8, log rotation, 2 GB swap, chrony on the Amazon Time Sync service, unattended upgrades, SSM agent active, `/opt/praxis` root-only |
+| Four buckets, four keys | From the VM, with each key: put, get and delete on its own bucket succeed; listing the other environment's bucket and the other kind of bucket is refused (16 checks, all as expected). One key was corrupted by a spreadsheet and replaced; the new one passes |
+| Error tracker image | Bugsink publishes an `arm64` image (checked with `docker manifest inspect`), so the open question in ADR-0009 is closed |
+| Domain `kodspot.app` | Cloudflare nameservers; Universal certificate active for `kodspot.app` and `*.kodspot.app`; settings as in ADR-0023 |
+| SES identity | `kodspot.app` Verified, DKIM and MAIL FROM Successful. The six DNS records answer on Cloudflare's and Google's public resolvers |
+| Sending | From the VM through the SES SMTP interface: `no-reply@kodspot.app` to `support@kodspot.app` delivered to the inbox; the receiving server reported SPF pass, DKIM pass (`kodspot.app` and `amazonses.com`), DMARC pass |
+| Least privilege on sending | The same key with a `From` in `@kodspot.com`: `554 Access denied` |
+| Forwarding | `support@`, `privacy@`, `dmarc@kodspot.app` active; the test above arrived through `support@` |
+
+### Not checked
+
+- DNSSEC was still pending at Cloudflare; it completes on its own.
+- The S3 CORS rules were first saved with `kodspot.online` origins; Kishan replaces them with the `kodspot.app` text in the runbook.
+- Inbox placement at Gmail, Outlook and Yahoo (the plan's seed-inbox test) waits for the app to send its own mail.
+
+### Open items (blocking where marked)
+
+| Item | Who | Blocks |
+|---|---|---|
+| Remove the temporary SSH rule (exception to ADR-0009 since 6 Dec 2026) once deploys run through SSM | Kishan | Dev carrying any test traffic |
+| Files buckets: replace `old-versions-30-days` with `old-versions-1-day`, so deleted files do not outlive the retention schedule | Kishan | Any real file in prod |
+| CORS on both files buckets: the `kodspot.app` origins | Kishan | Photo upload on dev |
+| Budget alarm on the personal (email) account; Cost Anomaly Detection on the company account | Kishan | Go-live |
+| SNS topic and event destination for bounces and complaints on `praxis-transactional` | Kishan, then Claude for the webhook | Inviting real people |
+| pgBackRest retention of 28 days (35 with the 7-day version clean-up) | Claude | Backups slice |
+
+### Review
+
+| Round | Result | Findings and what was done |
+|---|---|---|
+| 1 | FAIL | 6. (1) The files buckets kept deleted files 30 days as hidden versions, breaking the 7-day selfie and 35-day backup promises: the rule becomes 1 day, and pgBackRest keeps 28 days. (2) The SSH rule contradicted ADR-0009 without a record: now a dated, temporary exception with removal as a blocking item. (3) Dropping the budget alarm contradicted the go-live checklist: Cost Anomaly Detection on the company account, a budget alarm on the personal one. (4) The SES bounce and complaint destination was lost from the steps: back as an open item. (5) The mailbox the forwarded mail lands in (Hostinger, EU) was not named: added to PRIVACY sections 7 to 9 and both legal drafts. (6) The Cloudflare sign-in address and a named unrelated service were published: removed. Also: ADR-0011's note now names the registrar, ADR-0009 records the Bugsink check |
+| 2 | PASS | All six and both minor points fixed. Note taken up: the first commit, which still held the Cloudflare sign-in address, was folded into one before anything was pushed |

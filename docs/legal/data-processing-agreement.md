@@ -78,7 +78,8 @@ Governed by the laws of India. [Lawyer to add jurisdiction and dispute process.]
 | Sub-processor | Service | Location |
 |---|---|---|
 | Amazon Web Services | Server, disk, file storage, email | India (Mumbai) |
-| Cloudflare | Network security and bot check | Global network. Carries traffic and stores no files. |
+| Cloudflare | Network security, bot check, forwarding of mail sent to the support and privacy addresses | Global network. Carries traffic and stores no files. |
+| Hostinger | KodSpot's mailbox, where that forwarded mail arrives | EU |
 | Anthropic | Rewriting method text on request; no personal data sent | Outside India |
 | Google, Apple, Mozilla | Push notification delivery | Outside India |
 | [Brevo] | [Fallback email, only if switched on] | [EU] |

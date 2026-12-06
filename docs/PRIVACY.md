@@ -97,6 +97,7 @@ The retention engine is a nightly job. Every rule below is a tenant setting with
 | Backups | 35 days | Deleted; erased data leaves the backups within 35 days |
 | Date of birth | Until the 18th birthday | Cleared |
 | Rights requests | A year after the answer; one never answered for a person since erased, 90 days and a year after it was raised | Deleted |
+| Mail sent to `support@` or `privacy@kodspot.app` (forwarded to KodSpot's mailbox) | Like rights requests: a year after the matter is closed | Deleted from the mailbox by the operator |
 
 **What "erased" means.** The person's identity fields are wiped and the account becomes an empty tombstone with status `erased`. Their records, lines, photos, assessments, attendance, consent entries, devices and push subscriptions are deleted. Audit rows stay but point at the tombstone, which holds no personal data. Showcase picks built on their records are removed. Their rights requests stay, as the record that they asked and were answered (the kind, the dates, the status), with what was written in them and in the answer replaced by "Erased with the person.", until their time in the table above.
 
@@ -117,6 +118,7 @@ The value is not decided. Both are tested. Retention at course end + 1 year sati
 | Dish photos, share images, college logos, PDFs, selfies, parent-letter scans, data exports, backups, log archives | S3 `ap-south-1` | India (Mumbai) |
 | Logs, error reports | The VM | India (Mumbai) |
 | Email | Amazon SES Mumbai | India |
+| Mail people send to `support@` or `privacy@kodspot.app` | Forwarded by Cloudflare to KodSpot's own mailbox, at Hostinger | Outside India (the EU) |
 | Web traffic | Cloudflare's network | Passes through Cloudflare; TLS ends there |
 | "Improve my method" text | Anthropic | Outside India. Method text only. Emails, phone numbers, the student's name and URN and the college's names are swapped for placeholders before it is sent and put back in the answer on our server (ADR-0007 amendment). |
 | Push messages | Google, Apple, Mozilla and Microsoft push services | Outside India. Encrypted title and link only. |
@@ -136,9 +138,10 @@ The value is not decided. Both are tested. Retention at course end + 1 year sati
 | Company | Used for |
 |---|---|
 | Amazon Web Services | Server, disk, file storage and email in Mumbai |
-| Cloudflare | Network security, bot check, dev login. Stores no files. |
+| Cloudflare | Network security, bot check, dev login, and forwarding of mail sent to `support@`, `privacy@` and `dmarc@kodspot.app` (ADR-0023). Stores no files. |
 | Anthropic | Rewriting method text on request |
 | Google, Apple, Mozilla, Microsoft | Delivering push notifications to browsers |
+| Hostinger | KodSpot's mailbox, where mail sent to `support@` and `privacy@` arrives (in the EU) |
 | Brevo | Email, only if switched on as a fallback during an SES outage |
 
 ## 10. What we never do
