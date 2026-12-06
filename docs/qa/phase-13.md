@@ -505,3 +505,4 @@ Found on the way: the queue's integration test timed out in two of four full run
 | Round | Result | Findings and what was done |
 |---|---|---|
 | 1 | FAIL | 1, with a failing test first. At sign-in the library grants a "trusted device" for 30 days inside its own endpoint, before the reused code is found: a captured code sent with `trustDevice: true` got the 401 but kept the grant, and the next password sign-in skipped the code (the test saw it). The app never asks for one, so the flag is now always turned off on code checks. Also: a used code at sign-in sends the person back to the password step, since the library has already spent that sign-in |
+| 2 | PASS | The fix and its test hold; nothing new |
