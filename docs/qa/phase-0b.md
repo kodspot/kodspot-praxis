@@ -74,3 +74,9 @@ Set up with Kishan, screen by screen. What was built is in `docs/RUNBOOK.md` sec
 | Settings | `STORAGE_REGION`, `STORAGE_BUCKET`, `STORAGE_ACCESS_KEY_ID`, `STORAGE_SECRET_ACCESS_KEY`: all four or none, required in prod (`env.test.ts`). `storageFor` gives the API and the worker the same store: a folder on the PC, S3 when set |
 | On the real dev bucket | From the dev API container, through `storageFor`: put, get back the same bytes, delete, then get answers `null`; a file never written answers `null` |
 | Decision | Files pass through the app (ADR-0017 amendment): no S3 origin in the CSP, no CORS on the buckets |
+
+### Review
+
+| Round | Result | Findings and what was done |
+|---|---|---|
+| 1 | FAIL | 1. SECURITY.md (Journal, Files) and three code comments still described presigned S3 addresses: all now say the API reads the file and the guarded route serves it. Also taken up: `STORAGE_ENDPOINT` left `.env.example`; bucket names may not contain dots (they break TLS at the bucket address) |

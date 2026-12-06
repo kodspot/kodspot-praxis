@@ -18,9 +18,10 @@ const shape = {
     .string()
     .regex(/^[a-z]{2}-[a-z]+-\d$/)
     .optional(),
+  // No dots: a dotted name breaks TLS at the bucket's own address.
   STORAGE_BUCKET: z
     .string()
-    .regex(/^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/)
+    .regex(/^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/)
     .optional(),
   STORAGE_ACCESS_KEY_ID: z
     .string()
