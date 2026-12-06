@@ -846,6 +846,24 @@ describe('the principal ends a person’s sessions (ASVS V7.4.5)', () => {
     // Not blocked: they sign in again with their own password.
     expect((await signIn(app, a, person)).response.statusCode).toBe(200);
 
+    // The fresh check is needed: with the principal's 11 minutes old, nothing ends.
+    const again = await signIn(app, a, person);
+    await platformDb
+      .updateTable('auth_sessions')
+      .set({ last_strong_auth_at: new Date(Date.now() - 11 * 60_000) })
+      .where('user_id', '=', principal.id)
+      .execute();
+    try {
+      const late = await call('POST', `/api/people/${person.id}/sessions/end`, boss);
+      expect(late.json<{ error: string }>().error).toBe('recent_check_required');
+      expect((await me(again.cookie)).statusCode).toBe(200);
+    } finally {
+      await platformDb
+        .updateTable('auth_sessions')
+        .set({ last_strong_auth_at: new Date() })
+        .where('user_id', '=', principal.id)
+        .execute();
+    }
     // A professor may not.
     const professor = await newPerson(a, 'professor');
     const session = await strongSession(app, a, professor);

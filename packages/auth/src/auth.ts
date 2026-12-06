@@ -189,7 +189,7 @@ async function endUnprovenSessions(db: Db, userId: string, keepToken: string): P
  * an older copy of its cookie stops working (ASVS V7.2.4). Its push subscriptions move over, so
  * the phone keeps its notifications.
  */
-async function replaceSession(
+export async function replaceSession(
   db: Db,
   oldToken: string,
   fresh: { id: string; userId: string },

@@ -1,6 +1,7 @@
 // Every rule in SECURITY.md sections 2 and 3 that the API can prove without a browser.
 import { createServer, type Server } from 'node:http';
 import { signedSessionToken } from '@praxis/auth';
+import { replaceSession } from '../../../packages/auth/src/auth.ts';
 import { QUEUES, runWithTenant, type EmailJob } from '@praxis/db';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import {
@@ -1261,5 +1262,56 @@ describe('ending sessions (ASVS V7.5.2)', () => {
     expect((await end(current)).statusCode).toBe(400);
     expect((await end(theirId)).statusCode).toBe(404);
     expect((await me(a, theirs.cookie)).statusCode).toBe(200);
+  });
+});
+
+describe('a session replaced by a passkey check (ASVS V7.2.4)', () => {
+  it('ends the old session and keeps its push subscription, on the new one; never another person’s', async () => {
+    const student = await newPerson(a, 'student');
+    const other = await newPerson(a, 'student');
+    const [old, fresh, theirs] = await Promise.all([
+      signIn(app, a, student),
+      signIn(app, a, student),
+      signIn(app, a, other),
+    ]);
+    const row = (cookie: string) =>
+      platformDb
+        .selectFrom('auth_sessions')
+        .select(['id', 'token', 'user_id'])
+        .where('token', '=', signedSessionToken(cookie, app.secret) ?? 'none')
+        .executeTakeFirstOrThrow();
+    const [oldRow, freshRow, theirRow] = await Promise.all([
+      row(old.cookie),
+      row(fresh.cookie),
+      row(theirs.cookie),
+    ]);
+    await runWithTenant(a.id, () =>
+      db
+        .insertInto('push_subscriptions')
+        .values({
+          user_id: student.id,
+          session_id: oldRow.id,
+          endpoint: 'https://fcm.googleapis.com/fcm/send/synthetic',
+          p256dh: 'B'.repeat(87),
+          auth: 'A'.repeat(22),
+        })
+        .execute(),
+    );
+    const to = { id: freshRow.id, userId: student.id };
+    // Another person's session in the cookie: nothing of theirs ends.
+    await runWithTenant(a.id, () => replaceSession(db, theirRow.token, to));
+    expect((await me(a, theirs.cookie)).statusCode).toBe(200);
+
+    await runWithTenant(a.id, () => replaceSession(db, oldRow.token, to));
+    expect((await me(a, old.cookie)).statusCode).toBe(401);
+    expect((await me(a, fresh.cookie)).statusCode).toBe(200);
+    const kept = await runWithTenant(a.id, () =>
+      db
+        .selectFrom('push_subscriptions')
+        .select('session_id')
+        .where('user_id', '=', student.id)
+        .execute(),
+    );
+    expect(kept).toEqual([{ session_id: freshRow.id }]);
   });
 });

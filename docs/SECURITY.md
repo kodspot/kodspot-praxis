@@ -4,7 +4,7 @@ The security rules for KodSpot Praxis and how each is proved. Target: OWASP ASVS
 
 ## 1. ASVS 5.0 chapter map
 
-This table maps at chapter level, with the chapter names of the official ASVS 5.0.0 file. The requirement-by-requirement Level 2 checklist is `docs/qa/asvs-l2.md`, generated from that file by `scripts/asvs.ts`. On 6 Dec 2026, after every open item was checked against the code: 131 met, 35 partly met, 12 planned, 75 not applicable, of 253 (13m). What is left, and the slice or decision each waits for, is in `docs/qa/phase-13.md` (13i).
+This table maps at chapter level, with the chapter names of the official ASVS 5.0.0 file. The requirement-by-requirement Level 2 checklist is `docs/qa/asvs-l2.md`, generated from that file by `scripts/asvs.ts`. On 6 Dec 2026, after every open item was checked against the code: 130 met, 36 partly met, 12 planned, 75 not applicable, of 253 (13m). What is left, and the slice or decision each waits for, is in `docs/qa/phase-13.md` (13i).
 
 | Chapter | How we meet it |
 |---|---|

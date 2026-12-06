@@ -591,18 +591,24 @@ Type-check and lint clean, 82 unit tests, the integration suite, and the browser
 | A person could end all their other sessions, not one chosen one (V7.5.2) | "Sign out" beside each other session on the security screen | API: the chosen one ends, the others stay; this one is refused (it ends by signing out); another person's is not found. Browser: the list goes from two to one |
 | The principal could end a person's sessions only by blocking them or replacing their password (V7.4.5) | "Sign out everywhere" in the person's sheet: after the fresh check, audited, and they sign in again as usual | API: both sessions end, the audit entry is there, the person signs in again, a professor is refused |
 | A passkey check opened a new session and left the old one valid (V7.2.4) | The session it was made from ends; its push subscriptions move to the new one | Browser: password, then the passkey check: one session listed, not two. Failed first with two |
-| No proof that a half-done operation leaves nothing (V2.3.3) | No code change: it already held | API: the queue fails after the person is written; no person, no audit entry; the same request then works |
+| No proof that a half-done operation leaves nothing (V2.3.3) | No code change: it holds for the API's own operations. Still partly met: the auth library's hooks write in separate statements | API: the queue fails after the person is written; no person, no audit entry; the same request then works |
 
 For Kishan (a contradiction, not changed silently): ASVS V7.5.2 also asks for the password or a factor again before a person ends their sessions. Since Phase 0A the rule here is the opposite on purpose, with a test: any session of yours, however old, can end the others, so the owner can always throw out a thief. Asking again first would be safer against a thief ending the owner's sessions, and worse for an owner without their phone. Left as it is; say if you want it changed.
 
 Still partly met: ending every user's sessions at once (rotating `AUTH_SECRET` does it today), and an authenticator code typed inside a session keeps that session's token.
 
-The ASVS checklist: 131 met, 35 partly met, 12 planned, 75 not applicable.
+The ASVS checklist: 130 met, 36 partly met, 12 planned, 75 not applicable.
 
 ### Evidence
 
-Type-check and lint clean, 82 unit and 302 integration tests; on the phone, the sign-in, passkey, people, removal, attendance and review journeys. The full browser run is CI's, on the pull request.
+Type-check and lint clean, 82 unit and 303 integration tests; on the phone, the sign-in, passkey, people, removal, attendance and review journeys. The full browser run is CI's, on the pull request.
 
 ### What this slice did not check
 
 - A phone that really receives a push after its session was replaced by a passkey check (Phase 0B, real phones): the subscription rows move, by the code.
+
+### Review
+
+| Round | Result | Findings and what was done |
+|---|---|---|
+| 1 | FAIL | 3 gaps in the proof, none in the code. (1) V2.3.3 said met on one forced failure, while the auth library's hooks write in separate statements: partly met again, with that named. (2) Nothing proved the fresh check on the principal's "sign out everywhere": with the check 11 minutes old it is now refused, and the person's session stays. (3) Nothing proved the push subscription moves to the new session: a test now replaces a session and finds the subscription on the new one, and another person's session untouched |
