@@ -73,6 +73,8 @@ export async function signIn(
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
 }
 
+const WCAG_22_AA = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
+
 /** No serious or critical WCAG 2.2 AA violations on the page as it is now. */
 export async function expectAccessible(page: Page): Promise<void> {
   // Once fades and moves are over (a re-enabled button fades back in): axe measures what it sees.
@@ -92,11 +94,14 @@ export async function expectAccessible(page: Page): Promise<void> {
   // In the page, and only the violations in full: the default copies every node's result into a
   // second page, which on a big screen (the local test colleges' catalogue of thousands, grown
   // run by run) took over a minute or crashed it. Our pages have no frames of their own to enter.
+  // The options first: \`options()\` replaces them all, so after \`withTags\` it would drop the tags,
+  // and with them WCAG 2.2's target size, which axe runs only when asked by tag (review, 6 Dec 2026).
   const results = await new AxeBuilder({ page })
-    .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
     .options({ resultTypes: ['violations'] })
+    .withTags(WCAG_22_AA)
     .setLegacyMode(true)
     .analyze();
+  expect(results.toolOptions.runOnly).toEqual({ type: 'tag', values: WCAG_22_AA });
   const serious = results.violations
     .filter((v) => v.impact === 'serious' || v.impact === 'critical')
     .map(

@@ -94,9 +94,12 @@ test('on a phone every place is in reach of the tab bar, each tab big enough to 
   await bar.getByRole('button', { name: 'More' }).click();
   await expect(page.getByRole('dialog', { name: 'More' })).toBeVisible();
   await expectAccessible(page);
-  // Escape closes it, and it opens again.
+  // A tap on the sheet's own edge keeps it open; Escape closes it, back to "More".
+  await page.getByRole('dialog').click({ position: { x: 8, y: 8 } });
+  await expect(page.getByRole('dialog')).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(page.getByRole('dialog')).toBeHidden();
+  await expect(bar.getByRole('button', { name: 'More' })).toBeFocused();
   await bar.getByRole('button', { name: 'More' }).click();
   await page.getByRole('dialog').getByRole('link', { name: 'Security' }).click();
   await expect(page.getByRole('dialog')).toBeHidden();

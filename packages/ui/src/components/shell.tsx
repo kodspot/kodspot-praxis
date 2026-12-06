@@ -155,37 +155,40 @@ export function AppShell({
         <dialog
           ref={more}
           aria-labelledby={moreTitle}
-          // A tap on the backdrop closes it, as a sheet's does.
+          // A tap on the backdrop closes it, as a sheet's does (the padding is inside, so a tap
+          // on the sheet's own edge does not).
           onClick={(e) => {
             if (e.target === e.currentTarget) e.currentTarget.close();
           }}
-          className="glass mx-0 mb-0 mt-auto max-h-[88dvh] w-full max-w-none overflow-y-auto rounded-t-lg border border-border bg-surface-raised p-6 text-text shadow-overlay backdrop:bg-black/40"
+          className="glass mx-0 mb-0 mt-auto max-h-[88dvh] w-full max-w-none overflow-y-auto rounded-t-lg border border-border bg-surface-raised p-0 text-text shadow-overlay backdrop:bg-black/40"
         >
-          <div className="mb-4 flex items-center gap-3">
-            <h2 id={moreTitle} className="flex-1 font-display text-xl font-semibold">
-              {moreLabel}
-            </h2>
-            <IconButton label="Close" onClick={() => more.current?.close()}>
-              <X aria-hidden className="size-5" />
-            </IconButton>
+          <div className="p-6">
+            <div className="mb-4 flex items-center gap-3">
+              <h2 id={moreTitle} className="flex-1 font-display text-xl font-semibold">
+                {moreLabel}
+              </h2>
+              <IconButton label="Close" onClick={() => more.current?.close()}>
+                <X aria-hidden className="size-5" />
+              </IconButton>
+            </div>
+            <nav aria-label={moreLabel} className="flex flex-col gap-1">
+              {rest.map((item) => (
+                <a
+                  key={item.key}
+                  href={item.href}
+                  onClick={(e) => {
+                    more.current?.close();
+                    go(e, item.href);
+                  }}
+                  aria-current={item.key === active ? 'page' : undefined}
+                  className="flex min-h-12 items-center gap-3 rounded-md px-3 font-medium text-text-muted transition-colors hover:bg-surface-sunken hover:text-text aria-[current=page]:bg-accent-soft aria-[current=page]:text-text"
+                >
+                  <span className="[&>svg]:size-5">{item.icon}</span>
+                  {item.label}
+                </a>
+              ))}
+            </nav>
           </div>
-          <nav aria-label={moreLabel} className="flex flex-col gap-1">
-            {rest.map((item) => (
-              <a
-                key={item.key}
-                href={item.href}
-                onClick={(e) => {
-                  more.current?.close();
-                  go(e, item.href);
-                }}
-                aria-current={item.key === active ? 'page' : undefined}
-                className="flex min-h-12 items-center gap-3 rounded-md px-3 font-medium text-text-muted transition-colors hover:bg-surface-sunken hover:text-text aria-[current=page]:bg-accent-soft aria-[current=page]:text-text"
-              >
-                <span className="[&>svg]:size-5">{item.icon}</span>
-                {item.label}
-              </a>
-            ))}
-          </nav>
         </dialog>
       </div>
     </div>

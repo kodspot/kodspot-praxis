@@ -347,6 +347,8 @@ Found in the tests, fixed there:
 
 First-load JavaScript: 170.8 KB compressed (budget 170 KB). 13f measured 170.2 KB the same way (gzip level 9 of the scripts index.html loads), so this slice adds 0.6 KB: the tab bar's logic, two icons, the titles. The budget was already full after 13a; the savings belong to the performance slice of this phase, which also has to make Lighthouse CI enforce it (CI does not measure it yet).
 
+After review round 1: `pnpm test:all` with the full WCAG 2.2 AA rule set back, target size included: type-check, lint, format, 80 unit, 285 integration and 99 browser tests passed (7 skipped, the phone-only sweeps on the laptop). Target size found nothing on any screen.
+
 ### What this slice did not check
 
 - A person with a screen reader (TalkBack, VoiceOver) and a keyboard-only walk through the twelve journeys: axe finds what a machine can. Worth one sitting before launch (Phase 14).
@@ -354,4 +356,10 @@ First-load JavaScript: 170.8 KB compressed (budget 170 KB). 13f measured 170.2 K
 - WebKit (Safari on iOS): every project is Chromium.
 - Every screen in dark mode and in the other two directions: the design preview checks those six on its sample screens; the sweep runs the college's own direction in light mode.
 - For Kishan: the order chosen for each role's tab bar on a phone. Principal: Today, Sessions, Inbox, People, More. Professor: Today, Reviews, Sessions, Inbox, More. Student: Today, Attendance, Journal, Inbox, More (Privacy and Security). Any order is one line to change.
+
+### Review
+
+| Round | Result | Findings and what was done |
+|---|---|---|
+| 1 | FAIL | 1, with a failing test first. The check's new options call came after its tag list and replaced it, so axe ran its default rules: WCAG 2.2 target size (which axe runs only when asked by tag) went unchecked on every screen, and best-practice rules came in. The options now come first and the check pins its rule set; two crowded 16 px buttons must be reported as target size (the test failed before, passes now). With target size back, the full run found no screen with a target too small. Also: a tap on the "More" sheet's own edge closed it (its padding is now inside, test first), and focus going back to "More" after Escape is asserted |
 
