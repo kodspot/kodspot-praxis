@@ -29,6 +29,7 @@ let a: College;
 let boss: string;
 let teacher: string;
 let pupil: string;
+let pupilPerson: { email: string; password: string };
 let classmate: string;
 let dish = '';
 let batchId = '';
@@ -156,7 +157,7 @@ beforeAll(async () => {
     strongSession(app, a, prof),
   ]);
   [pupil, classmate] = await Promise.all([
-    signIn(app, a, mine).then((s) => s.cookie),
+    signIn(app, a, (pupilPerson = mine)).then((s) => s.cookie),
     signIn(app, a, peer).then((s) => s.cookie),
   ]);
   const units = (await call('GET', '/api/catalogue/units', boss)).json<
@@ -200,6 +201,8 @@ beforeAll(async () => {
       ])
       .execute(),
   );
+  // This file makes more journals in an hour than a student may.
+  await setting('journal.per_hour', 100);
   first = await written(pupil, 'Rinse the rice.\nTemper the cumin in ghee.');
   second = await written(pupil, 'Cook on a low flame.');
   await call('POST', `/api/records/${first}/review/sign-off`, teacher, {
@@ -476,5 +479,52 @@ describe('J8: the printed journal', () => {
       items: { type: string }[];
     }>().items;
     expect(inbox.some((n) => n.type === 'export_failed')).toBe(true);
+  });
+});
+
+// Last in the file: these use up the pupil's hour.
+describe('the journal limit per student (ASVS V2.4.1)', () => {
+  it('counts requests, not files the night job has touched; one of several at once; made again too', async () => {
+    const me = (await call('GET', '/api/me', pupil)).json<{ id: string }>().id;
+    const before = await runWithTenant(a.id, () =>
+      db
+        .selectFrom('audit_log')
+        .select((eb) => eb.fn.countAll<string>().as('n'))
+        .where('actor_id', '=', me)
+        .where('action', '=', 'journal.export_requested')
+        .executeTakeFirstOrThrow(),
+    );
+    // Ten old files the night job has just marked expired: not ten journals made this hour.
+    await runWithTenant(a.id, () =>
+      db
+        .insertInto('pdf_exports')
+        .values(
+          Array.from({ length: 10 }, () => ({
+            user_id: me,
+            template_key: 'mise',
+            status: 'expired',
+          })),
+        )
+        .execute(),
+    );
+    // One place left this hour, and three requests at the same moment, each from its own sign-in:
+    // one gets it.
+    await setting('journal.per_hour', Number(before.n) + 1);
+    const cookies = await Promise.all(
+      [1, 2, 3].map(async () => (await signIn(app, a, pupilPerson)).cookie),
+    );
+    const answers = await Promise.all(
+      cookies.map((cookie) =>
+        call('POST', '/api/journal/exports', cookie, { template: 'mise', recordIds: [first] }),
+      ),
+    );
+    expect(answers.map((r) => r.statusCode).toSorted((x, y) => x - y)).toEqual([200, 429, 429]);
+    expect(answers.find((r) => r.statusCode === 429)?.json<{ error: string }>().error).toBe(
+      'too_many_journals',
+    );
+    // Making one again counts as well.
+    const made = answers.find((r) => r.statusCode === 200)?.json<{ id: string }>().id ?? '';
+    const again = await call('POST', `/api/journal/exports/${made}/again`, pupil);
+    expect(again.statusCode).toBe(429);
   });
 });

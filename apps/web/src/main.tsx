@@ -25,6 +25,20 @@ const queryClient = new QueryClient({
   },
 });
 
+// When the person changes (sign-out, a session ended elsewhere, another person signing in), every
+// answer kept in memory but "who is signed in" goes: the next person at a shared computer never
+// sees the last one's screens, even while their own load (ASVS V14.3.1).
+let person: unknown;
+queryClient.getQueryCache().subscribe((event) => {
+  if (event.type !== 'updated' || event.query.queryKey[0] !== 'bootstrap') return;
+  const data: unknown = event.query.state.data;
+  if (data === undefined) return;
+  const now: unknown = Reflect.get(Object(Reflect.get(Object(data), 'user')), 'id') ?? null;
+  if (person !== undefined && person !== now)
+    queryClient.removeQueries({ predicate: (query) => query.queryKey[0] !== 'bootstrap' });
+  person = now;
+});
+
 // A call answered 401: the session is gone, so ask again who is signed in (J12.1).
 window.addEventListener(
   SIGNED_OUT,

@@ -78,6 +78,18 @@ function Lazy({ children }: { children: ReactNode }) {
  * Decides what a person may see: signed out goes to sign-in; a pending forced step (new password,
  * MFA set-up, passkey re-check) shows before anything else (SECURITY.md section 2).
  */
+/**
+ * The id in an address such as /records/<id>: only a real id goes into an API path (ASVS V1.2.2).
+ * Anything else becomes an id that names nothing, so the screen says "not found".
+ */
+function idIn(path: string): string | undefined {
+  const segment = path.split('/')[2];
+  if (segment === undefined || segment === '') return undefined;
+  return /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(segment)
+    ? segment
+    : '00000000-0000-7000-8000-000000000000';
+}
+
 function Gate({ data, path }: { data: Bootstrap; path: string }) {
   const college = data.tenant.appName;
   const me: Me | null = data.user;
@@ -146,23 +158,23 @@ function Gate({ data, path }: { data: Bootstrap; path: string }) {
     ) : path.startsWith('/catalogue') ? (
       <CatalogueScreen data={data} me={me} />
     ) : path.startsWith('/sessions/') && path.endsWith('/attendance') ? (
-      <AttendanceWindowScreen key={path} data={data} me={me} sessionId={path.split('/')[2] ?? ''} />
+      <AttendanceWindowScreen key={path} data={data} me={me} sessionId={idIn(path) ?? ''} />
     ) : path.startsWith('/attendance') ? (
       <AttendanceScreen data={data} me={me} />
     ) : path.startsWith('/sessions') ? (
       <SessionsScreen data={data} me={me} />
     ) : path.startsWith('/records/') && path.endsWith('/share') ? (
-      <ShareScreen key={path} data={data} me={me} id={path.split('/')[2] ?? ''} />
+      <ShareScreen key={path} data={data} me={me} id={idIn(path) ?? ''} />
     ) : path.startsWith('/records/') ? (
-      <RecordScreen key={path} data={data} me={me} id={path.split('/')[2] ?? ''} />
+      <RecordScreen key={path} data={data} me={me} id={idIn(path) ?? ''} />
     ) : path.startsWith('/reviews') ? (
-      <ReviewsScreen key={path} data={data} me={me} id={path.split('/')[2]} />
+      <ReviewsScreen key={path} data={data} me={me} id={idIn(path)} />
     ) : path === '/audit' ? (
       <AuditScreen data={data} me={me} />
     ) : path === '/rights' ? (
       <RightsScreen data={data} me={me} />
     ) : path.startsWith('/announcements') ? (
-      <AnnouncementsScreen key={path} data={data} me={me} id={path.split('/')[2]} />
+      <AnnouncementsScreen key={path} data={data} me={me} id={idIn(path)} />
     ) : path.startsWith('/inbox') ? (
       <InboxScreen data={data} me={me} />
     ) : path.startsWith('/settings') ? (

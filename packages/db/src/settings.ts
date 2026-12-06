@@ -28,6 +28,9 @@ export const SETTING_DEFAULTS = {
   // J9.4: only records a professor has reviewed can be shared. Off: submitted ones too, but the
   // card names the college only on reviewed work.
   'sharing.reviewed_only': true,
+  // How many journals a student may ask for in an hour, new or made again (a render is the
+  // heaviest thing the worker does).
+  'journal.per_hour': 10,
   // J11.1: how many records of a dish a batch may have in the showcase.
   'showcase.picks_per_dish': 3,
   // PRIVACY.md section 7, Rule 8(3), open for the lawyer: days an erased person's data waits in

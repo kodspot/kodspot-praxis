@@ -1,7 +1,7 @@
 // The printed journal (J8): a student picks their records and a design, the worker renders the
 // PDF in the background, and the student downloads it. Only their own records (J8.5); a file lives
 // 30 days and can be made again (J8.4). Rendering is apps/worker/src/journal.ts.
-import { inTransaction, QUEUES, writeAudit, type Db, type Queue } from '@praxis/db';
+import { inTransaction, QUEUES, setting, sql, writeAudit, type Db, type Queue } from '@praxis/db';
 import { RECORD_STATUS } from '@praxis/shared';
 import type { Storage } from '@praxis/storage';
 import { z } from 'zod';
@@ -46,6 +46,32 @@ const statusOf = (row: { status: string; expires_at: Date | null; updated_at: Da
     return 'failed';
   return STATUSES.find((s) => s === row.status) ?? 'failed';
 };
+
+/**
+ * The route's own limit counts per session, and a person may sign in many times: this one counts
+ * the person's requests of the last hour, new or made again, by their audit entries (one per
+ * request, written in the same transaction; the worker and the night job write none). Inside the
+ * transaction, under a lock per person, so calls sent together are counted together (ASVS V2.4.1).
+ */
+async function withinHourlyLimit(trx: Db, user: { id: string; tenantId: string }): Promise<void> {
+  await sql`select pg_advisory_xact_lock(hashtextextended(${`journal:${user.tenantId}:${user.id}`}, 0))`.execute(
+    trx,
+  );
+  const limit = await setting(trx, 'journal.per_hour');
+  const recent = await trx
+    .selectFrom('audit_log')
+    .select((eb) => eb.fn.countAll<string>().as('n'))
+    .where('actor_id', '=', user.id)
+    .where('action', '=', 'journal.export_requested')
+    .where('at', '>', new Date(Date.now() - 3_600_000))
+    .executeTakeFirstOrThrow();
+  if (Number(recent.n) >= limit)
+    throw new HttpError(
+      429,
+      'too_many_journals',
+      `You have made ${limit} journals in the last hour. Try again later.`,
+    );
+}
 
 export function registerJournal(
   router: Router,
@@ -146,6 +172,7 @@ export function registerJournal(
           [{ path: `recordIds.${bad}`, message: 'Not one of your submitted records.' }],
         );
       const created = await db.transaction().execute(async (trx) => {
+        await withinHourlyLimit(trx, user);
         const row = await trx
           .insertInto('pdf_exports')
           .values({ user_id: user.id, template_key: body.template })
@@ -259,6 +286,7 @@ export function registerJournal(
     response: ExportView,
     handler: async ({ user, params, req }) => {
       const updated = await db.transaction().execute(async (trx) => {
+        await withinHourlyLimit(trx, user);
         const row = await trx
           .selectFrom('pdf_exports')
           .selectAll()
