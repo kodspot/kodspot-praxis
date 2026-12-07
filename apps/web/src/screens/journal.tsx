@@ -139,7 +139,11 @@ function Builder({ choices }: { choices: Choice[] }) {
       </Card>
       <Card className="flex flex-col gap-3 p-5">
         <h2 className="font-display text-lg font-semibold">{j.design}</h2>
-        <div role="radiogroup" aria-label={j.design} className="grid gap-3 sm:grid-cols-3">
+        <div
+          role="radiogroup"
+          aria-label={j.design}
+          className="grid grid-cols-1 gap-3 sm:grid-cols-3"
+        >
           {DESIGNS.map((key) => (
             <label
               key={key}

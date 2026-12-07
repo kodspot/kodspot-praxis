@@ -25,7 +25,7 @@ export function HomeScreen({ data, me }: { data: Bootstrap; me: Me }) {
       >
         {can(me, 'people.manage') ? t.home.principalLead : t.home.lead}
       </PageHeader>
-      <div className="stagger grid gap-4 md:grid-cols-2">
+      <div className="stagger grid grid-cols-1 gap-4 md:grid-cols-2">
         {can(me, 'people.manage') ? (
           <Card className="flex flex-col gap-3 p-6">
             <CardTitle icon={<Users aria-hidden />}>{t.home.peopleTitle}</CardTitle>
@@ -60,7 +60,7 @@ export function HomeScreen({ data, me }: { data: Bootstrap; me: Me }) {
         ) : null}
         <Card className="flex flex-col gap-3 p-6">
           <CardTitle icon={<UserRound aria-hidden />}>{me.name}</CardTitle>
-          <p className="text-text-muted">{me.email}</p>
+          <p className="text-text-muted wrap-anywhere">{me.email}</p>
           <div className="mt-auto flex flex-wrap gap-2 pt-4">
             <Button variant="secondary" onClick={go('/security')}>
               <ShieldCheck aria-hidden className="size-4" />

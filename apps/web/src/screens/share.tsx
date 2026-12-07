@@ -186,7 +186,7 @@ function Composer({ facts }: { facts: ShareFacts }) {
   }
 
   return (
-    <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,24rem)] lg:items-start">
+    <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,24rem)] lg:items-start">
       <Card className="flex flex-col gap-4 p-5">
         <fieldset className="flex flex-col gap-2">
           <legend className="font-medium">{sh.photo}</legend>

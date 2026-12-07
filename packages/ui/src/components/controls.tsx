@@ -63,12 +63,12 @@ export function Tabs({
       onValueChange={(v) => onValueChange(String(v))}
       className={className}
     >
-      <BaseTabs.List className="relative inline-flex rounded-pill border border-border bg-surface-sunken p-1">
+      <BaseTabs.List className="relative inline-flex max-w-full overflow-x-auto rounded-pill border border-border bg-surface-sunken p-1">
         {items.map((item) => (
           <BaseTabs.Tab
             key={item.value}
             value={item.value}
-            className="relative z-10 min-h-10 rounded-pill px-4 text-sm font-semibold text-text-muted transition-colors data-active:text-text"
+            className="relative z-10 min-h-10 shrink-0 whitespace-nowrap rounded-pill px-4 text-sm font-semibold text-text-muted transition-colors data-active:text-text"
           >
             {item.label}
           </BaseTabs.Tab>

@@ -45,6 +45,8 @@ export default defineConfig({
     target: 'es2023',
     // Maps are written for the error tracker but not linked from the files, and the image drops them.
     sourcemap: 'hidden',
+    // Fonts stay files: inlined they become data: URLs, which the CSP's font-src 'self' refuses.
+    assetsInlineLimit: (file) => (/\.(woff2?|ttf|otf)$/.test(file) ? false : undefined),
     rolldownOptions: {
       output: {
         // React gets its own chunk. Otherwise it can land in the animation engine's chunk, and that

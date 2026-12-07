@@ -5,7 +5,8 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="theme-color" media="(prefers-color-scheme: light)" content="#f6f1e7" />
     <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#161310" />
-    <link rel="manifest" href="/manifest.webmanifest" />
+    <!-- With cookies: behind Cloudflare Access on dev, a manifest fetched without them goes to the login page. -->
+    <link rel="manifest" href="/manifest.webmanifest" crossorigin="use-credentials" />
     <link rel="icon" href="/api/icon.svg" type="image/svg+xml" />
     <title>Praxis</title>
     <!-- Applies the saved look before the first paint. A file, not inline, for the CSP. -->
