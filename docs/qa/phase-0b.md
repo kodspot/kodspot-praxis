@@ -193,3 +193,9 @@ Checked on dev with the test browser: every principal, professor and student pag
 ### Not checked
 
 - A real phone and the Android emulator (it needs 2 GB and the PC had 1 GB free). Installing the app on dev from a browser signed in to Access: Kishan checks it after the deploy.
+
+### Review
+
+| Round | Result | Findings and what was done |
+|---|---|---|
+| 1 | PASS | No problems. Checked: every responsive grid now has a phone column; the tab indicator scrolls with its row and the focus ring is not clipped; the manifest is same-origin and built from the host alone, so sending cookies with it exposes nothing, and prod is unchanged; fonts load on demand as files; both tests failed first on CI. Noted, not blocking: the OTP and email-wrap fixes and seven screens' grids rely on the dev check, not a test |
