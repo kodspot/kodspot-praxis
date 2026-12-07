@@ -132,7 +132,8 @@ test('a principal finds a person by search and edits them out of it; a long sear
   await page.getByLabel('Search by name, email or URN').fill('x'.repeat(150));
   await expect(page.getByText('No one matches that search.')).toBeVisible();
   await page.getByLabel('Search by name, email or URN').fill(pupil.email);
-  await page.getByRole('button', { name: /Synthetic/ }).click();
+  // In the list, not the account button in the rail, which carries the signed-in name too.
+  await page.getByRole('main').getByRole('button', { name: /Synthetic/ }).click();
   const sheet = page.getByRole('dialog');
   await sheet.getByLabel('Email').fill(someEmail());
   await sheet.getByRole('button', { name: 'Save changes' }).click();

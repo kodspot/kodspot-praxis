@@ -167,3 +167,9 @@ Found by Kishan on dev, the first time he used it: pages with no way back, no si
 | The college mark read "SC" in the app and "CA" on the sign-in page | Both are made from the name shown beside them |
 
 Tests: `e2e/navigation.spec.ts` (phone and laptop): the account menu shows the email, opens Security inside the app and signs out; back links and the browser's back button; a resize from 1280 to 390 px and back swaps the rail for the tab bar and keeps every row inside the card. Each failed before the fix.
+
+### Review
+
+| Round | Result | Findings and what was done |
+|---|---|---|
+| 1 | FAIL | 1. The rail's person card is now a button named with the signed-in person's name, so a People test that clicked "the button named Synthetic" matched it too on a laptop: the locator is scoped to the page content (locator only, no assertion changed). Checked and fine: the forced steps still come before `/security`, sign-out keeps J5.7, every back link leads somewhere the role can open, dialog focus and target sizes |
