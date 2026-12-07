@@ -1135,7 +1135,7 @@ describe('Turnstile', () => {
 
   it('checks the widget token on sign-in', async () => {
     const guarded = await startApp({
-      auth: { turnstile: { secretKey: 'test-secret', verifyUrl } },
+      auth: { turnstile: { secretKey: '0x4AAAAAAAsynthetic-secret', verifyUrl } },
     });
     try {
       const student = await newPerson(a, 'student');
