@@ -29,7 +29,7 @@ Set up with Kishan, screen by screen. What was built is in `docs/RUNBOOK.md` sec
 | Item | Who | Blocks |
 |---|---|---|
 | Remove the temporary SSH rule (exception to ADR-0009 since 6 Dec 2026) once deploys run through SSM | Kishan | Dev carrying any test traffic |
-| Files buckets: replace `old-versions-30-days` with `old-versions-1-day`, so deleted files do not outlive the retention schedule | Kishan | Any real file in prod |
+| ~~Files buckets: old versions kept 1 day, so deleted files do not outlive the retention schedule~~ Done 7 Dec 2026: both files buckets now expire old versions, delete markers and unfinished uploads after 1 day (the rule keeps its first name, `old-versions-30-days`) | Kishan | |
 | SNS topic and event destination for bounces and complaints on `praxis-transactional` | Kishan, then Claude for the webhook | Inviting real people |
 | Copy each environment's pgBackRest cipher pass into the password manager (RUNBOOK section 8) | Kishan | Prod data |
 
@@ -131,3 +131,18 @@ Asked for by Kishan: photos must reach S3 compressed, the phone should compress 
 | 1 | FAIL | 5. (1) Memory: `sharp.concurrency` limits threads, not images, and some files (16-bit or interlaced PNG, progressive JPEG, AVIF, a 90° turn of the original) decode whole: now one photo at a time behind a queue of 3 (503 past it, which the phone retries), 8 bits per channel only, 16 MP for formats decoded whole and progressive JPEGs, 60 MP for baseline JPEGs shrunk on load, and the turn and the small copy are made from the 2048 px result; tests for each. (2) Many 25 MB uploads at once could exhaust memory: one 96 MB budget across all uploads arriving (503). (3) The original, GPS included, was sent whenever the phone's copy was no smaller, and could stay under `incoming/` after a refusal: the phone's copy is sent whenever compression worked, and the server deletes the upload in a `finally`; a test checks it is gone after a refusal. (4) HEIC cannot be decoded by sharp's prebuilt libvips: named (`heic`) and refused with a message to set the camera to JPEG; docs say AVIF only. (5) SECURITY.md, the ASVS notes and their checklist still described 6 MB and `cleanJpeg` for dish photos: updated, with the renamed test title |
 | 2 | FAIL | 1 open and 1 minor. (1) The photo's bytes were read before the queue check, and the upload budget was let go when the body arrived though the route still held it: bytes are now read inside the queue, in the photo's turn (`preparePhotoFrom`, tested: one load at a time, in order, none for a refused one), one call per photo at a time (503), the budget is held until the answer is sent (`onResponse`, `onRequestAbort`) and lowered to 48 MB, and dev's API gets 384 MB so the worst case (uploads, one original and its decode) fits. (2) PRIVACY said "within the same request": now says within 2 days by the bucket rule when the phone never asks |
 | 3 | PASS | Both fixed. Taken up: SECURITY.md now says a busy answer keeps the upload for the retry. Noted, not tested: the one-call-per-photo guard and the budget release on an aborted request |
+
+## 0B-f: dev reachable through the Tunnel, behind Cloudflare Access (7 Dec 2026)
+
+| What | Evidence |
+|---|---|
+| Tunnel | `praxis-dev`, one connector on the VM, edges in Mumbai. Routes `praxis-dev.kodspot.app` and `praxis-dev-b.kodspot.app` to `http://api:3000`; `/healthz` and `/readyz` answered 200 on both before Access was added, with the app's CSP and HSTS headers intact |
+| Access | Self-hosted application `praxis-dev` over both hosts, 24-hour session, one Allow policy for Kishan's address only. Checked from outside: `/`, `/healthz` and `/api/me` on both hosts answer 302 to the Access sign-in, nothing from the app |
+| Sign-in on dev | Every sign-in was refused "security check did not pass". Cloudflare's Turnstile test keys (dev only; prod refuses them at start-up) always answer that the check ran on `example.com`, and the app requires the college's own host name. The host check is now skipped for test keys only; with a real key a token from another site is still refused. Failing test first (`auth.int.test.ts`, Turnstile) |
+| Dev accounts | Six synthetic people (principal, professor, student in each dev college) made through the dev test API, from inside the API container; the sign-ins are kept on Kishan's PC, git-ignored |
+| Everything else | Unit 103 passed, integration 314 passed, type-check, lint and format clean |
+
+### Not checked
+
+- A sign-in on dev after the fix: it needs this change deployed.
+- Automated runs against dev: they need an Access service token (next step).

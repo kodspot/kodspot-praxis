@@ -5,7 +5,7 @@
 // All instances share the tenant-aware database, so every auth query is row-level secured.
 import { passkey } from '@better-auth/passkey';
 import { log, recordStatus, writeAudit, type Db } from '@praxis/db';
-import { USER_STATUS } from '@praxis/shared';
+import { isTurnstileTestKey, USER_STATUS } from '@praxis/shared';
 import { betterAuth } from 'better-auth';
 import { APIError, createAuthMiddleware, getSessionFromCtx, isAPIError } from 'better-auth/api';
 import { captcha, haveIBeenPwned, twoFactor } from 'better-auth/plugins';
@@ -369,7 +369,11 @@ function buildAuth(o: AuthOptions, origin: string, appName: string) {
               provider: 'cloudflare-turnstile',
               secretKey: o.turnstile.secretKey,
               endpoints: ['/sign-in/email', '/request-password-reset'],
-              allowedHostnames: [hostname],
+              // Cloudflare's test keys always answer example.com, so the check would refuse
+              // every sign-in on dev; prod refuses those keys at start-up (env.ts).
+              ...(isTurnstileTestKey(o.turnstile.secretKey)
+                ? {}
+                : { allowedHostnames: [hostname] }),
               ...(o.turnstile.verifyUrl ? { siteVerifyURLOverride: o.turnstile.verifyUrl } : {}),
             }),
           ]

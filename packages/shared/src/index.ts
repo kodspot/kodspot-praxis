@@ -11,7 +11,7 @@ export {
   type ResourceRule,
   type RoleKey,
 } from './access.ts';
-export { parseEnv, parseWorkerEnv, type Env, type WorkerEnv } from './env.ts';
+export { isTurnstileTestKey, parseEnv, parseWorkerEnv, type Env, type WorkerEnv } from './env.ts';
 export { NOTICE_VERSION, OPTIONAL_PURPOSES, type OptionalPurpose } from './privacy.ts';
 export {
   ASSESSMENT_STATUS,
