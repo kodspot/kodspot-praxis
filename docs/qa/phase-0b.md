@@ -146,3 +146,10 @@ Asked for by Kishan: photos must reach S3 compressed, the phone should compress 
 
 - A sign-in on dev after the fix: it needs this change deployed.
 - Automated runs against dev: they need an Access service token (next step).
+
+### Review
+
+| Round | Result | Findings and what was done |
+|---|---|---|
+| 1 | PASS | No problem found: prod parses the environment, refusing test keys, before auth is built, and the pattern cannot match a real key. Taken up: the host-check test uses a real-looking key, and RUNBOOK section 5 names the live lifecycle rule |
+| 2 | PASS | Both changes checked; nothing else changed |
