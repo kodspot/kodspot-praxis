@@ -1,6 +1,6 @@
 import sharp from 'sharp';
 import { describe, expect, it } from 'vitest';
-import { preparePhoto } from './photo-prepare.ts';
+import { PhotoBusy, preparePhoto, refusalFor } from './photo-prepare.ts';
 
 /** A camera-like photo: noisy, so it does not compress to nothing, with EXIF and a GPS position. */
 async function cameraPhoto(width: number, height: number, format: 'jpeg' | 'png' = 'jpeg') {
@@ -68,5 +68,48 @@ describe('preparePhoto', () => {
       .jpeg()
       .toBuffer();
     expect(await preparePhoto(bomb)).toEqual({ ok: false, reason: 'too_large' });
+  });
+
+  it('refuses from the header what would need the whole image in memory at full size', async () => {
+    // 16 bits per channel: no phone camera makes it, and it doubles the memory.
+    const deep = await sharp({
+      create: { width: 300, height: 300, channels: 3, background: '#808080' },
+    })
+      .png({ compressionLevel: 9 })
+      .toColourspace('rgb16')
+      .toBuffer();
+    expect(await preparePhoto(deep)).toEqual({ ok: false, reason: 'too_large' });
+    // A flat PNG is a few hundred KB, yet decodes at full size: over 16 MP, refused unread.
+    const flat = await sharp({
+      create: { width: 5000, height: 4000, channels: 3, background: '#fff' },
+    })
+      .png({ progressive: true })
+      .toBuffer();
+    expect(await preparePhoto(flat)).toEqual({ ok: false, reason: 'too_large' });
+    // A progressive JPEG keeps all its coefficients in memory: same limit.
+    const progressive = await sharp({
+      create: { width: 5000, height: 4000, channels: 3, background: '#fff' },
+    })
+      .jpeg({ progressive: true })
+      .toBuffer();
+    expect(await preparePhoto(progressive)).toEqual({ ok: false, reason: 'too_large' });
+  });
+
+  it('names an iPhone HEIC photo, which the server cannot decode, so the student is told why', () => {
+    expect(refusalFor({ format: 'heif', compression: 'hevc', width: 4032, height: 3024 })).toBe(
+      'heic',
+    );
+    expect(refusalFor({ format: 'heif', compression: 'av1', width: 400, height: 300 })).toBeNull();
+  });
+
+  it('compresses one photo at a time, and past a short queue answers busy', async () => {
+    const photo = await cameraPhoto(1600, 1200);
+    const all = await Promise.allSettled(Array.from({ length: 5 }, () => preparePhoto(photo)));
+    expect(all.filter((r) => r.status === 'fulfilled')).toHaveLength(3);
+    const busy = all.filter((r) => r.status === 'rejected');
+    expect(busy).toHaveLength(2);
+    expect(busy.every((r) => r.reason instanceof PhotoBusy)).toBe(true);
+    // And it frees up afterwards.
+    expect((await preparePhoto(photo)).ok).toBe(true);
   });
 });

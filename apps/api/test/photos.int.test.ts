@@ -3,6 +3,7 @@
 import { randomBytes } from 'node:crypto';
 import { runWithTenant } from '@praxis/db';
 import { uuidv7 } from '@praxis/shared';
+import { incomingKey } from '@praxis/storage';
 import { syntheticJpeg } from '@praxis/storage/fixtures';
 import sharp from 'sharp';
 import { realJpeg } from './real-jpeg.ts';
@@ -224,6 +225,16 @@ describe('J5.3: photos', () => {
     const { done } = await addPhoto(classmate, id, Buffer.from('<svg onload="alert(1)"/>'));
     expect(done?.statusCode).toBe(400);
     expect(await photosOn(classmate, id)).toEqual([]);
+    // The upload itself is gone at once, not left for the bucket's 2-day rule.
+    const refused = await addPhoto(classmate, id, Buffer.from('<svg onload="alert(1)"/>'));
+    const row = await runWithTenant(a.id, () =>
+      db
+        .selectFrom('media')
+        .select(['tenant_id', 'id'])
+        .where('id', '=', refused.mediaId ?? '')
+        .executeTakeFirstOrThrow(),
+    );
+    expect(await app.storage.get(incomingKey(row.tenant_id, row.id))).toBeNull();
     const asked = await call('POST', `/api/records/${id}/photos`, classmate, { byteSize: 100 });
     const { upload } = asked.json<{ upload: { url: string } }>();
     const forged = upload.url.replace(/token=[^&]+/, 'token=AAAA');

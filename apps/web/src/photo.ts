@@ -36,19 +36,18 @@ export async function compressPhoto(
 export const MAX_UPLOAD_BYTES = 25 * 1024 * 1024;
 
 /**
- * The bytes to upload for a dish photo. Shrunk on the phone when it can, so a 10 MB camera photo
- * leaves as about 1 MB. A phone that cannot (an old browser, a format it cannot read) sends the
- * original instead, and the server compresses it; so does one whose copy came out no smaller.
- * The server compresses every photo again either way, and keeps no metadata.
+ * The bytes to upload for a dish photo. Shrunk on the phone whenever it can be, so a 10 MB camera
+ * photo leaves as about 1 MB, and without its EXIF or GPS. Only a phone that cannot (an old
+ * browser, a format it cannot read) sends the original, which the server compresses and whose
+ * upload it deletes at once. The server compresses every photo again either way.
  */
 export async function photoForUpload(file: Blob): Promise<Blob> {
-  let small: Blob | undefined;
   try {
-    small = await compressPhoto(file);
+    const small = await compressPhoto(file);
+    if (small.size > 0) return small;
   } catch {
-    small = undefined;
+    // The phone cannot read it: the server will.
   }
-  if (small && small.size > 0 && small.size < file.size) return small;
   if (file.size > MAX_UPLOAD_BYTES) throw new Error('too_large');
   return file;
 }

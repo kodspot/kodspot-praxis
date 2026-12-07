@@ -7,7 +7,7 @@ import { recordStatus, sql, writeAudit, type Db } from '@praxis/db';
 import { can, RECORD_STATUS, uuidv7, type RequestUser } from '@praxis/shared';
 import { incomingKey, keyFor, mediaFileKeys, thumbKey, type Storage } from '@praxis/storage';
 import { z } from 'zod';
-import { preparePhoto } from '../photo-prepare.ts';
+import { PhotoBusy, preparePhoto } from '../photo-prepare.ts';
 import { HttpError, type Router } from '../routes.ts';
 import { uploadClosesAt } from './sessions.ts';
 
@@ -336,92 +336,113 @@ export function registerPhotos(
         if (kept) return kept;
         throw new HttpError(400, 'not_uploaded', 'The photo has not arrived yet.');
       }
-      // Compressed before the transaction: it is the slow part, and holds no lock.
-      const clean = await preparePhoto(bytes);
-      const outcome = await db.transaction().execute(async (trx) => {
-        const session = await trx
-          .selectFrom('work_records')
-          .select('session_id')
-          .where('id', '=', recordId)
-          .executeTakeFirstOrThrow();
-        const { closes } = await lockedDraft(trx, recordId, session.session_id);
-        const current = await trx
-          .selectFrom('media')
-          .select('status')
-          .where('id', '=', media.id)
-          .forUpdate()
-          .executeTakeFirstOrThrow();
-        if (current.status === 'ready') return 'ready' as const;
-        if (current.status !== 'pending')
-          throw new HttpError(409, 'gone', 'This photo was removed or refused.');
-        const now = Date.now();
-        const captured = media.captured_at?.getTime() ?? now;
-        const reject = async (reason: string) => {
+      // The upload is used once, kept or refused: the original (an old phone's, with its EXIF) never
+      // waits under incoming/ for the bucket's 2-day rule. A retry sends the bytes again.
+      const keep = async () => {
+        // Compressed before the transaction: it is the slow part, and holds no lock.
+        const clean = await preparePhoto(bytes).catch((error: unknown) => {
+          if (error instanceof PhotoBusy)
+            throw new HttpError(
+              503,
+              'busy',
+              'Photos are being prepared. This one is sent again shortly.',
+            );
+          throw error;
+        });
+        return await db.transaction().execute(async (trx) => {
+          const session = await trx
+            .selectFrom('work_records')
+            .select('session_id')
+            .where('id', '=', recordId)
+            .executeTakeFirstOrThrow();
+          const { closes } = await lockedDraft(trx, recordId, session.session_id);
+          const current = await trx
+            .selectFrom('media')
+            .select('status')
+            .where('id', '=', media.id)
+            .forUpdate()
+            .executeTakeFirstOrThrow();
+          if (current.status === 'ready') return 'ready' as const;
+          if (current.status !== 'pending')
+            throw new HttpError(409, 'gone', 'This photo was removed or refused.');
+          const now = Date.now();
+          const captured = media.captured_at?.getTime() ?? now;
+          const reject = async (reason: string) => {
+            await trx
+              .updateTable('media')
+              .set({ status: 'rejected' })
+              .where('id', '=', media.id)
+              .execute();
+            await recordStatus(trx, {
+              entityType: 'media',
+              entityId: media.id,
+              from: 'pending',
+              to: 'rejected',
+              actorId: user.id,
+              reason,
+            });
+          };
+          if (!clean.ok) {
+            await reject(clean.reason);
+            return clean.reason;
+          }
+          if (now > closes.getTime() && captured > closes.getTime()) {
+            await reject('window_closed');
+            return 'window_closed' as const;
+          }
+          const small = thumbKey(media.object_key);
+          if (small) await storage.put(small, clean.thumb.bytes);
+          await storage.put(media.object_key, clean.photo.bytes);
+          const { photo, thumb } = clean;
           await trx
             .updateTable('media')
-            .set({ status: 'rejected' })
+            .set({
+              status: 'ready',
+              byte_size: photo.bytes.length,
+              sha256: createHash('sha256').update(photo.bytes).digest(),
+              variants: sql`${JSON.stringify({
+                screen: { width: photo.width, height: photo.height },
+                thumb: { width: thumb.width, height: thumb.height },
+              })}::jsonb`,
+              // Late is decided when the photo arrives, by the server's clock.
+              synced_late: now > closes.getTime(),
+            })
             .where('id', '=', media.id)
             .execute();
           await recordStatus(trx, {
             entityType: 'media',
             entityId: media.id,
             from: 'pending',
-            to: 'rejected',
+            to: 'ready',
             actorId: user.id,
-            reason,
           });
-        };
-        if (!clean.ok) {
-          await reject(clean.reason);
-          return clean.reason;
-        }
-        if (now > closes.getTime() && captured > closes.getTime()) {
-          await reject('window_closed');
-          return 'window_closed' as const;
-        }
-        const small = thumbKey(media.object_key);
-        if (small) await storage.put(small, clean.thumb.bytes);
-        await storage.put(media.object_key, clean.photo.bytes);
-        const { photo, thumb } = clean;
-        await trx
-          .updateTable('media')
-          .set({
-            status: 'ready',
-            byte_size: photo.bytes.length,
-            sha256: createHash('sha256').update(photo.bytes).digest(),
-            variants: sql`${JSON.stringify({
-              screen: { width: photo.width, height: photo.height },
-              thumb: { width: thumb.width, height: thumb.height },
-            })}::jsonb`,
-            // Late is decided when the photo arrives, by the server's clock.
-            synced_late: now > closes.getTime(),
-          })
-          .where('id', '=', media.id)
-          .execute();
-        await recordStatus(trx, {
-          entityType: 'media',
-          entityId: media.id,
-          from: 'pending',
-          to: 'ready',
-          actorId: user.id,
+          await writeAudit(trx, {
+            actorId: user.id,
+            action: 'photo.added',
+            entityType: 'media',
+            entityId: media.id,
+            after: { recordId },
+            requestId: req.id,
+          });
+          return 'ready' as const;
         });
-        await writeAudit(trx, {
-          actorId: user.id,
-          action: 'photo.added',
-          entityType: 'media',
-          entityId: media.id,
-          after: { recordId },
-          requestId: req.id,
-        });
-        return 'ready' as const;
-      });
-      await storage.remove(incoming);
+      };
+      let outcome: Awaited<ReturnType<typeof keep>>;
+      try {
+        outcome = await keep();
+      } finally {
+        await storage.remove(incoming);
+      }
       if (outcome === 'window_closed') throw windowClosed();
       if (outcome !== 'ready')
         throw new HttpError(
           400,
           'bad_photo',
-          outcome === 'too_large' ? 'This photo is too large.' : 'This file is not a photo.',
+          outcome === 'too_large'
+            ? 'This photo is too large.'
+            : outcome === 'heic'
+              ? 'This photo is in HEIC format. Set the camera to JPEG ("Most compatible"), or choose another photo.'
+              : 'This file is not a photo.',
         );
       const [photo] = (await photosOf(db, media.entity_id)).filter((p) => p.id === media.id);
       if (!photo) throw notFound();

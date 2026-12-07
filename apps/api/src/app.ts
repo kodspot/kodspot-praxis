@@ -71,6 +71,8 @@ export interface AppOptions {
   typst?: string;
 }
 
+/** Photo upload bytes the API holds at once, across all requests: about 4 large originals. */
+const RECEIVING_BUDGET = 96 * 1024 * 1024;
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
 const PERMISSIONS_POLICY =
   'camera=(self), geolocation=(self), microphone=(), payment=(), usb=(), serial=(), bluetooth=(), browsing-topics=()';
@@ -175,6 +177,8 @@ export async function buildApp(
     },
   });
 
+  // Bytes of photo uploads being received right now, across every request (below).
+  let receiving = 0;
   // Photo uploads arrive as the bytes themselves (J5.3), up to MAX_UPLOAD_BYTES, on the upload route only:
   // anywhere else such a body is refused before it is read.
   app.addContentTypeParser('image/jpeg', (req, payload, done) => {
@@ -184,19 +188,34 @@ export async function buildApp(
     }
     const chunks: Buffer[] = [];
     let size = 0;
+    let finished = false;
+    // Every byte counts against one budget for all uploads arriving at once, so many large
+    // uploads together cannot exhaust the API's memory; past it, 503 and the phone retries.
+    const finish = (error: Error | null, body?: Buffer) => {
+      if (finished) return;
+      finished = true;
+      receiving -= size;
+      done(error, body);
+    };
     payload.on('data', (chunk: Buffer) => {
+      if (finished) return;
       size += chunk.length;
-      if (size > MAX_UPLOAD_BYTES) {
+      receiving += chunk.length;
+      if (size > MAX_UPLOAD_BYTES || receiving > RECEIVING_BUDGET) {
         payload.destroy();
-        done(Object.assign(new Error('Photo too large'), { statusCode: 413 }), undefined);
+        const statusCode = size > MAX_UPLOAD_BYTES ? 413 : 503;
+        finish(
+          Object.assign(new Error(statusCode === 413 ? 'Photo too large' : 'Busy'), { statusCode }),
+        );
         return;
       }
       chunks.push(chunk);
     });
-    payload.on('end', () => {
-      if (size <= MAX_UPLOAD_BYTES) done(null, Buffer.concat(chunks));
-    });
-    payload.on('error', (error) => done(error, undefined));
+    payload.on('end', () => finish(null, Buffer.concat(chunks)));
+    payload.on('error', (error) => finish(error));
+    payload.on('close', () =>
+      finish(Object.assign(new Error('Upload ended early'), { statusCode: 400 })),
+    );
   });
 
   app.decorateRequest('tenant', null);

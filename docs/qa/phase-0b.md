@@ -113,7 +113,7 @@ Asked for by Kishan: photos must reach S3 compressed, the phone should compress 
 
 | What | Evidence |
 |---|---|
-| The phone | Shrinks to 2048 px, JPEG 0.85, before upload, as before. If it cannot (old browser, unreadable format), or its copy is no smaller, it sends the original, up to 25 MB; over that, a clear message (`apps/web/src/photo.ts`) |
+| The phone | Shrinks to 2048 px, JPEG 0.85, before upload, as before, and sends that copy whenever compression worked. Only if it cannot (old browser, unreadable format) does it send the original, up to 25 MB; over that, a clear message (`apps/web/src/photo.ts`) |
 | The server | Every photo decoded with sharp and stored as a JPEG of at most 2048 px (mozjpeg, quality 80) and a 640 px copy, with no metadata; orientation applied first; 60 megapixels read from the header and refused before decoding (`photo-prepare.test.ts`: a 12 MP camera photo becomes 2048 × 1536 at under a third of its size, PNG accepted, orientation kept, EXIF and the camera make gone, a 100 MP bomb refused) |
 | Lists | Photo grids load `?size=thumb`; the full photo stays the default, and photos made before have no copy and fall back to it |
 | No orphan files | Removing a photo, and erasure, delete both files (`mediaFileKeys`); `photos.int.test.ts` checks the copy is guarded like the photo and that both files are gone after removal |
@@ -123,3 +123,9 @@ Asked for by Kishan: photos must reach S3 compressed, the phone should compress 
 
 - No budget or cost alarm on either AWS account: removed from RUNBOOK and the go-live checklist.
 - The S3 rule for old versions of files only clears the hidden copy S3 keeps after the app itself deletes a file. The app keeps photos until course end plus one year, and deleted people's photos 365 days in the locked archive (`erasure.statutory_hold_days`), so the 1-day rule never removes a photo the app keeps.
+
+### Review
+
+| Round | Result | Findings and what was done |
+|---|---|---|
+| 1 | FAIL | 5. (1) Memory: `sharp.concurrency` limits threads, not images, and some files (16-bit or interlaced PNG, progressive JPEG, AVIF, a 90° turn of the original) decode whole: now one photo at a time behind a queue of 3 (503 past it, which the phone retries), 8 bits per channel only, 16 MP for formats decoded whole and progressive JPEGs, 60 MP for baseline JPEGs shrunk on load, and the turn and the small copy are made from the 2048 px result; tests for each. (2) Many 25 MB uploads at once could exhaust memory: one 96 MB budget across all uploads arriving (503). (3) The original, GPS included, was sent whenever the phone's copy was no smaller, and could stay under `incoming/` after a refusal: the phone's copy is sent whenever compression worked, and the server deletes the upload in a `finally`; a test checks it is gone after a refusal. (4) HEIC cannot be decoded by sharp's prebuilt libvips: named (`heic`) and refused with a message to set the camera to JPEG; docs say AVIF only. (5) SECURITY.md, the ASVS notes and their checklist still described 6 MB and `cleanJpeg` for dish photos: updated, with the renamed test title |
