@@ -173,3 +173,4 @@ Tests: `e2e/navigation.spec.ts` (phone and laptop): the account menu shows the e
 | Round | Result | Findings and what was done |
 |---|---|---|
 | 1 | FAIL | 1. The rail's person card is now a button named with the signed-in person's name, so a People test that clicked "the button named Synthetic" matched it too on a laptop: the locator is scoped to the page content (locator only, no assertion changed). Checked and fine: the forced steps still come before `/security`, sign-out keeps J5.7, every back link leads somewhere the role can open, dialog focus and target sizes |
+| 2 | PASS | The locator fix checked; nothing else changed |
