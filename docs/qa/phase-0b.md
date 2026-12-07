@@ -32,7 +32,7 @@ Set up with Kishan, screen by screen. What was built is in `docs/RUNBOOK.md` sec
 | Files buckets: replace `old-versions-30-days` with `old-versions-1-day`, so deleted files do not outlive the retention schedule | Kishan | Any real file in prod |
 | Budget alarm on the personal (email) account; Cost Anomaly Detection on the company account | Kishan | Go-live |
 | SNS topic and event destination for bounces and complaints on `praxis-transactional` | Kishan, then Claude for the webhook | Inviting real people |
-| pgBackRest retention of 28 days (35 with the 7-day version clean-up) | Claude | Backups slice |
+| Copy each environment's pgBackRest cipher pass into the password manager (RUNBOOK section 8) | Kishan | Prod data |
 
 ### Review
 
@@ -82,3 +82,28 @@ Set up with Kishan, screen by screen. What was built is in `docs/RUNBOOK.md` sec
 | 1 | FAIL | 1. SECURITY.md (Journal, Files) and three code comments still described presigned S3 addresses: all now say the API reads the file and the guarded route serves it. Also taken up: `STORAGE_ENDPOINT` left `.env.example`; bucket names may not contain dots (they break TLS at the bucket address) |
 | 2 | PASS | The wording matches the code; nothing new |
 | 3 | CI | The secret scan (Semgrep) blocked synthetic test values shaped like AWS key ids: they are now `SYNTHETICKEYID000000`, and AWS's documentation key in the signer test is assembled from two parts |
+
+## 0B-d: backups and the restore drill (7 Dec 2026)
+
+| What | Evidence |
+|---|---|
+| Database image | `infra/db/Dockerfile`: PostgreSQL 18.7 with pgBackRest 2.60.1 (Arm), built on the VM by `deploy.sh` |
+| WAL archiving | `wal_level=replica`, `archive_mode=on`, `archive_timeout=300`; on dev `pg_stat_archiver` shows 4 archived, 0 failed |
+| Deploy | Creates and checks the stanza every deploy; in prod, an incremental backup before migrating (the refusal from 0B-b is gone) |
+| Full backup | `infra/backup.sh dev full`: `20261206-230816F`, 35.3 MB database, 4 MB in the bucket, `cipher: aes-256-cbc`, status ok |
+| Retention | 19 days by time (pgBackRest keeps the newest full older than that): with weekly fulls, nightly expiry, the bucket's 7 days for deleted objects and lifecycle lag, at most 35, as `docs/PRIVACY.md` promises. WAL waiting for an unreachable bucket is capped at 2 GiB (dev) and 4 GiB (prod) |
+| Nightly | `praxis-backup@dev.timer` enabled, next run 20:00 UTC (01:30 India time) |
+| Restore drill | `infra/restore-drill.sh dev`: the newest full backup restored into a throwaway container and WAL replayed past it to a point marked on the live database (`0/4…` to `0/12003E98`), in 45 s; live and restored copy both "2 colleges, 0 people, 2 audit entries"; 0 checksum errors; PASS; copy destroyed |
+
+### Not checked
+
+- The backup heartbeat to an external monitor: waits for the monitor (Phase 0B alerts).
+- Prod: not started yet.
+
+### Review
+
+| Round | Result | Findings and what was done |
+|---|---|---|
+| 1 | FAIL | 3. (1) Time retention of 28 days keeps the full before it, so erased data could stay about 43 days: retention is now 19 days (19 + 7 + 1 + 7 + 1 = 35), corrected in RUNBOOK. (2) An unreachable bucket would let WAL fill the disk both environments share: `PGBACKREST_ARCHIVE_PUSH_QUEUE_MAX` caps it. (3) The drill compared counts at a moment that the restore did not stop at, and could fall through: it now restores to an LSN marked on the live database after waiting for that segment to be archived, and fails at once (with the restored server's last log lines) if recovery does not finish. Found while testing: `deploy.sh` let `docker compose` swallow its caller's input; it now closes its own input |
+| 2 | PASS | All three fixed. Taken up: a recovery that fails during start-up no longer ends the script before its log lines are printed. Noted, not done: the count and the LSN are two statements (a commit between them gives a false FAIL, never a false PASS); the WAL cap is set but its drop behaviour was not forced on dev |
+| 3 | CI | The image scan (Trivy DS-0002) refused the database image running as root: it now ends with `USER postgres`. Found with it: `deploy.sh` rebuilt the database image only when its fixed name was missing, so a changed Dockerfile would never reach the VM; the image is now tagged by the Dockerfile's content. Rechecked on dev: the database runs as postgres (`praxis-db:74a40b8c81cd`), an incremental backup ok, the drill PASS, `admin.sh` works |

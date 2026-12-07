@@ -22,11 +22,26 @@ x-app: &app
 
 services:
   db:
-    image: postgres:18.7-bookworm
+    # infra/db/Dockerfile: PostgreSQL 18.7 with pgBackRest, built on the VM by deploy.sh and tagged
+    # by the Dockerfile's content, so a change to it is always rebuilt.
+    image: ${PRAXIS_DB_IMAGE:?PRAXIS_DB_IMAGE is set by deploy.sh}
     restart: unless-stopped
-    env_file: [db.env]
+    # backup.env: the backup bucket, its key and the cipher pass. Only this container holds them.
+    env_file: [db.env, backup.env]
     environment:
       POSTGRES_INITDB_ARGS: --data-checksums
+    # Every finished WAL segment goes to the backup bucket at once, and at least every 5 minutes,
+    # so a restore can reach any moment (RUNBOOK section 7).
+    command:
+      - postgres
+      - -c
+      - wal_level=replica
+      - -c
+      - archive_mode=on
+      - -c
+      - archive_command=pgbackrest --stanza=praxis archive-push %p
+      - -c
+      - archive_timeout=300
     volumes: [pgdata:/var/lib/postgresql]
     shm_size: 128m
     cgroup_parent: praxis-${PRAXIS_ENV}.slice

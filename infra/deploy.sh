@@ -7,20 +7,15 @@
 # service), start the app, and wait until every service is healthy. A failed migration stops the
 # deploy before the new app starts, and the old app keeps running.
 set -euo pipefail
+# It never reads input: docker compose would otherwise swallow the input of whatever called it.
+exec </dev/null
 env="${1:?usage: deploy.sh dev|prod <image>}"
 image="${2:?usage: deploy.sh dev|prod <image>}"
 [[ "$env" == dev || "$env" == prod ]] || { echo "dev or prod" >&2; exit 1; }
 dir="/opt/praxis/$env"
 here="$(cd "$(dirname "$0")" && pwd)"
 
-if [[ "$env" == prod ]]; then
-  # Prod migrates only after a backup it can be restored from (RUNBOOK section 6): down steps never
-  # run in prod. Until pgBackRest is in place (the backups slice), a prod deploy is refused.
-  echo "prod deploys wait for the backups slice: no backup can be taken before migrating yet" >&2
-  exit 1
-fi
-
-for f in db.env app.env admin.env storage.env mail.env; do
+for f in db.env backup.env app.env admin.env storage.env mail.env; do
   [[ -s "$dir/$f" ]] || { echo "$dir/$f is missing: run infra/init-env.sh $env and add the keys" >&2; exit 1; }
 done
 install -m 600 "$here/compose.yaml" "$dir/compose.yaml"
@@ -50,9 +45,20 @@ if [[ "$env" == prod ]]; then
 fi
 compose() { docker compose --project-directory "$dir" -f "$dir/compose.yaml" "${profiles[@]}" "$@"; }
 
-[[ "$image" == *@sha256:* ]] && compose pull --quiet
+# The database image with pgBackRest, tagged by its Dockerfile's content and built here when new.
+export PRAXIS_DB_IMAGE="praxis-db:$(sha256sum "$here/db/Dockerfile" | cut -c1-12)"
+docker image inspect "$PRAXIS_DB_IMAGE" >/dev/null 2>&1   || docker build -q -t "$PRAXIS_DB_IMAGE" "$here/db" >/dev/null
+
+[[ "$image" == *@sha256:* ]] && compose pull --quiet api
 compose up -d --wait db
-compose run --rm --no-deps migrate
+# The backup stanza: created once, checked every deploy (WAL reaches the bucket).
+compose exec -T -u postgres db pgbackrest stanza-create
+compose exec -T -u postgres db pgbackrest check
+if [[ "$env" == prod ]]; then
+  # Prod migrates only after a backup it can be restored from: down steps never run in prod.
+  compose exec -T -u postgres db pgbackrest backup --type=incr
+fi
+compose run --rm --no-deps -T migrate
 # --no-deps: the database is up and migrated; the one-shot migrate service is not started again.
 compose up -d --wait --no-deps --remove-orphans "${services[@]}"
 echo "$env runs $image"

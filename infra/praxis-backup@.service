@@ -1,0 +1,9 @@
+# Nightly database backup of one environment (infra/backup.sh). Installed by infra/install-timers.sh.
+[Unit]
+Description=KodSpot Praxis backup (%i)
+After=docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/opt/praxis/src/infra/backup.sh %i
