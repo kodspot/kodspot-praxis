@@ -22,8 +22,9 @@ x-app: &app
 
 services:
   db:
-    # infra/db/Dockerfile: PostgreSQL 18.7 with pgBackRest, built on the VM by deploy.sh.
-    image: praxis-db:18.7-pgbackrest-2.60.1
+    # infra/db/Dockerfile: PostgreSQL 18.7 with pgBackRest, built on the VM by deploy.sh and tagged
+    # by the Dockerfile's content, so a change to it is always rebuilt.
+    image: ${PRAXIS_DB_IMAGE:?PRAXIS_DB_IMAGE is set by deploy.sh}
     restart: unless-stopped
     # backup.env: the backup bucket, its key and the cipher pass. Only this container holds them.
     env_file: [db.env, backup.env]

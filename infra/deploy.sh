@@ -45,9 +45,9 @@ if [[ "$env" == prod ]]; then
 fi
 compose() { docker compose --project-directory "$dir" -f "$dir/compose.yaml" "${profiles[@]}" "$@"; }
 
-# The database image with pgBackRest, built here once per version.
-db_image="praxis-db:18.7-pgbackrest-2.60.1"
-docker image inspect "$db_image" >/dev/null 2>&1 || docker build -q -t "$db_image" "$here/db" >/dev/null
+# The database image with pgBackRest, tagged by its Dockerfile's content and built here when new.
+export PRAXIS_DB_IMAGE="praxis-db:$(sha256sum "$here/db/Dockerfile" | cut -c1-12)"
+docker image inspect "$PRAXIS_DB_IMAGE" >/dev/null 2>&1   || docker build -q -t "$PRAXIS_DB_IMAGE" "$here/db" >/dev/null
 
 [[ "$image" == *@sha256:* ]] && compose pull --quiet api
 compose up -d --wait db

@@ -8,7 +8,8 @@ set -euo pipefail
 env="${1:?usage: restore-drill.sh dev|prod}"
 [[ "$env" == dev || "$env" == prod ]] || { echo "dev or prod" >&2; exit 1; }
 dir="/opt/praxis/$env"
-image="praxis-db:18.7-pgbackrest-2.60.1"
+# The image the live database runs.
+image="$(docker inspect "praxis-$env-db-1" --format '{{.Config.Image}}')"
 name="praxis-drill-$env-$$"
 volume="$name-data"
 trap 'docker rm -f "$name" >/dev/null 2>&1 || true; docker volume rm "$volume" >/dev/null 2>&1 || true' EXIT

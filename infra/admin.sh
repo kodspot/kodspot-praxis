@@ -13,5 +13,7 @@ shift
 dir="/opt/praxis/$env"
 image="$(docker inspect "praxis-$env-api-1" --format '{{.Config.Image}}')"
 export PRAXIS_ENV="$env" PRAXIS_IMAGE="$image"
+PRAXIS_DB_IMAGE="$(docker inspect "praxis-$env-db-1" --format '{{.Config.Image}}')"
+export PRAXIS_DB_IMAGE
 docker compose --project-directory "$dir" -f "$dir/compose.yaml" --profile admin run --rm --no-deps \
   -v "$PWD:/import:ro" admin "$@"
