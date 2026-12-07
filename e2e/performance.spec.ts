@@ -51,6 +51,29 @@ test('the first load is 170 KB of script or less, compressed', async ({ request,
   expect(Math.round(bytes / 102.4) / 10).toBeLessThanOrEqual(170);
 });
 
+test('the built app keeps to its own security policy, and asks for its install card with the sign-in cookie', async ({
+  page,
+  request,
+  baseURL,
+}) => {
+  const blocked: string[] = [];
+  page.on('console', (m) => {
+    if (m.text().includes('Content Security Policy')) blocked.push(m.text().slice(0, 120));
+  });
+  const principal = await makePerson(request, String(baseURL), 'principal');
+  await staff(page, principal);
+  await page.goto('/catalogue');
+  await expect(page.locator('h1')).toBeVisible();
+  // A font inlined by the build is a data: URL, which the policy refuses (Kishan, 7 Dec 2026).
+  expect(blocked).toEqual([]);
+  // Behind Cloudflare Access on dev, a manifest fetched without cookies is sent to the login page,
+  // and the app cannot be installed.
+  await expect(page.locator('link[rel="manifest"]')).toHaveAttribute(
+    'crossorigin',
+    'use-credentials',
+  );
+});
+
 test('the sign-in page shows its largest content within 2.5 s on a slow 4G phone', async ({
   page,
   browser,
