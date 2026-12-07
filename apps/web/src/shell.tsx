@@ -26,6 +26,7 @@ import { t } from './messages.ts';
 import { onChange } from './offline/store.ts';
 import { syncAll, waiting } from './offline/sync.ts';
 import { useOnline } from './online.ts';
+import { SignOut } from './sign-out.tsx';
 
 const ROLE_NAMES: Record<string, string> = {
   principal: 'Principal',
@@ -112,13 +113,23 @@ export function Shell({
   ];
   return (
     <AppShell
-      brand={{ name: data.tenant.appName, mark: <CollegeMark name={data.tenant.name} /> }}
+      // The mark is made from the name shown beside it, as on the sign-in page.
+      brand={{ name: data.tenant.appName, mark: <CollegeMark name={data.tenant.appName} /> }}
       nav={nav}
       active={active}
       user={{ name: me.name, role: me.roles.map((r) => ROLE_NAMES[r] ?? r).join(', ') }}
       banner={<SyncBanner online={online} />}
       onNavigate={(href) => void navigate({ to: href })}
       moreLabel={t.nav.more}
+      account={{
+        label: t.nav.account,
+        email: me.email,
+        links: [
+          { key: 'security', label: t.nav.security, icon: <ShieldCheck />, href: '/security' },
+          { key: 'privacy', label: t.nav.privacy, icon: <Lock />, href: '/privacy' },
+        ],
+        footer: <SignOut />,
+      }}
     >
       {children}
     </AppShell>

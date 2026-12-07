@@ -153,3 +153,24 @@ Asked for by Kishan: photos must reach S3 compressed, the phone should compress 
 |---|---|---|
 | 1 | PASS | No problem found: prod parses the environment, refusing test keys, before auth is built, and the pattern cannot match a real key. Taken up: the host-check test uses a real-looking key, and RUNBOOK section 5 names the live lifecycle rule |
 | 2 | PASS | Both changes checked; nothing else changed |
+
+## 0B-g: finding your way: back links, the account menu, resizing (7 Dec 2026)
+
+Found by Kishan on dev, the first time he used it: pages with no way back, no sign-out except on the home page, and the phone view in DevTools. Checked on dev first with a test browser past Access (service token), every principal screen at 1280 and 390 px wide and resized live.
+
+| Found | Fixed |
+|---|---|
+| Security and Design opened outside the app: no navigation, no way back | Security from the menu is now inside the app (the forced set-up step still stands alone); Design has "Back to Today" |
+| Pages below a module had no way back | "Back to …" on Import a list, Audit log, a record, sharing a record and one session's attendance (the review panel already had one; it now uses the same component) |
+| The avatar did nothing; signing out was only on Today | The avatar (top bar on a phone, the person's card in the laptop rail) opens the account menu: name, role, email, Security, Privacy, Sign out |
+| On a phone, People rows ran past the card and cut off the status | The row's button took the full width beside the checkbox; it now takes what is left |
+| The college mark read "SC" in the app and "CA" on the sign-in page | Both are made from the name shown beside them |
+
+Tests: `e2e/navigation.spec.ts` (phone and laptop): the account menu shows the email, opens Security inside the app and signs out; back links and the browser's back button; a resize from 1280 to 390 px and back swaps the rail for the tab bar and keeps every row inside the card. Each failed before the fix.
+
+### Review
+
+| Round | Result | Findings and what was done |
+|---|---|---|
+| 1 | FAIL | 1. The rail's person card is now a button named with the signed-in person's name, so a People test that clicked "the button named Synthetic" matched it too on a laptop: the locator is scoped to the page content (locator only, no assertion changed). Checked and fine: the forced steps still come before `/security`, sign-out keeps J5.7, every back link leads somewhere the role can open, dialog focus and target sizes |
+| 2 | PASS | The locator fix checked; nothing else changed |

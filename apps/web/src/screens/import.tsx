@@ -7,6 +7,8 @@ import { useRef, useState } from 'react';
 import { useAction, useRecheck } from '../action.tsx';
 import { apiJson, can, type Bootstrap, type Me } from '../api.ts';
 import { p } from '../messages-people.ts';
+import { BackLink } from '../back-link.tsx';
+import { t } from '../messages.ts';
 import { Shell } from '../shell.tsx';
 
 interface Report {
@@ -52,6 +54,7 @@ export default function ImportScreen({ data, me }: { data: Bootstrap; me: Me }) 
 
   return (
     <Shell data={data} me={me} active="people">
+      <BackLink to="/people" label={t.nav.backTo(t.nav.people)} />
       <PageHeader title={p.importer.title}>{p.importer.lead}</PageHeader>
       <Card className="flex flex-col gap-4 p-6">
         <p className="text-sm text-text-muted">{p.importer.columns}</p>

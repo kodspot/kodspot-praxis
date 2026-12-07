@@ -30,6 +30,7 @@ import { ApiError, apiJson, type Bootstrap, type Me } from '../api.ts';
 import { sh } from '../messages-sharing.ts';
 import { t } from '../messages.ts';
 import { useOnline } from '../online.ts';
+import { BackLink } from '../back-link.tsx';
 import { Shell } from '../shell.tsx';
 
 interface ShareFacts {
@@ -75,6 +76,7 @@ export default function ShareScreen({ data, me, id }: { data: Bootstrap; me: Me;
   else body = <Composer facts={facts.data} />;
   return (
     <Shell data={data} me={me} active="home">
+      <BackLink to={`/records/${id}`} label={sh.back} />
       <PageHeader eyebrow={facts.data?.record.dish} title={sh.title}>
         {sh.lead}
       </PageHeader>

@@ -4,6 +4,8 @@ import { Button, cn } from '@praxis/ui';
 import { Check, Laptop, Moon, Smartphone, Sun } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import type { Bootstrap } from '../api.ts';
+import { BackLink } from '../back-link.tsx';
+import { t } from '../messages.ts';
 import { DIRECTIONS, type DirectionKey } from './sample.ts';
 import { Attendance, Components, RecordEditor, Review, States, StudentHome } from './screens.tsx';
 
@@ -95,6 +97,8 @@ export default function DevUi({ college }: { college: Bootstrap['tenant'] }) {
     <div data-direction={direction} data-mode={mode} className="min-h-dvh bg-backdrop text-text">
       <header className="glass sticky top-0 z-40 border-b border-border bg-surface/90 px-4 py-3">
         <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-3">
+          {/* The preview has no app menu of its own: this is the way back into the app. */}
+          <BackLink to="/" label={t.nav.backTo(t.nav.today)} className="-ml-3" />
           <div className="mr-auto min-w-0">
             <p className="text-xs font-semibold uppercase tracking-[0.16em] text-accent-ink">
               Design preview

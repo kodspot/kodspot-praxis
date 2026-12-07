@@ -3,30 +3,36 @@
 import {
   Badge,
   Button,
+  Card,
   ErrorState,
   Heading,
   LoadingList,
   OtpField,
   PasswordField,
+  PageHeader,
 } from '@praxis/ui';
 import { Fingerprint, ShieldCheck, Smartphone } from 'lucide-react';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { encode } from 'uqr';
 import { auth } from '../auth-client.ts';
-import { apiJson, field, isStaff, type Me } from '../api.ts';
+import { apiJson, field, isStaff, type Bootstrap, type Me } from '../api.ts';
 import { AuthLayout, AuthTitle } from '../brand.tsx';
 import { t } from '../messages.ts';
 import { codeError, SignOutButton, useAuthAction, useRefreshBootstrap } from './auth.tsx';
 import { sec } from '../messages-security.ts';
+import { Shell } from '../shell.tsx';
 
 export function SecurityScreen({
   college,
   me,
+  data,
   onDone,
   forced = false,
 }: {
   college: string;
   me: Me;
+  /** Opened from the menu: shown inside the app, with its navigation, not as a sign-in step. */
+  data?: Bootstrap;
   onDone?: () => void;
   /** Shown as a forced first step: only the set-up, nothing else. */
   forced?: boolean;
@@ -56,11 +62,11 @@ export function SecurityScreen({
     event.preventDefault();
     const password = field(new FormData(event.currentTarget), 'password');
     return run(async () => {
-      const { data, error: failure } = await (await auth()).twoFactor.enable({ password });
+      const { data: app, error: failure } = await (await auth()).twoFactor.enable({ password });
       if (failure && 'code' in failure && failure.code === 'STRONG_AUTH_REQUIRED')
         return sec.reauth;
-      if (failure || data?.method !== 'totp') return t.password.failed;
-      setTotp({ uri: data.totpURI, codes: data.backupCodes });
+      if (failure || app?.method !== 'totp') return t.password.failed;
+      setTotp({ uri: app.totpURI, codes: app.backupCodes });
       return undefined;
     });
   }
@@ -74,16 +80,8 @@ export function SecurityScreen({
     });
 
   const secret = totp ? (new URL(totp.uri).searchParams.get('secret') ?? '') : '';
-  return (
-    <AuthLayout college={college}>
-      <span
-        aria-hidden
-        className="mb-4 inline-flex size-12 items-center justify-center rounded-full bg-accent-soft text-accent-ink"
-      >
-        <ShieldCheck className="size-6" />
-      </span>
-      <AuthTitle>{sec.title}</AuthTitle>
-      <p className="mb-6 mt-2 text-text-muted">{isStaff(me) ? sec.staffLead : sec.studentLead}</p>
+  const body = (
+    <>
       {notice ? (
         <p className="mb-4 rounded-md bg-success-soft px-4 py-3 text-sm font-medium text-success">
           {notice}
@@ -157,7 +155,27 @@ export function SecurityScreen({
       )}
       {forced ? <SignOutButton /> : <Passkeys added={added} />}
       {forced ? null : <Sessions />}
-    </AuthLayout>
+    </>
+  );
+  if (forced || !data)
+    return (
+      <AuthLayout college={college}>
+        <span
+          aria-hidden
+          className="mb-4 inline-flex size-12 items-center justify-center rounded-full bg-accent-soft text-accent-ink"
+        >
+          <ShieldCheck className="size-6" />
+        </span>
+        <AuthTitle>{sec.title}</AuthTitle>
+        <p className="mb-6 mt-2 text-text-muted">{isStaff(me) ? sec.staffLead : sec.studentLead}</p>
+        {body}
+      </AuthLayout>
+    );
+  return (
+    <Shell data={data} me={me} active="security">
+      <PageHeader title={sec.title}>{isStaff(me) ? sec.staffLead : sec.studentLead}</PageHeader>
+      <Card className="max-w-2xl p-6">{body}</Card>
+    </Shell>
   );
 }
 

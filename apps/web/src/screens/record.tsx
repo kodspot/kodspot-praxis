@@ -57,6 +57,7 @@ import { check, type Suggestion } from '../grammar.ts';
 import { photoForUpload, type Photo } from '../photo.ts';
 import { wordDiff } from '../word-diff.ts';
 import { ShowcaseCard, ShowcaseStrip } from '../showcase.tsx';
+import { BackLink } from '../back-link.tsx';
 import { Shell } from '../shell.tsx';
 import { fromServer, mergeAnswer, type Line, type ServerLine } from './record-lines.ts';
 
@@ -407,6 +408,7 @@ export default function RecordScreen({ data, me, id }: { data: Bootstrap; me: Me
   }
   return (
     <Shell data={data} me={me} active="home">
+      <BackLink to="/" label={t.nav.backTo(t.nav.today)} />
       <PageHeader
         eyebrow={record.data ? r.sheet(record.data.sheetNo) : undefined}
         title={record.data?.dishName ?? r.loading}

@@ -23,6 +23,7 @@ import { Problem, useAction } from '../action.tsx';
 import { ApiError, apiJson, type Bootstrap, type Me } from '../api.ts';
 import { at } from '../messages-attendance.ts';
 import { t } from '../messages.ts';
+import { BackLink } from '../back-link.tsx';
 import { Shell } from '../shell.tsx';
 
 interface ServerWindow {
@@ -90,6 +91,7 @@ export default function AttendanceWindowScreen({
   else body = <Taking roster={roster.data} />;
   return (
     <Shell data={data} me={me} active="sessions">
+      <BackLink to="/sessions" label={t.nav.backTo(t.nav.sessions)} />
       <PageHeader
         eyebrow={
           roster.data

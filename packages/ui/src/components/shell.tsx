@@ -39,6 +39,7 @@ export function AppShell({
   banner,
   onNavigate,
   moreLabel = 'More',
+  account,
   children,
 }: {
   brand: { name: string; mark?: ReactNode };
@@ -48,12 +49,16 @@ export function AppShell({
   banner?: ReactNode;
   onNavigate?: (href: string) => void;
   moreLabel?: string;
+  /** The account menu, opened from the person's avatar: their own pages and signing out. */
+  account?: { label: string; email: string; links: NavItem[]; footer: ReactNode };
   children: ReactNode;
 }) {
   // The platform's own modal dialog: focus held inside, Escape closes it, the page behind inert;
   // and no script added to the first load (Sheet's dialog library is about 20 KB).
   const more = useRef<HTMLDialogElement>(null);
   const moreTitle = useId();
+  const menu = useRef<HTMLDialogElement>(null);
+  const menuTitle = useId();
   const tabs = nav.length > TABS ? nav.slice(0, TABS - 1) : nav;
   const rest = nav.slice(tabs.length);
   const restActive = rest.some((item) => item.key === active);
@@ -93,22 +98,43 @@ export function AppShell({
               </a>
             ))}
           </nav>
-          <div className="mt-auto flex items-center gap-3 rounded-md px-2 py-2">
+          <button
+            type="button"
+            aria-haspopup="dialog"
+            disabled={!account}
+            onClick={() => menu.current?.showModal()}
+            className="mt-auto flex items-center gap-3 rounded-md px-2 py-2 text-left transition-colors enabled:hover:bg-surface-sunken disabled:cursor-default"
+          >
             <Avatar name={user.name} />
-            <div className="min-w-0">
-              <p className="truncate font-semibold">{user.name}</p>
-              <p className="text-sm text-text-muted">{user.role}</p>
-            </div>
-          </div>
+            <span className="min-w-0">
+              {/* The visible name stays in the button's name; this only says what it opens. */}
+              {account ? <span className="sr-only">{account.label}: </span> : null}
+              <span className="block truncate font-semibold">{user.name}</span>
+              <span className="block text-sm text-text-muted">{user.role}</span>
+            </span>
+          </button>
         </aside>
 
         <div className="flex min-w-0 flex-1 flex-col">
           <header className="glass sticky top-0 z-20 flex items-center gap-3 border-b border-border bg-surface/90 px-4 py-3 @5xl:hidden">
             {brand.mark}
             <span className="font-display text-base font-semibold leading-tight">{brand.name}</span>
-            <span className="ml-auto">
-              <Avatar name={user.name} className="size-9" />
-            </span>
+            {account ? (
+              <button
+                type="button"
+                aria-haspopup="dialog"
+                onClick={() => menu.current?.showModal()}
+                className="ml-auto inline-flex size-11 items-center justify-center rounded-full"
+              >
+                {/* Named by hidden text, not a label: the initials shown are decoration. */}
+                <span className="sr-only">{account.label}</span>
+                <Avatar name={user.name} className="size-9" />
+              </button>
+            ) : (
+              <span className="ml-auto">
+                <Avatar name={user.name} className="size-9" />
+              </span>
+            )}
             <span aria-hidden className="sheen-line absolute inset-x-0 -bottom-px h-px" />
           </header>
           {banner}
@@ -194,6 +220,53 @@ export function AppShell({
             </nav>
           </div>
         </dialog>
+        {account ? (
+          <dialog
+            ref={menu}
+            aria-labelledby={menuTitle}
+            onClick={(e) => {
+              if (e.target === e.currentTarget) e.currentTarget.close();
+            }}
+            // A sheet from the bottom on a phone; a small panel in the middle on a wider screen.
+            className="glass mx-0 mb-0 mt-auto max-h-[88dvh] w-full max-w-none overflow-y-auto rounded-t-lg border border-border bg-surface-raised p-0 text-text shadow-overlay backdrop:bg-black/40 sm:m-auto sm:max-w-sm sm:rounded-lg"
+          >
+            <div className="p-6">
+              <div className="mb-4 flex items-center gap-3">
+                <Avatar name={user.name} />
+                <div className="min-w-0 flex-1">
+                  <h2 id={menuTitle} className="truncate font-display text-lg font-semibold">
+                    {user.name}
+                  </h2>
+                  <p className="truncate text-sm text-text-muted">{user.role}</p>
+                  <p className="truncate text-sm text-text-muted">{account.email}</p>
+                </div>
+                <IconButton label="Close" onClick={() => menu.current?.close()}>
+                  <X aria-hidden className="size-5" />
+                </IconButton>
+              </div>
+              <nav aria-label={account.label} className="flex flex-col gap-1">
+                {account.links.map((item) => (
+                  <a
+                    key={item.key}
+                    href={item.href}
+                    onClick={(e) => {
+                      menu.current?.close();
+                      go(e, item.href);
+                    }}
+                    aria-current={item.key === active ? 'page' : undefined}
+                    className="flex min-h-12 items-center gap-3 rounded-md px-3 font-medium text-text-muted transition-colors hover:bg-surface-sunken hover:text-text aria-[current=page]:bg-accent-soft aria-[current=page]:text-text"
+                  >
+                    <span className="[&>svg]:size-5">{item.icon}</span>
+                    {item.label}
+                  </a>
+                ))}
+              </nav>
+              <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-border pt-3">
+                {account.footer}
+              </div>
+            </div>
+          </dialog>
+        ) : null}
       </div>
     </div>
   );
