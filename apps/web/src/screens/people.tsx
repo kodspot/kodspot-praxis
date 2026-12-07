@@ -226,7 +226,8 @@ export default function PeopleScreen({ data, me }: { data: Bootstrap; me: Me }) 
                     type="button"
                     disabled={!manage}
                     onClick={() => setOpened(x)}
-                    className="flex min-h-16 w-full items-center gap-3 py-2.5 text-left disabled:cursor-default"
+                    // flex-1, not w-full: the checkbox beside it takes its share of the row.
+                    className="flex min-h-16 min-w-0 flex-1 items-center gap-3 py-2.5 text-left disabled:cursor-default"
                   >
                     <Avatar name={x.name} />
                     <span className="min-w-0 flex-1">

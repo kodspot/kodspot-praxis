@@ -7,6 +7,8 @@ import { Problem, useAction } from '../action.tsx';
 import { apiJson, type Bootstrap, type Me } from '../api.ts';
 import { ListStates } from '../list-states.tsx';
 import { au } from '../messages-audit.ts';
+import { BackLink } from '../back-link.tsx';
+import { t } from '../messages.ts';
 import { Shell } from '../shell.tsx';
 
 interface Entry {
@@ -47,6 +49,7 @@ export default function AuditScreen({ data, me }: { data: Bootstrap; me: Me }) {
   const [result, setResult] = useState<string>();
   return (
     <Shell data={data} me={me} active="settings">
+      <BackLink to="/settings" label={t.nav.backTo(t.nav.settings)} />
       <PageHeader
         title={au.title}
         action={

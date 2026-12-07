@@ -1,6 +1,7 @@
 // Strings of the share composer (J9). DESIGN_SYSTEM.md section 10.
 export const sh = {
   open: 'Share',
+  back: 'Back to the record',
   title: 'Share your dish',
   lead: 'Make a picture of your dish for social media. You choose what it shows.',
   loading: 'Getting your dish ready',

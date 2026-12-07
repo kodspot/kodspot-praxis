@@ -20,7 +20,6 @@ import {
 } from '@praxis/ui';
 import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
-import { ArrowLeft } from 'lucide-react';
 import { useState, type KeyboardEvent } from 'react';
 import { Notice, Problem, useAction, useRecheck } from '../action.tsx';
 import { ApiError, apiJson, type Bootstrap, type Me } from '../api.ts';
@@ -28,6 +27,7 @@ import { ListStates } from '../list-states.tsx';
 import { m } from '../messages-marking.ts';
 import { t } from '../messages.ts';
 import { offlineFirst } from '../offline/sync.ts';
+import { BackLink } from '../back-link.tsx';
 import { Shell } from '../shell.tsx';
 import { ReadOnly, ReviewCard, type RecordData, type Review, type Unit } from './record.tsx';
 import { ShowcaseCard } from '../showcase.tsx';
@@ -220,7 +220,6 @@ function Queue() {
 }
 
 function Panel({ id }: { id: string }) {
-  const navigate = useNavigate();
   const record = useQuery({
     queryKey: ['record', id],
     queryFn: () => apiJson<RecordData>(`/api/records/${id}`),
@@ -266,10 +265,7 @@ function Panel({ id }: { id: string }) {
     );
   return (
     <>
-      <Button variant="ghost" className="mb-3" onClick={() => void navigate({ to: '/reviews' })}>
-        <ArrowLeft aria-hidden className="size-4" />
-        {m.panel.back}
-      </Button>
+      <BackLink to="/reviews" label={m.panel.back} />
       <PageHeader
         eyebrow={record.data ? `${record.data.dishName} · ${record.data.recordOn}` : undefined}
         title={m.panel.title}

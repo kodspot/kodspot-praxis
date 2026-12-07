@@ -145,7 +145,7 @@ function Gate({ data, path }: { data: Bootstrap; path: string }) {
   if (path.startsWith('/security'))
     return (
       <Lazy>
-        <SecurityScreen college={college} me={me} />
+        <SecurityScreen college={college} me={me} data={data} />
       </Lazy>
     );
   const screen =

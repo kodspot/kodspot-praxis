@@ -111,6 +111,10 @@ Both are first-class for professors and the principal. The same components adapt
 | Review queue | One record at a time, swipe to the next | List on the left, record in the middle, review panel on the right |
 | People, catalogue, audit | Cards with a search bar | Data tables with sort and filters |
 | Attendance window | Full-screen QR | QR beside the live roster |
+| Account | The avatar in the top bar opens the account menu: name, role, email, Security, Privacy, Sign out | The person's card at the foot of the rail opens the same menu |
+| A page below a module (one record, an import, one session's attendance, the audit log) | A "Back to …" link above the title, to the place it belongs to (not history, so it works from a new tab or a notification) | The same |
+
+Every signed-in page sits inside the shell, so the navigation is always there; only the forced first steps (new password, second factor, privacy notice) stand alone. The shell follows the space it is given, not the device: resizing a window, or DevTools switching to a phone, changes it at once.
 
 ## 10. Words
 
