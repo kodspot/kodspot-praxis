@@ -1077,7 +1077,8 @@ describe('Turnstile', () => {
   let stub: Server;
   let verifyUrl = '';
   beforeAll(async () => {
-    // Stands in for Cloudflare: the token "pass" passes, anything else fails.
+    // Stands in for Cloudflare: "pass" passes on the college's host, "elsewhere" passes on another
+    // site (what Cloudflare's test keys always answer: example.com), anything else fails.
     stub = createServer((req, res) => {
       let body = '';
       req.on('data', (chunk: Buffer) => (body += chunk.toString()));
@@ -1085,7 +1086,9 @@ describe('Turnstile', () => {
         const token =
           new URLSearchParams(body).get('response') ?? JSON.parse(body || '{}').response;
         res.setHeader('content-type', 'application/json');
-        res.end(JSON.stringify({ success: token === 'pass', hostname: a.host }));
+        const success = token === 'pass' || token === 'elsewhere';
+        const hostname = token === 'elsewhere' ? 'example.com' : a.host;
+        res.end(JSON.stringify({ success, hostname }));
       });
     });
     await new Promise<void>((done) => stub.listen(0, '127.0.0.1', done));
@@ -1132,7 +1135,7 @@ describe('Turnstile', () => {
 
   it('checks the widget token on sign-in', async () => {
     const guarded = await startApp({
-      auth: { turnstile: { secretKey: 'test-secret', verifyUrl } },
+      auth: { turnstile: { secretKey: '0x4AAAAAAAsynthetic-secret', verifyUrl } },
     });
     try {
       const student = await newPerson(a, 'student');
@@ -1146,6 +1149,26 @@ describe('Turnstile', () => {
       expect((await attempt()).statusCode).toBe(400);
       expect((await attempt('fail')).statusCode).toBeGreaterThanOrEqual(400);
       expect((await attempt('pass')).statusCode).toBe(200);
+      // A token made on another site is refused, so it cannot be carried over from one.
+      expect((await attempt('elsewhere')).statusCode).toBe(403);
+    } finally {
+      await guarded.close();
+    }
+  });
+
+  it("lets Cloudflare's test keys through on dev, whose answers always name example.com", async () => {
+    const guarded = await startApp({
+      auth: { turnstile: { secretKey: '1x0000000000000000000000000000000AA', verifyUrl } },
+    });
+    try {
+      const student = await newPerson(a, 'student');
+      const attempt = await guarded.inject(a.host, {
+        method: 'POST',
+        url: '/api/auth/sign-in/email',
+        payload: { email: student.email, password: student.password },
+        headers: { 'x-captcha-response': 'elsewhere' },
+      });
+      expect(attempt.statusCode).toBe(200);
     } finally {
       await guarded.close();
     }

@@ -2,6 +2,7 @@ import { z } from 'zod';
 
 // Cloudflare's published Turnstile test keys start like this. Fine in local and dev, refused in prod.
 const TURNSTILE_TEST_KEY = /^[123]x0{10}/;
+export const isTurnstileTestKey = (key: string): boolean => TURNSTILE_TEST_KEY.test(key);
 
 // Grows with the features: a variable is added here in the change that first reads it.
 const shape = {
@@ -98,7 +99,7 @@ function checkProd(
   }
   for (const key of ['TURNSTILE_SITE_KEY', 'TURNSTILE_SECRET_KEY'] as const) {
     const value = env[key];
-    if (typeof value === 'string' && TURNSTILE_TEST_KEY.test(value)) {
+    if (typeof value === 'string' && isTurnstileTestKey(value)) {
       ctx.addIssue({ code: 'custom', path: [key], message: 'is a Cloudflare test key' });
     }
   }
