@@ -71,8 +71,9 @@ export interface AppOptions {
   typst?: string;
 }
 
-/** Photo upload bytes the API holds at once, across all requests: about 4 large originals. */
-const RECEIVING_BUDGET = 96 * 1024 * 1024;
+/** Photo upload bytes the API holds at once, across all requests, until each one's answer is sent:
+ * about two large originals (SECURITY.md section 6). */
+const RECEIVING_BUDGET = 48 * 1024 * 1024;
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
 const PERMISSIONS_POLICY =
   'camera=(self), geolocation=(self), microphone=(), payment=(), usb=(), serial=(), bluetooth=(), browsing-topics=()';
@@ -177,8 +178,19 @@ export async function buildApp(
     },
   });
 
-  // Bytes of photo uploads being received right now, across every request (below).
+  // Bytes of photo uploads held right now, across every request (below): counted from the first
+  // byte until the request is answered (or dropped), since the route still holds the body while it
+  // stores it.
   let receiving = 0;
+  const held = new WeakMap<FastifyRequest, number>();
+  const release = (req: FastifyRequest) => {
+    const size = held.get(req);
+    if (size === undefined) return;
+    held.delete(req);
+    receiving -= size;
+  };
+  app.addHook('onResponse', async (req) => release(req));
+  app.addHook('onRequestAbort', async (req) => release(req));
   // Photo uploads arrive as the bytes themselves (J5.3), up to MAX_UPLOAD_BYTES, on the upload route only:
   // anywhere else such a body is refused before it is read.
   app.addContentTypeParser('image/jpeg', (req, payload, done) => {
@@ -194,7 +206,9 @@ export async function buildApp(
     const finish = (error: Error | null, body?: Buffer) => {
       if (finished) return;
       finished = true;
-      receiving -= size;
+      // A refused body is let go now; an accepted one is held until the answer is sent.
+      if (error) receiving -= size;
+      else held.set(req, size);
       done(error, body);
     };
     payload.on('data', (chunk: Buffer) => {

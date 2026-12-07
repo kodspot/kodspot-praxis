@@ -94,15 +94,31 @@ async function prepare(input: Buffer): Promise<Prepared> {
 let tail: Promise<unknown> = Promise.resolve();
 let waiting = 0;
 
-/** Compresses one photo at a time. Throws PhotoBusy when QUEUE photos are already waiting. */
-export function preparePhoto(input: Buffer): Promise<Prepared> {
+/**
+ * Runs `work` when its turn comes, one at a time; throws PhotoBusy when QUEUE are already waiting.
+ * A photo's bytes are loaded inside `work`, so a waiting photo holds no memory.
+ */
+export function inPhotoQueue<T>(work: () => Promise<T>): Promise<T> {
   if (waiting >= QUEUE) return Promise.reject(new PhotoBusy('busy'));
   waiting++;
-  const run = tail.then(() => prepare(input));
+  const run = tail.then(work);
   tail = run
     .catch(() => undefined)
     .finally(() => {
       waiting--;
     });
   return run;
+}
+
+/** Loads a photo's bytes in its turn and compresses them; null when there are none. */
+export function preparePhotoFrom(load: () => Promise<Buffer | null>): Promise<Prepared | null> {
+  return inPhotoQueue(async () => {
+    const bytes = await load();
+    return bytes ? prepare(bytes) : null;
+  });
+}
+
+/** Compresses bytes already in memory, in the same queue. */
+export function preparePhoto(input: Buffer): Promise<Prepared> {
+  return inPhotoQueue(() => prepare(input));
 }

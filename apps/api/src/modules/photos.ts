@@ -7,7 +7,7 @@ import { recordStatus, sql, writeAudit, type Db } from '@praxis/db';
 import { can, RECORD_STATUS, uuidv7, type RequestUser } from '@praxis/shared';
 import { incomingKey, keyFor, mediaFileKeys, thumbKey, type Storage } from '@praxis/storage';
 import { z } from 'zod';
-import { PhotoBusy, preparePhoto } from '../photo-prepare.ts';
+import { PhotoBusy, preparePhotoFrom } from '../photo-prepare.ts';
 import { HttpError, type Router } from '../routes.ts';
 import { uploadClosesAt } from './sessions.ts';
 
@@ -84,6 +84,11 @@ async function recordFor(db: Db, user: RequestUser, recordId: string) {
     throw new HttpError(404, 'not_found', 'There is no such record.');
   return { record, canWrite: can(user, 'records.write', resource) };
 }
+
+/** Photos whose upload is being compressed right now, in this process. */
+const handling = new Set<string>();
+const busy = () =>
+  new HttpError(503, 'busy', 'Photos are being prepared. This one is sent again shortly.');
 
 /** Whether a photo has its small copy (photos made before it do not). */
 function hasThumb(variants: unknown): boolean {
@@ -329,26 +334,22 @@ export function registerPhotos(
         throw new HttpError(409, 'gone', 'This photo was removed or refused.');
       const recordId = media.entity_id;
       const incoming = incomingKey(media.tenant_id, media.id);
-      const bytes = await storage.get(incoming);
-      if (!bytes) {
-        // Another call for the same photo may have kept it already.
-        const [kept] = (await photosOf(db, recordId)).filter((p) => p.id === media.id);
-        if (kept) return kept;
-        throw new HttpError(400, 'not_uploaded', 'The photo has not arrived yet.');
-      }
+      // One call per photo at a time: a repeat waits for the phone's next try.
+      if (handling.has(media.id)) throw busy();
+      handling.add(media.id);
       // The upload is used once, kept or refused: the original (an old phone's, with its EXIF) never
       // waits under incoming/ for the bucket's 2-day rule. A retry sends the bytes again.
+      let used = false;
       const keep = async () => {
-        // Compressed before the transaction: it is the slow part, and holds no lock.
-        const clean = await preparePhoto(bytes).catch((error: unknown) => {
-          if (error instanceof PhotoBusy)
-            throw new HttpError(
-              503,
-              'busy',
-              'Photos are being prepared. This one is sent again shortly.',
-            );
-          throw error;
-        });
+        // Loaded and compressed in its turn, before the transaction: the slow part, holding no lock.
+        const clean = await preparePhotoFrom(() => storage.get(incoming)).catch(
+          (error: unknown) => {
+            if (error instanceof PhotoBusy) throw busy();
+            throw error;
+          },
+        );
+        if (!clean) return null;
+        used = true;
         return await db.transaction().execute(async (trx) => {
           const session = await trx
             .selectFrom('work_records')
@@ -431,7 +432,14 @@ export function registerPhotos(
       try {
         outcome = await keep();
       } finally {
-        await storage.remove(incoming);
+        handling.delete(media.id);
+        if (used) await storage.remove(incoming);
+      }
+      if (outcome === null) {
+        // Nothing uploaded: another call for the same photo may have kept it already.
+        const [kept] = (await photosOf(db, recordId)).filter((p) => p.id === media.id);
+        if (kept) return kept;
+        throw new HttpError(400, 'not_uploaded', 'The photo has not arrived yet.');
       }
       if (outcome === 'window_closed') throw windowClosed();
       if (outcome !== 'ready')

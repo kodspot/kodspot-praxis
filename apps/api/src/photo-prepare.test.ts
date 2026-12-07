@@ -1,6 +1,6 @@
 import sharp from 'sharp';
 import { describe, expect, it } from 'vitest';
-import { PhotoBusy, preparePhoto, refusalFor } from './photo-prepare.ts';
+import { PhotoBusy, preparePhoto, preparePhotoFrom, refusalFor } from './photo-prepare.ts';
 
 /** A camera-like photo: noisy, so it does not compress to nothing, with EXIF and a GPS position. */
 async function cameraPhoto(width: number, height: number, format: 'jpeg' | 'png' = 'jpeg') {
@@ -111,5 +111,26 @@ describe('preparePhoto', () => {
     expect(busy.every((r) => r.reason instanceof PhotoBusy)).toBe(true);
     // And it frees up afterwards.
     expect((await preparePhoto(photo)).ok).toBe(true);
+  });
+
+  it('loads a photo only when its turn comes, so waiting photos hold no memory', async () => {
+    const photo = await cameraPhoto(1200, 900);
+    const loaded: number[] = [];
+    let running = 0;
+    let most = 0;
+    const load = (n: number) => async () => {
+      loaded.push(n);
+      running++;
+      most = Math.max(most, running);
+      await new Promise((done) => setTimeout(done, 20));
+      running--;
+      return photo;
+    };
+    const all = await Promise.allSettled([1, 2, 3, 4].map((n) => preparePhotoFrom(load(n))));
+    // One loaded at a time, in order; the fourth was refused busy without loading anything.
+    expect(most).toBe(1);
+    expect(loaded).toEqual([1, 2, 3]);
+    expect(all[3]?.status).toBe('rejected');
+    expect(await preparePhotoFrom(async () => null)).toBeNull();
   });
 });

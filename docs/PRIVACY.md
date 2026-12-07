@@ -150,7 +150,7 @@ The value is not decided. Both are tested. Retention at course end + 1 year sati
 - No personal data to the AI provider.
 - No real personal data in dev, tests, seeds, logs or screenshots.
 - No face matching or other biometric processing.
-- No storage of location coordinates. A photo's GPS position is dropped on the phone, or, from an old phone that sends its original, by the server, which deletes that original as soon as it has compressed it (within the same request).
+- No storage of location coordinates. A photo's GPS position is dropped on the phone, or, from an old phone that sends its original, by the server, which deletes that original as soon as it has compressed it; an original whose phone never asks for it to be compressed (it went offline for good) is removed by the bucket's `incoming/` rule within 2 days.
 
 ## 11. Questions for the lawyer
 
