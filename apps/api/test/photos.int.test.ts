@@ -4,6 +4,8 @@ import { randomBytes } from 'node:crypto';
 import { runWithTenant } from '@praxis/db';
 import { uuidv7 } from '@praxis/shared';
 import { syntheticJpeg } from '@praxis/storage/fixtures';
+import sharp from 'sharp';
+import { realJpeg } from './real-jpeg.ts';
 import { MAX_UPLOAD_BYTES } from '../src/modules/photos.ts';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { todayIn } from '../src/modules/sessions.ts';
@@ -58,6 +60,8 @@ const exif = (() => {
   head.writeUInt16BE(body.length + 2, 2);
   return Buffer.concat([head, body]);
 })();
+/** A phone photo with that EXIF, as the upload tests send it. */
+const cameraJpeg = await realJpeg(800, 600, [exif]);
 
 interface Photo {
   id: string;
@@ -68,7 +72,7 @@ interface Photo {
 async function addPhoto(
   cookie: string,
   recordId: string,
-  bytes: Buffer = syntheticJpeg(800, 600, [exif]),
+  bytes: Buffer = cameraJpeg,
   more: object = {},
 ) {
   const asked = await call('POST', `/api/records/${recordId}/photos`, cookie, {
@@ -182,6 +186,39 @@ describe('J5.3: photos', () => {
     expect((await call('GET', `/api/media/${mediaId}`, classmate)).statusCode).toBe(404);
   });
 
+  it('stores every photo compressed, with a small copy for lists, and removes both together', async () => {
+    const id = await recordFor(pupil, openSession);
+    const camera = await sharp({
+      create: { width: 3000, height: 2000, channels: 3, background: { r: 90, g: 140, b: 60 } },
+    })
+      .jpeg({ quality: 100 })
+      .toBuffer();
+    const { done, mediaId } = await addPhoto(pupil, id, camera);
+    expect(done?.statusCode).toBe(200);
+    const photo = await call('GET', `/api/media/${mediaId}`, pupil);
+    const thumb = await call('GET', `/api/media/${mediaId}?size=thumb`, pupil);
+    const photoSize = await sharp(photo.rawPayload).metadata();
+    const thumbSize = await sharp(thumb.rawPayload).metadata();
+    expect([photoSize.width, photoSize.height]).toEqual([2048, 1365]);
+    expect(Math.max(thumbSize.width ?? 0, thumbSize.height ?? 0)).toBe(640);
+    expect(thumb.rawPayload.length).toBeLessThan(photo.rawPayload.length);
+    expect(thumb.headers.etag).not.toBe(photo.headers.etag);
+    // The small copy is guarded like the photo.
+    expect((await call('GET', `/api/media/${mediaId}?size=thumb`, classmate)).statusCode).toBe(404);
+    const key = await runWithTenant(a.id, () =>
+      db
+        .selectFrom('media')
+        .select('object_key')
+        .where('id', '=', mediaId ?? '')
+        .executeTakeFirstOrThrow(),
+    );
+    const thumbFile = key.object_key.replace(/screen\.jpg$/, 'thumb.jpg');
+    expect(await app.storage.get(thumbFile)).not.toBeNull();
+    expect((await call('POST', `/api/media/${mediaId}/remove`, pupil)).statusCode).toBe(200);
+    expect(await app.storage.get(key.object_key)).toBeNull();
+    expect(await app.storage.get(thumbFile)).toBeNull();
+  });
+
   it('refuses a renamed file that is not a JPEG, and a forged or expired upload address', async () => {
     const id = await recordFor(classmate, openSession);
     const { done } = await addPhoto(classmate, id, Buffer.from('<svg onload="alert(1)"/>'));
@@ -202,7 +239,7 @@ describe('J5.3: photos', () => {
     }
   });
 
-  it('refuses a photo over 6 MB, asked for or sent (ASVS V5.2.1)', async () => {
+  it('refuses a photo over the upload limit (25 MB), asked for or sent (ASVS V5.2.1)', async () => {
     const id = await recordFor(classmate, openSession);
     const tooBig = await call('POST', `/api/records/${id}/photos`, classmate, {
       byteSize: MAX_UPLOAD_BYTES + 1,
@@ -283,7 +320,7 @@ describe('J5.4: the upload window', () => {
 describe('review fixes', () => {
   it('refuses a photo on a submitted record, also one asked for before it was submitted', async () => {
     const id = await recordFor(classmate, await freshSession());
-    const bytes = syntheticJpeg(300, 200);
+    const bytes = await realJpeg(300, 200);
     const clientId = uuidv7();
     const asked = await call('POST', `/api/records/${id}/photos`, classmate, {
       byteSize: bytes.length,
@@ -419,7 +456,7 @@ describe('review fixes', () => {
   it('answers a kept photo as kept, even after the record was submitted elsewhere', async () => {
     const id = await recordFor(classmate, await freshSession());
     const clientId = uuidv7();
-    const { done } = await addPhoto(classmate, id, syntheticJpeg(300, 200), { clientId });
+    const { done } = await addPhoto(classmate, id, await realJpeg(300, 200), { clientId });
     expect(done?.statusCode).toBe(200);
     await runWithTenant(a.id, () =>
       db.updateTable('work_records').set({ status: 'submitted' }).where('id', '=', id).execute(),

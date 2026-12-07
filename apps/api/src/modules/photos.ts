@@ -1,20 +1,21 @@
 // Dish photos on a record (J5.3, J5.4). A photo is a media row: made with an upload address, the
-// bytes go there, then the server checks them (a JPEG, within a pixel limit) and keeps only the
-// picture, with no EXIF or GPS. The address is a signed route here, on the PC and on S3 alike: the
+// bytes go there, then the server compresses them (photo-prepare.ts) into the photo and a small
+// copy for lists, with no metadata at all (no EXIF, no GPS). The address is a signed route here, on the PC and on S3 alike: the
 // app writes the bytes to storage, and the browser never talks to S3 (ADR-0017 amendment).
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import { recordStatus, sql, writeAudit, type Db } from '@praxis/db';
 import { can, RECORD_STATUS, uuidv7, type RequestUser } from '@praxis/shared';
-import { cleanJpeg, incomingKey, keyFor, type Storage } from '@praxis/storage';
+import { incomingKey, keyFor, mediaFileKeys, thumbKey, type Storage } from '@praxis/storage';
 import { z } from 'zod';
+import { preparePhoto } from '../photo-prepare.ts';
 import { HttpError, type Router } from '../routes.ts';
 import { uploadClosesAt } from './sessions.ts';
 
-export const MAX_UPLOAD_BYTES = 6 * 1024 * 1024;
+// A phone that compresses (most) sends well under 2 MB; an old one that cannot sends the camera's
+// original, which the server compresses (photo-prepare.ts).
+export const MAX_UPLOAD_BYTES = 25 * 1024 * 1024;
 const MAX_BYTES = MAX_UPLOAD_BYTES;
 export const UPLOAD_ROUTE = '/api/media/:id/content';
-// The screen sends at most 2048 px on the long side; a little room for odd aspect ratios.
-const MAX_PIXELS = 12_000_000;
 const UPLOAD_MS = 15 * 60_000;
 const SETTING = 'records.photos_per_dish';
 const DEFAULT_PER_DISH = 6;
@@ -84,6 +85,11 @@ async function recordFor(db: Db, user: RequestUser, recordId: string) {
   return { record, canWrite: can(user, 'records.write', resource) };
 }
 
+/** Whether a photo has its small copy (photos made before it do not). */
+function hasThumb(variants: unknown): boolean {
+  return typeof variants === 'object' && variants !== null && 'thumb' in variants;
+}
+
 async function mediaFor(db: Db, id: string) {
   return db
     .selectFrom('media')
@@ -96,6 +102,7 @@ async function mediaFor(db: Db, id: string) {
       'tenant_id',
       'sha256',
       'captured_at',
+      'variants',
     ])
     .where('id', '=', id)
     .where('kind', '=', 'dish_photo')
@@ -297,7 +304,7 @@ export function registerPhotos(
       if (!media || media.status !== 'pending') return reply.code(404).send({ error: 'not_found' });
       const body: unknown = req.body;
       if (!(body instanceof Buffer) || body.length === 0 || body.length > MAX_BYTES)
-        throw new HttpError(400, 'bad_upload', 'Send one JPEG of at most 6 MB.');
+        throw new HttpError(400, 'bad_upload', 'Send one photo of at most 25 MB.');
       await storage.put(incomingKey(media.tenant_id, media.id), body);
       return { ok: true };
     },
@@ -329,7 +336,8 @@ export function registerPhotos(
         if (kept) return kept;
         throw new HttpError(400, 'not_uploaded', 'The photo has not arrived yet.');
       }
-      const clean = cleanJpeg(bytes, MAX_PIXELS);
+      // Compressed before the transaction: it is the slow part, and holds no lock.
+      const clean = await preparePhoto(bytes);
       const outcome = await db.transaction().execute(async (trx) => {
         const session = await trx
           .selectFrom('work_records')
@@ -371,14 +379,20 @@ export function registerPhotos(
           await reject('window_closed');
           return 'window_closed' as const;
         }
-        await storage.put(media.object_key, clean.bytes);
+        const small = thumbKey(media.object_key);
+        if (small) await storage.put(small, clean.thumb.bytes);
+        await storage.put(media.object_key, clean.photo.bytes);
+        const { photo, thumb } = clean;
         await trx
           .updateTable('media')
           .set({
             status: 'ready',
-            byte_size: clean.bytes.length,
-            sha256: createHash('sha256').update(clean.bytes).digest(),
-            variants: sql`${JSON.stringify({ screen: { width: clean.width, height: clean.height } })}::jsonb`,
+            byte_size: photo.bytes.length,
+            sha256: createHash('sha256').update(photo.bytes).digest(),
+            variants: sql`${JSON.stringify({
+              screen: { width: photo.width, height: photo.height },
+              thumb: { width: thumb.width, height: thumb.height },
+            })}::jsonb`,
             // Late is decided when the photo arrives, by the server's clock.
             synced_late: now > closes.getTime(),
           })
@@ -407,7 +421,7 @@ export function registerPhotos(
         throw new HttpError(
           400,
           'bad_photo',
-          outcome === 'too_large' ? 'This photo is too large.' : 'This file is not a JPEG photo.',
+          outcome === 'too_large' ? 'This photo is too large.' : 'This file is not a photo.',
         );
       const [photo] = (await photosOf(db, media.entity_id)).filter((p) => p.id === media.id);
       if (!photo) throw notFound();
@@ -421,18 +435,24 @@ export function registerPhotos(
     url: '/api/media/:id',
     permission: 'records.read',
     params: IdParams,
-    handler: async ({ user, params, req, reply }) => {
+    // The small copy for lists; the photo itself by default (and for photos made before it).
+    query: z.object({ size: z.enum(['thumb', 'photo']).default('photo') }),
+    handler: async ({ user, params, query, req, reply }) => {
       if (!storage) throw unavailable();
       const media = await mediaFor(db, params.id);
       if (!media || media.status !== 'ready' || !media.entity_id) throw notFound();
       await recordFor(db, user, media.entity_id);
       // Asked every time, so the access check always runs and a removed photo stops showing; the
       // validator spares the bytes when the browser already has them.
-      const etag = media.sha256 ? `"${media.sha256.toString('hex')}"` : undefined;
+      const small =
+        query.size === 'thumb' && hasThumb(media.variants) ? thumbKey(media.object_key) : null;
+      const etag = media.sha256
+        ? `"${media.sha256.toString('hex')}${small ? '-thumb' : ''}"`
+        : undefined;
       reply.header('cache-control', 'private, no-cache');
       if (etag) reply.header('etag', etag);
       if (etag && req.headers['if-none-match'] === etag) return reply.code(304).send();
-      const bytes = await storage.get(media.object_key);
+      const bytes = await storage.get(small ?? media.object_key);
       if (!bytes) throw notFound();
       return reply.header('content-type', 'image/jpeg').send(bytes);
     },
@@ -484,7 +504,7 @@ export function registerPhotos(
           requestId: req.id,
         });
       });
-      await storage.remove(media.object_key);
+      for (const key of mediaFileKeys(media.object_key)) await storage.remove(key);
       return { ok: true as const };
     },
   });

@@ -175,7 +175,7 @@ export async function buildApp(
     },
   });
 
-  // Photo uploads arrive as the bytes themselves (J5.3), up to 6 MB, on the upload route only:
+  // Photo uploads arrive as the bytes themselves (J5.3), up to MAX_UPLOAD_BYTES, on the upload route only:
   // anywhere else such a body is refused before it is read.
   app.addContentTypeParser('image/jpeg', (req, payload, done) => {
     if (req.routeOptions.url !== UPLOAD_ROUTE) {

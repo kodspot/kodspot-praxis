@@ -4,7 +4,7 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { runWithTenant } from '@praxis/db';
 import { uuidv7 } from '@praxis/shared';
-import { syntheticJpeg } from '@praxis/storage/fixtures';
+import { realJpeg } from './real-jpeg.ts';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { todayIn } from '../src/modules/sessions.ts';
 import {
@@ -160,7 +160,7 @@ describe('rules 1 and 6: a retry is never applied twice; photos only add', () =>
     const id = (await call('POST', '/api/records', pupil, { sessionId, dishId: dish })).json<{
       id: string;
     }>().id;
-    const bytes = syntheticJpeg(400, 300);
+    const bytes = await realJpeg(400, 300);
     const clientId = randomUUID();
     const ask = () =>
       call('POST', `/api/records/${id}/photos`, pupil, { byteSize: bytes.length, clientId });

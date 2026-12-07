@@ -35,6 +35,20 @@ export function keyFor(
   return `${tenantId}/${MEDIA_PREFIX[kind]}/${mediaId}/${variant}.${extension}`;
 }
 
+/** A dish photo's small copy for lists, kept beside it (photos/<id>/thumb.jpg). */
+export function thumbKey(objectKey: string): string | null {
+  return objectKey.endsWith('/screen.jpg')
+    ? objectKey.replace(/\/screen\.jpg$/, '/thumb.jpg')
+    : null;
+}
+
+/** Every file a media row owns: the file itself and, for a dish photo, its small copy. Whatever
+ * deletes a media row's file deletes all of these, so no copy outlives its photo. */
+export function mediaFileKeys(objectKey: string): string[] {
+  const thumb = thumbKey(objectKey);
+  return thumb ? [objectKey, thumb] : [objectKey];
+}
+
 /** Where an upload lands before it is checked. On S3, objects here expire in 2 days. */
 export function incomingKey(tenantId: string, mediaId: string): string {
   if (!UUID.test(tenantId) || !UUID.test(mediaId)) throw new Error('Bad key part');

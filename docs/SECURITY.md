@@ -164,7 +164,7 @@ A whole class shares the college's one public IP, so per-IP limits stay high and
 **Uploads and files**
 | Upload | Accepted | Limits | Refused |
 |---|---|---|---|
-| Dish photo | JPEG only, to the API's own upload address, signed with HMAC-SHA-256 and good for 15 minutes | 6 MB (counted as it streams in; more is cut off with 413), 12 million pixels | Marked `rejected`, never served; a body that is not a JPEG answers 400 |
+| Dish photo | JPEG, PNG, WebP or HEIF, to the API's own upload address, signed with HMAC-SHA-256 and good for 15 minutes. The phone shrinks it first when it can; an old phone sends the original. The server decodes it with sharp (libvips) and re-encodes it as a JPEG at most 2048 px plus a 640 px copy, keeping no metadata (no EXIF or GPS) | 25 MB (counted as it streams in; more is cut off with 413); 60 million pixels, read from the header before decoding (a decompression bomb is refused) | Marked `rejected`, never served; a body that is not a photo answers 400 |
 | Attendance selfie (only when the college turns it on) | JPEG, as base64 in the scan | 700,000 characters, 4 million pixels | The scan is refused |
 | Anything else | Nothing: there are no parent-letter scans, documents or archives in the app | | |
 - Dish photos (Phase 5): the phone re-encodes each photo before upload, which drops EXIF and GPS. The server then accepts JPEG only, checks the pixel count, and removes every metadata segment structurally (every APPn but JFIF and Adobe, comments, anything after the end of the image), wherever it sits, without re-encoding. Re-encoding on the server and thumbnail sizes are a later hardening step (ADR-0017, docs/qa/phase-5.md).
