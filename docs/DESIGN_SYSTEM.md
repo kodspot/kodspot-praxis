@@ -114,7 +114,7 @@ Both are first-class for professors and the principal. The same components adapt
 | Account | The avatar in the top bar opens the account menu: name, role, email, Security, Privacy, Sign out | The person's card at the foot of the rail opens the same menu |
 | A page below a module (one record, an import, one session's attendance, the audit log) | A "Back to …" link above the title, to the place it belongs to (not history, so it works from a new tab or a notification) | The same |
 
-Every signed-in page sits inside the shell, so the navigation is always there; only the forced first steps (new password, second factor, privacy notice) stand alone. The shell follows the space it is given, not the device: resizing a window, or DevTools switching to a phone, changes it at once.
+Every signed-in page sits inside the shell, so the navigation is always there; only the forced first steps (new password, second factor, privacy notice) stand alone. The shell follows the space it is given, not the device: resizing a window, or DevTools switching to a phone, changes it at once. Nothing may be wider than a phone, even with the browser set to very large text: a phone browser widens the whole page to its widest box, cutting off the right side. So a grid states its phone column (`grid-cols-1`, which cannot grow past the screen), long unbroken text such as an email may wrap anywhere, and a row of fixed-width items shrinks or scrolls.
 
 ## 10. Words
 

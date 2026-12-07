@@ -98,3 +98,30 @@ test('the layout follows the window as it is resized, and lists stay inside it',
   await page.setViewportSize({ width: 1280, height: 800 });
   await expect(rail).toBeVisible();
 });
+
+test('with the browser set to large text, every page still fits a phone screen (Kishan, 7 Dec 2026)', async ({
+  page,
+  request,
+  baseURL,
+  isMobile,
+}) => {
+  test.skip(!isMobile, 'Only a phone browser widens the page to fit what overflows');
+  const principal = await makePerson(request, String(baseURL), 'principal');
+  await staffWithPasskey(page, principal);
+  const width = page.viewportSize()?.width;
+  for (const path of ['/', '/people', '/catalogue', '/academic', '/settings', '/security']) {
+    await page.goto(path);
+    await expect(page.locator('h1')).toBeVisible();
+    for (const size of [20, 24]) {
+      // Chrome's Settings > Appearance > Font size "Large" and "Very large": rem follows it.
+      await page.evaluate(
+        (px) => document.documentElement.style.setProperty('font-size', `${px}px`, 'important'),
+        size,
+      );
+      // A phone browser widens the whole page to the widest box, which cuts off its right side.
+      await expect
+        .poll(() => page.evaluate(() => window.innerWidth), { message: `${path} at ${size}px` })
+        .toBe(width);
+    }
+  }
+});

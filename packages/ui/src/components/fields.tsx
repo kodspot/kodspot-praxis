@@ -196,7 +196,7 @@ export function OtpField({
         {Array.from({ length: 6 }, (_, i) => (
           <OTPField.Input
             key={i}
-            className="tabular h-14 w-11 rounded-md border border-border bg-surface-raised text-center font-display text-2xl text-text focus:border-accent focus:outline-none focus:ring-3 focus:ring-accent/25 sm:w-12"
+            className="tabular h-14 w-11 min-w-0 rounded-md border border-border bg-surface-raised text-center font-display text-2xl text-text focus:border-accent focus:outline-none focus:ring-3 focus:ring-accent/25 sm:w-12"
           />
         ))}
       </OTPField.Root>

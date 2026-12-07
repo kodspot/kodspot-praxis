@@ -174,3 +174,28 @@ Tests: `e2e/navigation.spec.ts` (phone and laptop): the account menu shows the e
 |---|---|---|
 | 1 | FAIL | 1. The rail's person card is now a button named with the signed-in person's name, so a People test that clicked "the button named Synthetic" matched it too on a laptop: the locator is scoped to the page content (locator only, no assertion changed). Checked and fine: the forced steps still come before `/security`, sign-out keeps J5.7, every back link leads somewhere the role can open, dialog focus and target sizes |
 | 2 | PASS | The locator fix checked; nothing else changed |
+
+## 0B-h: pages fit a phone with large text, the app installs on dev, no blocked font (7 Dec 2026)
+
+Found by Kishan on dev in DevTools' phone view (iPhone 16 Pro Max, 440 px), with the console open. Reproduced on dev with a test browser past Access in phone mode, as DevTools switches to it, without reloading.
+
+| Found | Cause | Fixed |
+|---|---|---|
+| The phone view was cut off on the right: the heading on one line, the cards past the edge | With the browser's font size at Large (20 px) or Very large (24 px), a grid column grew to its widest card (435 px at 20 px on Today), and a phone browser widens the whole page to the widest box | The ten grids that set columns only on wider screens get a phone column that cannot grow (`grid-cols-1`); a long email on Today wraps; the tab pill row scrolls instead of overflowing (Catalogue at 24 px); the 6-digit code boxes shrink to share the row ("Confirm it is you" at 24 px) |
+| The app offered no install on dev | The browser fetches the manifest without cookies; Cloudflare Access answered 302 to its login page | The manifest link asks for credentials (`crossorigin="use-credentials"`); prod has no Access and was not affected |
+| Console: a font refused by the CSP | The build inlined one small font as a `data:` URL, which `font-src 'self'` refuses | Fonts stay files (`assetsInlineLimit`) |
+| Console: Cloudflare's analytics script refused by the CSP | Cloudflare Web Analytics injects its beacon into every page of the zone | Not ours: the CSP already blocks it, so nothing is collected; Kishan turns automatic injection off in Cloudflare (steps given) |
+
+Tests, each failing first on CI (`032333d`): `e2e/navigation.spec.ts` on the phone project sets the root font size to 20 and 24 px on six principal pages and expects the page to stay the phone's width (was 454 px on a 412 px phone); `e2e/performance.spec.ts` on the production build expects no CSP refusal on load (was the inlined font) and the manifest link to send credentials.
+
+Checked on dev with the test browser: every principal, professor and student page at 440 px with 16, 20 and 24 px text; the professor and student pages already fitted.
+
+### Not checked
+
+- A real phone and the Android emulator (it needs 2 GB and the PC had 1 GB free). Installing the app on dev from a browser signed in to Access: Kishan checks it after the deploy.
+
+### Review
+
+| Round | Result | Findings and what was done |
+|---|---|---|
+| 1 | PASS | No problems. Checked: every responsive grid now has a phone column; the tab indicator scrolls with its row and the focus ring is not clipped; the manifest is same-origin and built from the host alone, so sending cookies with it exposes nothing, and prod is unchanged; fonts load on demand as files; both tests failed first on CI. Noted, not blocking: the OTP and email-wrap fixes and seven screens' grids rely on the dev check, not a test |

@@ -1387,7 +1387,7 @@ function MethodField({
         title={r.ai.title}
         description={r.ai.lead}
       >
-        <div className="grid gap-4 sm:grid-cols-2">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <section>
             <h3 className="mb-1 text-sm font-semibold">{r.ai.yours}</h3>
             <p className="whitespace-pre-wrap text-sm">

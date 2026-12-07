@@ -82,7 +82,7 @@ export default function PrivacyScreen({ data, me }: { data: Bootstrap; me: Me })
   return (
     <Shell data={data} me={me} active="privacy">
       <PageHeader title={p.privacy.title}>{p.privacy.lead}</PageHeader>
-      <div className="grid gap-4 md:grid-cols-2">
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
         <Card className="p-6">
           <Notice />
         </Card>

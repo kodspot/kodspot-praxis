@@ -165,7 +165,7 @@ function Queue() {
     <>
       <PageHeader title={m.queue.title}>{m.queue.lead}</PageHeader>
       {options.data ? (
-        <div className="mb-4 grid gap-3 sm:grid-cols-3">
+        <div className="mb-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
           {choose(
             'sessionId',
             m.queue.session,
@@ -250,7 +250,7 @@ function Panel({ id }: { id: string }) {
     body = <LoadingList rows={5} label={m.panel.loading} />;
   else
     body = (
-      <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,24rem)] lg:items-start">
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,24rem)] lg:items-start">
         <ReadOnly record={record.data} units={units.data} showReview={false} />
         <div className="flex flex-col gap-5">
           <ReviewForm
