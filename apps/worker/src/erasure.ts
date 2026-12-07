@@ -15,7 +15,7 @@ import {
   type Db,
   type Queue,
 } from '@praxis/db';
-import type { Storage } from '@praxis/storage';
+import { mediaFileKeys, type Storage } from '@praxis/storage';
 import { expireBundles } from './bundle.ts';
 import { rightsNightly } from './rights.ts';
 import { courseEndNightly } from './retention.ts';
@@ -85,8 +85,12 @@ export async function erasePerson(
         ]),
       )
       .execute();
-    const held = media.filter((m) => HELD_KINDS.has(m.kind)).map((m) => m.object_key);
-    const shortLived = media.filter((m) => !HELD_KINDS.has(m.kind)).map((m) => m.object_key);
+    const held = media
+      .filter((m) => HELD_KINDS.has(m.kind))
+      .flatMap((m) => mediaFileKeys(m.object_key));
+    const shortLived = media
+      .filter((m) => !HELD_KINDS.has(m.kind))
+      .flatMap((m) => mediaFileKeys(m.object_key));
     if (holdDays > 0) {
       // The locked archive: written, never read by the app (only its date and file keys are).
       const [lines, assessments, attendance] = await Promise.all([

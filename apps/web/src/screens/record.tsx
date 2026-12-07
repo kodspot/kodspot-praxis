@@ -54,7 +54,7 @@ import {
   type PendingPhoto,
 } from '../offline/sync.ts';
 import { check, type Suggestion } from '../grammar.ts';
-import { compressPhoto, type Photo } from '../photo.ts';
+import { photoForUpload, type Photo } from '../photo.ts';
 import { wordDiff } from '../word-diff.ts';
 import { ShowcaseCard, ShowcaseStrip } from '../showcase.tsx';
 import { Shell } from '../shell.tsx';
@@ -1800,7 +1800,7 @@ export function ReadOnly({
             photos={record.photos.map((p, i) => ({
               id: p.id,
               name: r.photos.name(i + 1),
-              src: `/api/media/${p.id}`,
+              src: `/api/media/${p.id}?size=thumb`,
               ...(p.credit ? { credit: p.credit } : {}),
             }))}
             max={record.photos.length}
@@ -1873,7 +1873,9 @@ function Photos({ recordId, initial }: { recordId: string; initial: Photo[] }) {
 
   const add = (file: File) =>
     void action.run(async () => {
-      const blob = await compressPhoto(file);
+      const blob = await photoForUpload(file).catch(() => {
+        throw new ApiError(413, 'too_large', r.photos.tooLarge);
+      });
       const photo: PendingPhoto = {
         clientId: uuidv7(),
         recordId,
@@ -1897,7 +1899,11 @@ function Photos({ recordId, initial }: { recordId: string; initial: Photo[] }) {
       setPhotos((all) => all.filter((p) => p.id !== id));
     });
   const shown = [
-    ...photos.map((p) => ({ id: p.id, src: `/api/media/${p.id}`, credit: p.credit ?? undefined })),
+    ...photos.map((p) => ({
+      id: p.id,
+      src: `/api/media/${p.id}?size=thumb`,
+      credit: p.credit ?? undefined,
+    })),
     ...waiting.map((p) => ({ id: p.clientId, src: p.url, credit: p.problem ?? r.photos.waiting })),
   ];
   return (

@@ -30,7 +30,6 @@ Set up with Kishan, screen by screen. What was built is in `docs/RUNBOOK.md` sec
 |---|---|---|
 | Remove the temporary SSH rule (exception to ADR-0009 since 6 Dec 2026) once deploys run through SSM | Kishan | Dev carrying any test traffic |
 | Files buckets: replace `old-versions-30-days` with `old-versions-1-day`, so deleted files do not outlive the retention schedule | Kishan | Any real file in prod |
-| Budget alarm on the personal (email) account; Cost Anomaly Detection on the company account | Kishan | Go-live |
 | SNS topic and event destination for bounces and complaints on `praxis-transactional` | Kishan, then Claude for the webhook | Inviting real people |
 | Copy each environment's pgBackRest cipher pass into the password manager (RUNBOOK section 8) | Kishan | Prod data |
 
@@ -107,3 +106,28 @@ Set up with Kishan, screen by screen. What was built is in `docs/RUNBOOK.md` sec
 | 1 | FAIL | 3. (1) Time retention of 28 days keeps the full before it, so erased data could stay about 43 days: retention is now 19 days (19 + 7 + 1 + 7 + 1 = 35), corrected in RUNBOOK. (2) An unreachable bucket would let WAL fill the disk both environments share: `PGBACKREST_ARCHIVE_PUSH_QUEUE_MAX` caps it. (3) The drill compared counts at a moment that the restore did not stop at, and could fall through: it now restores to an LSN marked on the live database after waiting for that segment to be archived, and fails at once (with the restored server's last log lines) if recovery does not finish. Found while testing: `deploy.sh` let `docker compose` swallow its caller's input; it now closes its own input |
 | 2 | PASS | All three fixed. Taken up: a recovery that fails during start-up no longer ends the script before its log lines are printed. Noted, not done: the count and the LSN are two statements (a commit between them gives a false FAIL, never a false PASS); the WAL cap is set but its drop behaviour was not forced on dev |
 | 3 | CI | The image scan (Trivy DS-0002) refused the database image running as root: it now ends with `USER postgres`. Found with it: `deploy.sh` rebuilt the database image only when its fixed name was missing, so a changed Dockerfile would never reach the VM; the image is now tagged by the Dockerfile's content. Rechecked on dev: the database runs as postgres (`praxis-db:74a40b8c81cd`), an incremental backup ok, the drill PASS, `admin.sh` works |
+
+## 0B-e: every photo compressed, a small copy for lists, an old-phone fallback (7 Dec 2026)
+
+Asked for by Kishan: photos must reach S3 compressed, the phone should compress first, and an old phone that cannot must still work.
+
+| What | Evidence |
+|---|---|
+| The phone | Shrinks to 2048 px, JPEG 0.85, before upload, as before, and sends that copy whenever compression worked. Only if it cannot (old browser, unreadable format) does it send the original, up to 25 MB; over that, a clear message (`apps/web/src/photo.ts`) |
+| The server | Every photo decoded with sharp and stored as a JPEG of at most 2048 px (mozjpeg, quality 80) and a 640 px copy, with no metadata; orientation applied first; 60 megapixels read from the header and refused before decoding (`photo-prepare.test.ts`: a 12 MP camera photo becomes 2048 × 1536 at under a third of its size, PNG accepted, orientation kept, EXIF and the camera make gone, a 100 MP bomb refused) |
+| Lists | Photo grids load `?size=thumb`; the full photo stays the default, and photos made before have no copy and fall back to it |
+| No orphan files | Removing a photo, and erasure, delete both files (`mediaFileKeys`); `photos.int.test.ts` checks the copy is guarded like the photo and that both files are gone after removal |
+| Everything else | Unit 99 passed, integration 313 passed. The two tests that uploaded marker-only "JPEGs" now upload real ones (`apps/api/test/real-jpeg.ts`); no assertion changed |
+
+### Decided with Kishan (7 Dec 2026)
+
+- No budget or cost alarm on either AWS account: removed from RUNBOOK and the go-live checklist.
+- The S3 rule for old versions of files only clears the hidden copy S3 keeps after the app itself deletes a file. The app keeps photos until course end plus one year, and deleted people's photos 365 days in the locked archive (`erasure.statutory_hold_days`), so the 1-day rule never removes a photo the app keeps.
+
+### Review
+
+| Round | Result | Findings and what was done |
+|---|---|---|
+| 1 | FAIL | 5. (1) Memory: `sharp.concurrency` limits threads, not images, and some files (16-bit or interlaced PNG, progressive JPEG, AVIF, a 90° turn of the original) decode whole: now one photo at a time behind a queue of 3 (503 past it, which the phone retries), 8 bits per channel only, 16 MP for formats decoded whole and progressive JPEGs, 60 MP for baseline JPEGs shrunk on load, and the turn and the small copy are made from the 2048 px result; tests for each. (2) Many 25 MB uploads at once could exhaust memory: one 96 MB budget across all uploads arriving (503). (3) The original, GPS included, was sent whenever the phone's copy was no smaller, and could stay under `incoming/` after a refusal: the phone's copy is sent whenever compression worked, and the server deletes the upload in a `finally`; a test checks it is gone after a refusal. (4) HEIC cannot be decoded by sharp's prebuilt libvips: named (`heic`) and refused with a message to set the camera to JPEG; docs say AVIF only. (5) SECURITY.md, the ASVS notes and their checklist still described 6 MB and `cleanJpeg` for dish photos: updated, with the renamed test title |
+| 2 | FAIL | 1 open and 1 minor. (1) The photo's bytes were read before the queue check, and the upload budget was let go when the body arrived though the route still held it: bytes are now read inside the queue, in the photo's turn (`preparePhotoFrom`, tested: one load at a time, in order, none for a refused one), one call per photo at a time (503), the budget is held until the answer is sent (`onResponse`, `onRequestAbort`) and lowered to 48 MB, and dev's API gets 384 MB so the worst case (uploads, one original and its decode) fits. (2) PRIVACY said "within the same request": now says within 2 days by the bucket rule when the phone never asks |
+| 3 | PASS | Both fixed. Taken up: SECURITY.md now says a busy answer keeps the upload for the retry. Noted, not tested: the one-call-per-photo guard and the budget release on an aborted request |

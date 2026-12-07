@@ -260,7 +260,7 @@
     },
     "V1.3.4": {
       "status": "Met",
-      "note": "Users cannot upload SVG: uploads must be JPEG, which cleanJpeg checks by structure, and the only SVG served is the server-made icon with the name escaped (branding.ts). Proved by storage.test.ts 'refuses what is not a JPEG, a damaged one, and one past the pixel limit' and photos.int.test.ts 'refuses a renamed file that is not a JPEG, and a forged or expired upload address', both with an SVG that carries onload."
+      "note": "Users cannot upload SVG: a dish photo must decode as JPEG, PNG, WebP or AVIF, read by sharp from its header (photo-prepare.ts), and a selfie must be a JPEG, which cleanJpeg checks by structure; the only SVG served is the server-made icon with the name escaped (branding.ts). Proved by photo-prepare.test.ts 'refuses what is not a photo, and a decompression bomb before decoding it', storage.test.ts 'refuses what is not a JPEG, a damaged one, and one past the pixel limit' and photos.int.test.ts 'refuses a renamed file that is not a JPEG, and a forged or expired upload address', each with an SVG that carries onload."
     },
     "V1.3.5": {
       "status": "Met",
@@ -304,7 +304,7 @@
     },
     "V2.2.1": {
       "status": "Met",
-      "note": "Every params, query and body is checked against its route's Zod schema before the handler runs (routes.ts), and job payloads are parsed in worker main.ts. Raw inputs are checked by shape: photo bytes by cleanJpeg, push keys by isP256Point, auth bodies by Better Auth. Integration tests send bad input straight to the API and expect 400, for example records.int.test.ts 'refuses an empty header change, a quantity with no unit, another college’s ingredient'."
+      "note": "Every params, query and body is checked against its route's Zod schema before the handler runs (routes.ts), and job payloads are parsed in worker main.ts. Raw inputs are checked by shape: dish photo bytes by preparePhoto (photo-prepare.ts), selfies by cleanJpeg, push keys by isP256Point, auth bodies by Better Auth. Integration tests send bad input straight to the API and expect 400, for example records.int.test.ts 'refuses an empty header change, a quantity with no unit, another college’s ingredient'."
     },
     "V2.2.2": {
       "status": "Met",
@@ -336,7 +336,7 @@
     },
     "V3.2.1": {
       "status": "Met",
-      "note": "Every response carries its own content type and nosniff (helmet in app.ts). API responses are JSON, photos are served as image/jpeg only after cleanJpeg has accepted them, journals and data bundles are sent as attachments, and the CSP covers every response. Proved by platform.int.test.ts 'sends the security headers' and the content-type checks in the photos, showcase, sharing, attendance, journal and bundle integration tests."
+      "note": "Every response carries its own content type and nosniff (helmet in app.ts). API responses are JSON, dish photos are served as image/jpeg only as the JPEG the server itself re-encoded (photo-prepare.ts), selfies only after cleanJpeg has accepted them, journals and data bundles are sent as attachments, and the CSP covers every response. Proved by platform.int.test.ts 'sends the security headers' and the content-type checks in the photos, showcase, sharing, attendance, journal and bundle integration tests."
     },
     "V3.2.2": {
       "status": "Met",
@@ -388,15 +388,15 @@
     },
     "V5.1.1": {
       "status": "Met",
-      "note": "SECURITY.md section 6 has one table per upload: dish photos (JPEG, 6 MB, 12 million pixels, signed address for 15 minutes, refused ones marked rejected), attendance selfies (JPEG, 700,000 base64 characters, 4 million pixels) and nothing else."
+      "note": "SECURITY.md section 6 has one table per upload: dish photos (JPEG, PNG, WebP or AVIF; 25 MB; 60 million pixels for a streamed JPEG and 16 million for formats decoded whole, 8 bits per channel only; signed address for 15 minutes; re-encoded by the server without metadata; refused ones marked rejected), attendance selfies (JPEG, 700,000 base64 characters, 4 million pixels) and nothing else."
     },
     "V5.2.1": {
       "status": "Met",
-      "note": "Photo bodies are capped at 6 MB while they stream in (apps/api/src/app.ts, 413), other bodies at 1 MB, selfies at 700,000 characters, and decoding stops above 12 or 4 million pixels. Proved by photos.int.test.ts 'refuses a photo over 6 MB, asked for or sent (ASVS V5.2.1)' and storage.test.ts 'refuses what is not a JPEG, a damaged one, and one past the pixel limit'."
+      "note": "Photo bodies are capped at 25 MB while they stream in, and all uploads held at once share a 48 MB budget until each is answered (apps/api/src/app.ts, 413 and 503); other bodies at 1 MB; selfies at 700,000 characters. A dish photo's header is read before decoding: over 60 million pixels (16 million for formats decoded whole, and progressive JPEGs), or not 8 bits per channel, it is refused unread; photos are compressed one at a time behind a short queue (503 past it, and the phone retries). Proved by photos.int.test.ts 'refuses a photo over the upload limit (25 MB), asked for or sent (ASVS V5.2.1)', photo-prepare.test.ts 'refuses from the header what would need the whole image in memory at full size' and 'compresses one photo at a time, and past a short queue answers busy', and storage.test.ts 'refuses what is not a JPEG, a damaged one, and one past the pixel limit'."
     },
     "V5.2.2": {
       "status": "Met",
-      "note": "Only JPEG is accepted. The image/jpeg body parser runs on the upload route alone, and cleanJpeg (packages/storage/src/jpeg.ts) checks the start bytes, parses every marker and rewrites the file without metadata or trailing data. No filename or extension is taken. Tests: photos.int.test.ts 'refuses a renamed file that is not a JPEG, and a forged or expired upload address' and 'refuses a JPEG body anywhere but the upload address'; storage.test.ts 'refuses what is not a JPEG, a damaged one, and one past the pixel limit'."
+      "note": "No filename or extension is taken: the content decides. Dish photos: the image/jpeg body parser runs on the upload route alone, and sharp must read the header as JPEG, PNG, WebP or AVIF (an iPhone HEIC is named and refused), then the server re-encodes it as a JPEG without metadata (photo-prepare.ts). Selfies: cleanJpeg (packages/storage/src/jpeg.ts) checks the start bytes, parses every marker and rewrites the file without metadata or trailing data. Tests: photos.int.test.ts 'refuses a renamed file that is not a JPEG, and a forged or expired upload address' and 'refuses a JPEG body anywhere but the upload address'; photo-prepare.test.ts; storage.test.ts 'refuses what is not a JPEG, a damaged one, and one past the pixel limit'."
     },
     "V5.2.3": {
       "status": "N/A",

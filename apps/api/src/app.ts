@@ -71,6 +71,9 @@ export interface AppOptions {
   typst?: string;
 }
 
+/** Photo upload bytes the API holds at once, across all requests, until each one's answer is sent:
+ * about two large originals (SECURITY.md section 6). */
+const RECEIVING_BUDGET = 48 * 1024 * 1024;
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
 const PERMISSIONS_POLICY =
   'camera=(self), geolocation=(self), microphone=(), payment=(), usb=(), serial=(), bluetooth=(), browsing-topics=()';
@@ -175,7 +178,20 @@ export async function buildApp(
     },
   });
 
-  // Photo uploads arrive as the bytes themselves (J5.3), up to 6 MB, on the upload route only:
+  // Bytes of photo uploads held right now, across every request (below): counted from the first
+  // byte until the request is answered (or dropped), since the route still holds the body while it
+  // stores it.
+  let receiving = 0;
+  const held = new WeakMap<FastifyRequest, number>();
+  const release = (req: FastifyRequest) => {
+    const size = held.get(req);
+    if (size === undefined) return;
+    held.delete(req);
+    receiving -= size;
+  };
+  app.addHook('onResponse', async (req) => release(req));
+  app.addHook('onRequestAbort', async (req) => release(req));
+  // Photo uploads arrive as the bytes themselves (J5.3), up to MAX_UPLOAD_BYTES, on the upload route only:
   // anywhere else such a body is refused before it is read.
   app.addContentTypeParser('image/jpeg', (req, payload, done) => {
     if (req.routeOptions.url !== UPLOAD_ROUTE) {
@@ -184,19 +200,36 @@ export async function buildApp(
     }
     const chunks: Buffer[] = [];
     let size = 0;
+    let finished = false;
+    // Every byte counts against one budget for all uploads arriving at once, so many large
+    // uploads together cannot exhaust the API's memory; past it, 503 and the phone retries.
+    const finish = (error: Error | null, body?: Buffer) => {
+      if (finished) return;
+      finished = true;
+      // A refused body is let go now; an accepted one is held until the answer is sent.
+      if (error) receiving -= size;
+      else held.set(req, size);
+      done(error, body);
+    };
     payload.on('data', (chunk: Buffer) => {
+      if (finished) return;
       size += chunk.length;
-      if (size > MAX_UPLOAD_BYTES) {
+      receiving += chunk.length;
+      if (size > MAX_UPLOAD_BYTES || receiving > RECEIVING_BUDGET) {
         payload.destroy();
-        done(Object.assign(new Error('Photo too large'), { statusCode: 413 }), undefined);
+        const statusCode = size > MAX_UPLOAD_BYTES ? 413 : 503;
+        finish(
+          Object.assign(new Error(statusCode === 413 ? 'Photo too large' : 'Busy'), { statusCode }),
+        );
         return;
       }
       chunks.push(chunk);
     });
-    payload.on('end', () => {
-      if (size <= MAX_UPLOAD_BYTES) done(null, Buffer.concat(chunks));
-    });
-    payload.on('error', (error) => done(error, undefined));
+    payload.on('end', () => finish(null, Buffer.concat(chunks)));
+    payload.on('error', (error) => finish(error));
+    payload.on('close', () =>
+      finish(Object.assign(new Error('Upload ended early'), { statusCode: 400 })),
+    );
   });
 
   app.decorateRequest('tenant', null);

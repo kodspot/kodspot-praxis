@@ -75,6 +75,7 @@ export const r = {
     credit: 'Courtesy credit (optional)',
     creditHint: 'Shown with the next photo you add, for example who plated it.',
     waiting: 'Waiting to upload',
+    tooLarge: 'This photo is over 25 MB. Take it again at a lower size, or choose another.',
     late: (names: string) => `Sent after the photo window closed: ${names}`,
   },
   grammar: {

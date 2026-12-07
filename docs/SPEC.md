@@ -113,7 +113,7 @@ Criteria are numbered `J<journey>.<n>` and referenced from tests.
 
 - J5.1 Mise en place and method accept typing and pasting.
 - J5.2 Grammar suggestions appear on the device. "Improve my method" shows a rewrite next to the original and the student accepts or discards it. After the daily limit, or when AI is off or over budget, a clear "AI unavailable" state shows.
-- J5.3 Photos are camera-first, compressed on the device, limited per dish by the tenant setting (default 6, maximum 10), with an optional courtesy credit each. The stored file has no EXIF or GPS data.
+- J5.3 Photos are camera-first, compressed on the device (an old phone that cannot sends the original, which the server compresses) and again on the server into the photo and a small copy for lists, limited per dish by the tenant setting (default 6, maximum 10), with an optional courtesy credit each. The stored file has no EXIF or GPS data.
 - J5.4 Photos are accepted during the session's upload window (default 3 hours). The professor can extend or reopen it.
 - J5.5 Submit checks required fields, sets status to submitted, records the student's sign-off (name and time) and locks the record for the student.
 - J5.6 With no network, the student can open today's session (if loaded earlier), edit, add photos and submit. On reconnect everything syncs once, with no duplicates, following the conflict rules in ADR-0004.

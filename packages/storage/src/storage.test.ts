@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
 import { syntheticJpeg } from './fixtures.ts';
-import { cleanJpeg, createDiskStorage, incomingKey, keyFor } from './index.ts';
+import { cleanJpeg, createDiskStorage, incomingKey, keyFor, mediaFileKeys } from './index.ts';
 
 const TENANT = '0190a000-0000-7000-8000-000000000001';
 const MEDIA = '0190a000-0000-7000-8000-000000000002';
@@ -105,5 +105,14 @@ describe('cleanJpeg: what hides around the picture', () => {
     expect(result.bytes.includes(Buffer.from('GPS'))).toBe(false);
     // The second scan, with its stuffed 0xFF00, is kept as it was.
     expect(result.bytes.includes(secondScan)).toBe(true);
+  });
+});
+
+describe('mediaFileKeys', () => {
+  it('lists a dish photo with its small copy, so deleting one never leaves the other', () => {
+    const photo = keyFor('dish_photo', TENANT, MEDIA, 'screen');
+    expect(mediaFileKeys(photo)).toEqual([photo, `${TENANT}/photos/${MEDIA}/thumb.jpg`]);
+    const selfie = keyFor('selfie', TENANT, MEDIA, 'original');
+    expect(mediaFileKeys(selfie)).toEqual([selfie]);
   });
 });
