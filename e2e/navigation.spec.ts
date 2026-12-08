@@ -1,7 +1,16 @@
 // Finding your way (Kishan's dev check, 7 Dec 2026): every page has a way back, the account menu
 // holds signing out, and the layout follows the window when it is resized, as in DevTools.
 import type { Page } from '@playwright/test';
-import { expect, makePerson, openFromNav, staffWithPasskey, test } from './support.ts';
+import {
+  expect,
+  idOf,
+  makePerson,
+  openFromNav,
+  pageApi as api,
+  staffWithPasskey,
+  tag,
+  test,
+} from './support.ts';
 
 /** The avatar opens the account menu: in the side rail on a laptop, in the top bar on a phone. */
 async function openAccount(page: Page) {
@@ -124,4 +133,74 @@ test('with the browser set to large text, every page still fits a phone screen (
         .toBe(width);
     }
   }
+});
+
+test('the tab bar stays on screen in browsers whose layout box holds fixed bars (Chrome 113, Safari 16; Kishan, 9 Dec 2026)', async ({
+  page,
+  request,
+  baseURL,
+  isMobile,
+}) => {
+  test.skip(!isMobile, 'The tab bar is the phone layout');
+  const principal = await makePerson(request, String(baseURL), 'principal');
+  await page.setViewportSize({ width: 412, height: 600 });
+  await staffWithPasskey(page, principal);
+  // Older browsers give the container-query box layout containment, which makes it the frame of
+  // anything fixed inside it: a fixed bar then sits at the end of a long page, off screen.
+  await page.evaluate(() =>
+    document
+      .querySelector<HTMLElement>('[class~="@container"]')
+      ?.style.setProperty('contain', 'layout'),
+  );
+  await page.evaluate(() => window.scrollTo(0, 0));
+  const tabs = page.getByRole('navigation', { name: 'Main' }).last();
+  await expect(tabs).toBeVisible();
+  await expect
+    .poll(async () => {
+      const box = await tabs.boundingBox();
+      return box ? Math.round(box.y + box.height) : -1;
+    })
+    .toBeLessThanOrEqual(600);
+});
+
+test('the academic screen shows semesters and dates as people read them (Kishan, 9 Dec 2026)', async ({
+  page,
+  request,
+  baseURL,
+}) => {
+  const principal = await makePerson(request, String(baseURL), 'principal');
+  await staffWithPasskey(page, principal);
+  const t = tag();
+  const programmeId = idOf(
+    await api(page, 'POST', '/api/academic/programmes', {
+      name: `Programme ${t}`,
+      code: `P-${t}`,
+      durationSemesters: 6,
+    }),
+  );
+  const batchId = idOf(
+    await api(page, 'POST', '/api/academic/batches', {
+      programmeId,
+      name: `Batch ${t}`,
+      startYear: 2026,
+      courseEndsOn: '2029-05-31',
+    }),
+  );
+  await api(page, 'POST', '/api/academic/terms', {
+    batchId,
+    semesterNo: 1,
+    startsOn: '2026-08-01',
+    endsOn: '2026-12-31',
+  });
+  await api(page, 'POST', '/api/academic/subjects', {
+    programmeId,
+    semesterNo: 1,
+    code: `S-${t}`,
+    name: `Food production ${t}`,
+  });
+  await page.goto('/academic');
+  await expect(page.getByText(`Semester 1: 01-Aug-2026 – 31-Dec-2026`)).toBeVisible();
+  await expect(page.getByText(`S-${t} Food production ${t} · Semester 1`)).toBeVisible();
+  // No date left in the server's form anywhere on the screen.
+  expect(await page.getByRole('main').innerText()).not.toMatch(/\d{4}-\d{2}-\d{2}/);
 });

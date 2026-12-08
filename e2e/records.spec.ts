@@ -295,6 +295,10 @@ test('a student fills a sheet from the catalogue, rescales it and requests an in
   await confirm.getByRole('button', { name: 'Submit and sign off' }).click();
   await expect(pupil.getByText(/Signed off by Synthetic Tester on/)).toBeVisible();
   await expect(pupil.getByRole('button', { name: 'Add an ingredient' })).toHaveCount(0);
+  // A locked record reads as a sheet: its date as a date, and no handles that suggest dragging
+  // lines (Kishan, 9 Dec 2026).
+  await expect(pupil.getByText(/^Date: \d{2}-[A-Z][a-z]{2}-\d{4}$/)).toBeVisible();
+  await expect(pupil.locator('.lucide-grip-vertical')).toHaveCount(0);
   await expectAccessible(pupil);
 
   // A photo that reached the server after the window closed says so on the record, for the
