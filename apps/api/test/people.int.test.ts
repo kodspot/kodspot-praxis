@@ -266,6 +266,107 @@ describe('J1.3: CSV import', () => {
   });
 });
 
+const exportList = (cookie: string) => call('POST', '/api/people/export', cookie);
+
+describe('people in Excel (Kishan, 9 Dec 2026)', () => {
+  type Exported = {
+    people: {
+      name: string;
+      email: string;
+      urn: string | null;
+      programme: string | null;
+      batch: string | null;
+      role: string;
+      status: string;
+    }[];
+  };
+
+  it('exports the college list in the import columns, without dates of birth, and audits it', async () => {
+    const learner = student();
+    const teacher = { name: 'Ravi Synthetic', email: `t-${learner.email}`, role: 'professor' };
+    await call('POST', '/api/people', boss, learner);
+    await call('POST', '/api/people', boss, teacher);
+    const response = await exportList(boss);
+    expect(response.statusCode).toBe(200);
+    const { people } = response.json<Exported>();
+    expect(people.find((x) => x.email === learner.email)).toEqual({
+      name: learner.name,
+      email: learner.email,
+      urn: learner.urn,
+      programme: 'BHM',
+      batch: '2026 A',
+      role: 'student',
+      status: 'invited',
+    });
+    expect(people.find((x) => x.email === teacher.email)).toMatchObject({
+      role: 'professor',
+      batch: null,
+    });
+    expect(JSON.stringify(people)).not.toMatch(/date|birth|minor/i);
+    const audited = await runWithTenant(a.id, () =>
+      db
+        .selectFrom('audit_log')
+        .select(['after'])
+        .where('action', '=', 'people.exported')
+        .orderBy('seq', 'desc')
+        .executeTakeFirstOrThrow(),
+    );
+    expect(audited.after).toEqual({ count: people.length });
+  });
+
+  it('takes the exported list back as "already here", with new rows added at its end', async () => {
+    const { people } = (await exportList(boss)).json<Exported>();
+    const fresh = student();
+    const csv = [
+      'Name,Email,URN,Programme,Batch,Role,Status',
+      ...people.map((x) =>
+        [x.name, x.email, x.urn ?? '', x.programme ?? '', x.batch ?? '', x.role, x.status].join(
+          ',',
+        ),
+      ),
+      `${fresh.name},${fresh.email},${fresh.urn},BHM,2026 A,student,`,
+    ].join('\n');
+    // The new row needs its date of birth; everyone already here does not.
+    const check = (
+      await call('POST', '/api/people/import/check', boss, {
+        csv: csv
+          .replace('Status', 'Status,Date of birth')
+          .replace(/,student,$/, `,student,,${fresh.dateOfBirth}`),
+      })
+    ).json<{ existing: number; errors: number; rows: { status: string }[] }>();
+    expect(check).toMatchObject({ existing: people.length, errors: 0 });
+    expect(check.rows.at(-1)?.status).toBe('new');
+  });
+
+  it('lets only the principal export, after a fresh passkey or code check, and only their college', async () => {
+    const professor = await newPerson(a, 'professor');
+    const teacher = await strongSession(app, a, professor);
+    expect((await exportList(teacher)).statusCode).toBe(403);
+
+    const b = await newCollege();
+    const theirs = await newPerson(b, 'student');
+    const ours = (await exportList(boss)).json<Exported>().people.map((x) => x.email);
+    expect(ours).not.toContain(theirs.email);
+
+    await platformDb
+      .updateTable('auth_sessions')
+      .set({ last_strong_auth_at: new Date(Date.now() - 11 * 60_000) })
+      .where('user_id', '=', principal.id)
+      .execute();
+    try {
+      const stale = await exportList(boss);
+      expect(stale.statusCode).toBe(403);
+      expect(stale.json().error).toBe('recent_check_required');
+    } finally {
+      await platformDb
+        .updateTable('auth_sessions')
+        .set({ last_strong_auth_at: new Date() })
+        .where('user_id', '=', principal.id)
+        .execute();
+    }
+  });
+});
+
 describe('J1.4: batch changes', () => {
   it('moves a student to another batch and keeps the history', async () => {
     const { id } = (await call('POST', '/api/people', boss, student())).json<{ id: string }>();
