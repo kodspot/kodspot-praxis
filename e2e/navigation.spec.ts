@@ -251,10 +251,11 @@ test('a staff member sets up an authenticator app from Security, and Done brings
       .textContent()) ?? '';
   // On the same phone a QR code cannot be scanned: a link opens the app with the key, and the key
   // can be copied (Kishan, 9 Dec 2026).
-  await expect(page.getByRole('link', { name: 'Open in authenticator app' })).toHaveAttribute(
-    'href',
-    new RegExp(`^otpauth://totp/.*[?&]secret=${key}(&|$)`),
-  );
+  const href =
+    (await page.getByRole('link', { name: 'Open in authenticator app' }).getAttribute('href')) ??
+    '';
+  expect(href.startsWith('otpauth://totp/')).toBe(true);
+  expect(new URL(href).searchParams.get('secret')).toBe(key);
   await page.getByRole('button', { name: 'Copy key' }).click();
   await expect(page.getByRole('button', { name: 'Copied' })).toBeVisible();
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(key);

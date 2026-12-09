@@ -556,3 +556,5 @@ Tests: `e2e/auth.spec.ts` (a phone asks for the platform authenticator, a laptop
 | Round | Result | Findings and what was done |
 |---|---|---|
 | 1 | PASS | User verification stays required: the server's options are merged after the defaults and only the attachment comes from the request, limited to `platform` or `cross-platform`; verification takes its rule from the server. The 10-minute checks and the forced set-up are untouched. The key goes to the app on the device, never to our server or the page history; Copy key puts it on the clipboard, as Copy codes does with the backup codes. Noted, not a security risk: if a phone reloads the page while the person is in the authenticator app, set-up starts again with a new key |
+
+After round 1, CI's Semgrep refused a regular expression built from the key in `e2e/navigation.spec.ts`. The test now reads the link with `URL`: the same check (an `otpauth://totp/` link whose secret is the key shown), and it passes on phone and laptop.
