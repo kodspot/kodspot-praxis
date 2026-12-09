@@ -583,3 +583,19 @@ Tests: `scripts/health.test.ts` (Linux, in CI). Health: all well pings plainly; 
 | 1 | FAIL | 1. The nightly audit chain check logs a break as one error line, which the 5-errors threshold never reached: any `AUDIT CHAIN BROKEN` line now alerts on its own. 2. A deploy or a reboot passes through exited, missing and starting, and the timer fired at boot: a container or `/readyz` now counts only if still wrong after a 90-second pause, and the timer no longer catches up at boot. 3. Under `set -e` a failed ping ended a good backup with an error: a monitor that cannot be reached is ignored, and the backup's own exit code is kept on failure. 4. Docs: the promised sign-in failure alert is built (50 refused steps in 16 minutes), SECURITY's 80% made 85% as built, the finished SSH and heartbeat items struck, the snapshot policy marked as Kishan's step with the Recycle Bin caution, log windows overlap by a minute. Tests added for each |
 | 2 | PASS | All four fixed. Noted and done: the log counts now run before the pause, so a paused run leaves no gap; the ASVS V16 row no longer says alerts are to come |
 
+## 0B-w: bounced and complained emails (9 Dec 2026)
+
+Item 7 of Kishan's list: SES tells the app when an email bounces or is marked as spam, so the principal sees a dead address (ADR-0011).
+
+- The worker tags each prod message with its college and its email's id (`X-SES-MESSAGE-TAGS`); SES quotes the tags in its reports, which name no college of their own. Dev and the PC send to Mailpit, untagged.
+- `POST /email-events` takes SES's reports from SNS on every host, with no college and no session (so it is outside the `Origin` check). It trusts a message only when SNS signed it, the certificate coming from an SNS address, on the exact topic in `SES_EVENTS_TOPIC_ARN`; without that setting it answers 404. It confirms the subscription only at an SNS address.
+- A permanent bounce marks that email `bounced`, a complaint `complained`, with `bounced_at`, only if it was sent, inside the college the tags name. A soft bounce is left to SES's own retries. The person's list already shows "Invite not delivered" and the dashboard counts it.
+- The report's recipient address is never stored or logged: the line names the college, the email's id and the status.
+
+Tests: `apps/api/test/email-events.int.test.ts`: a hard bounce lands on the email the tags name, in the college they name, whatever the host; a complaint; a soft bounce changes nothing; a report signed by another key, from another topic, with a certificate elsewhere (never fetched), or not JSON is refused and changes nothing; the subscription is confirmed at an SNS address and not elsewhere. `apps/worker/test/email.int.test.ts`: prod messages carry the two tags, local ones none. Both failed before the change.
+
+### Not checked
+
+- The AWS side: Kishan creates the topic, the subscription and the event destination (RUNBOOK section 4, item 14); Claude sets `SES_EVENTS_TOPIC_ARN` on prod and restarts the API. Then a mail to SES's bounce simulator (`bounce@simulator.amazonses.com`) shows the round trip.
+- Whether Cloudflare lets SNS's posts through to `/email-events` on prod: seen when the subscription confirms.
+
