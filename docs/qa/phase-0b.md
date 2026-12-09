@@ -286,3 +286,11 @@ Tests: `scripts/release.test.ts`: both scripts refuse a wrong environment, anyth
 - Kishan's first sign-in on prod (his step). Signing in from a phone on prod, and installing the app there.
 - Prod's first release through the pipeline (a `v*` tag, the typed confirmation and Kishan's approval).
 
+### Review
+
+| Round | Result | Findings and what was done |
+|---|---|---|
+| 1 | FAIL | 1 to 3. The ask rules missed forms of the same routes (`gh api graphql` and `dispatches`, `gh run rerun`, tags through refspecs, `--follow-tags` or `git -C`, the runner by full path, quoted `deploy.sh` paths, `admin.sh prod`): added, the operator's scripts renamed `praxis-ssm…`, and the ADR calls the rules a speed bump, not a barrier. 4. The approved hosts were not in the ADRs: ADR-0023 amendment, with ADR-0010, ADR-0005, ARCHITECTURE and RUNBOOK section 4 following. 5. Removing the old images would delete prod's rollback target: `praxis:d667d27…` is kept until a GHCR release has held. 6, 7. Stale QA items and ADR wording: corrected |
+| 2 | FAIL | RUNBOOK said prod already ran through the pipeline; two "later" rows still named `<college>.kodspot.app`; ARCHITECTURE called all of prod public: all corrected. `gh api *graphql*` widened; the naming rule for the operator's scripts recorded where later sessions read it |
+| 3 | PASS | The round-2 fixes checked; nothing new |
+
