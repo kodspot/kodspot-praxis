@@ -8,13 +8,11 @@ import {
   createIngredient,
   DishInput,
   dishView,
-  duplicate,
   IngredientInput,
-  lockNames,
-  nameClash,
-  namesOf,
   saveDish,
+  updateIngredient,
 } from '../catalogue.ts';
+import { importCatalogue } from '../catalogue-import.ts';
 import { HttpError, type Router } from '../routes.ts';
 
 const IdParams = z.object({ id: z.uuid() });
@@ -69,6 +67,55 @@ const DishView = z.object({
       unitId: z.string(),
       unitCode: z.string(),
       miseEnPlace: z.string().nullable(),
+    }),
+  ),
+});
+
+// The catalogue in Excel: the screen reads the workbook and sends each sheet as CSV text.
+const ImportBody = z
+  .object({
+    ingredients: z.string().max(400_000).optional(),
+    dishes: z.string().max(500_000).optional(),
+    /** Bring items already there in line with the file, instead of leaving them. */
+    update: z.boolean(),
+  })
+  .refine((b) => b.ingredients || b.dishes, 'Choose a file with an Ingredients or Dishes sheet.');
+const Counts = z.object({ created: z.number(), updated: z.number(), existing: z.number() });
+const ImportResult = z.object({
+  dryRun: z.boolean(),
+  ingredients: Counts,
+  dishes: Counts,
+  problems: z.array(
+    z.object({ file: z.enum(['ingredients', 'dishes']), line: z.number(), message: z.string() }),
+  ),
+});
+/** The active catalogue, by name and unit code, in the columns the import reads. */
+const CatalogueExport = z.object({
+  ingredients: z.array(
+    z.object({
+      name: z.string(),
+      aliases: z.array(z.string()),
+      unit: z.string(),
+      category: z.string().nullable(),
+    }),
+  ),
+  dishes: z.array(
+    z.object({
+      code: z.string(),
+      name: z.string(),
+      basePax: z.number(),
+      cookingTimeMin: z.number().nullable(),
+      temperatureC: z.number().nullable(),
+      portionSize: z.number().nullable(),
+      portionUnit: z.string().nullable(),
+      lines: z.array(
+        z.object({
+          ingredient: z.string(),
+          quantity: z.number(),
+          unit: z.string(),
+          miseEnPlace: z.string().nullable(),
+        }),
+      ),
     }),
   ),
 });
@@ -164,51 +211,11 @@ export function registerCatalogue(router: Router, db: Db): void {
     body: IngredientInput.partial(),
     response: Ok,
     handler: async ({ user, params, body, req }) => {
-      await db.transaction().execute(async (trx) => {
-        await lockNames(trx);
-        const current = await trx
-          .selectFrom('ingredients')
-          .select(['name', 'aliases', 'default_unit_id', 'category'])
-          .where('id', '=', params.id)
-          .forUpdate()
-          .executeTakeFirst();
-        if (!current) throw new HttpError(404, 'not_found', 'There is no such ingredient.');
-        const name = body.name ?? current.name;
-        const names = namesOf(name, body.aliases ?? current.aliases);
-        const clash = await nameClash(trx, names, params.id);
-        if (clash) throw duplicate(clash);
-        if (body.defaultUnitId) {
-          const unit = await trx
-            .selectFrom('units')
-            .select('id')
-            .where('id', '=', body.defaultUnitId)
-            .executeTakeFirst();
-          if (!unit)
-            throw new HttpError(409, 'conflict', 'There is no such unit.', [
-              { path: 'defaultUnitId', message: 'There is no such unit.' },
-            ]);
-        }
-        await trx
-          .updateTable('ingredients')
-          .set({
-            name,
-            normalized_name: names[0] ?? '',
-            aliases: names.slice(1),
-            default_unit_id: body.defaultUnitId ?? current.default_unit_id,
-            category: body.category === undefined ? current.category : body.category,
-          })
-          .where('id', '=', params.id)
-          .execute();
-        await writeAudit(trx, {
-          actorId: user.id,
-          action: 'ingredient.updated',
-          entityType: 'ingredient',
-          entityId: params.id,
-          before: { name: current.name, aliases: current.aliases },
-          after: { name, aliases: names.slice(1) },
-          requestId: req.id,
-        });
-      });
+      await db
+        .transaction()
+        .execute((trx) =>
+          updateIngredient(trx, { actorId: user.id, requestId: req.id }, params.id, body),
+        );
       return { ok: true as const };
     },
   });
@@ -289,6 +296,111 @@ export function registerCatalogue(router: Router, db: Db): void {
         .transaction()
         .execute((trx) => saveDish(trx, { actorId: user.id, requestId: req.id }, body, params.id));
       return { ok: true as const };
+    },
+  });
+
+  // The check is a dry run: everything is done, then rolled back, so it writes nothing.
+  router.guarded({
+    method: 'POST',
+    url: '/api/catalogue/import/check',
+    permission: 'catalogue.edit',
+    rateLimit: { max: 30, timeWindow: '1 hour', per: 'session' },
+    body: ImportBody,
+    response: ImportResult,
+    handler: async ({ user, body, req }) =>
+      importCatalogue(db, body, true, {
+        actor: { actorId: user.id, requestId: req.id },
+        update: body.update,
+      }),
+  });
+
+  // A bulk change to the whole catalogue: it needs a fresh passkey or code, like the people import.
+  router.guarded({
+    method: 'POST',
+    url: '/api/catalogue/import',
+    permission: 'catalogue.edit',
+    recentCheck: true,
+    rateLimit: { max: 10, timeWindow: '1 hour', per: 'session' },
+    body: ImportBody,
+    response: ImportResult,
+    handler: async ({ user, body, req }) =>
+      importCatalogue(db, body, false, {
+        actor: { actorId: user.id, requestId: req.id },
+        update: body.update,
+      }),
+  });
+
+  router.guarded({
+    method: 'GET',
+    url: '/api/catalogue/export',
+    permission: 'catalogue.read',
+    response: CatalogueExport,
+    handler: async () => {
+      const [ingredients, dishes, lines] = await Promise.all([
+        db
+          .selectFrom('ingredients')
+          .innerJoin('units', 'units.id', 'ingredients.default_unit_id')
+          .select(['ingredients.name', 'ingredients.aliases', 'units.code', 'ingredients.category'])
+          .where('ingredients.status', '=', ITEM_STATUS.active)
+          .orderBy('ingredients.normalized_name')
+          .execute(),
+        db
+          .selectFrom('dishes')
+          .leftJoin('units', 'units.id', 'dishes.portion_unit_id')
+          .select([
+            'dishes.id',
+            'dishes.code',
+            'dishes.name',
+            'dishes.base_pax',
+            'dishes.cooking_time_min',
+            'dishes.temperature_c',
+            'dishes.portion_size',
+            'units.code as portion_unit',
+          ])
+          .where('dishes.status', '=', ITEM_STATUS.active)
+          .orderBy('dishes.name')
+          .execute(),
+        db
+          .selectFrom('dish_ingredients')
+          .innerJoin('dishes', 'dishes.id', 'dish_ingredients.dish_id')
+          .innerJoin('ingredients', 'ingredients.id', 'dish_ingredients.ingredient_id')
+          .innerJoin('units', 'units.id', 'dish_ingredients.unit_id')
+          .select([
+            'dish_ingredients.dish_id',
+            'ingredients.name',
+            'dish_ingredients.quantity',
+            'units.code',
+            'dish_ingredients.mise_en_place',
+          ])
+          .where('dishes.status', '=', ITEM_STATUS.active)
+          .orderBy('dish_ingredients.dish_id')
+          .orderBy('dish_ingredients.position')
+          .execute(),
+      ]);
+      const linesOf = Map.groupBy(lines, (l) => l.dish_id);
+      return {
+        ingredients: ingredients.map((i) => ({
+          name: i.name,
+          aliases: i.aliases,
+          unit: i.code,
+          category: i.category,
+        })),
+        dishes: dishes.map((d) => ({
+          code: d.code,
+          name: d.name,
+          basePax: d.base_pax,
+          cookingTimeMin: d.cooking_time_min,
+          temperatureC: d.temperature_c,
+          portionSize: d.portion_size === null ? null : Number(d.portion_size),
+          portionUnit: d.portion_unit,
+          lines: (linesOf.get(d.id) ?? []).map((l) => ({
+            ingredient: l.name,
+            quantity: Number(l.quantity),
+            unit: l.code,
+            miseEnPlace: l.mise_en_place,
+          })),
+        })),
+      };
     },
   });
 
