@@ -50,7 +50,9 @@ export async function lockAccount(
       const password = oneTimePassword();
       await trx
         .updateTable('users')
-        .set({ status: USER_STATUS.blocked, must_change_password: true })
+        // The second factor is deleted below, so its flag goes too: otherwise a reopened account
+        // meets a second step it can no longer pass, and is never offered a new one.
+        .set({ status: USER_STATUS.blocked, must_change_password: true, two_factor_enabled: false })
         .where('id', '=', person.id)
         .execute();
       await setPassword(trx, person.id, password);
