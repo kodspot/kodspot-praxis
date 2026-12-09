@@ -3,6 +3,7 @@ import { randomBytes } from 'node:crypto';
 import { hashToken, QUEUES, runWithTenant, type EmailJob } from '@praxis/db';
 import { DEFAULT_ROLES } from '@praxis/shared';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { invitePrincipal } from '../src/people.ts';
 import { todayIn } from '../src/modules/sessions.ts';
 import {
   closeDbs,
@@ -1058,5 +1059,123 @@ describe('an operation that fails part-way (ASVS V2.3.3)', () => {
     expect(audited).toEqual([]);
     // The same person can be added once the queue is back.
     expect((await call('POST', '/api/people', boss, input)).statusCode).toBe(200);
+  });
+});
+
+describe("a new college's first principal, invited by email (tenant:create --invite-principal, 10 Dec 2026)", () => {
+  it('is invited to choose their own password: no password is ever made, shown or kept', async () => {
+    const college = await newCollege();
+    const email = `Principal-${randomBytes(4).toString('hex')}@Example.com`;
+    const id = await invitePrincipal(db, app.queue, college.id, { email, name: 'Meera Synthetic' });
+    const [person, roles, password, invite, audit] = await runWithTenant(college.id, () =>
+      Promise.all([
+        db
+          .selectFrom('users')
+          .select(['email', 'name', 'status'])
+          .where('id', '=', id)
+          .executeTakeFirstOrThrow(),
+        db
+          .selectFrom('user_roles as ur')
+          .innerJoin('roles as r', 'r.id', 'ur.role_id')
+          .select('r.key')
+          .where('ur.user_id', '=', id)
+          .execute(),
+        db
+          .selectFrom('auth_accounts')
+          .select('password')
+          .where('user_id', '=', id)
+          .where('password', 'is not', null)
+          .execute(),
+        db
+          .selectFrom('email_messages')
+          .select(['template', 'status', 'requested_by'])
+          .where('user_id', '=', id)
+          .execute(),
+        db
+          .selectFrom('audit_log')
+          .select(['action', 'actor_kind'])
+          .where('entity_id', '=', id)
+          .orderBy('seq')
+          .execute(),
+      ]),
+    );
+    expect(person).toEqual({
+      email: email.toLowerCase(),
+      name: 'Meera Synthetic',
+      status: 'invited',
+    });
+    expect(roles.map((r) => r.key)).toEqual(['principal']);
+    expect(password).toEqual([]);
+    expect(invite).toEqual([{ template: 'invite', status: 'queued', requested_by: id }]);
+    // The worker finds the email in the right college.
+    const emailId = await runWithTenant(college.id, () =>
+      db
+        .selectFrom('email_messages')
+        .select('id')
+        .where('user_id', '=', id)
+        .executeTakeFirstOrThrow()
+        .then((r) => r.id),
+    );
+    const jobs = await app.queue.findJobs<EmailJob>(QUEUES.email, { data: { emailId } });
+    expect(jobs.map((j) => j.data)).toEqual([{ tenantId: college.id, emailId }]);
+    // The operator acted, never a person of the college.
+    expect(audit).toEqual([
+      { action: 'person.created', actor_kind: 'platform' },
+      { action: 'role.assigned', actor_kind: 'platform' },
+      { action: 'invite.queued', actor_kind: 'platform' },
+    ]);
+  });
+
+  it('sends the principal a new invite while they have not chosen a password: the way back (principal:invite)', async () => {
+    const college = await newCollege();
+    const email = `principal-${randomBytes(4).toString('hex')}@example.com`;
+    const id = await invitePrincipal(db, app.queue, college.id, { email, name: 'Meera Synthetic' });
+    expect(
+      await invitePrincipal(db, app.queue, college.id, { email, name: 'Meera Synthetic' }),
+    ).toBe(id);
+    const [people, invites] = await runWithTenant(college.id, () =>
+      Promise.all([
+        db.selectFrom('users').select('id').execute(),
+        db.selectFrom('email_messages').select('id').where('user_id', '=', id).execute(),
+      ]),
+    );
+    expect(people).toEqual([{ id }]);
+    expect(invites).toHaveLength(2);
+  });
+
+  it('refuses a principal who has already chosen a password, and an address that is someone else’s', async () => {
+    const college = await newCollege();
+    const active = await newPerson(college, 'principal');
+    await expect(
+      invitePrincipal(db, app.queue, college.id, { email: active.email, name: 'X' }),
+    ).rejects.toThrow(/already chosen/);
+    const pupil = await newPerson(college, 'student');
+    await expect(
+      invitePrincipal(db, app.queue, college.id, { email: pupil.email, name: 'X' }),
+    ).rejects.toThrow(/not this college's principal/);
+  });
+
+  it('never adds a second principal: a mistyped address for a college that has one is refused (review, 10 Dec 2026)', async () => {
+    const college = await newCollege();
+    await newPerson(college, 'principal');
+    const typo = `principa1-${randomBytes(4).toString('hex')}@example.com`;
+    await expect(
+      invitePrincipal(db, app.queue, college.id, { email: typo, name: 'X' }),
+    ).rejects.toThrow(/already has a principal/);
+    const found = await runWithTenant(college.id, () =>
+      db.selectFrom('users').select('id').where('email', '=', typo).execute(),
+    );
+    expect(found).toEqual([]);
+  });
+
+  it('refuses an address that is not one, and changes nothing', async () => {
+    const college = await newCollege();
+    await expect(
+      invitePrincipal(db, app.queue, college.id, { email: 'not an address', name: 'X' }),
+    ).rejects.toThrow(/email/i);
+    const people = await runWithTenant(college.id, () =>
+      db.selectFrom('users').select('id').execute(),
+    );
+    expect(people).toEqual([]);
   });
 });

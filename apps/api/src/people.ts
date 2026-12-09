@@ -5,24 +5,28 @@ import { createPerson } from '@praxis/auth';
 import {
   inTransaction,
   QUEUES,
+  runWithTenant,
   writeAudit,
   type AuditActor,
   type Db,
   type Queue,
 } from '@praxis/db';
-import { setResourceRule, type RequestUser } from '@praxis/shared';
+import { setResourceRule, USER_STATUS, type RequestUser } from '@praxis/shared';
 import { z } from 'zod';
 import { assignRole } from './colleges.ts';
 import { todayIn } from './modules/sessions.ts';
 import { HttpError, uniqueOr409 } from './routes.ts';
 
+const PersonName = z.string().trim().min(1).max(200);
+const PersonEmail = z
+  .email()
+  .max(254)
+  .transform((e) => e.toLowerCase());
+
 export const NewPersonInput = z
   .object({
-    name: z.string().trim().min(1).max(200),
-    email: z
-      .email()
-      .max(254)
-      .transform((e) => e.toLowerCase()),
+    name: PersonName,
+    email: PersonEmail,
     role: z.enum(['student', 'professor']),
     urn: z.string().trim().min(1).max(40).optional(),
     dateOfBirth: z.iso.date().optional(),
@@ -163,7 +167,8 @@ export async function onboard(
 export async function queueInvite(
   trx: Db,
   queue: Queue,
-  actor: RequestUser,
+  /** Who asked for it, in which college: a person of the college, or the person themself. */
+  actor: Pick<RequestUser, 'id' | 'tenantId'>,
   userId: string,
   requestId: string,
   auditAs?: AuditActor,
@@ -234,5 +239,88 @@ export function visibleTo(db: Db, user: RequestUser) {
           .where('f.user_id', '=', user.id),
       ),
     ]),
+  );
+}
+
+/** A college principal's name and address, checked as anyone's: before anything is made. */
+export const PrincipalInput = z.object({ name: PersonName, email: PersonEmail });
+
+/**
+ * A college's principal, by email (tenant:create --invite-principal, principal:invite): they choose
+ * their own password from the link, so no password is ever made, shown or kept by anyone else.
+ * Asked again while they are still invited, a new invite goes out: the way back from an expired or
+ * lost link, or a college whose principal was never added. There is no one to ask for the invite,
+ * so the principal is its requester; the audit names the operator. Returns the principal's id.
+ */
+export async function invitePrincipal(
+  db: Db,
+  queue: Queue,
+  tenantId: string,
+  input: { email: string; name: string },
+): Promise<string> {
+  const p = PrincipalInput.parse(input);
+  const platform: AuditActor = { actorKind: 'platform' };
+  return runWithTenant(tenantId, () =>
+    db.transaction().execute(async (trx) => {
+      const existing = await trx
+        .selectFrom('users as u')
+        .leftJoin('user_roles as ur', 'ur.user_id', 'u.id')
+        .leftJoin('roles as r', 'r.id', 'ur.role_id')
+        .select(['u.id', 'u.status', 'r.key as role'])
+        .where('u.email', '=', p.email)
+        .execute();
+      const [first] = existing;
+      if (first) {
+        if (!existing.some((row) => row.role === 'principal'))
+          throw new Error("This address belongs to someone who is not this college's principal.");
+        if (first.status !== 'invited')
+          throw new Error('This principal has already chosen a password: nothing to send.');
+        await queueInvite(
+          trx,
+          queue,
+          { id: first.id, tenantId },
+          first.id,
+          'principal-invite',
+          platform,
+        );
+        return first.id;
+      }
+      // A college has one principal here: a mistyped address must not make a second one, whose
+      // mailbox would then hold the key to every student's records.
+      const principal = await trx
+        .selectFrom('users as u')
+        .innerJoin('user_roles as ur', 'ur.user_id', 'u.id')
+        .innerJoin('roles as r', 'r.id', 'ur.role_id')
+        .select('u.id')
+        .where('r.key', '=', 'principal')
+        .where('u.status', '!=', USER_STATUS.erased)
+        .executeTakeFirst();
+      if (principal)
+        throw new Error(
+          'This college already has a principal; to send theirs again, use their address.',
+        );
+      const { id } = await createPerson(trx, {
+        email: p.email,
+        name: p.name,
+        mustChangePassword: true,
+        status: 'invited',
+      });
+      await assignRole(trx, id, 'principal');
+      await writeAudit(trx, {
+        ...platform,
+        action: 'person.created',
+        entityType: 'user',
+        entityId: id,
+      });
+      await writeAudit(trx, {
+        ...platform,
+        action: 'role.assigned',
+        entityType: 'user',
+        entityId: id,
+        after: { role: 'principal' },
+      });
+      await queueInvite(trx, queue, { id, tenantId }, id, 'tenant-create', platform);
+      return id;
+    }),
   );
 }
