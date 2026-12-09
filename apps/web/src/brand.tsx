@@ -1,6 +1,7 @@
 import { cn, Heading, OfflineBanner } from '@praxis/ui';
 import { t } from './messages.ts';
 import { useOnline } from './online.ts';
+import { InstallCard } from './install-prompt.tsx';
 
 /**
  * The college's mark. A monogram until the college's own logo is uploaded; the logo is tenant
@@ -48,6 +49,9 @@ export function AuthLayout({ college, children }: { college: string; children: R
         </div>
         <div className="glass rounded-lg border border-border bg-surface-raised p-6 shadow-raised sm:p-8">
           {children}
+        </div>
+        <div className="mt-4">
+          <InstallCard place="sign-in" app={college} />
         </div>
       </main>
       <footer className="pb-6 text-center text-xs text-text-muted">Powered by KodSpot</footer>

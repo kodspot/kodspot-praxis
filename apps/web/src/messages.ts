@@ -90,6 +90,21 @@ export const t = {
     announcements: 'Announcements',
     rights: 'Rights requests',
   },
+  install: {
+    region: 'Install the app',
+    title: (app: string) => `Install ${app} on this device`,
+    lead: 'It opens from your Home Screen like any app, and keeps working when the network drops.',
+    install: 'Install',
+    notNow: 'Not now',
+    iosTitle: (app: string) => `Add ${app} to your Home Screen`,
+    iosSteps: [
+      'Tap the Share button in Safari (the square with an arrow).',
+      'Choose “Add to Home Screen”.',
+      'Tap Add, then open the app from your Home Screen.',
+    ],
+    gotIt: 'Got it',
+    menu: 'Install the app',
+  },
   home: {
     greeting: (name: string) => `Good to see you, ${name.split(' ')[0] ?? name}`,
     lead: 'Your lab journal lives here: today’s lab, your records and your chef’s feedback.',

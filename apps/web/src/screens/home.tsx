@@ -8,6 +8,7 @@ import { t } from '../messages.ts';
 import { sessionsQuery } from '../sessions-data.ts';
 import { Shell } from '../shell.tsx';
 import { SignOut } from '../sign-out.tsx';
+import { InstallCard } from '../install-prompt.tsx';
 
 const Today = lazy(() => import('./today.tsx'));
 
@@ -29,6 +30,9 @@ export function HomeScreen({ data, me }: { data: Bootstrap; me: Me }) {
             ? t.home.lead
             : t.home.professorLead}
       </PageHeader>
+      <div className="mb-4">
+        <InstallCard place="app" app={data.tenant.appName} />
+      </div>
       <div className="stagger grid grid-cols-1 gap-4 md:grid-cols-2">
         {can(me, 'people.manage') ? (
           <Card className="flex flex-col gap-3 p-6">

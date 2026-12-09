@@ -26,6 +26,7 @@ import { t } from './messages.ts';
 import { onChange } from './offline/store.ts';
 import { syncAll, waiting } from './offline/sync.ts';
 import { useOnline } from './online.ts';
+import { InstallMenuEntry } from './install-prompt.tsx';
 import { SignOut } from './sign-out.tsx';
 
 const ROLE_NAMES: Record<string, string> = {
@@ -128,7 +129,12 @@ export function Shell({
           { key: 'security', label: t.nav.security, icon: <ShieldCheck />, href: '/security' },
           { key: 'privacy', label: t.nav.privacy, icon: <Lock />, href: '/privacy' },
         ],
-        footer: <SignOut />,
+        footer: (
+          <>
+            <InstallMenuEntry />
+            <SignOut />
+          </>
+        ),
       }}
     >
       {children}

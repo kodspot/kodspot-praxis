@@ -312,3 +312,19 @@ Tests, each failing first on CI: `e2e/navigation.spec.ts`: a principal sets up a
 |---|---|---|
 | 1 | PASS | No blocking problems: the forced sign-in step still moves on, a passkey-only user still gets the form, the `users` read runs in the caller's college. Taken from the notes: the confirmation is announced and focused, the sheet's first control keeps its whole focus outline, and the QA reason corrected. An older bug found on the way (locking an account leaves `two_factor_enabled` set, so a reopened staff account meets a second step it can no longer pass) is fixed in its own slice, test first |
 
+
+## 0B-n: an invitation to install the app (9 Dec 2026)
+
+Kishan asked (9 Dec 2026) that anyone opening the app be invited to install it, on the first page and again after signing in, with "Not now" not losing it for good.
+
+- The sign-in screens show a card under the form, and Today shows one above its cards. "Not now" lasts 14 days, separately in each place, so putting it off on the sign-in page does not hide it in the app.
+- The account menu has "Install the app" while the app can still be installed.
+- Chrome on Android and laptops: the card's Install button opens Chrome's own install dialog (the offer is kept from the moment the page starts: `apps/web/src/install.ts` is loaded with the first screen, so an early offer is not missed, as it could be when it was loaded with the notifications code).
+- iPhone and iPad (Safari has no install dialog): the card and the menu show the three steps (Share, Add to Home Screen, Add).
+- Once installed, nothing shows.
+
+Tests, failing first (local run on the phone project), passing after: `e2e/install.spec.ts`: Chrome's offer shows the card on the sign-in page, "Not now" hides it there, it shows again after signing in, the account menu offers it, and Install uses the offer and removes the card; an iPhone's Safari shows the steps and "Got it" hides them.
+
+### Not checked
+
+- A real install on Android Chrome and on an iPhone: on prod, after the next release (Kishan's iPhone check).

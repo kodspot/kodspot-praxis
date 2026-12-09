@@ -10,14 +10,8 @@ import { ApiError, apiJson, type Bootstrap, type Me } from '../api.ts';
 import { ListStates } from '../list-states.tsx';
 import { an } from '../messages-announcements.ts';
 import { m } from '../messages-marking.ts';
-import {
-  canInstall,
-  install,
-  pushState,
-  turnOffPush,
-  turnOnPush,
-  type PushState,
-} from '../push.ts';
+import { canInstall, install } from '../install.ts';
+import { pushState, turnOffPush, turnOnPush, type PushState } from '../push.ts';
 import { Shell } from '../shell.tsx';
 
 export interface InboxPage {

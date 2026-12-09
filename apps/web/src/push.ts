@@ -3,24 +3,12 @@
 // The inbox has every announcement whatever is chosen here.
 import { fromBase64url } from '@praxis/shared';
 import { apiJson } from './api.ts';
-
-interface BeforeInstallPromptEvent extends Event {
-  prompt(): Promise<unknown>;
-}
-declare global {
-  interface WindowEventMap {
-    beforeinstallprompt: BeforeInstallPromptEvent;
-  }
-}
+import { isInstalled, isIos } from './install.ts';
 
 export type PushState = 'unsupported' | 'install-first' | 'blocked' | 'off' | 'on';
 
-const ios = () =>
-  /iPhone|iPad|iPod/.test(navigator.userAgent) ||
-  (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
-const installed = () =>
-  window.matchMedia('(display-mode: standalone)').matches ||
-  Reflect.get(navigator, 'standalone') === true;
+const ios = isIos;
+const installed = isInstalled;
 
 async function subscription(): Promise<PushSubscription | null> {
   const registration = await navigator.serviceWorker.getRegistration();
@@ -90,19 +78,4 @@ export async function keepPushInStep(userId: string): Promise<void> {
   }
   const sub = await subscription();
   if (sub) await save(sub);
-}
-
-// Android and desktop Chrome offer installing the app; the offer is kept for the inbox's button.
-let installOffer: BeforeInstallPromptEvent | undefined;
-export function listenForInstallOffer(): void {
-  window.addEventListener('beforeinstallprompt', (event) => {
-    event.preventDefault();
-    installOffer = event;
-  });
-}
-export const canInstall = (): boolean => installOffer !== undefined;
-export async function install(): Promise<void> {
-  const offer = installOffer;
-  installOffer = undefined;
-  await offer?.prompt();
 }
