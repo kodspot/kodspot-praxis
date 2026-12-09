@@ -21,7 +21,9 @@ if [ ! -d \"\$d\" ]; then
   mv \"\$t\" \"\$d\"
 fi
 bash \"\$d/infra/release.sh\" $env $sha"
-jq -n --arg c "$remote" '{commands: [$c], executionTimeout: ["1800"]}' >"$RUNNER_TEMP/params.json"
+# SSM runs commands with sh: the script goes base64-encoded into bash, which also spares quoting.
+script="echo $(printf '%s' "$remote" | base64 -w0) | base64 -d | bash"
+jq -n --arg c "$script" '{commands: [$c], executionTimeout: ["1800"]}' >"$RUNNER_TEMP/params.json"
 id="$(aws ssm send-command --instance-ids "$INSTANCE_ID" --document-name AWS-RunShellScript \
   --comment "release $env ${sha:0:12}" --timeout-seconds 600 \
   --parameters "file://$RUNNER_TEMP/params.json" --query Command.CommandId --output text)"
