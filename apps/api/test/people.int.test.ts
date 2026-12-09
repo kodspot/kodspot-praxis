@@ -338,6 +338,62 @@ describe('people in Excel (Kishan, 9 Dec 2026)', () => {
     expect(check.rows.at(-1)?.status).toBe('new');
   });
 
+  // Review of 0B-p, round 1.
+  it('marks a person repeated in the file, new or already here, and a repeated URN', async () => {
+    const here = student();
+    await call('POST', '/api/people', boss, here);
+    const fresh = student();
+    const other = student({ urn: fresh.urn });
+    const row = (x: ReturnType<typeof student>) =>
+      `${x.name},${x.email},${x.urn},${x.dateOfBirth},BHM,2026 A`;
+    const csv = [
+      'Name,Email,URN,Date of birth,Programme,Batch',
+      row(fresh),
+      row(fresh),
+      row(here),
+      row(here),
+      row(other),
+    ].join('\n');
+    const report = (await call('POST', '/api/people/import/check', boss, { csv })).json<{
+      rows: { line: number; status: string; problems: string[] }[];
+    }>();
+    expect(report.rows.map((r) => [r.line, r.status, r.problems])).toEqual([
+      [2, 'new', []],
+      [3, 'error', ['Repeated in this file.']],
+      [4, 'exists', []],
+      [5, 'error', ['Repeated in this file.']],
+      [6, 'error', ['Repeated in this file.']],
+    ]);
+  });
+
+  it('takes back a list longer than 1,000 rows, and caps only the new people', async () => {
+    const header = 'Name,Email,URN,Date of birth,Programme,Batch';
+    // 1,001 rows of someone already here: once "already here", then repeated.
+    const long = [
+      header,
+      ...Array.from({ length: 1001 }, () => `Principal Synthetic,${principal.email},,,,`),
+    ];
+    const check = await call('POST', '/api/people/import/check', boss, { csv: long.join('\n') });
+    expect(check.statusCode).toBe(200);
+    expect(check.json()).toMatchObject({ existing: 1, errors: 1000 });
+
+    const many = [
+      header,
+      ...Array.from({ length: 1001 }, (_, i) => {
+        const x = student({ urn: `URN-many-${i}-${randomBytes(3).toString('hex')}` });
+        return `${x.name},${x.email},${x.urn},${x.dateOfBirth},BHM,2026 A`;
+      }),
+    ];
+    const tooMany = await call('POST', '/api/people/import/check', boss, { csv: many.join('\n') });
+    expect(tooMany.statusCode).toBe(400);
+    expect(tooMany.json<{ message: string }>().message).toContain('1,000 new people');
+
+    const huge = [header, ...Array.from({ length: 5001 }, () => 'X,x@example.com,,,,')];
+    const refused = await call('POST', '/api/people/import/check', boss, { csv: huge.join('\n') });
+    expect(refused.statusCode).toBe(400);
+    expect(refused.json<{ message: string }>().message).toContain('5,000 rows');
+  });
+
   it('lets only the principal export, after a fresh passkey or code check, and only their college', async () => {
     const professor = await newPerson(a, 'professor');
     const teacher = await strongSession(app, a, professor);
