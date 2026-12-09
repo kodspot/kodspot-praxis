@@ -1,0 +1,9 @@
+# Every 15 minutes; the external monitor expects a ping at that pace.
+[Unit]
+Description=KodSpot Praxis health check every 15 minutes
+
+[Timer]
+OnCalendar=*:0/15
+
+[Install]
+WantedBy=timers.target
