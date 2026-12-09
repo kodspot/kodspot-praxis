@@ -256,7 +256,7 @@ Tests: `scripts/release.test.ts`: both scripts refuse a wrong environment, anyth
 |---|---|
 | Create the two SSM documents; limit each deploy role to its own; the prod role to trust the `production` environment | Kishan (console steps given) |
 | Remove the temporary SSH rule once a release through the pipeline has worked | Kishan, then Claude records it |
-| Decide how hard the prod gate should be against this PC: ask rules in `.claude/settings.json` for pushing tags, `gh workflow run`, `gh api …pending_deployments` and `aws ssm`, or a `gh` login without admin rights. Until then the approval is a human checkpoint and "Claude never deploys prod" is a rule Claude follows | Kishan |
+| ~~Decide how hard the prod gate should be against this PC~~ Done 9 Dec 2026: Kishan chose ask rules, added to `.claude/settings.json` (tags, workflow runs, deployment approvals and environments, the prod release, `aws`, SSM and `ssh` commands) | Kishan |
 | Remove the round-one local images (`praxis:<commit>`, `praxis:<date>`) from the VM once the pipeline has deployed from GHCR | Claude |
 
 ### Review
