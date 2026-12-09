@@ -1,6 +1,6 @@
 // Catalogue rules (J2), shared by the routes and the bulk import, so both apply the same checks
 // and write the same audit entries.
-import { sql, writeAudit, type AuditActor, type Db } from '@praxis/db';
+import { sql, writeAudit, type AuditActor, type AuditEntry, type Db } from '@praxis/db';
 import { ITEM_STATUS, normalizeName } from '@praxis/shared';
 import { z } from 'zod';
 import { HttpError, uniqueOr409 } from './routes.ts';
@@ -85,7 +85,22 @@ export function duplicate(existing: { name: string; status: string }): HttpError
   return new HttpError(409, 'duplicate', message, [{ path: 'name', message }]);
 }
 
-type Audit = AuditActor & { requestId?: string };
+type Audit = AuditActor & {
+  requestId?: string;
+  /** The import gathers its entries here and writes them together at its end. */
+  collect?: AuditEntry[];
+};
+
+/** Writes the audit entry, or hands it to the import that gathers them. */
+async function audit(
+  trx: Db,
+  { collect, ...actor }: Audit,
+  entry: Pick<AuditEntry, 'action' | 'entityType' | 'entityId' | 'before' | 'after'>,
+): Promise<void> {
+  const full: AuditEntry = { ...actor, ...entry };
+  if (collect) collect.push(full);
+  else await writeAudit(trx, full);
+}
 
 /**
  * Changes an ingredient in the caller's transaction: name, aliases, default unit or category.
@@ -132,8 +147,7 @@ export async function updateIngredient(
     })
     .where('id', '=', id)
     .execute();
-  await writeAudit(trx, {
-    ...actor,
+  await audit(trx, actor, {
     action: 'ingredient.updated',
     entityType: 'ingredient',
     entityId: id,
@@ -172,8 +186,7 @@ export async function createIngredient(
     })
     .returning('id')
     .executeTakeFirstOrThrow();
-  await writeAudit(trx, {
-    ...actor,
+  await audit(trx, actor, {
     action: 'ingredient.created',
     entityType: 'ingredient',
     entityId: row.id,
@@ -278,8 +291,7 @@ export async function saveDish(
       )
       .execute();
   }
-  await writeAudit(trx, {
-    ...actor,
+  await audit(trx, actor, {
     action: dishId ? 'dish.updated' : 'dish.created',
     entityType: 'dish',
     entityId: saved.id,

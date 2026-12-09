@@ -9,7 +9,7 @@
 //   cooking_time_min, temperature_c, portion_size, portion_unit, ingredient, quantity, unit,
 //   mise_en_place. The dish's own details are read from its first row.
 import { createHash } from 'node:crypto';
-import { writeAudit, type Db } from '@praxis/db';
+import { writeAudits, type AuditEntry, type Db } from '@praxis/db';
 import {
   createIngredient,
   dishView,
@@ -46,6 +46,27 @@ export interface ImportOptions {
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
+/** As the database keeps it: quantities to 3 places, portion sizes to 2. */
+const rounded = (n: number | null | undefined, places: number) =>
+  n === null || n === undefined ? null : Math.round(n * 10 ** places) / 10 ** places;
+
+const INGREDIENT_COLUMNS = ['name', 'aliases', 'unit', 'category'];
+const DISH_COLUMNS = [
+  'dish_code',
+  'dish_name',
+  'base_pax',
+  'cooking_time_min',
+  'temperature_c',
+  'portion_size',
+  'portion_unit',
+  'ingredient',
+  'quantity',
+  'unit',
+  'mise_en_place',
+];
+/** Rows per sheet: a whole college's catalogue, and a run that ends in seconds. */
+export const MAX_ROWS = 5000;
+
 /** A dish in one fixed shape, from the catalogue or from the file, so an unchanged one compares equal. */
 const shape = (d: {
   name: string;
@@ -60,9 +81,14 @@ const shape = (d: {
   basePax: d.basePax,
   cookingTimeMin: d.cookingTimeMin ?? null,
   temperatureC: d.temperatureC ?? null,
-  portionSize: d.portionSize ?? null,
+  portionSize: rounded(d.portionSize, 2),
   portionUnitId: d.portionUnitId ?? null,
-  lines: d.lines.map((l) => [l.ingredientId, l.quantity, l.unitId, l.miseEnPlace ?? null]),
+  lines: d.lines.map((l) => [
+    l.ingredientId,
+    rounded(l.quantity, 3),
+    l.unitId,
+    l.miseEnPlace ?? null,
+  ]),
 });
 
 /** Rows as objects keyed by the header names, each with its spreadsheet row number. */
@@ -70,6 +96,12 @@ function table(csv: string, required: string[], file: ImportProblem['file']) {
   const [first, ...records] = parseCsv(csv);
   const header = (first?.cells ?? []).map((h) => h.trim().toLowerCase().replaceAll(' ', '_'));
   const missing = required.filter((c) => !header.includes(c));
+  if (records.length > MAX_ROWS)
+    throw new HttpError(
+      400,
+      'bad_file',
+      `The ${file} sheet has more than ${MAX_ROWS} rows. Split it into two files and import each.`,
+    );
   if (missing.length > 0)
     throw new HttpError(
       400,
@@ -92,8 +124,12 @@ export async function importCatalogue(
   dryRun: boolean,
   options: ImportOptions = {},
 ): Promise<ImportReport> {
-  const ACTOR = options.actor ?? ({ actorKind: 'platform' } as const);
-  const startedBy = 'actorId' in ACTOR ? ACTOR.actorId : null;
+  const actor = options.actor ?? ({ actorKind: 'platform' } as const);
+  const startedBy = 'actorId' in actor ? actor.actorId : null;
+  // Entries are gathered and written at the end (none for a dry run): the first one locks the
+  // college's audit chain until commit, and every other audited write in the college waits.
+  const collected: AuditEntry[] = [];
+  const ACTOR = { ...actor, collect: collected };
   const report: ImportReport = {
     dryRun,
     ingredients: { created: 0, updated: 0, existing: 0 },
@@ -118,7 +154,11 @@ export async function importCatalogue(
     );
 
     for (const row of files.ingredients
-      ? table(files.ingredients, ['name', 'unit'], 'ingredients')
+      ? table(
+          files.ingredients,
+          options.update ? INGREDIENT_COLUMNS : ['name', 'unit'],
+          'ingredients',
+        )
       : []) {
       const unitId = units.get(row.get('unit').toLowerCase());
       const parsed = IngredientInput.safeParse({
@@ -149,10 +189,11 @@ export async function importCatalogue(
         }
         const current = await trx
           .selectFrom('ingredients')
-          .select(['aliases', 'default_unit_id', 'category'])
+          .select(['name', 'aliases', 'default_unit_id', 'category'])
           .where('id', '=', clash.id)
           .executeTakeFirstOrThrow();
         const wanted = {
+          name: parsed.data.name,
           aliases: names.slice(1),
           default_unit_id: parsed.data.defaultUnitId,
           category: parsed.data.category ?? null,
@@ -182,7 +223,14 @@ export async function importCatalogue(
     }
 
     const dishRows = files.dishes
-      ? table(files.dishes, ['dish_code', 'dish_name', 'base_pax'], 'dishes')
+      ? // With `update` every column is needed: a missing one would empty that field everywhere.
+        table(
+          files.dishes,
+          options.update
+            ? DISH_COLUMNS
+            : ['dish_code', 'dish_name', 'base_pax', 'ingredient', 'quantity', 'unit'],
+          'dishes',
+        )
       : [];
     const byCode = new Map<string, typeof dishRows>();
     for (const row of dishRows) {
@@ -261,8 +309,9 @@ export async function importCatalogue(
       }
     }
 
-    await writeAudit(trx, {
-      ...ACTOR,
+    if (dryRun) throw new RolledBack();
+    collected.push({
+      ...actor,
       action: 'catalogue.imported',
       entityType: 'tenant',
       after: {
@@ -272,7 +321,7 @@ export async function importCatalogue(
         problems: report.problems.length,
       },
     });
-    if (dryRun) throw new RolledBack();
+    await writeAudits(trx, collected);
   };
 
   let failed = false;
