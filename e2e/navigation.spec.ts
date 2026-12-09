@@ -147,11 +147,13 @@ test('the tab bar stays on screen in browsers whose layout box holds fixed bars 
   await staffWithPasskey(page, principal);
   // Older browsers give the container-query box layout containment, which makes it the frame of
   // anything fixed inside it: a fixed bar then sits at the end of a long page, off screen.
-  await page.evaluate(() =>
-    document
-      .querySelector<HTMLElement>('[class~="@container"]')
-      ?.style.setProperty('contain', 'layout'),
-  );
+  // The simulation must find the box, or the test would pass without simulating anything.
+  const contained = await page.evaluate(() => {
+    const box = document.querySelector<HTMLElement>('[class~="@container"]');
+    box?.style.setProperty('contain', 'layout');
+    return Boolean(box);
+  });
+  expect(contained).toBe(true);
   await page.evaluate(() => window.scrollTo(0, 0));
   const tabs = page.getByRole('navigation', { name: 'Main' }).last();
   await expect(tabs).toBeVisible();
@@ -161,6 +163,9 @@ test('the tab bar stays on screen in browsers whose layout box holds fixed bars 
       return box ? Math.round(box.y + box.height) : -1;
     })
     .toBeLessThanOrEqual(600);
+  // At the bottom of the screen, not anywhere above it.
+  const box = await tabs.boundingBox();
+  expect(box ? box.y + box.height : 0).toBeGreaterThan(500);
 });
 
 test('the academic screen shows semesters and dates as people read them (Kishan, 9 Dec 2026)', async ({
@@ -203,4 +208,17 @@ test('the academic screen shows semesters and dates as people read them (Kishan,
   await expect(page.getByText(`S-${t} Food production ${t} · Semester 1`)).toBeVisible();
   // No date left in the server's form anywhere on the screen.
   expect(await page.getByRole('main').innerText()).not.toMatch(/\d{4}-\d{2}-\d{2}/);
+});
+
+test("a professor's home speaks to the chef, not to a student (review, 9 Dec 2026)", async ({
+  page,
+  request,
+  baseURL,
+}) => {
+  const professor = await makePerson(request, String(baseURL), 'professor');
+  await staffWithPasskey(page, professor);
+  await expect(
+    page.getByText('Today’s labs for your batches, and the records waiting for your review.'),
+  ).toBeVisible();
+  await expect(page.getByText(/Your lab journal lives here/)).toHaveCount(0);
 });

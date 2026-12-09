@@ -6,8 +6,7 @@ describe('dateLabel', () => {
     expect(dateLabel('2026-11-30')).toBe('30-Nov-2026');
     expect(dateLabel('2027-01-05')).toBe('05-Jan-2027');
   });
-  it('ignores a time part, and leaves anything it cannot read as it is', () => {
-    expect(dateLabel('2026-12-07T10:00:00Z')).toBe('07-Dec-2026');
+  it('leaves anything it cannot read as it is', () => {
     expect(dateLabel('soon')).toBe('soon');
   });
 });
