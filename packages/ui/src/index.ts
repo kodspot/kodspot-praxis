@@ -20,6 +20,7 @@ export {
   TextAreaField,
   TextField,
 } from './components/fields.tsx';
+export { ColumnChart, MeterList, StatTile } from './components/charts.tsx';
 export { Sheet, Switch, Tabs } from './components/controls.tsx';
 export { MotionProvider } from './components/motion.tsx';
 export { AppShell, PageHeader, type NavItem } from './components/shell.tsx';
