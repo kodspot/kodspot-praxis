@@ -454,3 +454,27 @@ Tests:
 | 1 | FAIL | Isolation, who reads whose profile, hidden groups, the settings type change and erasure held up. 1. The privacy notice did not name the new data: it does now, and its version moved so everyone sees it again. 2. A required blood group had no honest answer for a student who does not know it: "Not known" added (the migration had run only on the PC, so it was rolled back and changed there). 3. The profile step blocked Privacy and Your rights: both stay open and are linked from it; and a step with nothing left to ask offers Continue. 4. Two saves the tests relied on were not checked: they are, and new tests cover a professor whose teaching ended (404), a hidden field and a non-student's guardian blanked for staff, and "Not known" meeting a requirement; the browser test follows the link to Privacy and back. 5. PRIVACY.md's "What erased means" (the profile goes at once, even with the hold: for the lawyer), the bundle's class list in DATA_MODEL, and the bundle's own text (it holds the guardian contact the person gave) are updated |
 | 2 | FAIL | The five round-1 fixes checked (editing the migration was sound: it never ran on a shared database, CI migrates a fresh one each run and deploys go only from main). 3 new, all fixed: the profile step let any address starting with `/rights` through, though only `/rights` opens the screen (now the same exact test); DATA_MODEL's blood group values and SPEC J1.11 now include "not known" and the open Privacy and rights |
 | 3 | PASS | The three round-2 fixes checked: every address that passes the profile step lands on Privacy or Your rights, never Home; DATA_MODEL and SPEC J1.11 match the code |
+
+## 0B-r: pictures (9 Dec 2026)
+
+Item 4 of Kishan's list, second half: "the principal chooses avatars only / avatars + optional photo / photo; consent rules always apply (own consent; a parent's recorded consent for under-18s; removable)".
+
+- **Settings → Pictures**: avatars only, avatars or a photo with consent (the default), or photos only. Without a picture, initials show as before.
+- **Profile → Your picture**: an avatar from 16 food emoji (food, not faces: no gender or skin tone is assumed; emoji every phone since 2017 draws), and, where photos are allowed, the consent switch "I agree to show a photo of me", then Choose a photo, Choose another photo and Remove the photo.
+- **The photo's consent** is a new optional purpose, `profile_photo`, with the others on the privacy screen and in the parent's letter (the legal draft has its tick box). A student under 18 sees "Your college needs a letter from your parent" until the principal records one that covers it.
+- **Shown** beside the person's name (the People list, the account menu) to the person, the principal and the professors who teach them, only while the consent holds: it is checked each time the picture is worked out, so a withdrawal, or an 18th birthday the student has not consented on, takes it off every screen at once. A withdrawal also marks the photo deleted; the nightly job removes the file and the row.
+- **Kept**: the phone shrinks the photo to 1024 px and sends it as base64 JPEG, as a selfie is; the server decodes it again in the photo queue and keeps one 512 px square with no metadata (`profile_photo` media under `profile-photos/`). A new photo replaces the last, whose file goes at once; Remove deletes the row and the file at once.
+- **Erasure** deletes it with the person's other files (not held); the data bundle has it under `profile-photo/`, with the avatar in the profile.
+- Audited: `picture.avatar_changed`, `picture.photo_set`, `picture.photo_removed`, `settings.pictures_changed`; never the image.
+
+Tests:
+
+- `apps/api/test/pictures.int.test.ts`: an avatar picked, shown in `/api/me` and the People list, an unknown one refused; a photo refused without consent, kept as a 512 px square with no EXIF, replaced (the old file gone), refused when it is not an image, removed (row and file gone); shown to the principal and the student's professor, 404 to another professor, 403 to a classmate; withdrawn consent takes it off at once and the night removes the file and row; a student under 18 locked until the principal records a parent's letter covering `profile_photo`; avatars only, photos only and both, each refusing what it does not offer; only the principal sets it; audited.
+- `apps/api/test/removal.int.test.ts`: an erased student's profile photo file is gone. `apps/api/test/bundle.int.test.ts`: the bundle holds the photo.
+- `e2e/pictures.spec.ts` (phone and laptop): a student picks an avatar, switches consent on, chooses a photo and sees it; the principal sees it on the student's row in People; the student switches consent off and the photo goes from both, the avatar back. axe on the profile page with the photo.
+
+### Not checked
+
+- A real phone camera photo, and an iPhone's HEIC in particular: the phone usually shrinks it to JPEG first; one it cannot read reaches the server, which refuses HEIC it cannot decode, as for dish photos.
+- The 18th-birthday case end to end (the rule is the privacy screen's own, tested there; the picture uses it each time).
+

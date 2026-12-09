@@ -28,6 +28,8 @@ The items below are **optional**. Your child can study and be assessed without a
 
 ☐ **Selfie at attendance.** If the College uses this check, my child may take a photo of their face when marking attendance. Only faculty see it, and it is deleted after 7 days. No face-matching software is used.
 
+☐ **Profile photo.** My child may add a photo of themselves as their picture in the app, if the College allows photos. The principal and the faculty who teach my child see it beside their name. My child can remove it at any time, and it is deleted if this consent is withdrawn.
+
 ☐ **Location check at attendance.** If the College uses this check, the app may record whether my child was inside the campus area when marking attendance. The exact location is never stored.
 
 ## Things to know

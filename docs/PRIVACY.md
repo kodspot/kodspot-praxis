@@ -43,6 +43,7 @@ Rule text marked ✔ was checked on 3 Dec 2026 against a published copy of the D
 | Social sharing | A picture of the student's dish, made on request and not kept; their name on it only if they choose and are 18 or over (the parent's letter does not cover a name); the caption never reaches the server; a log of each share (platform, design) | Consent; for a student under 18, a parent's letter too | Each student |
 | Showcase with name | Name on a showcased dish, shown to later batches; without it the dish is shown unnamed. The caption is staff's and must not identify the student (the screen says so) | Consent, read each time it is shown: withdrawing hides it at once | Each student |
 | Selfie at attendance | A face photo, 7 days | Consent | Each student, if the college turns it on |
+| Profile photo (Kishan, 9 Dec 2026) | A photo of the person as their picture, beside their name for the principal and the professors who teach them; one square, no metadata. The college may offer avatars (food emoji) instead or as well | Consent, read each time it is shown: withdrawing takes it off every screen at once and deletes it that night | Each person, if the college allows photos |
 | Location check at attendance | Inside, outside or unknown | Consent | Each student, if the college turns it on |
 | Staff administration | Staff identity and contact | Employment | College |
 | Profiles (Kishan, 9 Dec 2026) | Gender, phone, a parent's or guardian's name, relation and phone (students), blood group. Each required, optional or hidden by the college; seen by the person, the principal and the professors who teach the student | Education, for safety in the kitchen and reaching a family; employment for staff. To confirm: questions 14 and 15 | College |
@@ -56,7 +57,7 @@ The field-by-field inventory with class, retention and basis is in `docs/DATA_MO
 
 - `consent_entries` is append-only. For an adult, a purpose is on when their own newest entry gives consent. For a minor, it is on only when the newest parent entry gives consent and the student has not switched it off themselves: a later parent letter never overrides the student's own choice to say no.
 - Attendance (Phase 8): `selfie_attendance` and `location_check` apply only when the college switches the option on. Without consent the student is marked without a selfie, or with an unknown location, and flagged (J6.7, J6.8). The phone sends its position once per scan; only inside, outside or unknown is kept.
-- Purpose keys: `privacy_notice` (acknowledged), `social_sharing`, `showcase_name`, `selfie_attendance`, `location_check`, and `core_use_minor` (used only if the tenant requires a parent letter for core use).
+- Purpose keys: `privacy_notice` (acknowledged), `social_sharing`, `showcase_name`, `selfie_attendance`, `location_check`, `profile_photo`, and `core_use_minor` (used only if the tenant requires a parent letter for core use).
 - Each entry records who gave it (self or parent), how (in app or paper letter), which notice version was shown, and who recorded it.
 - Every gated feature asks one function, `hasConsent(user, purpose)`. That function is called from `can()`.
 
@@ -89,6 +90,7 @@ The retention engine is a nightly job. Every rule below is a tenant setting with
 |---|---|---|
 | Student records, photos, assessments, attendance | Until course end + 1 year (`retention.after_course_days`, 365): from the latest course end of the student's batches | Erased after two warnings, by inbox and email: 30 days before, and again 48 hours before. The erasure comes no sooner than 30 days after the first warning and 48 hours after the second, however late the first came (a mistyped course end never erases anyone at short notice), through the same erasure as an account deletion. Not while the student's own request for their data is unanswered, or its bundle is being made or still to be downloaded: the warning tells them to ask, and the erasure waits. A course end moved later starts the warnings over. Staff, and students in no batch, are not erased this way. (Built in Phase 13.) |
 | Selfies | 7 days, or at once when consent is withdrawn | File and row deleted |
+| Profile photos | Until the person removes or replaces it (at once), withdraws consent (that night) or is erased | File and row deleted |
 | Access-request bundles | 7 days | File deleted by the nightly job; the request says it expired, and a new one can be made |
 | PDF export files, share images | 30 days | File deleted; can be made again. From Phase 7 an export past 30 days is refused for download at once; the retention engine (Phase 12) deletes the file |
 | AI cache, offline command ids | 30 days | Deleted |
