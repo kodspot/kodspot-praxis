@@ -169,3 +169,24 @@ test('a principal fills the Excel template, checks it, imports it, and exports t
     '2 ingredients',
   );
 });
+
+test('the Excel sheet says when the units could not be loaded, and tries again', async ({
+  page,
+  request,
+  baseURL,
+}) => {
+  await staff(page, request, String(baseURL), 'principal');
+  await page.route('**/api/catalogue/units', (route) => route.abort());
+  await page.goto('/catalogue');
+  await page.getByRole('button', { name: 'Excel' }).click();
+  const sheet = page.getByRole('dialog', { name: 'Excel import and export' });
+  // A network failure is retried three times first.
+  await expect(sheet.getByText('The catalogue could not be loaded.')).toBeVisible({
+    timeout: 20_000,
+  });
+  await expect(sheet.getByRole('button', { name: 'Download the template' })).toBeDisabled();
+  await page.unroute('**/api/catalogue/units');
+  await sheet.getByRole('button', { name: 'Try again' }).click();
+  await expect(sheet.getByRole('button', { name: 'Download the template' })).toBeEnabled();
+  await expect(sheet.getByText('The catalogue could not be loaded.')).toBeHidden();
+});

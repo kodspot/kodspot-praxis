@@ -19,8 +19,8 @@ export const DISH_COLUMNS = [
   'Unit',
   'Mise en place',
 ];
-/** The most text each sheet may send: the server's limits. */
-export const LIMITS = { ingredients: 400_000, dishes: 500_000 };
+/** The most each sheet may send, and the whole request in bytes: the server's limits. */
+export const LIMITS = { ingredients: 400_000, dishes: 500_000, bytes: 1_000_000 };
 
 export interface CatalogueExport {
   ingredients: { name: string; aliases: string[]; unit: string; category: string | null }[];

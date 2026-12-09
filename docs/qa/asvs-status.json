@@ -400,7 +400,7 @@
     },
     "V5.2.3": {
       "status": "N/A",
-      "note": "The app accepts no compressed files. Uploads are raw JPEG photos, base64 JPEG selfies and CSV text inside JSON; fflate only writes the data bundle (apps/worker/src/bundle.ts)."
+      "note": "The server accepts no compressed files. Uploads are raw JPEG photos, base64 JPEG selfies and CSV text inside JSON; fflate only writes the data bundle (apps/worker/src/bundle.ts). The catalogue's Excel import unzips the .xlsx only in the person's own browser (a file over 5 MB is refused before reading) and sends the server CSV text, at most 5,000 rows a sheet and 1 MB in all."
     },
     "V5.3.1": {
       "status": "Met",

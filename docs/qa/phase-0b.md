@@ -359,16 +359,26 @@ Kishan asked (9 Dec 2026) for the ingredients and dishes to come in from Excel, 
   - **Choose a filled file**, then **Check the file**: a dry run that says how many ingredients and dishes are new, updated or already there, and lists each row with a problem by sheet and row number (the row Excel shows). Rows with a problem are skipped; a dish with one bad line is not created half-made.
   - **Update what is already there** (off by default): off, an ingredient with the same name or a dish with the same code is left as it is; on, it is changed to match the file. An unchanged item counts as "already there", so an export imported back changes nothing.
   - **Import**: needs a passkey or code check from the last 10 minutes, as the people import does. Each change is audited as if made on the screen, by the person who imported, and the run is kept in `import_runs` with their id.
-- The workbook is read in the browser and sent as CSV text, so the server parses no Excel files. Both libraries (`read-excel-file` 9.3.20, `write-excel-file` 4.1.1, MIT) load only when used. Files over 5 MB, or sheets over the server's 400,000 and 500,000 characters, are refused with a plain message.
+- The workbook is read in the browser and sent as CSV text, so the server parses no Excel files. Both libraries (`read-excel-file` 9.3.20, `write-excel-file` 4.1.1, MIT) load only when used. Files over 5 MB, sheets over 5,000 rows or the server's 400,000 and 500,000 characters, and a request over 1 MB, are refused with a plain message.
+- With "update" on, every column of the template must be there: a sheet missing one (an AI tool leaving out Mise en place, say) is refused with the columns named, instead of emptying that field in every item it matches. A Dishes sheet always needs Ingredient, Quantity and Unit.
+- The import gathers its audit entries and writes them together at its end; a check writes none. The first entry locks the college's audit chain until commit, so before this every other audited write in the college (a record submitted, a mark) waited for the whole file.
+- Measured on the PC at the cap (5,000 ingredients and 500 dishes of 10 lines): a check 11.8 s, the import 12.7 s; the same file again with "update" 9.2 s, everything "already there". The VM is slower; Cloudflare allows 100 s.
 - The super-admin CLI gains `--update` and reports updated counts. A file without its column names is now a 400 with the missing columns named, not a server fault.
 
 Tests, the integration ones failing first (404) on the local stack, all passing after:
 
 - `apps/api/test/catalogue.int.test.ts`: a check then an import; the export holds what was imported and imports back unchanged; an edited export (more rice, a new alias) is left alone without "update" and brought in line with it; the dish's audit trail reads created, updated. A file without its columns is a 400 naming them. College B's ingredient is in B's export and never in A's. A student is refused both routes; an editor whose check is over 10 minutes old may check but not import.
 - `apps/web/src/catalogue-excel.test.ts`: cells to CSV (commas, quotes, a line break in a cell, numbers, dates, empty rows keep their row numbers); the sheets found by name in any case; the template's example only on the guide sheet; a dish written one row per line.
+- Round 1 of review added, each failing first where the code was wrong (local run): update mode refuses a sheet missing Aliases or Ingredient and leaves the dish and ingredient as they were; a quantity from a formula (0.30000000000000004, kept as 0.3) and a portion of 0.333333 count as unchanged, and a name changed only in case is applied; a check writes no audit entry and the chain checks whole after an import (this one passed before the change and guards it); the Excel sheet shows the units' error state with Try again (`e2e/catalogue.spec.ts`).
 - `e2e/catalogue.spec.ts` (phone and laptop): the principal downloads the template (three sheets, the column names), uploads a filled workbook with one bad row, sees the counts and the problem row, imports, exports (the new dish line by line) and finds the dish in the list; axe with the sheet open and with the report.
 
 ### Not checked
 
 - A workbook saved by Google Sheets or LibreOffice (only files written by the library were tested); dates typed into number columns are reported as problems, not converted.
 - A real AI tool filling the template.
+
+### Review
+
+| Round | Result | Findings and what was done |
+|---|---|---|
+| 1 | FAIL | 1. With "update", a sheet missing a column emptied that field (a missing Ingredient column deleted every line of every matched dish): every template column is now required in update mode, and Ingredient, Quantity and Unit always for dishes. 2. The whole file ran holding the college's audit chain lock, and a check took it too: entries are gathered and written in one go at the end, none for a check, and a sheet is capped at 5,000 rows (timings above). 3. A rounded quantity or portion counted as a change on every run, and a change of case in a name was never applied: compared as the database keeps them, and the name compared. 4. The screen counted characters against a limit in bytes: the request's bytes are checked too. 5. The sheet had no error state for the units: added, with Try again. 6. ASVS V5.2.3 said the app accepts no compressed files: it now says the .xlsx is unzipped only in the person's browser |

@@ -175,9 +175,11 @@ function ExcelSheet({ onClose }: { onClose: () => void }) {
     if (!sheets) return action.setError(x.notExcel);
     const files = catalogueFiles(sheets);
     if (!files.ingredients && !files.dishes) return action.setError(x.noSheets);
+    // Characters, then bytes as sent: names in Devanagari take 3 bytes a letter.
     if (
       (files.ingredients?.length ?? 0) > LIMITS.ingredients ||
-      (files.dishes?.length ?? 0) > LIMITS.dishes
+      (files.dishes?.length ?? 0) > LIMITS.dishes ||
+      new TextEncoder().encode(JSON.stringify(files)).length > LIMITS.bytes
     )
       return action.setError(x.tooBig);
     setChosen({ name: file.name, files });
@@ -210,6 +212,14 @@ function ExcelSheet({ onClose }: { onClose: () => void }) {
       description={x.lead}
     >
       <div className="flex flex-col gap-4">
+        {/* The template and the export list the unit codes, so they wait for the units. */}
+        {units.error ? (
+          <ErrorState
+            title={navigator.onLine ? c.unreachable : t.app.offlineAction}
+            onRetry={() => void units.refetch()}
+            retryLabel={t.app.retry}
+          />
+        ) : null}
         <div className="flex flex-col gap-1">
           <Button variant="secondary" onClick={template} disabled={!units.data}>
             <Download aria-hidden className="size-4" />
