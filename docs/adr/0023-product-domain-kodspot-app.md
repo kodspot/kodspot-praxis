@@ -19,7 +19,7 @@ Praxis lives on its own domain, **`kodspot.app`**, registered at Cloudflare Regi
 |---|---|
 | Prod | `praxis-<college>.kodspot.app` (amendment below) |
 | Dev | `praxis-dev.kodspot.app`, `praxis-dev-b.kodspot.app` |
-| Later, one per college | `<college>.kodspot.app` (one level, covered by the free wildcard certificate) |
+| One per college (amendment below) | `praxis-<college>.kodspot.app` (one level, covered by the free wildcard certificate) |
 
 Zone settings: SSL/TLS Full (strict), Always Use HTTPS, minimum TLS 1.2, TLS 1.3, Automatic HTTPS Rewrites, Certificate Transparency Monitoring. HSTS is turned on after launch.
 

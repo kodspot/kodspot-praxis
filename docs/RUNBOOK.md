@@ -69,7 +69,7 @@ Done 6 and 7 December 2026 (ADR-0009, ADR-0017, ADR-0023). Kishan keeps a privat
 
 18. Docker and Compose, container logs capped (`20m` × 5), 2 GB swap (`vm.swappiness=10`), chrony on the Amazon Time Sync service with the Indian NTP pool as fallback, unattended security upgrades (no automatic reboot), SSM agent running.
 19. `/opt/praxis` is root-only (`700`). Per environment, `/opt/praxis/<env>/` holds root-only env files: `storage.env` (files bucket and app key), `backup.env` (pgBackRest repository and backup key) and, for prod only, `mail.env` (SES SMTP). Secrets are written there by scripts and never printed.
-20. Dev runs (7 Dec 2026) and prod runs (9 Dec 2026, started by hand, then through the pipeline); `/healthz` and `/readyz` answer 200 through every host.
+20. Dev runs (7 Dec 2026) and prod runs (9 Dec 2026, started by hand with the image dev ran; not yet released through the pipeline); `/healthz` and `/readyz` answer 200 through every host.
 
 ## 5. Health checks
 
