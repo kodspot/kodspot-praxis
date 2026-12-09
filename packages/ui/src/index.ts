@@ -2,6 +2,7 @@ export {
   Avatar,
   Badge,
   Button,
+  button as buttonStyle,
   Card,
   cn,
   Heading,

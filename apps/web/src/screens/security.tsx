@@ -3,6 +3,7 @@
 import {
   Badge,
   Button,
+  buttonStyle,
   Card,
   ErrorState,
   Heading,
@@ -47,15 +48,21 @@ export function SecurityScreen({
   const [totp, setTotp] = useState<{ uri: string; codes: string[] }>();
   const [verified, setVerified] = useState(false);
   const [added, setAdded] = useState(0);
+  const [keyCopied, setKeyCopied] = useState(false);
   const { busy, error, run } = useAuthAction();
 
   const addPasskey = () =>
     run(async () => {
-      const result = await (await auth()).passkey.addPasskey();
+      // A phone uses its own fingerprint or face lock: offered every kind, some phones show only a
+      // security key over NFC (Kishan, 9 Dec 2026). A laptop may still use a phone or a key.
+      const onPhone = matchMedia('(pointer: coarse)').matches;
+      const result = await (
+        await auth()
+      ).passkey.addPasskey(onPhone ? { authenticatorAttachment: 'platform' } : undefined);
       if (result?.error) {
-        return 'code' in result.error && result.error.code === 'STRONG_AUTH_REQUIRED'
-          ? sec.reauth
-          : sec.passkeyFailed;
+        if ('code' in result.error && result.error.code === 'STRONG_AUTH_REQUIRED')
+          return sec.reauth;
+        return isStaff(me) ? `${sec.passkeyFailed} ${sec.passkeyOrApp}` : sec.passkeyFailed;
       }
       setNotice(sec.passkeyAdded);
       setAdded((n) => n + 1);
@@ -141,10 +148,23 @@ export function SecurityScreen({
       ) : totp ? (
         <div className="flex flex-col gap-4">
           <p className="text-text-muted">{sec.scan}</p>
-          <QrCode value={totp.uri} label={sec.scan} />
+          {/* The app on this same phone cannot scan its own screen: the link hands it the key. */}
+          <a href={totp.uri} className={buttonStyle({ size: 'lg', wide: true })}>
+            <Smartphone aria-hidden className="size-5" />
+            {sec.openApp}
+          </a>
+          <QrCode value={totp.uri} label={sec.qrLabel} />
           <p className="text-sm text-text-muted">
             {sec.manual} <code className="break-all font-mono text-text">{secret}</code>
           </p>
+          <Button
+            variant="secondary"
+            onClick={() =>
+              void navigator.clipboard.writeText(secret).then(() => setKeyCopied(true))
+            }
+          >
+            {keyCopied ? sec.copied : sec.copyKey}
+          </Button>
           <OtpField label={t.signIn.code} onComplete={verify} disabled={busy} />
         </div>
       ) : (
