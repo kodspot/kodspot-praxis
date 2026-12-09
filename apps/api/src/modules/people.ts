@@ -544,15 +544,23 @@ const ImportReport = z.object({
 type ImportRow = z.output<typeof ImportRow>;
 
 const COLUMNS = ['name', 'email', 'urn', 'date_of_birth', 'programme', 'batch', 'role'] as const;
-// One import runs in one transaction that holds the college's audit lock: kept to a class list.
-const MAX_ROWS = 1000;
+// One import runs in one transaction that holds the college's audit lock: the people it adds are
+// kept to a class list. The file itself may be longer: an exported list of the whole college with
+// new people added at its end (rows already here cost one lookup between them).
+const MAX_ROWS = 5000;
+const MAX_NEW = 1000;
+const counted = (n: number) => n.toLocaleString('en-US');
 
 /** Reads and checks every row. Nothing is written. */
 async function checkImport(db: Db, csv: string) {
   const [first, ...records] = parseCsv(csv);
   const header = first?.cells ?? [];
   if (records.length > MAX_ROWS)
-    throw new HttpError(400, 'too_many_rows', `Import at most ${MAX_ROWS} rows at a time.`);
+    throw new HttpError(
+      400,
+      'too_many_rows',
+      `Import at most ${counted(MAX_ROWS)} rows at a time.`,
+    );
   const index = new Map(header.map((h, i) => [h.trim().toLowerCase().replaceAll(' ', '_'), i]));
   const missing = ['name', 'email'].filter((c) => !index.has(c));
   if (missing.length > 0)
@@ -571,6 +579,17 @@ async function checkImport(db: Db, csv: string) {
     .select(['batches.id', 'batches.name', 'programmes.code'])
     .where('batches.status', '=', 'active')
     .execute();
+  // Everyone the file names who is already here, in one query.
+  const named = [
+    ...new Set(records.map((r) => cell(r.cells, 'email').toLowerCase()).filter(Boolean)),
+  ];
+  const here = new Set(
+    named.length === 0
+      ? []
+      : (await db.selectFrom('users').select('email').where('email', 'in', named).execute()).map(
+          (u) => u.email,
+        ),
+  );
   const seen = new Set<string>();
   const rows: (ImportRow & { input?: NewPersonInput })[] = [];
   for (const [n, record] of records.entries()) {
@@ -624,10 +643,7 @@ async function checkImport(db: Db, csv: string) {
     }
     // Someone already here is left as they are, whatever else the row says: an exported list
     // (no dates of birth) with new people added at its end comes back without a red row each.
-    if (
-      email &&
-      (await db.selectFrom('users').select('id').where('email', '=', email).executeTakeFirst())
-    ) {
+    if (here.has(email)) {
       rows.push({ ...row, status: 'exists', problems: [] });
       continue;
     }
@@ -642,6 +658,12 @@ async function checkImport(db: Db, csv: string) {
       rows.push({ ...row, status: 'error', problems: ['Duplicate URN: someone else has it.'] });
     else rows.push({ ...row, status: 'new', input: parsed.data });
   }
+  if (rows.filter((r) => r.status === 'new').length > MAX_NEW)
+    throw new HttpError(
+      400,
+      'too_many_rows',
+      `Import at most ${counted(MAX_NEW)} new people at a time: put the rest in a second file.`,
+    );
   return rows;
 }
 

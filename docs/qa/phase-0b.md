@@ -392,6 +392,7 @@ The second half of Kishan's Excel request (9 Dec 2026): people come in from Exce
 - People's button and the screen are now "Import and export". The screen offers **Download the template** (a People sheet with the columns, and a How to fill sheet: each column explained, two made-up example rows on example.com, and the college's programmes with their batches) and **Choose an Excel or CSV file**. A workbook is read in the browser: its People sheet, or its only sheet, appears as rows in the box, as a CSV file does, and is checked and imported as before. A date of birth typed as an Excel date is read as that day. Unlike the catalogue template, this one does not suggest an AI tool: it holds students' personal data.
 - **Export to Excel** (principal only): everyone in the college except erased people, in the same columns plus Status. Dates of birth are never exported; that column stays empty. It needs a passkey or code check from the last 10 minutes, as other data exports do, allows 10 an hour, and is audited as `people.exported` with the count only.
 - A row whose email is already someone's in the college is now "Already here" whatever else it says. An exported list (no dates of birth) with new people added at its end comes back with only the new rows to import, not a red row for every student already here.
+- A file may hold 5,000 rows (it was 1,000), so a whole college's export goes back in; an import still adds at most 1,000 new people, the class-list size its one transaction was sized for. Everyone the file names who is already here is found in one query.
 - The Excel code shared by both screens moved to `apps/web/src/excel.ts`.
 - Found on the way: the academic screen's browser test looked for "Semester 1: 01-Aug-2026 – 31-Dec-2026" anywhere on the page, so it failed on any second local run, or against live dev, once an earlier run's batch had the same semester. It now looks inside its own batch; the assertion is unchanged.
 
@@ -404,4 +405,10 @@ Tests, the integration ones failing first (404) on the local stack, all passing 
 ### Not checked
 
 - Workbooks saved by Google Sheets or LibreOffice.
+
+### Review
+
+| Round | Result | Findings and what was done |
+|---|---|---|
+| 1 | FAIL | Nothing exposed: the export's fields, college scoping, erased people left out, the count-only audit, string cells only (no formulas) and the "already here first" rule (lower-case emails, scoped to the college, writes nothing) all checked. 1. A college over 1,000 people could not import its own export: the 1,000-row cap now counts only new people, with 5,000 rows a file, and the lookup of people already here is one query. Test, failing first (400): 1,001 rows of someone already here check fine; 1,001 new people and 5,001 rows are refused with the limit named. 2. "Repeated in this file", moved ahead of the new rule, had no test: a new person twice, someone already here twice and a URN under two emails are now tested (passing before and after) |
 

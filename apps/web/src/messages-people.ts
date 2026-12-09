@@ -101,7 +101,7 @@ export const p = {
     file: 'Choose an Excel or CSV file',
     noSheet: 'This workbook has no sheet named People. Start from the template.',
     notExcel: 'This file could not be read as an Excel workbook (.xlsx).',
-    tooBig: 'This file is too large. Import at most 1,000 people at a time.',
+    tooBig: 'This file is too large: at most 5,000 rows, and 1,000 new people, at a time.',
     exportTitle: 'Export the list',
     exportHint:
       'Everyone in your college, in the same columns, to keep or to add new people at the end and import. Dates of birth are never exported. You confirm with your passkey or code first.',
@@ -128,6 +128,7 @@ export const p = {
         'One row per person on the People sheet. Keep the first row, the column names, as it is.',
         'Then open People in the app, choose Import and export, pick this file and check it before importing. Each new person gets an invite email.',
         'Someone already in the college (the same email) is left as they are, so an exported list with new people added at its end imports only the new ones.',
+        'At most 5,000 rows in a file, and 1,000 new people at a time.',
       ],
       columns: [
         ['Name', 'Required.'],
