@@ -24,6 +24,7 @@ import { ApiError, apiJson, can, field, type Bootstrap, type Me } from '../api.t
 import { p } from '../messages-people.ts';
 import { rm } from '../messages-removal.ts';
 import { BulkSheet, RemovalSection } from './people-removal.tsx';
+import { PersonProfile } from './profile.tsx';
 import { t } from '../messages.ts';
 import { Shell } from '../shell.tsx';
 
@@ -224,7 +225,6 @@ export default function PeopleScreen({ data, me }: { data: Bootstrap; me: Me }) 
                   ) : null}
                   <button
                     type="button"
-                    disabled={!manage}
                     onClick={() => setOpened(x)}
                     // flex-1, not w-full: the checkbox beside it takes its share of the row.
                     className="flex min-h-16 min-w-0 flex-1 items-center gap-3 py-2.5 text-left disabled:cursor-default"
@@ -297,12 +297,24 @@ export default function PeopleScreen({ data, me }: { data: Bootstrap; me: Me }) 
         />
       ) : null}
       {open ? (
-        <PersonSheet
-          me={me}
-          person={open}
-          batches={batchOptions(academic.data)}
-          onClose={() => setOpened(undefined)}
-        />
+        manage ? (
+          <PersonSheet
+            me={me}
+            person={open}
+            batches={batchOptions(academic.data)}
+            onClose={() => setOpened(undefined)}
+          />
+        ) : (
+          // A professor: the student's profile, read only (for an emergency in the kitchen).
+          <Sheet
+            open
+            onOpenChange={(next) => (next ? undefined : setOpened(undefined))}
+            title={open.name}
+            description={open.email}
+          >
+            <PersonProfile personId={open.id} />
+          </Sheet>
+        )
       ) : null}
     </Shell>
   );
@@ -497,6 +509,7 @@ function PersonSheet({
       ) : (
         <div className="flex flex-col gap-8">
           <Notice>{notice}</Notice>
+          <PersonProfile personId={person.id} />
           <form onSubmit={saveDetails} className="flex flex-col gap-4" noValidate>
             <h3 className="font-display text-lg font-semibold">{p.person.edit}</h3>
             <TextField

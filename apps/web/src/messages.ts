@@ -80,6 +80,7 @@ export const t = {
     catalogue: 'Catalogue',
     sessions: 'Sessions',
     privacy: 'Privacy',
+    profile: 'Profile',
     security: 'Security',
     design: 'Design',
     reviews: 'Reviews',
