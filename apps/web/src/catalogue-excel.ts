@@ -1,8 +1,15 @@
 // The catalogue in Excel (Kishan, 9 Dec 2026): a template anyone, or an AI tool, can fill; the
-// export, to edit next year and import back; and reading a filled workbook as the CSV text the
-// import reads. The two libraries load only when used.
-import type { Sheet as ReadSheet } from 'read-excel-file/browser';
-import type { Cell, Sheet as WriteSheet } from 'write-excel-file/browser';
+// export, to edit next year and import back; and the Ingredients and Dishes sheets of a filled
+// workbook, as the CSV text the import reads.
+import {
+  bold,
+  findSheet,
+  sheetToCsv,
+  wide,
+  type Cell,
+  type ReadSheet,
+  type WriteSheet,
+} from './excel.ts';
 import { c } from './messages-catalogue.ts';
 
 export const INGREDIENT_COLUMNS = ['Name', 'Aliases', 'Unit', 'Category'];
@@ -36,41 +43,16 @@ export interface CatalogueExport {
   }[];
 }
 
-type ReadCell = ReadSheet['data'][number][number];
-
-const cellText = (value: ReadCell) =>
-  value === null ? '' : value instanceof Date ? value.toISOString().slice(0, 10) : String(value);
-
-// A line break inside a cell becomes a space, so each CSV line is one spreadsheet row and the
-// import's row numbers are the ones Excel shows.
-const quote = (text: string) => {
-  const one = text.replaceAll(/\r\n|\r|\n/g, ' ');
-  return /[",]/.test(one) ? `"${one.replaceAll('"', '""')}"` : one;
-};
-
-/** One sheet as CSV text, a line per row. */
-export function sheetToCsv(rows: ReadSheet['data']): string {
-  return rows.map((row) => row.map((cell) => quote(cellText(cell))).join(',')).join('\n');
-}
-
 /** The Ingredients and Dishes sheets of a workbook, found by name in any case. */
 export function catalogueFiles(sheets: ReadSheet[]): { ingredients?: string; dishes?: string } {
-  const find = (name: string) =>
-    sheets.find((s) => s.sheet.trim().toLowerCase() === name.toLowerCase());
-  const ingredients = find(c.excel.ingredientsSheet);
-  const dishes = find(c.excel.dishesSheet);
+  const ingredients = findSheet(sheets, c.excel.ingredientsSheet);
+  const dishes = findSheet(sheets, c.excel.dishesSheet);
   return {
     ...(ingredients ? { ingredients: sheetToCsv(ingredients.data) } : {}),
     ...(dishes ? { dishes: sheetToCsv(dishes.data) } : {}),
   };
 }
 
-export async function readWorkbook(file: File): Promise<ReadSheet[]> {
-  const { default: readXlsxFile } = await import('read-excel-file/browser');
-  return readXlsxFile(file);
-}
-
-const bold = (value: string): Cell => ({ value, fontWeight: 'bold' });
 const blank = (value: string | number | null) => value ?? '';
 
 function ingredientRows(data: CatalogueExport): Cell[][] {
@@ -160,8 +142,6 @@ function howToRows(units: { code: string; name: string }[]): Cell[][] {
   ];
 }
 
-const wide = (widths: number[]) => widths.map((width) => ({ width }));
-
 /** The workbook: the two sheets that are imported, then the instructions. */
 export function workbook(
   data: CatalogueExport,
@@ -182,9 +162,4 @@ export function workbook(
     },
     { sheet: c.excel.howTo.sheet, data: howToRows(units), columns: wide([30, 90]) },
   ];
-}
-
-export async function download(sheets: WriteSheet<Blob>[], fileName: string): Promise<void> {
-  const { default: writeXlsxFile } = await import('write-excel-file/browser');
-  await writeXlsxFile(sheets).toFile(fileName);
 }

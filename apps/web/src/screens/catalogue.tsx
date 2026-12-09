@@ -19,14 +19,8 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Download, FileSpreadsheet, FileUp, Plus } from 'lucide-react';
 import { useDeferredValue, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { Notice, Problem, useAction, useRecheck } from '../action.tsx';
-import {
-  catalogueFiles,
-  download,
-  LIMITS,
-  readWorkbook,
-  workbook,
-  type CatalogueExport,
-} from '../catalogue-excel.ts';
+import { catalogueFiles, LIMITS, workbook, type CatalogueExport } from '../catalogue-excel.ts';
+import { download, MAX_FILE_BYTES, readWorkbook, today } from '../excel.ts';
 import { ListStates } from '../list-states.tsx';
 import { apiJson, can, field, type Bootstrap, type Me } from '../api.ts';
 import { c } from '../messages-catalogue.ts';
@@ -133,7 +127,6 @@ interface ImportReport {
   problems: { file: 'ingredients' | 'dishes'; line: number; message: string }[];
 }
 
-const MAX_FILE_BYTES = 5 * 1024 * 1024;
 const changes = (result: ImportReport) =>
   result.ingredients.created +
   result.ingredients.updated +
@@ -160,10 +153,7 @@ function ExcelSheet({ onClose }: { onClose: () => void }) {
   const exportNow = () =>
     void action.run(async () => {
       const data = await apiJson<CatalogueExport>('/api/catalogue/export');
-      await download(
-        workbook(data, units.data ?? []),
-        x.exportFile(new Date().toLocaleDateString('en-CA')),
-      );
+      await download(workbook(data, units.data ?? []), x.exportFile(today()));
     });
   async function choose(file: File) {
     setChosen(undefined);

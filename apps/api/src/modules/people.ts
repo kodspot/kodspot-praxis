@@ -544,15 +544,23 @@ const ImportReport = z.object({
 type ImportRow = z.output<typeof ImportRow>;
 
 const COLUMNS = ['name', 'email', 'urn', 'date_of_birth', 'programme', 'batch', 'role'] as const;
-// One import runs in one transaction that holds the college's audit lock: kept to a class list.
-const MAX_ROWS = 1000;
+// One import runs in one transaction that holds the college's audit lock: the people it adds are
+// kept to a class list. The file itself may be longer: an exported list of the whole college with
+// new people added at its end (rows already here cost one lookup between them).
+const MAX_ROWS = 5000;
+const MAX_NEW = 1000;
+const counted = (n: number) => n.toLocaleString('en-US');
 
 /** Reads and checks every row. Nothing is written. */
 async function checkImport(db: Db, csv: string) {
   const [first, ...records] = parseCsv(csv);
   const header = first?.cells ?? [];
   if (records.length > MAX_ROWS)
-    throw new HttpError(400, 'too_many_rows', `Import at most ${MAX_ROWS} rows at a time.`);
+    throw new HttpError(
+      400,
+      'too_many_rows',
+      `Import at most ${counted(MAX_ROWS)} rows at a time.`,
+    );
   const index = new Map(header.map((h, i) => [h.trim().toLowerCase().replaceAll(' ', '_'), i]));
   const missing = ['name', 'email'].filter((c) => !index.has(c));
   if (missing.length > 0)
@@ -571,6 +579,17 @@ async function checkImport(db: Db, csv: string) {
     .select(['batches.id', 'batches.name', 'programmes.code'])
     .where('batches.status', '=', 'active')
     .execute();
+  // Everyone the file names who is already here, in one query.
+  const named = [
+    ...new Set(records.map((r) => cell(r.cells, 'email').toLowerCase()).filter(Boolean)),
+  ];
+  const here = new Set(
+    named.length === 0
+      ? []
+      : (await db.selectFrom('users').select('email').where('email', 'in', named).execute()).map(
+          (u) => u.email,
+        ),
+  );
   const seen = new Set<string>();
   const rows: (ImportRow & { input?: NewPersonInput })[] = [];
   for (const [n, record] of records.entries()) {
@@ -611,12 +630,23 @@ async function checkImport(db: Db, csv: string) {
         );
       }
     }
-    const key = (parsed.success ? parsed.data.email : cell(line, 'email').toLowerCase()) || `#${n}`;
+    const email = cell(line, 'email').toLowerCase();
+    const key = (parsed.success ? parsed.data.email : email) || `#${n}`;
     const urn = cell(line, 'urn');
-    if (seen.has(key) || (urn && seen.has(`urn:${urn}`))) problems.push('Repeated in this file.');
+    const repeated = seen.has(key) || (urn !== '' && seen.has(`urn:${urn}`));
     seen.add(key);
     if (urn) seen.add(`urn:${urn}`);
     const row = { line: record.line, name: cell(line, 'name'), problems };
+    if (repeated) {
+      rows.push({ ...row, status: 'error', problems: [...problems, 'Repeated in this file.'] });
+      continue;
+    }
+    // Someone already here is left as they are, whatever else the row says: an exported list
+    // (no dates of birth) with new people added at its end comes back without a red row each.
+    if (here.has(email)) {
+      rows.push({ ...row, status: 'exists', problems: [] });
+      continue;
+    }
     if (problems.length > 0 || !parsed.success) {
       rows.push({ ...row, status: 'error' });
       continue;
@@ -628,6 +658,12 @@ async function checkImport(db: Db, csv: string) {
       rows.push({ ...row, status: 'error', problems: ['Duplicate URN: someone else has it.'] });
     else rows.push({ ...row, status: 'new', input: parsed.data });
   }
+  if (rows.filter((r) => r.status === 'new').length > MAX_NEW)
+    throw new HttpError(
+      400,
+      'too_many_rows',
+      `Import at most ${counted(MAX_NEW)} new people at a time: put the rest in a second file.`,
+    );
   return rows;
 }
 
@@ -638,7 +674,72 @@ const summary = (rows: ImportRow[], created: number) => ({
   errors: rows.filter((r) => r.status === 'error').length,
 });
 
+const ExportRow = z.object({
+  name: z.string(),
+  email: z.string().nullable(),
+  urn: z.string().nullable(),
+  programme: z.string().nullable(),
+  batch: z.string().nullable(),
+  role: z.string(),
+  status: z.string(),
+});
+
 function registerImport(router: Router, db: Db, queue: Queue): void {
+  // The college's list in the import's columns, for the principal's own records (Kishan, 9 Dec
+  // 2026). A data export: a fresh check, and audited. Dates of birth are never in it.
+  router.guarded({
+    method: 'POST',
+    url: '/api/people/export',
+    permission: 'people.manage',
+    recentCheck: true,
+    rateLimit: { max: 10, timeWindow: '1 hour', per: 'session' },
+    response: z.object({ people: z.array(ExportRow) }),
+    handler: async ({ user, req }) =>
+      db.transaction().execute(async (trx) => {
+        const found = await visibleTo(trx, user)
+          .select([
+            'users.name',
+            'users.email',
+            'users.urn',
+            'users.status',
+            sql<string[]>`coalesce((select array_agg(r.key order by r.key) from user_roles ur
+              join roles r on r.id = ur.role_id and r.tenant_id = ur.tenant_id
+              where ur.user_id = users.id), '{}')`.as('roles'),
+            sql<{ batch: string; programme: string } | null>`(select json_build_object(
+                'batch', b.name, 'programme', p.code)
+              from batch_members bm
+              join batches b on b.id = bm.batch_id and b.tenant_id = bm.tenant_id
+              join programmes p on p.id = b.programme_id and p.tenant_id = b.tenant_id
+              where bm.user_id = users.id and bm.member_kind = 'student' and bm.left_on is null)`.as(
+              'place',
+            ),
+          ])
+          .where('users.status', '!=', 'erased')
+          .orderBy('users.name')
+          .orderBy('users.id')
+          .execute();
+        await writeAudit(trx, {
+          actorId: user.id,
+          action: 'people.exported',
+          entityType: 'tenant',
+          entityId: user.tenantId,
+          after: { count: found.length },
+          requestId: req.id,
+        });
+        return {
+          people: found.map((r) => ({
+            name: r.name,
+            email: r.email,
+            urn: r.urn,
+            programme: r.place?.programme ?? null,
+            batch: r.place?.batch ?? null,
+            role: r.roles.join(', '),
+            status: r.status,
+          })),
+        };
+      }),
+  });
+
   // The check writes nothing, so it needs no re-check; the import itself is a bulk action.
   router.guarded({
     method: 'POST',

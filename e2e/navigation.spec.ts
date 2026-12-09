@@ -54,8 +54,8 @@ test('a page below a module has a way back, and the browser back button works', 
   await staffWithPasskey(page, principal);
 
   await openFromNav(page, 'People');
-  await page.getByRole('button', { name: 'Import a list' }).click();
-  await expect(page.getByRole('heading', { name: 'Import a list' })).toBeVisible();
+  await page.getByRole('button', { name: 'Import and export' }).click();
+  await expect(page.getByRole('heading', { name: 'Import and export' })).toBeVisible();
   await page.getByRole('button', { name: 'Back to People' }).click();
   await expect(page.getByRole('heading', { name: 'People', exact: true })).toBeVisible();
 
@@ -206,7 +206,13 @@ test('the academic screen shows semesters and dates as people read them (Kishan,
     name: `Food production ${t}`,
   });
   await page.goto('/academic');
-  await expect(page.getByText(`Semester 1: 01-Aug-2026 – 31-Dec-2026`)).toBeVisible();
+  // In this test's own batch: the shared college keeps the batches of earlier runs.
+  await expect(
+    page
+      .getByRole('listitem')
+      .filter({ hasText: `Batch ${t}` })
+      .getByText('Semester 1: 01-Aug-2026 – 31-Dec-2026'),
+  ).toBeVisible();
   await expect(page.getByText(`S-${t} Food production ${t} · Semester 1`)).toBeVisible();
   // No date left in the server's form anywhere on the screen.
   expect(await page.getByRole('main').innerText()).not.toMatch(/\d{4}-\d{2}-\d{2}/);

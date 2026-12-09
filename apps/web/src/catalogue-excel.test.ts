@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { catalogueFiles, EXAMPLE, sheetToCsv, workbook } from './catalogue-excel.ts';
+import { catalogueFiles, EXAMPLE, workbook } from './catalogue-excel.ts';
+import { sheetToCsv } from './excel.ts';
 
 describe('reading a filled workbook', () => {
   it('turns each row into one CSV line, quoting what needs it and keeping row numbers', () => {

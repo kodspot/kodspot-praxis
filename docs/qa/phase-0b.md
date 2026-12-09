@@ -384,3 +384,32 @@ Tests, the integration ones failing first (404) on the local stack, all passing 
 | 1 | FAIL | 1. With "update", a sheet missing a column emptied that field (a missing Ingredient column deleted every line of every matched dish): every template column is now required in update mode, and Ingredient, Quantity and Unit always for dishes. 2. The whole file ran holding the college's audit chain lock, and a check took it too: entries are gathered and written in one go at the end, none for a check, and a sheet is capped at 5,000 rows (timings above). 3. A rounded quantity or portion counted as a change on every run, and a change of case in a name was never applied: compared as the database keeps them, and the name compared. 4. The screen counted characters against a limit in bytes: the request's bytes are checked too. 5. The sheet had no error state for the units: added, with Try again. 6. ASVS V5.2.3 said the app accepts no compressed files: it now says the .xlsx is unzipped only in the person's browser |
 | 2 | FAIL | The six round-1 findings checked (the batched entries keep the chain whole: a row-level BEFORE trigger sees the rows the same statement inserted before it). 1 new: "split it into two files" could cut a dish in two, which then keeps only part of its lines: both messages now say to split between two dishes, and the How to fill page says to keep a dish's rows together. Also taken: `updateIngredient` no longer locks the row it reads (`lockNames` already lets one change through at a time), so an update-mode import does not hold up students' record lines that use those ingredients |
 | 3 | PASS | The split advice checked in both messages and the How to fill notes. Without the row lock nothing races: every writer of an ingredient's names takes `lockNames` first (the screen, the import, and the ingredient-request merge), the archive route writes only the status under its own lock, and the read after `lockNames` sees the previous holder's committed change. Noted: the server's row-cap message, shared by both sheets, mentions dishes for the Ingredients sheet too; harmless |
+
+## 0B-p: people in Excel (9 Dec 2026)
+
+The second half of Kishan's Excel request (9 Dec 2026): people come in from Excel as well as CSV, and the list goes out to Excel.
+
+- People's button and the screen are now "Import and export". The screen offers **Download the template** (a People sheet with the columns, and a How to fill sheet: each column explained, two made-up example rows on example.com, and the college's programmes with their batches) and **Choose an Excel or CSV file**. A workbook is read in the browser: its People sheet, or its only sheet, appears as rows in the box, as a CSV file does, and is checked and imported as before. A date of birth typed as an Excel date is read as that day. Unlike the catalogue template, this one does not suggest an AI tool: it holds students' personal data.
+- **Export to Excel** (principal only): everyone in the college except erased people, in the same columns plus Status. Dates of birth are never exported; that column stays empty. It needs a passkey or code check from the last 10 minutes, as other data exports do, allows 10 an hour, and is audited as `people.exported` with the count only.
+- A row whose email is already someone's in the college is now "Already here" whatever else it says. An exported list (no dates of birth) with new people added at its end comes back with only the new rows to import, not a red row for every student already here.
+- A file may hold 5,000 rows (it was 1,000), so a whole college's export goes back in; an import still adds at most 1,000 new people, the class-list size its one transaction was sized for. Everyone the file names who is already here is found in one query.
+- The Excel code shared by both screens moved to `apps/web/src/excel.ts`.
+- Found on the way: the academic screen's browser test looked for "Semester 1: 01-Aug-2026 – 31-Dec-2026" anywhere on the page, so it failed on any second local run, or against live dev, once an earlier run's batch had the same semester. It now looks inside its own batch; the assertion is unchanged.
+
+Tests, the integration ones failing first (404) on the local stack, all passing after:
+
+- `apps/api/test/people.int.test.ts`: the export holds a student with their URN, programme code and batch, and a professor, and nothing about birth dates or age; it is audited with the count. The exported list, as CSV with a new student added at its end, checks as everyone already here, no errors, and the new row new. A professor is refused; college B's student is not in A's export; a check over 10 minutes old is asked for again. The existing CSV import test is unchanged and passes.
+- `apps/web/src/people-excel.test.ts`: the People sheet found by name, or a workbook's only sheet, and nothing when neither; the export row with the date of birth empty; the example kept off the People sheet.
+- `e2e/people.spec.ts` (phone and laptop): the principal downloads the template, uploads a workbook whose date of birth is a real Excel date, sees the row as new, imports it, and exports the list: the new person is in it with an empty date of birth. axe on the screen.
+
+### Not checked
+
+- Workbooks saved by Google Sheets or LibreOffice.
+
+### Review
+
+| Round | Result | Findings and what was done |
+|---|---|---|
+| 1 | FAIL | Nothing exposed: the export's fields, college scoping, erased people left out, the count-only audit, string cells only (no formulas) and the "already here first" rule (lower-case emails, scoped to the college, writes nothing) all checked. 1. A college over 1,000 people could not import its own export: the 1,000-row cap now counts only new people, with 5,000 rows a file, and the lookup of people already here is one query. Test, failing first (400): 1,001 rows of someone already here check fine; 1,001 new people and 5,001 rows are refused with the limit named. 2. "Repeated in this file", moved ahead of the new rule, had no test: a new person twice, someone already here twice and a URN under two emails are now tested (passing before and after) |
+| 2 | PASS | Both round-1 fixes checked: a file over 5,000 rows is refused before any row is read; the one lookup of people already here is scoped to the college and skips empty emails; the 1,000-new-people limit is checked inside the import's transaction before anyone is added or audited, so one import still adds at most 1,000; 5,000 emails in one query are well inside Postgres's limits |
+

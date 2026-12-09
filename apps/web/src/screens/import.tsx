@@ -1,11 +1,14 @@
-// CSV import (J1.3): check the rows first (nothing is written), then import the new ones. A second
-// run of the same file finds everyone already there.
+// Import (J1.3) and export, in Excel or CSV: check the rows first (nothing is written), then
+// import the new ones. A second run of the same file finds everyone already there. The export is
+// the college's list in the same columns (Kishan, 9 Dec 2026).
 import { Badge, Button, Card, NoPermissionState, PageHeader, TextAreaField } from '@praxis/ui';
 import { useQueryClient } from '@tanstack/react-query';
-import { FileUp } from 'lucide-react';
+import { Download, FileUp } from 'lucide-react';
 import { useRef, useState } from 'react';
-import { useAction, useRecheck } from '../action.tsx';
+import { Problem, useAction, useRecheck } from '../action.tsx';
 import { apiJson, can, type Bootstrap, type Me } from '../api.ts';
+import { download, MAX_FILE_BYTES, readWorkbook, today } from '../excel.ts';
+import { peopleCsv, peopleWorkbook, type ExportedPerson, type Programme } from '../people-excel.ts';
 import { p } from '../messages-people.ts';
 import { BackLink } from '../back-link.tsx';
 import { t } from '../messages.ts';
@@ -18,12 +21,16 @@ interface Report {
   errors: number;
 }
 
+const programmes = async () =>
+  (await apiJson<{ programmes: Programme[] }>('/api/academic')).programmes;
+
 const TONE = { new: 'success', exists: 'neutral', error: 'danger' } as const;
 
 export default function ImportScreen({ data, me }: { data: Bootstrap; me: Me }) {
   const queryClient = useQueryClient();
   const recheck = useRecheck();
   const action = useAction(recheck);
+  const exporter = useAction(recheck);
   const [csv, setCsv] = useState('');
   const [report, setReport] = useState<Report>();
   const [done, setDone] = useState<Report>();
@@ -44,6 +51,28 @@ export default function ImportScreen({ data, me }: { data: Bootstrap; me: Me }) 
       setDone(undefined);
       setReport(await apiJson<Report>('/api/people/import/check', 'POST', { csv }));
     });
+  const template = () =>
+    void action.run(async () =>
+      download(peopleWorkbook([], await programmes()), p.importer.templateFile),
+    );
+  const exportNow = () =>
+    void exporter.run(async () => {
+      const { people } = await apiJson<{ people: ExportedPerson[] }>('/api/people/export', 'POST');
+      await download(peopleWorkbook(people, await programmes()), p.importer.exportFile(today()));
+    });
+  // A workbook is read here and shown as rows in the box, as a CSV file is.
+  async function choose(picked: File) {
+    setReport(undefined);
+    setDone(undefined);
+    action.setError(undefined);
+    if (picked.size > MAX_FILE_BYTES) return action.setError(p.importer.tooBig);
+    if (!picked.name.toLowerCase().endsWith('.xlsx')) return setCsv(await picked.text());
+    const sheets = await readWorkbook(picked).catch(() => undefined);
+    if (!sheets) return action.setError(p.importer.notExcel);
+    const rows = peopleCsv(sheets);
+    if (rows === undefined) return action.setError(p.importer.noSheet);
+    setCsv(rows);
+  }
   const importNow = () =>
     void action.run(async () => {
       const result = await apiJson<Report>('/api/people/import', 'POST', { csv });
@@ -58,14 +87,22 @@ export default function ImportScreen({ data, me }: { data: Bootstrap; me: Me }) 
       <PageHeader title={p.importer.title}>{p.importer.lead}</PageHeader>
       <Card className="flex flex-col gap-4 p-6">
         <p className="text-sm text-text-muted">{p.importer.columns}</p>
+        <div className="flex flex-col gap-1">
+          <Button variant="secondary" onClick={template}>
+            <Download aria-hidden className="size-4" />
+            {p.importer.template}
+          </Button>
+          <p className="text-sm text-text-muted">{p.importer.templateHint}</p>
+        </div>
         <input
           ref={file}
           type="file"
-          accept=".csv,text/csv"
+          accept=".csv,text/csv,.xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
           className="hidden"
           onChange={(event) => {
             const chosen = event.target.files?.[0];
-            if (chosen) void chosen.text().then(setCsv);
+            event.target.value = '';
+            if (chosen) void choose(chosen);
           }}
         />
         <Button variant="secondary" onClick={() => file.current?.click()}>
@@ -138,6 +175,19 @@ export default function ImportScreen({ data, me }: { data: Bootstrap; me: Me }) 
           )}
         </section>
       ) : null}
+      <section aria-labelledby="export-title" className="mt-8">
+        <h2 id="export-title" className="mb-2 font-display text-xl font-semibold">
+          {p.importer.exportTitle}
+        </h2>
+        <Card className="flex flex-col gap-3 p-6">
+          <p className="text-sm text-text-muted">{p.importer.exportHint}</p>
+          <Problem>{exporter.error}</Problem>
+          <Button variant="secondary" loading={exporter.busy} onClick={exportNow}>
+            <Download aria-hidden className="size-4" />
+            {p.importer.export}
+          </Button>
+        </Card>
+      </section>
       {recheck.sheet}
     </Shell>
   );
