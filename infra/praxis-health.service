@@ -1,0 +1,8 @@
+# The VM's health check (infra/health.sh). Installed by infra/install-timers.sh.
+[Unit]
+Description=KodSpot Praxis health check
+After=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/opt/praxis/src/infra/health.sh

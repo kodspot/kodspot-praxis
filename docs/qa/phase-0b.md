@@ -558,3 +558,18 @@ Tests: `e2e/auth.spec.ts` (a phone asks for the platform authenticator, a laptop
 | 1 | PASS | User verification stays required: the server's options are merged after the defaults and only the attachment comes from the request, limited to `platform` or `cross-platform`; verification takes its rule from the server. The 10-minute checks and the forced set-up are untouched. The key goes to the app on the device, never to our server or the page history; Copy key puts it on the clipboard, as Copy codes does with the backup codes. Noted, not a security risk: if a phone reloads the page while the person is in the authenticator app, set-up starts again with a new key |
 
 After round 1, CI's Semgrep refused a regular expression built from the key in `e2e/navigation.spec.ts`. The test now reads the link with `URL`: the same check (an `otpauth://totp/` link whose secret is the key shown), and it passes on phone and laptop.
+
+## 0B-v: alerts (9 Dec 2026)
+
+Item 7 of Kishan's list, the monitoring part: free, on the same VM, alerts by email to Kishan through healthchecks.io (ADR-0009's external monitor).
+
+- Backup heartbeat: `infra/backup.sh` pings the `praxis-prod-backup` check after every backup, and `/fail` when one fails; a night with no backup alerts after the check's grace time. The URL is read from a root-only file on the VM, never printed or committed.
+- VM health every 15 minutes (`infra/health.sh`, `praxis-health.timer`): disk, memory, each environment's containers and `/readyz`, and a burst of errors in prod's logs. It sends names and counts only, never a log line, so no personal data leaves the VM. A container still starting (a deploy) is not a fault.
+- Site down: UptimeRobot on prod's `/readyz` (Kishan's account).
+- RUNBOOK: the monitors, the weekly EBS snapshot policy (Kishan sets it up), the SSH rule removed, prod released through the pipeline.
+
+Tests: `scripts/health.test.ts` (Linux, in CI): all well pings plainly; faults go to `/fail` with exactly the expected lines; a starting container passes; a stopped one is named by its status; with no monitor set up nothing is sent. The same run with the same stand-ins was checked by hand on the PC.
+
+### Not checked
+
+- On the VM: the timer is installed and the two URL files written after the merge, through SSM (section 4, item 21), once Kishan has saved the URLs. Then one manual run of each script shows a ping on healthchecks.io.
