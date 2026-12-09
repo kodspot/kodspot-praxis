@@ -2,7 +2,14 @@
 // rules, audit and onboarding.
 import { randomBytes } from 'node:crypto';
 import { createPerson } from '@praxis/auth';
-import { inTransaction, QUEUES, writeAudit, type Db, type Queue } from '@praxis/db';
+import {
+  inTransaction,
+  QUEUES,
+  writeAudit,
+  type AuditActor,
+  type Db,
+  type Queue,
+} from '@praxis/db';
 import { setResourceRule, type RequestUser } from '@praxis/shared';
 import { z } from 'zod';
 import { assignRole } from './colleges.ts';
@@ -102,6 +109,9 @@ export async function onboard(
   actor: RequestUser,
   p: NewPersonInput,
   requestId: string,
+  /** Who the audit names, where not the actor: the operator's tools say so ({ actorKind:
+   * 'platform' }); the actor still requests the invite (`requested_by`). */
+  auditAs?: AuditActor,
 ): Promise<Onboarded> {
   const issues = await conflicts(trx, p);
   if (issues.length > 0)
@@ -121,7 +131,12 @@ export async function onboard(
     }),
   );
   await assignRole(trx, id, p.role);
-  const audit = { actorId: actor.id, entityType: 'user', entityId: id, requestId };
+  const audit = {
+    ...(auditAs ?? { actorId: actor.id }),
+    entityType: 'user',
+    entityId: id,
+    requestId,
+  };
   // The role only: whether someone is a minor is not kept in the append-only log.
   await writeAudit(trx, { ...audit, action: 'person.created', after: { role: p.role } });
   if (p.batchId) {
@@ -140,7 +155,7 @@ export async function onboard(
     await writeAudit(trx, { ...audit, action: 'password.one_time_set' });
     return { id, oneTimePassword: password };
   }
-  await queueInvite(trx, queue, actor, id, requestId);
+  await queueInvite(trx, queue, actor, id, requestId, auditAs);
   return { id };
 }
 
@@ -151,6 +166,7 @@ export async function queueInvite(
   actor: RequestUser,
   userId: string,
   requestId: string,
+  auditAs?: AuditActor,
 ): Promise<void> {
   const email = await trx
     .insertInto('email_messages')
@@ -163,7 +179,7 @@ export async function queueInvite(
     { db: inTransaction(trx) },
   );
   await writeAudit(trx, {
-    actorId: actor.id,
+    ...(auditAs ?? { actorId: actor.id }),
     action: 'invite.queued',
     entityType: 'user',
     entityId: userId,

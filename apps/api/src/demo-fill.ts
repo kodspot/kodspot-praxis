@@ -11,7 +11,7 @@ import { createIngredient, saveDish } from './catalogue.ts';
 import { assignRole } from './colleges.ts';
 import { DISHES, INGREDIENTS, PROFESSORS, PROGRAMMES, SESSIONS, STUDENTS } from './demo-data.ts';
 import { todayIn } from './modules/sessions.ts';
-import { isMinor, onboard } from './people.ts';
+import { isMinor, NewPersonInput, onboard } from './people.ts';
 
 const DAY = 24 * 60 * 60_000;
 const PLATFORM = { actorKind: 'platform' } as const;
@@ -35,9 +35,6 @@ function seeded(seed: number) {
 
 const addDays = (day: string, days: number) =>
   new Date(Date.parse(`${day}T00:00:00Z`) + days * DAY).toISOString().slice(0, 10);
-
-/** A time of day in India as an instant (India has no daylight saving: UTC+5:30). */
-const inIndia = (day: string, time: string) => new Date(Date.parse(`${day}T${time}:00+05:30`));
 
 export interface DemoReport {
   ingredients: number;
@@ -115,6 +112,8 @@ export async function fillDemo(
         id: string;
         name: string;
         pax: number;
+        minutes: number;
+        temperature: number | null;
         lines: {
           ingredientId: string;
           name: string;
@@ -147,7 +146,7 @@ export async function fillDemo(
           miseEnPlace: l.mise,
         })),
       });
-      dishes.set(code, { id, name, pax, lines: resolved });
+      dishes.set(code, { id, name, pax, minutes, temperature, lines: resolved });
     }
 
     // Programmes, batches with their current term, and subjects.
@@ -159,7 +158,7 @@ export async function fillDemo(
         .values({ code, name, duration_semesters: semesters })
         .returning('id')
         .executeTakeFirstOrThrow();
-      for (const [batchName, startYear, endsOn, semester, termStart, termEnd] of batchList) {
+      for (const [batchName, startYear, endsOn, semester] of batchList) {
         const batch = await trx
           .insertInto('batches')
           .values({
@@ -175,8 +174,9 @@ export async function fillDemo(
           .values({
             batch_id: batch.id,
             semester_no: semester,
-            starts_on: termStart,
-            ends_on: termEnd,
+            // Around the fill day, whenever that is: every session falls inside its term.
+            starts_on: addDays(today, -120),
+            ends_on: addDays(today, 45),
           })
           .returning('id')
           .executeTakeFirstOrThrow();
@@ -242,6 +242,7 @@ export async function fillDemo(
       }
     }
     const studentsOf = new Map<string, string[]>();
+    const nameOf = new Map<string, string>();
     let urnNo = 0;
     for (const [batchName, prefix, list] of STUDENTS) {
       for (const [name, born] of list) {
@@ -266,6 +267,7 @@ export async function fillDemo(
           })
           .execute();
         studentsOf.set(batchName, [...(studentsOf.get(batchName) ?? []), id]);
+        nameOf.set(id, name);
       }
     }
 
@@ -278,13 +280,14 @@ export async function fillDemo(
         trx,
         queue,
         actor,
-        {
+        NewPersonInput.parse({
           name: 'Demo Professor',
-          email: options.professorEmail.toLowerCase(),
+          email: options.professorEmail.trim(),
           role: 'professor',
           onboarding: 'invite',
-        },
+        }),
         'demo-fill',
+        PLATFORM,
       );
       // One teaching place per batch (the database allows no more); the first subject is named.
       await trx
@@ -304,16 +307,17 @@ export async function fillDemo(
         trx,
         queue,
         actor,
-        {
+        NewPersonInput.parse({
           name: 'Demo Student',
-          email: options.studentEmail.toLowerCase(),
+          email: options.studentEmail.trim(),
           role: 'student',
           urn: 'BHM25DEMO',
           dateOfBirth: '2006-05-05',
           batchId: batchOf(realBatch).id,
           onboarding: 'invite',
-        },
+        }),
         'demo-fill',
+        PLATFORM,
       );
       await trx
         .updateTable('batch_members')
@@ -321,6 +325,7 @@ export async function fillDemo(
         .where('user_id', '=', id)
         .execute();
       studentsOf.set(realBatch, [...(studentsOf.get(realBatch) ?? []), id]);
+      nameOf.set(id, 'Demo Student');
       invited.push(options.studentEmail);
     }
 
@@ -330,7 +335,12 @@ export async function fillDemo(
     for (const [batchName, subjectCode, offset, time, dishCodes] of SESSIONS) {
       const batch = batchOf(batchName);
       const day = addDays(today, offset);
-      const startsAt = inIndia(day, time);
+      // The time of day in the college's own time zone.
+      const { at: startsAt } = (
+        await sql<{
+          at: Date;
+        }>`select (${day}::date + ${time}::time) at time zone ${tenant.timezone} as at`.execute(trx)
+      ).rows[0] ?? { at: new Date(`${day}T${time}:00Z`) };
       const teacher = teachers.get(`${batchName}|${subjectCode}`) ?? [...teachers.values()][0];
       if (!teacher) throw new Error('No professor');
       const session = await trx
@@ -344,7 +354,7 @@ export async function fillDemo(
           starts_at: startsAt,
           created_by: teacher.id,
         })
-        .returning('id')
+        .returning(['id', 'upload_window_minutes'])
         .executeTakeFirstOrThrow();
       for (const [position, code] of dishCodes.entries())
         await trx
@@ -354,6 +364,7 @@ export async function fillDemo(
       if (startsAt.getTime() + 3 * 60 * 60_000 > now.getTime()) continue; // not held yet
 
       const closes = new Date(startsAt.getTime() + 10 * 60_000);
+      const uploadCloses = startsAt.getTime() + session.upload_window_minutes * 60_000;
       const window = await trx
         .insertInto('attendance_windows')
         .values({
@@ -370,18 +381,63 @@ export async function fillDemo(
       for (const student of studentsOf.get(batchName) ?? []) {
         const roll = random();
         if (roll < 0.08) continue; // absent: no entry
-        await trx
+        // As the app writes it: a scan is present; late or excused is the professor's
+        // correction afterwards, with its reason, in the history and the audit log.
+        const markedAt = new Date(startsAt.getTime() + Math.floor(random() * 8) * 60_000);
+        const correction =
+          roll < 0.12
+            ? { to: 'late' as const, reason: 'Came in after the window closed.' }
+            : roll < 0.14
+              ? { to: 'excused' as const, reason: 'Medical note given to the department.' }
+              : null;
+        const entry = await trx
           .insertInto('attendance_entries')
           .values({
             session_id: session.id,
             window_id: window.id,
             student_id: student,
-            status: roll < 0.12 ? 'late' : roll < 0.14 ? 'excused' : 'present',
+            status: correction?.to ?? 'present',
             method: 'scan',
-            marked_at: new Date(startsAt.getTime() + Math.floor(random() * 8) * 60_000),
+            marked_at: markedAt,
+            ...(correction
+              ? { corrected_by: teacher.id, correction_reason: correction.reason }
+              : {}),
+          })
+          .returning('id')
+          .executeTakeFirstOrThrow();
+        await trx
+          .insertInto('status_events')
+          .values({
+            entity_type: 'attendance_entry',
+            entity_id: entry.id,
+            from_status: null,
+            to_status: 'present',
+            actor_id: student,
+            at: markedAt,
           })
           .execute();
-        if (roll < 0.08 || (roll >= 0.12 && roll < 0.14)) continue;
+        if (correction) {
+          await trx
+            .insertInto('status_events')
+            .values({
+              entity_type: 'attendance_entry',
+              entity_id: entry.id,
+              from_status: 'present',
+              to_status: correction.to,
+              actor_id: teacher.id,
+              reason: correction.reason,
+              at: new Date(closes.getTime() + 30 * 60_000),
+            })
+            .execute();
+          await writeAudit(trx, {
+            ...PLATFORM,
+            action: 'attendance.corrected',
+            entityType: 'attendance_entry',
+            entityId: entry.id,
+            after: { status: correction.to, reason: correction.reason },
+          });
+          if (correction.to === 'excused') continue; // not there to cook
+        }
         for (const code of dishCodes) {
           const dish = dishes.get(code);
           if (!dish) continue;
@@ -395,14 +451,13 @@ export async function fillDemo(
                 : 'reviewed';
           const sheet = (sheets.get(student) ?? 0) + 1;
           sheets.set(student, sheet);
+          // Most within the upload window; about one in ten after it, flagged late.
+          const minutesAfter = random() < 0.9 ? 30 + random() * 140 : 200 + random() * 1300;
           const submittedAt =
             status === 'draft'
               ? null
               : new Date(
-                  Math.min(
-                    now.getTime() - 60_000,
-                    startsAt.getTime() + (3 + random() * 30) * 60 * 60_000,
-                  ),
+                  Math.min(now.getTime() - 60_000, startsAt.getTime() + minutesAfter * 60_000),
                 );
           const record = await trx
             .insertInto('work_records')
@@ -416,10 +471,14 @@ export async function fillDemo(
               base_pax: dish.pax,
               pax: dish.pax,
               dish_name: dish.name,
+              cooking_time_min: dish.minutes,
+              temperature_c: dish.temperature,
               method: `Mise en place first, then ${dish.name.toLowerCase()} cooked as demonstrated, tasted and corrected for seasoning, plated hot.`,
               status,
               submitted_at: submittedAt,
-              signoff_name: status === 'reviewed' ? teacher.name : null,
+              // The student's own sign-off, as submitting writes it.
+              signoff_name: submittedAt ? (nameOf.get(student) ?? null) : null,
+              is_late: submittedAt !== null && submittedAt.getTime() > uploadCloses,
             })
             .returning('id')
             .executeTakeFirstOrThrow();
@@ -456,7 +515,7 @@ export async function fillDemo(
           const signedAt = new Date(
             Math.min(now.getTime() - 60_000, submittedAt.getTime() + (1 + random() * 3) * DAY),
           );
-          await trx
+          const assessment = await trx
             .insertInto('assessments')
             .values({
               record_id: record.id,
@@ -469,17 +528,28 @@ export async function fillDemo(
               signed_off_at: signedAt,
               signoff_name: teacher.name,
             })
-            .execute();
+            .returning('id')
+            .executeTakeFirstOrThrow();
           await trx
             .insertInto('status_events')
-            .values({
-              entity_type: 'work_record',
-              entity_id: record.id,
-              from_status: 'submitted',
-              to_status: 'reviewed',
-              actor_id: teacher.id,
-              at: signedAt,
-            })
+            .values([
+              {
+                entity_type: 'assessment',
+                entity_id: assessment.id,
+                from_status: null,
+                to_status: 'signed_off',
+                actor_id: teacher.id,
+                at: signedAt,
+              },
+              {
+                entity_type: 'work_record',
+                entity_id: record.id,
+                from_status: 'submitted',
+                to_status: 'reviewed',
+                actor_id: teacher.id,
+                at: signedAt,
+              },
+            ])
             .execute();
         }
       }
