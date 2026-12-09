@@ -8,9 +8,10 @@ env="${1:?usage: backup.sh dev|prod [full|diff|incr]}"
 [[ "$env" == dev || "$env" == prod ]] || { echo "dev or prod" >&2; exit 1; }
 type="${2:-$([[ "$(date +%u)" == 7 ]] && echo full || echo diff)}"
 # The external monitor hears of every backup; a failed or missed one emails Kishan (RUNBOOK section 7).
-heartbeat="/opt/praxis/$env/heartbeat.url"
+heartbeat="${PRAXIS_HEARTBEAT_FILE:-/opt/praxis/$env/heartbeat.url}"
+# A monitor that cannot be reached never fails the backup, nor hides why one failed.
 beat() {
-  [[ -r "$heartbeat" ]] && curl -fsS -m 10 --retry 3 -o /dev/null "$(<"$heartbeat")$1"
+  [[ -r "$heartbeat" ]] && { curl -fsS -m 10 --retry 3 -o /dev/null "$(<"$heartbeat")$1" || true; }
   return 0
 }
 trap 'beat /fail' ERR
