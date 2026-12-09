@@ -15,6 +15,7 @@ import { createDb, createQueue, runWithTenant, sql, writeAudit } from '@praxis/d
 import { importCatalogue } from './catalogue-import.ts';
 import { fillDemo, masked } from './demo-fill.ts';
 import { lockAccount, reopenAccount } from './incident.ts';
+import { invitePrincipal } from './people.ts';
 import { assignRole, createCollege } from './colleges.ts';
 
 const local = join(import.meta.dirname, '..', '..', '..', '.env.local');
@@ -157,6 +158,8 @@ const { values } = parseArgs({
     'app-name': { type: 'string' },
     'principal-email': { type: 'string' },
     'principal-name': { type: 'string' },
+    /** Email the principal an invite to choose their own password, instead of printing one. */
+    'invite-principal': { type: 'boolean' },
   },
 });
 const { name, slug, host } = values;
@@ -176,7 +179,27 @@ try {
   console.log(`Created ${shortName} (${tenantId}) at ${host.join(', ')}.`);
 
   const email = values['principal-email'];
-  if (email) {
+  if (email && values['invite-principal']) {
+    // A real principal: the app role in the new college's context, and the invite email; nothing
+    // secret is printed (people.ts invitePrincipal).
+    const appUrl = process.env.DATABASE_URL_APP;
+    if (!appUrl) throw new Error('DATABASE_URL_APP is not set');
+    const appDb = createDb(appUrl, { max: 2 });
+    const queue = createQueue(appDb, 'sender');
+    try {
+      await queue.start();
+      await invitePrincipal(appDb, queue, tenantId, {
+        email,
+        name: values['principal-name'] ?? 'Principal',
+      });
+      console.log(
+        `Principal invited: ${masked(email)} (the email asks them to choose a password).`,
+      );
+    } finally {
+      await queue.stop({ graceful: true });
+      await appDb.destroy();
+    }
+  } else if (email) {
     // Shown once, here only. The principal must change it at first sign-in.
     const password = randomBytes(15).toString('base64url');
     await runWithTenant(tenantId, () =>

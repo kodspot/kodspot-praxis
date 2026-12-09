@@ -236,7 +236,7 @@ All are configurable per tenant and stored in `tenant_settings`.
 
 ## 9. Not now
 
-Do not build these, and do not block them: payments and subscriptions, self-service tenant sign-up, detailed rubrics and internal-assessment totals, parent accounts, a native app wrapper, other practical-lab courses, costing, a super-admin web console, records for outside activities.
+Do not build these, and do not block them: payments and subscriptions, self-service tenant sign-up, detailed rubrics and internal-assessment totals, parent accounts, a native app wrapper, other practical-lab courses, costing, a super-admin web console (Kishan confirmed on 10 Dec 2026: the CLI stays, run by the operator on request; to be weighed again when a third college joins), records for outside activities.
 
 ## 10. Assumptions to confirm
 

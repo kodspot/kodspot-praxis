@@ -5,6 +5,7 @@ import { createPerson } from '@praxis/auth';
 import {
   inTransaction,
   QUEUES,
+  runWithTenant,
   writeAudit,
   type AuditActor,
   type Db,
@@ -16,13 +17,16 @@ import { assignRole } from './colleges.ts';
 import { todayIn } from './modules/sessions.ts';
 import { HttpError, uniqueOr409 } from './routes.ts';
 
+const PersonName = z.string().trim().min(1).max(200);
+const PersonEmail = z
+  .email()
+  .max(254)
+  .transform((e) => e.toLowerCase());
+
 export const NewPersonInput = z
   .object({
-    name: z.string().trim().min(1).max(200),
-    email: z
-      .email()
-      .max(254)
-      .transform((e) => e.toLowerCase()),
+    name: PersonName,
+    email: PersonEmail,
     role: z.enum(['student', 'professor']),
     urn: z.string().trim().min(1).max(40).optional(),
     dateOfBirth: z.iso.date().optional(),
@@ -163,7 +167,8 @@ export async function onboard(
 export async function queueInvite(
   trx: Db,
   queue: Queue,
-  actor: RequestUser,
+  /** Who asked for it, in which college: a person of the college, or the person themself. */
+  actor: Pick<RequestUser, 'id' | 'tenantId'>,
   userId: string,
   requestId: string,
   auditAs?: AuditActor,
@@ -234,5 +239,46 @@ export function visibleTo(db: Db, user: RequestUser) {
           .where('f.user_id', '=', user.id),
       ),
     ]),
+  );
+}
+
+/**
+ * A new college's first principal, by email (tenant:create --invite-principal): they choose their own
+ * password from the link, so no password is ever made, shown or kept by anyone else. There is no one
+ * yet to ask for the invite, so the principal is its requester; the audit names the operator.
+ */
+export async function invitePrincipal(
+  db: Db,
+  queue: Queue,
+  tenantId: string,
+  input: { email: string; name: string },
+): Promise<string> {
+  const p = z.object({ name: PersonName, email: PersonEmail }).parse(input);
+  const platform: AuditActor = { actorKind: 'platform' };
+  return runWithTenant(tenantId, () =>
+    db.transaction().execute(async (trx) => {
+      const { id } = await createPerson(trx, {
+        email: p.email,
+        name: p.name,
+        mustChangePassword: true,
+        status: 'invited',
+      });
+      await assignRole(trx, id, 'principal');
+      await writeAudit(trx, {
+        ...platform,
+        action: 'person.created',
+        entityType: 'user',
+        entityId: id,
+      });
+      await writeAudit(trx, {
+        ...platform,
+        action: 'role.assigned',
+        entityType: 'user',
+        entityId: id,
+        after: { role: 'principal' },
+      });
+      await queueInvite(trx, queue, { id, tenantId }, id, 'tenant-create', platform);
+      return id;
+    }),
   );
 }

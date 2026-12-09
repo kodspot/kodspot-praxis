@@ -648,3 +648,14 @@ Tests: `packages/db/test/queue.int.test.ts`: pg-boss's upkeep (`supervise()`) th
 | 1 | PASS | Joined rows match pg-boss's own result handling; COMMIT and ROLLBACK, affected-row counts, cursors, cancellation, release and the tenant setting are unchanged; no other multi-statement SQL goes through the pool. Noted and done: a connection left in a failed transaction is now dropped at checkout (tested); ADR-0014 says the queue relies on the pool's rules; this section's account of expiry and of which test failed how is corrected |
 
 | 2 | PASS | The checkout loop: the client is always set, the tries end, any other error is released and thrown as before, only healthy clients are wrapped; the new test failed before. Noted, outside this change: a query that leaves a healthy transaction open would still be handed on; none in the repo does |
+
+## 0B-z: a real principal's invite, and the night's re-test (10 Dec 2026)
+
+- `tenant:create --invite-principal`: a new college's first principal gets the invite email and chooses their own password (`invitePrincipal` in `apps/api/src/people.ts`), so no password is made, printed or kept by anyone else; until now the command printed a one-time password, which for a real person would pass through the operator's screen and the server's command history. The principal is the invite's requester (there is no one else yet); the audit names the operator. The address is checked as any person's is, lower-cased, and shows masked in the output. `queueInvite` now needs only who asked and in which college.
+- Kishan's decision (10 Dec 2026): no super-admin web console; the CLI stays (SPEC section 9 already listed the console as not to build).
+- `docs/qa/real-phone-checklist.md`: every check the phase reports left for real phones, as one walk-through on the demo college, for Kishan's iPhone and Android check after v0.1.3.
+
+Tests: `apps/api/test/people.int.test.ts` ("a new college's first principal, invited by email"): the person is invited, a principal, has no password, has one queued invite they requested, and the audit names the platform three times; a bad address is refused and nothing is made. Both failed before. A local run of the real command made a synthetic college and printed only the masked address.
+
+The night's re-test of main (25b1a38, all of 0B-u to 0B-y): type-check, lint, format, unit, integration all pass; the browser suite 144 passed and 5 failed late in a 29-minute run on the PC, each a 5-second wait for a screen still loading (accessibility on /settings and /privacy, attendance, audit, offline records). All five passed when run again (2, 5 and 1 passed), and the same commit passed every browser test in CI: load on the PC, not faults. Live dev: `/readyz` answers through Access and dev runs the image CI built from 25b1a38. The browser suite against live dev needs dev's test key, which only the VM holds: not run.
+
