@@ -117,7 +117,11 @@ export interface Router {
     R extends z.ZodType | undefined,
   >(
     def: RouteBase<P, Q, B, R> & {
-      /** Health checks only: no college is resolved from the host. */
+      /**
+       * Health checks and the SES report webhook only: no college is resolved from the host, and
+       * the Origin check is skipped (app.ts). Such a route has no session, so it must prove its
+       * caller itself, as the webhook does with SNS's signature.
+       */
       noTenant?: boolean;
       handler: (
         input: Input<P, Q, B> & { getUser: () => Promise<RequestUser | null> },

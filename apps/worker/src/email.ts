@@ -1,7 +1,7 @@
 // Sends one queued email_messages row (DATA_MODEL.md section 4). Runs inside runWithTenant() for
 // the row's college. The body is built here and never stored; only the delivery state is.
 import { randomBytes } from 'node:crypto';
-import { hashToken, unseal, type Db } from '@praxis/db';
+import { currentTenantId, hashToken, unseal, type Db } from '@praxis/db';
 import type { Transporter } from 'nodemailer';
 import { plannedErasure } from './retention.ts';
 
@@ -251,6 +251,16 @@ function errorCode(error: Error): string {
 }
 
 /**
+ * In prod (an SES configuration set), the college and the email as SES message tags: its bounce and
+ * complaint reports quote them back, and name no college of their own (apps/api email-events).
+ */
+function withTags(headers: Record<string, string>, emailId: string): Record<string, string> {
+  const college = currentTenantId();
+  if (!headers['X-SES-CONFIGURATION-SET'] || !college) return headers;
+  return { ...headers, 'X-SES-MESSAGE-TAGS': `college=${college}, email=${emailId}` };
+}
+
+/**
  * Sends the email if it is still queued, so a retried job never sends a sent email twice.
  * A failure is recorded on the row and thrown, so the queue retries it. What is thrown carries
  * the error's class and code only: the queue keeps it, and the provider's own message can quote
@@ -294,7 +304,7 @@ export async function sendEmail(
     if (!message) return;
     const info = await mailer.transport.sendMail({
       from: mailer.from,
-      ...(mailer.headers ? { headers: mailer.headers } : {}),
+      ...(mailer.headers ? { headers: withTags(mailer.headers, row.id) } : {}),
       to: message.to ?? row.to,
       subject: message.subject,
       text: message.text,

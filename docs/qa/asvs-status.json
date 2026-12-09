@@ -268,7 +268,7 @@
     },
     "V1.3.6": {
       "status": "Met",
-      "note": "The only user-supplied address the server calls is a push endpoint. It is accepted only at the browsers' push services, over https on the default port (isPushEndpoint, checked in announcements.ts and again in worker push.ts), and redirects are refused (redirect: 'error'). Every other outbound call has a fixed host (Anthropic SDK, api.pwnedpasswords.com, SMTP from env). Proved by packages/shared/src/push.test.ts 'refuses any other address, however it is dressed up'."
+      "note": "The user-supplied addresses the server calls are a push endpoint and, from SES's reports through SNS, a signing certificate and a subscription link. A push endpoint is accepted only at the browsers' push services, over https on the default port (isPushEndpoint, checked in announcements.ts and again in worker push.ts). The SNS addresses are accepted only on SNS's own host in the topic's region, over https on the default port: the certificate only at SNS's certificate path with no query, the link only as a subscription confirmation (email-events.ts). Redirects are refused (redirect: 'error'). Every other outbound call has a fixed host (Anthropic SDK, api.pwnedpasswords.com, SMTP from env). Proved by packages/shared/src/push.test.ts 'refuses any other address, however it is dressed up', and apps/api/test/email-events.int.test.ts 'refuses a report signed by anyone else, or from another topic, and changes nothing' and 'confirms the subscription once, only at an SNS address'."
     },
     "V1.3.7": {
       "status": "Met",
@@ -344,7 +344,7 @@
     },
     "V3.5.1": {
       "status": "Met",
-      "note": "Every state-changing request must carry this host's exact Origin. Test: 'refuses state-changing requests from another origin or with no origin'."
+      "note": "Every state-changing request must carry this host's exact Origin. Test: 'refuses state-changing requests from another origin or with no origin'. The one exception is POST /email-events: it belongs to no college and carries no session, and it accepts only a message SNS signed on our own topic (SECURITY.md section 6; apps/api/test/email-events.int.test.ts posts without an Origin, as SNS does)."
     },
     "V3.5.2": {
       "status": "N/A",

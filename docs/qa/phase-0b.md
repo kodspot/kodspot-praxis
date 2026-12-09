@@ -28,7 +28,7 @@ Set up with Kishan, screen by screen. What was built is in `docs/RUNBOOK.md` sec
 
 | Item | Who | Blocks |
 |---|---|---|
-| Remove the temporary SSH rule (exception to ADR-0009 since 6 Dec 2026) once deploys run through SSM | Kishan | Dev carrying any test traffic |
+| ~~Remove the temporary SSH rule (exception to ADR-0009 since 6 Dec 2026) once deploys run through SSM~~ Done 9 Dec 2026 (Kishan) | Kishan | |
 | ~~Files buckets: old versions kept 1 day, so deleted files do not outlive the retention schedule~~ Done 7 Dec 2026: both files buckets now expire old versions, delete markers and unfinished uploads after 1 day (the rule keeps its first name, `old-versions-30-days`) | Kishan | |
 | SNS topic and event destination for bounces and complaints on `praxis-transactional` | Kishan, then Claude for the webhook | Inviting real people |
 | Copy each environment's pgBackRest cipher pass into the password manager (RUNBOOK section 8) | Kishan | Prod data |
@@ -96,7 +96,7 @@ Set up with Kishan, screen by screen. What was built is in `docs/RUNBOOK.md` sec
 
 ### Not checked
 
-- The backup heartbeat to an external monitor: waits for the monitor (Phase 0B alerts).
+- ~~The backup heartbeat to an external monitor: waits for the monitor (Phase 0B alerts).~~ Built in 0B-v (9 Dec 2026).
 - Prod: not started yet.
 
 ### Review
@@ -257,7 +257,7 @@ Tests: `scripts/release.test.ts`: both scripts refuse a wrong environment, anyth
 | Item | Who |
 |---|---|
 | ~~Create the two SSM documents; limit each deploy role to its own; the prod role to trust the `production` environment~~ Done 9 Dec 2026 (Kishan); the trust policies use GitHub's immutable subject | Kishan |
-| Remove the temporary SSH rule once a release through the pipeline has worked | Kishan, then Claude records it |
+| ~~Remove the temporary SSH rule once a release through the pipeline has worked~~ Done 9 Dec 2026 (Kishan), recorded in 0B-t | Kishan, then Claude records it |
 | ~~Decide how hard the prod gate should be against this PC~~ Done 9 Dec 2026: Kishan chose ask rules, added to `.claude/settings.json` (tags, workflow runs, deployment approvals and environments, the prod release, `aws`, SSM and `ssh` commands) | Kishan |
 | Remove the round-one local images (`praxis:<commit>`, `praxis:<date>`) from the VM, except `praxis:d667d27…`, which prod runs and which becomes its rollback target: keep that one until prod runs a GHCR image and that release has held | Claude |
 
@@ -558,3 +558,53 @@ Tests: `e2e/auth.spec.ts` (a phone asks for the platform authenticator, a laptop
 | 1 | PASS | User verification stays required: the server's options are merged after the defaults and only the attachment comes from the request, limited to `platform` or `cross-platform`; verification takes its rule from the server. The 10-minute checks and the forced set-up are untouched. The key goes to the app on the device, never to our server or the page history; Copy key puts it on the clipboard, as Copy codes does with the backup codes. Noted, not a security risk: if a phone reloads the page while the person is in the authenticator app, set-up starts again with a new key |
 
 After round 1, CI's Semgrep refused a regular expression built from the key in `e2e/navigation.spec.ts`. The test now reads the link with `URL`: the same check (an `otpauth://totp/` link whose secret is the key shown), and it passes on phone and laptop.
+
+## 0B-v: alerts (9 Dec 2026)
+
+Item 7 of Kishan's list, the monitoring part: free, on the same VM, alerts by email to Kishan through healthchecks.io, the external monitor the plan chose for alerts (SECURITY.md section 6).
+
+- Backup heartbeat: `infra/backup.sh` pings the `praxis-prod-backup` check after every backup, and `/fail` when one fails; a night with no backup alerts after the check's grace time. The URL is read from a root-only file on the VM, never printed or committed.
+- VM health every 15 minutes (`infra/health.sh`, `praxis-health.timer`): disk, memory, each environment's containers and `/readyz`, and in prod's logs a burst of errors, any broken audit chain (the nightly check's `AUDIT CHAIN BROKEN`) and a burst of refused sign-in steps, each counted over 16 minutes so runs leave no gap. A container or `/readyz` is looked at again after 90 seconds and counts only if still wrong, so a deploy or a reboot does not alert. It sends names and counts only, never a log line, so no personal data leaves the VM.
+- Site down: UptimeRobot on prod's `/readyz` (Kishan's account).
+- RUNBOOK: the monitors, the weekly EBS snapshot policy (Kishan sets it up), the SSH rule removed, prod released through the pipeline.
+
+Tests: `scripts/health.test.ts` (Linux, in CI). Health: all well pings plainly; faults go to `/fail` with exactly the expected lines; a container that settles within the pause passes, one still wrong is named as it is then; a broken chain and 50 refused sign-ins alert; with no monitor set up nothing is sent. Heartbeat: a backup pings; a failed one pings `/fail` and still exits 1; an unreachable monitor never fails a good backup; no monitor, no ping. The settle, chain and heartbeat cases were also run by hand with the same stand-ins on the PC.
+
+### Not checked
+
+- On the VM: the timer is installed and the two URL files written after the merge, through SSM (section 4, item 21), once Kishan has saved the URLs. Then one manual run of each script shows a ping on healthchecks.io. `install-timers.sh prod` also enables prod's nightly backup timer, if it was not.
+- The weekly EBS snapshot policy and UptimeRobot: Kishan sets them up (his steps, 9 Dec 2026). No Recycle Bin rule may keep EBS snapshots in the region, or deleted snapshots would outlive the 35 days.
+- The thresholds (85% disk, 10% memory, 5 errors, 50 refused sign-ins) against the VM's real baseline: watched for the first week.
+
+### Review
+
+| Round | Result | Findings and what was done |
+|---|---|---|
+| 1 | FAIL | 1. The nightly audit chain check logs a break as one error line, which the 5-errors threshold never reached: any `AUDIT CHAIN BROKEN` line now alerts on its own. 2. A deploy or a reboot passes through exited, missing and starting, and the timer fired at boot: a container or `/readyz` now counts only if still wrong after a 90-second pause, and the timer no longer catches up at boot. 3. Under `set -e` a failed ping ended a good backup with an error: a monitor that cannot be reached is ignored, and the backup's own exit code is kept on failure. 4. Docs: the promised sign-in failure alert is built (50 refused steps in 16 minutes), SECURITY's 80% made 85% as built, the finished SSH and heartbeat items struck, the snapshot policy marked as Kishan's step with the Recycle Bin caution, log windows overlap by a minute. Tests added for each |
+| 2 | PASS | All four fixed. Noted and done: the log counts now run before the pause, so a paused run leaves no gap; the ASVS V16 row no longer says alerts are to come |
+
+## 0B-w: bounced and complained emails (9 Dec 2026)
+
+Item 7 of Kishan's list: SES tells the app when an email bounces or is marked as spam, so the principal sees a dead address (ADR-0011).
+
+- The worker tags each prod message with its college and its email's id (`X-SES-MESSAGE-TAGS`); SES quotes the tags in its reports, which name no college of their own. Dev and the PC send to Mailpit, untagged.
+- `POST /email-events` takes SES's reports from SNS on every host, with no college and no session (so it is outside the `Origin` check). It trusts a message only when SNS signed it, the certificate coming from an SNS address, on the exact topic in `SES_EVENTS_TOPIC_ARN`; without that setting it answers 404. It confirms the subscription only at an SNS address.
+- A permanent bounce marks that email `bounced`, a complaint `complained`, with `bounced_at`, only if it was sent, inside the college the tags name. A soft bounce is left to SES's own retries. On the person, a hard bounce shows "Invite not delivered" and a complaint "Invite marked as spam"; the dashboard counts both among invites that did not get through.
+- The report's recipient address is never stored or logged: the line names the college, the email's id and the status.
+
+Tests: `apps/api/test/email-events.int.test.ts`: a hard bounce lands on the email the tags name, in the college they name, whatever the host; a complaint; a soft bounce changes nothing; a report signed by another key, from another topic, with a certificate elsewhere (never fetched), or not JSON is refused and changes nothing; the subscription is confirmed at an SNS address and not elsewhere; the older SHA-1 signature; a signed message that is not a report; 404 without a topic; every post without an `Origin`, as SNS sends it. `apps/worker/test/email.int.test.ts`: prod messages carry the two tags, local ones none. `apps/api/test/dashboard.int.test.ts`: an invite marked as spam counts. `apps/web/src/invite-state.test.ts`: the badge for failed, bounced and spam, and none otherwise. Each failed before its change.
+
+### Not checked
+
+- The AWS side: Kishan creates the topic, the subscription and the event destination (RUNBOOK section 4, item 14); Claude sets `SES_EVENTS_TOPIC_ARN` on prod and restarts the API. Then a mail to SES's bounce simulator (`bounce@simulator.amazonses.com`) shows the round trip.
+- Whether Cloudflare lets SNS's posts through to `/email-events` on prod: seen when the subscription confirms.
+- `.env.example` does not list `SES_EVENTS_TOPIC_ARN`: env files are not read or written by Claude (CLAUDE.md); the env schema and RUNBOOK item 14 document it.
+- The topic's access policy stays SNS's default (the account may publish). Same-account principals with `sns:Publish` could publish to it whatever its policy says; to do harm they would also need a college's id and an email's id.
+
+### Review
+
+| Round | Result | Findings and what was done |
+|---|---|---|
+| 1 | FAIL | 1. The certificate host check matched any `sns.*.amazonaws.com`, which S3 also serves for a bucket named `sns`: the host must now be SNS in the topic's own region, the path SNS's certificate path with no query, and a confirmation link a `ConfirmSubscription` on that host. 2. Every fetched certificate stayed cached, keyed with its query: now only a certificate that proved a signature is kept, four at most. 3. A complaint was recorded but shown nowhere: the people list says "Invite marked as spam" and the dashboard counts it among invites that did not get through. 4. No test proved the `Origin` exemption: every test now posts without an `Origin`, as SNS does (removing the exemption fails all 8, checked), and the 404 without a topic and the SHA-1 signature are tested. 5. ASVS V1.3.6 and V3.5.1 now describe the SNS addresses and the exemption. 6. A signed message that is not JSON answered 500 and could quote its text in the log: it now answers 200 and records nothing |
+| 2 | FAIL | The six fixes hold. The spec (J1.13), RUNBOOK item 14, this section and the webhook's header still called a complaint "not delivered" or "did not arrive": all now say a bounce shows "Invite not delivered", a complaint "Invite marked as spam", and the dashboard counts both as not getting through; the test list above is complete |
+| 3 | PASS | The wording matches the code in all four places; everything confirmed in rounds 1 and 2 holds. Left for the AWS setup: real SNS and SES messages, and Cloudflare letting SNS through on prod |
