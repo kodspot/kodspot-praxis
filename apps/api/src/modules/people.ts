@@ -221,13 +221,13 @@ export function registerPeople(
     url: '/api/people/:id/photo',
     permission: 'people.read',
     params: IdParams,
-    handler: async ({ user, params, req, reply }) => {
+    handler: async ({ user, params, reply }) => {
       const person = await findPerson(db, user, params.id);
       if (!can(user, 'people.read', { id: person.id, teacherIds: await teachersOf(db, person.id) }))
         throw notFound();
       const { photoId } = await pictureOf(db, person.id);
       if (!photoId) throw new HttpError(404, 'not_found', 'There is no photo.');
-      return sendPhoto(db, storage, photoId, req, reply);
+      return sendPhoto(db, storage, photoId, reply);
     },
   });
 

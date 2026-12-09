@@ -163,7 +163,8 @@ export function Avatar({
       )}
     >
       {src ? (
-        <img src={src} alt="" className="size-full object-cover" />
+        // Lazy: a list of 200 people asks only for the photos on screen.
+        <img src={src} alt="" loading="lazy" decoding="async" className="size-full object-cover" />
       ) : emoji ? (
         <span className="text-[1.35em] leading-none">{emoji}</span>
       ) : (

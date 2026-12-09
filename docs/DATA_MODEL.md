@@ -263,7 +263,7 @@ Legal basis codes, all for the lawyer to confirm:
 | `ingredient_requests.requested_by`, `resolved_by`, `name`, `note` | Usage (who asked, who decided; the name and note are free text) | 1 year after the decision; an open request no record uses, 1 year after it was made. Lines keep their text. | EDU |
 | `media` dish photos, `credit_text` | Image | With the record | EDU |
 | `media` selfies | Image of a person | 7 days | CONSENT |
-| `media` profile photos | Image of a person | While the person keeps it and their consent holds: removed at once by the person, deleted the night after consent is withdrawn, erased with the account (not held) | CONSENT (a parent's letter too, under 18) |
+| `media` profile photos | Image of a person | While the person keeps it and their consent holds: removed at once by the person (or that night if the store fails), deleted the night after its consent stops holding, erased with the account (not held). Each change is in `status_events` | CONSENT: the person's own, recorded with their upload, and a parent's letter too under 18 |
 | `user_profiles.avatar` | None (a food emoji the person picked) | With the profile | none |
 | `media` parent-letter scans | Legal, includes a parent's name and signature | With the consent entry | LEGAL |
 | `assessments` rating, marks, feedback | Academic | Course end + 1 year | EDU |

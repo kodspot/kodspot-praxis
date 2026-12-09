@@ -4,9 +4,14 @@
 // photo goes from every screen the moment consent lapses (a withdrawal, or an 18th birthday the
 // student has not yet consented on).
 import type { Db } from '@praxis/db';
-import { isAvatarKey, isPictureMode, type AvatarKey, type PictureMode } from '@praxis/shared';
+import {
+  isAvatarKey,
+  isPictureMode,
+  purposeState,
+  type AvatarKey,
+  type PictureMode,
+} from '@praxis/shared';
 import sharp from 'sharp';
-import { purposeState } from './modules/privacy.ts';
 import { collegeToday } from './people.ts';
 import { setting } from './settings.ts';
 

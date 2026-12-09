@@ -1,8 +1,8 @@
 // The privacy centre (J1.8, PRIVACY.md section 4): the notice at first sign-in, a switch per
 // optional purpose, and the principal's record of a parent letter for a student under 18.
 // consent_entries is append-only: every change is a new entry, the newest one counts.
-import { writeAudit, type Db } from '@praxis/db';
-import { NOTICE_VERSION, OPTIONAL_PURPOSES, type RequestUser } from '@praxis/shared';
+import { recordStatus, writeAudit, type Db } from '@praxis/db';
+import { NOTICE_VERSION, OPTIONAL_PURPOSES, purposeState, type RequestUser } from '@praxis/shared';
 import { z } from 'zod';
 import { collegeToday, visibleTo } from '../people.ts';
 import { HttpError, type Router } from '../routes.ts';
@@ -16,6 +16,30 @@ const PrivacyView = z.object({
   purposes: z.array(z.object({ key: z.string(), on: z.boolean(), locked: z.boolean() })),
 });
 
+/**
+ * A person's kept profile photos stop showing and are due tonight: the nightly job removes the
+ * file and the row (and tries again if it cannot). Each change is in the status history.
+ */
+export async function expirePhotos(db: Db, userId: string, actorId?: string): Promise<string[]> {
+  const due = await db
+    .updateTable('media')
+    .set({ status: 'deleted', delete_after: new Date() })
+    .where('kind', '=', 'profile_photo')
+    .where('owner_user_id', '=', userId)
+    .where('status', '=', 'ready')
+    .returning(['id', 'object_key'])
+    .execute();
+  for (const photo of due)
+    await recordStatus(db, {
+      entityType: 'media',
+      entityId: photo.id,
+      from: 'ready',
+      to: 'deleted',
+      ...(actorId ? { actorId } : {}),
+    });
+  return due.map((photo) => photo.object_key);
+}
+
 export async function noticeAccepted(db: Db, userId: string): Promise<boolean> {
   const row = await db
     .selectFrom('consent_entries')
@@ -28,36 +52,12 @@ export async function noticeAccepted(db: Db, userId: string): Promise<boolean> {
   return !!row;
 }
 
-/**
- * One purpose's state from its entries, oldest first. For a minor both must allow it: the parent
- * (letter) and the student, whose own switch-off stands whatever later letters say. For an adult,
- * their own newest choice decides. The one rule, for the privacy screen and for pictures.
- */
-export function purposeState(
-  entries: readonly { action: string; given_by: string }[],
-  minor: boolean,
-): { on: boolean; locked: boolean } {
-  const parent = entries.filter((e) => e.given_by === 'parent').at(-1);
-  const self = entries.filter((e) => e.given_by === 'self').at(-1);
-  if (!minor) return { on: self?.action === 'given', locked: false };
-  const locked = parent?.action !== 'given';
-  return { on: !locked && self?.action !== 'withdrawn', locked };
-}
-
 /** The person's choices after a change. Without selfie consent their selfies are due for deletion
  * now, for the retention job (PRIVACY.md section 2: withdrawal takes effect at once); without
  * photo consent, their profile photo stops showing at once and goes the same way. */
 async function expireWithdrawn(db: Db, userId: string): Promise<z.input<typeof PrivacyView>> {
   const state = await privacyState(db, userId);
-  if (!state.purposes.find((p) => p.key === 'profile_photo')?.on) {
-    await db
-      .updateTable('media')
-      .set({ status: 'deleted', delete_after: new Date() })
-      .where('kind', '=', 'profile_photo')
-      .where('owner_user_id', '=', userId)
-      .where('status', '!=', 'deleted')
-      .execute();
-  }
+  if (!state.purposes.find((p) => p.key === 'profile_photo')?.on) await expirePhotos(db, userId);
   if (!state.purposes.find((p) => p.key === 'selfie_attendance')?.on) {
     const now = new Date();
     await db

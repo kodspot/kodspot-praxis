@@ -462,20 +462,19 @@ function PictureChoices({ name, view }: { name: string; view: PictureView }) {
               >
                 {view.hasPhoto ? pr.picture.replace : pr.picture.choose}
               </Button>
-              {view.hasPhoto ? (
-                <Button
-                  variant="ghost"
-                  disabled={action.busy}
-                  onClick={() =>
-                    change(() => apiJson<PictureView>('/api/me/picture/photo/remove', 'POST'))
-                  }
-                >
-                  {pr.picture.remove}
-                </Button>
-              ) : null}
             </>
           ) : null}
         </section>
+      ) : null}
+      {/* Removable whatever the college allows now, and whether or not it shows. */}
+      {view.hasPhoto ? (
+        <Button
+          variant="ghost"
+          disabled={action.busy}
+          onClick={() => change(() => apiJson<PictureView>('/api/me/picture/photo/remove', 'POST'))}
+        >
+          {pr.picture.remove}
+        </Button>
       ) : null}
     </div>
   );

@@ -15,6 +15,7 @@ import {
   type Db,
   type Queue,
 } from '@praxis/db';
+import { purposeState } from '@praxis/shared';
 import { mediaFileKeys, type Storage } from '@praxis/storage';
 import { expireBundles } from './bundle.ts';
 import { rightsNightly } from './rights.ts';
@@ -323,6 +324,52 @@ export async function runRetention(deps: RetentionDeps, now: Date): Promise<Rete
       });
       report.archivePurged += 1;
     });
+
+  // Profile photos whose consent no longer holds (an 18th birthday on a parent's letter alone, a
+  // corrected date of birth, a withdrawal that raced an upload): they stopped showing at once, and
+  // are due now, for the purge below (PRIVACY.md section 7).
+  const shownPhotos = await db
+    .selectFrom('media')
+    .innerJoin('users', 'users.id', 'media.owner_user_id')
+    .select(['media.id', 'media.owner_user_id', 'users.minor_until'])
+    .where('media.kind', '=', 'profile_photo')
+    .where('media.status', '=', 'ready')
+    .execute();
+  if (shownPhotos.length > 0) {
+    const owners = [
+      ...new Set(shownPhotos.flatMap((p) => (p.owner_user_id ? [p.owner_user_id] : []))),
+    ];
+    const entries = await db
+      .selectFrom('consent_entries')
+      .select(['user_id', 'action', 'given_by'])
+      .where('purpose_key', '=', 'profile_photo')
+      .where('user_id', 'in', owners)
+      .orderBy('created_at')
+      .orderBy('id')
+      .execute();
+    const today = now.toISOString().slice(0, 10);
+    for (const photo of shownPhotos) {
+      const minor = photo.minor_until !== null && photo.minor_until > today;
+      const mine = entries.filter((e) => e.user_id === photo.owner_user_id);
+      if (purposeState(mine, minor).on) continue;
+      await keepGoing(async () => {
+        await db.transaction().execute(async (trx) => {
+          await trx
+            .updateTable('media')
+            .set({ status: 'deleted', delete_after: now })
+            .where('id', '=', photo.id)
+            .execute();
+          await recordStatus(trx, {
+            entityType: 'media',
+            entityId: photo.id,
+            from: 'ready',
+            to: 'deleted',
+            reason: 'consent no longer holds',
+          });
+        });
+      });
+    }
+  }
 
   // Selfies after their 7 days, or at once after consent was withdrawn, and profile photos whose
   // consent was withdrawn: the file, then the row.
