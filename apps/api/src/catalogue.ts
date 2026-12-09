@@ -1,6 +1,6 @@
 // Catalogue rules (J2), shared by the routes and the bulk import, so both apply the same checks
 // and write the same audit entries.
-import { sql, writeAudit, type AuditActor, type Db } from '@praxis/db';
+import { sql, writeAudit, type AuditActor, type AuditEntry, type Db } from '@praxis/db';
 import { ITEM_STATUS, normalizeName } from '@praxis/shared';
 import { z } from 'zod';
 import { HttpError, uniqueOr409 } from './routes.ts';
@@ -85,7 +85,77 @@ export function duplicate(existing: { name: string; status: string }): HttpError
   return new HttpError(409, 'duplicate', message, [{ path: 'name', message }]);
 }
 
-type Audit = AuditActor & { requestId?: string };
+type Audit = AuditActor & {
+  requestId?: string;
+  /** The import gathers its entries here and writes them together at its end. */
+  collect?: AuditEntry[];
+};
+
+/** Writes the audit entry, or hands it to the import that gathers them. */
+async function audit(
+  trx: Db,
+  { collect, ...actor }: Audit,
+  entry: Pick<AuditEntry, 'action' | 'entityType' | 'entityId' | 'before' | 'after'>,
+): Promise<void> {
+  const full: AuditEntry = { ...actor, ...entry };
+  if (collect) collect.push(full);
+  else await writeAudit(trx, full);
+}
+
+/**
+ * Changes an ingredient in the caller's transaction: name, aliases, default unit or category.
+ * Refuses a name or alias another ingredient holds, and an unknown unit. Shared by the screen and
+ * the import, so both keep the same rules.
+ */
+export async function updateIngredient(
+  trx: Db,
+  actor: Audit,
+  id: string,
+  input: Partial<IngredientInput>,
+): Promise<void> {
+  await lockNames(trx);
+  const current = await trx
+    .selectFrom('ingredients')
+    .select(['name', 'aliases', 'default_unit_id', 'category'])
+    // No row lock: lockNames already lets one change through at a time, and a lock here would
+    // hold up students' record lines that use this ingredient for the rest of an import.
+    .where('id', '=', id)
+    .executeTakeFirst();
+  if (!current) throw new HttpError(404, 'not_found', 'There is no such ingredient.');
+  const name = input.name ?? current.name;
+  const names = namesOf(name, input.aliases ?? current.aliases);
+  const clash = await nameClash(trx, names, id);
+  if (clash) throw duplicate(clash);
+  if (input.defaultUnitId) {
+    const unit = await trx
+      .selectFrom('units')
+      .select('id')
+      .where('id', '=', input.defaultUnitId)
+      .executeTakeFirst();
+    if (!unit)
+      throw new HttpError(409, 'conflict', 'There is no such unit.', [
+        { path: 'defaultUnitId', message: 'There is no such unit.' },
+      ]);
+  }
+  await trx
+    .updateTable('ingredients')
+    .set({
+      name,
+      normalized_name: names[0] ?? '',
+      aliases: names.slice(1),
+      default_unit_id: input.defaultUnitId ?? current.default_unit_id,
+      category: input.category === undefined ? current.category : input.category,
+    })
+    .where('id', '=', id)
+    .execute();
+  await audit(trx, actor, {
+    action: 'ingredient.updated',
+    entityType: 'ingredient',
+    entityId: id,
+    before: { name: current.name, aliases: current.aliases },
+    after: { name, aliases: names.slice(1) },
+  });
+}
 
 /** Adds an ingredient in the caller's transaction. Refuses a name or alias already in use. */
 export async function createIngredient(
@@ -117,8 +187,7 @@ export async function createIngredient(
     })
     .returning('id')
     .executeTakeFirstOrThrow();
-  await writeAudit(trx, {
-    ...actor,
+  await audit(trx, actor, {
     action: 'ingredient.created',
     entityType: 'ingredient',
     entityId: row.id,
@@ -223,8 +292,7 @@ export async function saveDish(
       )
       .execute();
   }
-  await writeAudit(trx, {
-    ...actor,
+  await audit(trx, actor, {
     action: dishId ? 'dish.updated' : 'dish.created',
     entityType: 'dish',
     entityId: saved.id,

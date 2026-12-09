@@ -2,7 +2,7 @@
 //   pnpm admin tenant:create --name "…" --short-name "…" --slug kle --host praxis.kodspot.app
 //                            [--app-name "…"] [--principal-email principal@college.edu --principal-name "…"]
 //   pnpm admin catalogue:import --host praxis.kodspot.app [--ingredients ingredients.csv]
-//                               [--dishes dishes.csv] [--dry-run]
+//                               [--dishes dishes.csv] [--dry-run] [--update]
 //   pnpm admin account:lock --host praxis.kodspot.app --email … --reason "…"
 //   pnpm admin account:reopen --host praxis.kodspot.app --email … --reason "…"
 import { randomBytes } from 'node:crypto';
@@ -31,6 +31,7 @@ if (command === 'catalogue:import') {
       ingredients: { type: 'string' },
       dishes: { type: 'string' },
       'dry-run': { type: 'boolean', default: false },
+      update: { type: 'boolean', default: false },
     },
   });
   if (!values.host || (!values.ingredients && !values.dishes))
@@ -47,13 +48,15 @@ if (command === 'catalogue:import') {
       ...(values.dishes ? { dishes: readFileSync(values.dishes, 'utf8') } : {}),
     };
     const report = await runWithTenant(tenantId, () =>
-      importCatalogue(appDb, files, values['dry-run']),
+      importCatalogue(appDb, files, values['dry-run'], { update: values.update }),
     );
     console.log(`${report.dryRun ? 'Dry run, nothing kept' : 'Imported'}:`);
     console.log(
-      `  ingredients: ${report.ingredients.created} new, ${report.ingredients.existing} already there`,
+      `  ingredients: ${report.ingredients.created} new, ${report.ingredients.updated} updated, ${report.ingredients.existing} already there`,
     );
-    console.log(`  dishes: ${report.dishes.created} new, ${report.dishes.existing} already there`);
+    console.log(
+      `  dishes: ${report.dishes.created} new, ${report.dishes.updated} updated, ${report.dishes.existing} already there`,
+    );
     for (const p of report.problems) console.log(`  ${p.file} row ${p.line}: ${p.message}`);
     process.exitCode = report.problems.length > 0 ? 1 : 0;
   } finally {
@@ -98,7 +101,7 @@ if (!url) throw new Error('DATABASE_URL_PLATFORM is not set');
 
 if (command !== 'tenant:create') {
   console.error(
-    'Usage: pnpm admin tenant:create … | catalogue:import --host … [--ingredients …] [--dishes …] [--dry-run] | account:lock|account:reopen --host … --email … --reason …',
+    'Usage: pnpm admin tenant:create … | catalogue:import --host … [--ingredients …] [--dishes …] [--dry-run] [--update] | account:lock|account:reopen --host … --email … --reason …',
   );
   process.exit(1);
 }

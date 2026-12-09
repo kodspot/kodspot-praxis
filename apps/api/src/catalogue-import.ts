@@ -1,20 +1,24 @@
-// The catalogue bulk import (J2.6), run from the super-admin CLI inside the college's tenant
-// context. It validates every row, offers a dry run (everything is done, then rolled back), and is
-// idempotent: an ingredient or dish that is already there is left alone.
+// The catalogue bulk import (J2.6), from the super-admin CLI or from the Catalogue screen (Excel
+// or CSV, Kishan 9 Dec 2026), inside the college's tenant context. It validates every row, offers a
+// dry run (everything is done, then rolled back), and is idempotent: an ingredient or dish already
+// there is left alone, or, with `update`, brought in line with the file (an export edited and
+// imported back next year).
 //
 // Ingredients file columns: name, aliases (separated by ;), unit, category
 // Dishes file columns, one row per ingredient line: dish_code, dish_name, base_pax,
 //   cooking_time_min, temperature_c, portion_size, portion_unit, ingredient, quantity, unit,
 //   mise_en_place. The dish's own details are read from its first row.
 import { createHash } from 'node:crypto';
-import { writeAudit, type Db } from '@praxis/db';
+import { writeAudits, type AuditEntry, type Db } from '@praxis/db';
 import {
   createIngredient,
+  dishView,
   DishInput,
   IngredientInput,
   nameClash,
   namesOf,
   saveDish,
+  updateIngredient,
 } from './catalogue.ts';
 import { parseCsv } from './csv.ts';
 import { HttpError } from './routes.ts';
@@ -27,21 +31,82 @@ export interface ImportProblem {
 
 export interface ImportReport {
   dryRun: boolean;
-  ingredients: { created: number; existing: number };
-  dishes: { created: number; existing: number };
+  /** Already there and unchanged; with `update`, `updated` counts those brought in line. */
+  ingredients: { created: number; updated: number; existing: number };
+  dishes: { created: number; updated: number; existing: number };
   problems: ImportProblem[];
 }
 
-const ACTOR = { actorKind: 'platform' } as const;
+export interface ImportOptions {
+  /** Who imports: the operator (CLI) by default, or the signed-in person. */
+  actor?: { actorKind: 'platform' } | { actorId: string; requestId?: string };
+  /** Bring existing ingredients and dishes in line with the file instead of leaving them. */
+  update?: boolean;
+}
+
+const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+
+/** As the database keeps it: quantities to 3 places, portion sizes to 2. */
+const rounded = (n: number | null | undefined, places: number) =>
+  n === null || n === undefined ? null : Math.round(n * 10 ** places) / 10 ** places;
+
+const INGREDIENT_COLUMNS = ['name', 'aliases', 'unit', 'category'];
+const DISH_COLUMNS = [
+  'dish_code',
+  'dish_name',
+  'base_pax',
+  'cooking_time_min',
+  'temperature_c',
+  'portion_size',
+  'portion_unit',
+  'ingredient',
+  'quantity',
+  'unit',
+  'mise_en_place',
+];
+/** Rows per sheet: a whole college's catalogue, and a run that ends in seconds. */
+export const MAX_ROWS = 5000;
+
+/** A dish in one fixed shape, from the catalogue or from the file, so an unchanged one compares equal. */
+const shape = (d: {
+  name: string;
+  basePax: number;
+  cookingTimeMin?: number | null;
+  temperatureC?: number | null;
+  portionSize?: number | null;
+  portionUnitId?: string | null;
+  lines: { ingredientId: string; quantity: number; unitId: string; miseEnPlace?: string | null }[];
+}) => ({
+  name: d.name,
+  basePax: d.basePax,
+  cookingTimeMin: d.cookingTimeMin ?? null,
+  temperatureC: d.temperatureC ?? null,
+  portionSize: rounded(d.portionSize, 2),
+  portionUnitId: d.portionUnitId ?? null,
+  lines: d.lines.map((l) => [
+    l.ingredientId,
+    rounded(l.quantity, 3),
+    l.unitId,
+    l.miseEnPlace ?? null,
+  ]),
+});
 
 /** Rows as objects keyed by the header names, each with its spreadsheet row number. */
 function table(csv: string, required: string[], file: ImportProblem['file']) {
   const [first, ...records] = parseCsv(csv);
   const header = (first?.cells ?? []).map((h) => h.trim().toLowerCase().replaceAll(' ', '_'));
   const missing = required.filter((c) => !header.includes(c));
+  if (records.length > MAX_ROWS)
+    throw new HttpError(
+      400,
+      'bad_file',
+      `The ${file} sheet has more than ${MAX_ROWS} rows. Split it into two files between two dishes, keeping all the rows of a dish in the same file, and import each.`,
+    );
   if (missing.length > 0)
-    throw new Error(
-      `The ${file} file needs these columns in its first row: ${missing.join(', ')}.`,
+    throw new HttpError(
+      400,
+      'bad_file',
+      `The ${file} sheet needs these columns in its first row: ${missing.join(', ')}.`,
     );
   return records.map((r) => ({
     line: r.line,
@@ -57,11 +122,18 @@ export async function importCatalogue(
   db: Db,
   files: { ingredients?: string; dishes?: string },
   dryRun: boolean,
+  options: ImportOptions = {},
 ): Promise<ImportReport> {
+  const actor = options.actor ?? ({ actorKind: 'platform' } as const);
+  const startedBy = 'actorId' in actor ? actor.actorId : null;
+  // Entries are gathered and written at the end (none for a dry run): the first one locks the
+  // college's audit chain until commit, and every other audited write in the college waits.
+  const collected: AuditEntry[] = [];
+  const ACTOR = { ...actor, collect: collected };
   const report: ImportReport = {
     dryRun,
-    ingredients: { created: 0, existing: 0 },
-    dishes: { created: 0, existing: 0 },
+    ingredients: { created: 0, updated: 0, existing: 0 },
+    dishes: { created: 0, updated: 0, existing: 0 },
     problems: [],
   };
   const problem = (file: ImportProblem['file'], line: number, error: unknown) =>
@@ -82,7 +154,11 @@ export async function importCatalogue(
     );
 
     for (const row of files.ingredients
-      ? table(files.ingredients, ['name', 'unit'], 'ingredients')
+      ? table(
+          files.ingredients,
+          options.update ? INGREDIENT_COLUMNS : ['name', 'unit'],
+          'ingredients',
+        )
       : []) {
       const unitId = units.get(row.get('unit').toLowerCase());
       const parsed = IngredientInput.safeParse({
@@ -107,7 +183,32 @@ export async function importCatalogue(
       const names = namesOf(parsed.data.name, parsed.data.aliases);
       const clash = await nameClash(trx, names);
       if (clash && namesOf(clash.name)[0] === names[0]) {
-        report.ingredients.existing++;
+        if (!options.update) {
+          report.ingredients.existing++;
+          continue;
+        }
+        const current = await trx
+          .selectFrom('ingredients')
+          .select(['name', 'aliases', 'default_unit_id', 'category'])
+          .where('id', '=', clash.id)
+          .executeTakeFirstOrThrow();
+        const wanted = {
+          name: parsed.data.name,
+          aliases: names.slice(1),
+          default_unit_id: parsed.data.defaultUnitId,
+          category: parsed.data.category ?? null,
+        };
+        if (same(current, wanted)) {
+          report.ingredients.existing++;
+          continue;
+        }
+        try {
+          await updateIngredient(trx, ACTOR, clash.id, parsed.data);
+          report.ingredients.updated++;
+        } catch (error) {
+          if (!(error instanceof HttpError)) throw error;
+          problem('ingredients', row.line, error);
+        }
         continue;
       }
       try {
@@ -122,7 +223,14 @@ export async function importCatalogue(
     }
 
     const dishRows = files.dishes
-      ? table(files.dishes, ['dish_code', 'dish_name', 'base_pax'], 'dishes')
+      ? // With `update` every column is needed: a missing one would empty that field everywhere.
+        table(
+          files.dishes,
+          options.update
+            ? DISH_COLUMNS
+            : ['dish_code', 'dish_name', 'base_pax', 'ingredient', 'quantity', 'unit'],
+          'dishes',
+        )
       : [];
     const byCode = new Map<string, typeof dishRows>();
     for (const row of dishRows) {
@@ -137,7 +245,7 @@ export async function importCatalogue(
         .select('id')
         .where('code', '=', code)
         .executeTakeFirst();
-      if (exists) {
+      if (exists && !options.update) {
         report.dishes.existing++;
         continue;
       }
@@ -182,25 +290,38 @@ export async function importCatalogue(
       }
       if (bad) continue; // a dish with a bad line is not created half-made
       try {
-        await saveDish(trx, ACTOR, parsed.data);
-        report.dishes.created++;
+        if (exists) {
+          const now = await dishView(trx, exists.id);
+          if (!now) throw new Error('The dish disappeared during the import.');
+          if (same(shape(now), shape(parsed.data))) {
+            report.dishes.existing++;
+            continue;
+          }
+          await saveDish(trx, ACTOR, parsed.data, exists.id);
+          report.dishes.updated++;
+        } else {
+          await saveDish(trx, ACTOR, parsed.data);
+          report.dishes.created++;
+        }
       } catch (error) {
         if (!(error instanceof HttpError)) throw error;
         problem('dishes', first.line, error);
       }
     }
 
-    await writeAudit(trx, {
-      ...ACTOR,
+    if (dryRun) throw new RolledBack();
+    collected.push({
+      ...actor,
       action: 'catalogue.imported',
       entityType: 'tenant',
       after: {
         ingredients: report.ingredients.created,
         dishes: report.dishes.created,
+        updated: report.ingredients.updated + report.dishes.updated,
         problems: report.problems.length,
       },
     });
-    if (dryRun) throw new RolledBack();
+    await writeAudits(trx, collected);
   };
 
   let failed = false;
@@ -224,6 +345,7 @@ export async function importCatalogue(
           .digest(),
         status: failed ? 'failed' : dryRun ? 'dry_run' : 'done',
         stats: { ingredients: report.ingredients, dishes: report.dishes },
+        started_by: startedBy,
         errors: JSON.stringify(report.problems.slice(0, 500)),
       })
       .execute();

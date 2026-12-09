@@ -95,20 +95,33 @@ interface AuditFields {
  * that makes the change, so both are kept or neither. Never put personal data in before or after.
  */
 export async function writeAudit(db: Db, entry: AuditEntry): Promise<void> {
-  await db
-    .insertInto('audit_log')
-    .values({
-      ...(entry.tenantId ? { tenant_id: entry.tenantId } : {}),
-      actor_kind: entry.actorKind ?? 'user',
-      actor_id: entry.actorId ?? null,
-      action: entry.action,
-      entity_type: entry.entityType,
-      entity_id: entry.entityId ?? null,
-      before: entry.before ?? null,
-      after: entry.after ?? null,
-      request_id: entry.requestId ?? null,
-    })
-    .execute();
+  await writeAudits(db, [entry]);
+}
+
+/**
+ * Appends several entries in order, a few hundred per statement. A bulk change gathers its entries
+ * and writes them at the end, so the college's chain lock (taken by the first entry, held to
+ * commit) is held for moments, not for the whole change.
+ */
+export async function writeAudits(db: Db, entries: AuditEntry[]): Promise<void> {
+  for (let i = 0; i < entries.length; i += 500) {
+    await db
+      .insertInto('audit_log')
+      .values(
+        entries.slice(i, i + 500).map((entry) => ({
+          ...(entry.tenantId ? { tenant_id: entry.tenantId } : {}),
+          actor_kind: entry.actorKind ?? 'user',
+          actor_id: entry.actorId ?? null,
+          action: entry.action,
+          entity_type: entry.entityType,
+          entity_id: entry.entityId ?? null,
+          before: entry.before ?? null,
+          after: entry.after ?? null,
+          request_id: entry.requestId ?? null,
+        })),
+      )
+      .execute();
+  }
 }
 
 /**

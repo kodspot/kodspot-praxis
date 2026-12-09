@@ -92,3 +92,101 @@ test('a professor without the grant reads the catalogue but cannot change it', a
   await page.getByRole('tab', { name: 'Ingredients' }).click();
   await expect(page.getByRole('button', { name: 'Add an ingredient' })).toHaveCount(0);
 });
+
+test('a principal fills the Excel template, checks it, imports it, and exports the catalogue', async ({
+  page,
+  request,
+  baseURL,
+}) => {
+  test.slow();
+  const { default: readXlsxFile } = await import('read-excel-file/node');
+  const { default: writeXlsxFile } = await import('write-excel-file/node');
+  await staff(page, request, String(baseURL), 'principal');
+  await page.goto('/catalogue');
+  await page.getByRole('button', { name: 'Excel' }).click();
+  const sheet = page.getByRole('dialog', { name: 'Excel import and export' });
+  await expect(sheet.getByRole('button', { name: 'Download the template' })).toBeEnabled();
+  await expectAccessible(page);
+
+  // The template: the two sheets that are imported, empty but for their columns, and the guide.
+  const downloaded = async (button: string) => {
+    const download = page.waitForEvent('download');
+    await sheet.getByRole('button', { name: button }).click();
+    const file = await download;
+    return {
+      name: file.suggestedFilename(),
+      sheets: await readXlsxFile(await file.path()),
+    };
+  };
+  const template = await downloaded('Download the template');
+  expect(template.name).toBe('catalogue-template.xlsx');
+  expect(template.sheets.map((s) => s.sheet)).toEqual(['Ingredients', 'Dishes', 'How to fill']);
+  expect(template.sheets[0]?.data).toEqual([['Name', 'Aliases', 'Unit', 'Category']]);
+
+  // Filled in, as a person or an AI tool would, with one row that has a problem.
+  const t = tag();
+  const filled = await writeXlsxFile([
+    {
+      sheet: 'Ingredients',
+      data: [
+        ['Name', 'Aliases', 'Unit', 'Category'],
+        [`Rice ${t}`, `chawal ${t}`, 'g', 'grain'],
+        [`Ghee ${t}`, '', 'g', 'dairy'],
+        [`Saffron ${t}`, '', 'handful', ''],
+      ],
+    },
+    {
+      sheet: 'Dishes',
+      data: [
+        template.sheets[1]?.data[0]?.map(String) ?? [],
+        [`JR-${t}`, `Jeera rice ${t}`, 4, 20, '', '', '', `Chawal ${t}`, 300, 'g', 'washed'],
+        [`JR-${t}`, '', '', '', '', '', '', `Ghee ${t}`, 20, 'g', ''],
+      ],
+    },
+  ]).toBuffer();
+  await sheet.locator('input[type="file"]').setInputFiles({
+    name: 'filled.xlsx',
+    mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    buffer: filled,
+  });
+  await expect(sheet.getByText('File: filled.xlsx')).toBeVisible();
+  await sheet.getByRole('button', { name: 'Check the file' }).click();
+  await expect(sheet.getByText('Ingredients: 2 new, 0 updated, 0 already there')).toBeVisible();
+  await expect(sheet.getByText('Dishes: 1 new, 0 updated, 0 already there')).toBeVisible();
+  await expect(sheet.getByText(/Ingredients, row 4: Unknown unit/)).toBeVisible();
+  await expectAccessible(page);
+  await sheet.getByRole('button', { name: 'Import 3 changes' }).click();
+  await expect(sheet.getByRole('status')).toContainText('Imported');
+
+  // The export holds the new dish, line by line, ready to edit and import next year.
+  const exported = await downloaded('Export the catalogue');
+  expect(exported.name).toMatch(/^catalogue-\d{4}-\d{2}-\d{2}\.xlsx$/);
+  const dishRows = exported.sheets[1]?.data.filter((row) => row[0] === `JR-${t}`);
+  expect(dishRows?.map((row) => row[7])).toEqual([`Rice ${t}`, `Ghee ${t}`]);
+
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('button', { name: new RegExp(`JR-${t}`) })).toContainText(
+    '2 ingredients',
+  );
+});
+
+test('the Excel sheet says when the units could not be loaded, and tries again', async ({
+  page,
+  request,
+  baseURL,
+}) => {
+  await staff(page, request, String(baseURL), 'principal');
+  await page.route('**/api/catalogue/units', (route) => route.abort());
+  await page.goto('/catalogue');
+  await page.getByRole('button', { name: 'Excel' }).click();
+  const sheet = page.getByRole('dialog', { name: 'Excel import and export' });
+  // A network failure is retried three times first.
+  await expect(sheet.getByText('The catalogue could not be loaded.')).toBeVisible({
+    timeout: 20_000,
+  });
+  await expect(sheet.getByRole('button', { name: 'Download the template' })).toBeDisabled();
+  await page.unroute('**/api/catalogue/units');
+  await sheet.getByRole('button', { name: 'Try again' }).click();
+  await expect(sheet.getByRole('button', { name: 'Download the template' })).toBeEnabled();
+  await expect(sheet.getByText('The catalogue could not be loaded.')).toBeHidden();
+});

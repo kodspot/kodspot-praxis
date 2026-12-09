@@ -87,7 +87,7 @@ Criteria are numbered `J<journey>.<n>` and referenced from tests.
 - J2.3 Only the principal, or a professor with the grant, can edit the catalogue. Everyone else is refused by screen and by API.
 - J2.4 Editing a dish changes no existing student record.
 - J2.5 An item that records refer to is archived, not deleted.
-- J2.6 The bulk import (CLI) validates the file, offers a dry run, and is idempotent.
+- J2.6 The bulk import validates the file, offers a dry run, and is idempotent. It runs from the Catalogue screen with an Excel workbook (Kishan, 9 Dec 2026), or from the super-admin CLI with CSV files. The screen offers a template to fill (a person or an AI tool can fill it) and exports the active catalogue in the same columns; an import brings items already there in line with the file only when asked ("Update what is already there"), so an export edited next year goes back in.
 - J2.7 Every catalogue change writes an audit entry.
 
 ### J3. Lab sessions

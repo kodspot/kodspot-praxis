@@ -1,6 +1,6 @@
 // Journey J2, the catalogue (SPEC.md section 5), through the API and the bulk import.
 import { randomBytes } from 'node:crypto';
-import { runWithTenant } from '@praxis/db';
+import { runWithTenant, verifyAuditChain } from '@praxis/db';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { importCatalogue } from '../src/catalogue-import.ts';
 import {
@@ -8,6 +8,7 @@ import {
   db,
   newCollege,
   newPerson,
+  platformDb,
   signIn,
   startApp,
   strongSession,
@@ -379,5 +380,307 @@ describe('the whole catalogue (found 5 Dec 2026)', () => {
       expect(names).toHaveLength(2002);
       expect(names.at(-1)).toBe('Zz last');
     }
+  });
+});
+
+describe('the catalogue in Excel (Kishan, 9 Dec 2026)', () => {
+  type Report = {
+    ingredients: { created: number; updated: number; existing: number };
+    dishes: { created: number; updated: number; existing: number };
+    problems: { file: string; line: number; message: string }[];
+  };
+  type Export = {
+    ingredients: { name: string; aliases: string[]; unit: string; category: string | null }[];
+    dishes: {
+      code: string;
+      name: string;
+      basePax: number;
+      cookingTimeMin: number | null;
+      temperatureC: number | null;
+      portionSize: number | null;
+      portionUnit: string | null;
+      lines: { ingredient: string; quantity: number; unit: string; miseEnPlace: string | null }[];
+    }[];
+  };
+  // What the screen sends after reading the workbook: each sheet as CSV text.
+  const asCsv = (exported: Export, only: (name: string) => boolean) => ({
+    ingredients: [
+      'Name,Aliases,Unit,Category',
+      ...exported.ingredients
+        .filter((i) => only(i.name))
+        .map((i) => [i.name, i.aliases.join(';'), i.unit, i.category ?? ''].join(',')),
+    ].join('\n'),
+    dishes: [
+      'Dish code,Dish name,Base pax,Cooking time min,Temperature C,Portion size,Portion unit,Ingredient,Quantity,Unit,Mise en place',
+      ...exported.dishes
+        .filter((d) => only(d.name))
+        .flatMap((d) =>
+          d.lines.map((l, n) =>
+            [
+              d.code,
+              n === 0 ? d.name : '',
+              n === 0 ? d.basePax : '',
+              n === 0 ? (d.cookingTimeMin ?? '') : '',
+              n === 0 ? (d.temperatureC ?? '') : '',
+              n === 0 ? (d.portionSize ?? '') : '',
+              n === 0 ? (d.portionUnit ?? '') : '',
+              l.ingredient,
+              l.quantity,
+              l.unit,
+              l.miseEnPlace ?? '',
+            ].join(','),
+          ),
+        ),
+    ].join('\n'),
+  });
+
+  it('checks, imports, exports, and brings edited rows back in line only when asked', async () => {
+    const t = tag();
+    const files = {
+      ingredients: [
+        'Name,Aliases,Unit,Category',
+        `Rice ${t},chawal ${t},g,grain`,
+        `Ghee ${t},,ml,dairy`,
+      ].join('\n'),
+      dishes: [
+        'Dish code,Dish name,Base pax,Cooking time min,Temperature C,Portion size,Portion unit,Ingredient,Quantity,Unit,Mise en place',
+        `JR-${t},Jeera rice ${t},4,20,,150,g,Chawal ${t},300,g,washed`,
+        `JR-${t},,,,,,,Ghee ${t},20,ml,`,
+      ].join('\n'),
+    };
+
+    const checked = await call('POST', '/api/catalogue/import/check', boss, {
+      ...files,
+      update: false,
+    });
+    expect(checked.statusCode).toBe(200);
+    expect(checked.json<Report>()).toMatchObject({
+      ingredients: { created: 2, updated: 0, existing: 0 },
+      dishes: { created: 1, updated: 0, existing: 0 },
+      problems: [],
+    });
+    const done = await call('POST', '/api/catalogue/import', boss, { ...files, update: false });
+    expect(done.statusCode).toBe(200);
+    expect(done.json<Report>().dishes.created).toBe(1);
+
+    // The export holds what was imported, in the same columns, so it goes back in unchanged.
+    const exported = (await call('GET', '/api/catalogue/export', boss)).json<Export>();
+    const rice = exported.dishes.find((d) => d.code === `JR-${t}`);
+    expect(rice).toEqual({
+      code: `JR-${t}`,
+      name: `Jeera rice ${t}`,
+      basePax: 4,
+      cookingTimeMin: 20,
+      temperatureC: null,
+      portionSize: 150,
+      portionUnit: 'g',
+      lines: [
+        { ingredient: `Rice ${t}`, quantity: 300, unit: 'g', miseEnPlace: 'washed' },
+        { ingredient: `Ghee ${t}`, quantity: 20, unit: 'ml', miseEnPlace: null },
+      ],
+    });
+    const mine = (name: string) => name.endsWith(t);
+    const again = await call('POST', '/api/catalogue/import/check', boss, {
+      ...asCsv(exported, mine),
+      update: true,
+    });
+    expect(again.json<Report>()).toMatchObject({
+      ingredients: { created: 0, updated: 0, existing: 2 },
+      dishes: { created: 0, updated: 0, existing: 1 },
+      problems: [],
+    });
+
+    // Next year: more rice, a new alias. Left alone without "update", brought in line with it.
+    const edited: Export = {
+      ingredients: exported.ingredients.map((i) =>
+        i.name === `Rice ${t}` ? { ...i, aliases: [...i.aliases, `basmati ${t}`] } : i,
+      ),
+      dishes: exported.dishes.map((d) =>
+        d.code === `JR-${t}`
+          ? { ...d, basePax: 8, lines: d.lines.map((l) => ({ ...l, quantity: l.quantity * 2 })) }
+          : d,
+      ),
+    };
+    const leftAlone = await call('POST', '/api/catalogue/import', boss, {
+      ...asCsv(edited, mine),
+      update: false,
+    });
+    expect(leftAlone.json<Report>()).toMatchObject({
+      ingredients: { created: 0, updated: 0, existing: 2 },
+      dishes: { created: 0, updated: 0, existing: 1 },
+    });
+    const updated = await call('POST', '/api/catalogue/import', boss, {
+      ...asCsv(edited, mine),
+      update: true,
+    });
+    expect(updated.json<Report>()).toMatchObject({
+      ingredients: { created: 0, updated: 1, existing: 1 },
+      dishes: { created: 0, updated: 1, existing: 0 },
+      problems: [],
+    });
+    const after = (await call('GET', '/api/catalogue/export', boss)).json<Export>();
+    expect(after.dishes.find((d) => d.code === `JR-${t}`)).toMatchObject({
+      basePax: 8,
+      lines: [{ quantity: 600 }, { quantity: 40 }],
+    });
+    expect(after.ingredients.find((i) => i.name === `Rice ${t}`)?.aliases).toEqual([
+      `chawal ${t}`,
+      `basmati ${t}`,
+    ]);
+    // Each change is audited as if made on the screen, by the person who imported.
+    const dishId = (await call('GET', `/api/catalogue/dishes?q=JR-${t}`, boss)).json<
+      { id: string }[]
+    >()[0]?.id;
+    expect(await auditActions(dishId ?? '')).toEqual(['dish.created', 'dish.updated']);
+  });
+
+  it('refuses a file without its columns, plainly, and keeps another college out', async () => {
+    const missing = await call('POST', '/api/catalogue/import/check', boss, {
+      ingredients: 'Title,Unit\nSalt,g',
+      update: false,
+    });
+    expect(missing.statusCode).toBe(400);
+    expect(missing.json<{ message: string }>().message).toContain('name');
+
+    // College B has its own ingredient; A's export never shows it.
+    const other = await strongSession(app, b, await newPerson(b, 'principal'));
+    const theirName = `Saffron ${tag()}`;
+    const bUnits = (
+      await app.inject(b.host, { method: 'GET', url: '/api/catalogue/units', cookie: other })
+    ).json<{ id: string; code: string }[]>();
+    const added = await app.inject(b.host, {
+      method: 'POST',
+      url: '/api/catalogue/ingredients',
+      cookie: other,
+      payload: { name: theirName, defaultUnitId: bUnits.find((u) => u.code === 'g')?.id },
+    });
+    expect(added.statusCode).toBe(200);
+    const exportOf = async (host: string, cookie: string) =>
+      (await app.inject(host, { method: 'GET', url: '/api/catalogue/export', cookie }))
+        .json<Export>()
+        .ingredients.map((i) => i.name);
+    expect(await exportOf(b.host, other)).toContain(theirName);
+    expect(await exportOf(a.host, boss)).not.toContain(theirName);
+  });
+
+  // Review of 0B-o, round 1.
+  it('in update mode, refuses a sheet missing a column rather than emptying that field', async () => {
+    const t = tag();
+    await call('POST', '/api/catalogue/import', boss, {
+      ingredients: `Name,Aliases,Unit,Category
+Lentils ${t},dal ${t},g,pulse`,
+      dishes: [
+        'Dish code,Dish name,Base pax,Cooking time min,Temperature C,Portion size,Portion unit,Ingredient,Quantity,Unit,Mise en place',
+        `DAL-${t},Dal ${t},4,30,,,,Lentils ${t},250,g,washed`,
+      ].join('\n'),
+      update: false,
+    });
+    // An AI tool left out the Ingredient column, and Aliases: both named, nothing changed.
+    const partial = await call('POST', '/api/catalogue/import', boss, {
+      ingredients: `Name,Unit,Category
+Lentils ${t},g,pulse`,
+      dishes: `Dish code,Dish name,Base pax,Quantity,Unit
+DAL-${t},Dal ${t},6,250,g`,
+      update: true,
+    });
+    expect(partial.statusCode).toBe(400);
+    expect(partial.json<{ message: string }>().message).toContain('aliases');
+    const dishesOnly = await call('POST', '/api/catalogue/import/check', boss, {
+      dishes: `Dish code,Dish name,Base pax,Quantity,Unit
+DAL-${t},Dal ${t},6,250,g`,
+      update: false,
+    });
+    expect(dishesOnly.statusCode).toBe(400);
+    expect(dishesOnly.json<{ message: string }>().message).toContain('ingredient');
+    const after = (await call('GET', '/api/catalogue/export', boss)).json<Export>();
+    expect(after.dishes.find((d) => d.code === `DAL-${t}`)).toMatchObject({
+      basePax: 4,
+      lines: [{ ingredient: `Lentils ${t}`, quantity: 250, miseEnPlace: 'washed' }],
+    });
+    expect(after.ingredients.find((i) => i.name === `Lentils ${t}`)?.aliases).toEqual([`dal ${t}`]);
+  });
+
+  it('counts a value the database rounds as unchanged, and applies a change of case', async () => {
+    const t = tag();
+    const header =
+      'Dish code,Dish name,Base pax,Cooking time min,Temperature C,Portion size,Portion unit,Ingredient,Quantity,Unit,Mise en place';
+    // What a formula such as =0.1*3 gives.
+    const dish = `${header}
+TEA-${t},Tea ${t},2,,,0.333333,cup,Tea leaves ${t},0.30000000000000004,g,`;
+    const ingredients = `Name,Aliases,Unit,Category
+Tea leaves ${t},,g,`;
+    await call('POST', '/api/catalogue/import', boss, { ingredients, dishes: dish, update: false });
+    const again = await call('POST', '/api/catalogue/import/check', boss, {
+      ingredients,
+      dishes: dish,
+      update: true,
+    });
+    expect(again.json<Report>()).toMatchObject({
+      ingredients: { updated: 0, existing: 1 },
+      dishes: { updated: 0, existing: 1 },
+    });
+    const renamed = await call('POST', '/api/catalogue/import', boss, {
+      ingredients: `Name,Aliases,Unit,Category
+TEA LEAVES ${t},,g,`,
+      update: true,
+    });
+    expect(renamed.json<Report>().ingredients).toEqual({ created: 0, updated: 1, existing: 0 });
+    const names = (await call('GET', '/api/catalogue/export', boss))
+      .json<Export>()
+      .ingredients.map((i) => i.name);
+    expect(names).toContain(`TEA LEAVES ${t}`);
+  });
+
+  it('writes no audit entry for a check, and keeps the audit chain whole after an import', async () => {
+    const t = tag();
+    const entries = () =>
+      runWithTenant(a.id, async () =>
+        Number(
+          (
+            await db
+              .selectFrom('audit_log')
+              .select((eb) => eb.fn.countAll<string>().as('n'))
+              .executeTakeFirstOrThrow()
+          ).n,
+        ),
+      );
+    const files = {
+      ingredients: `Name,Aliases,Unit,Category
+Mace ${t},,g,spice
+Nutmeg ${t},jaiphal ${t},g,spice`,
+      update: false,
+    };
+    const before = await entries();
+    expect((await call('POST', '/api/catalogue/import/check', boss, files)).statusCode).toBe(200);
+    expect(await entries()).toBe(before);
+    expect((await call('POST', '/api/catalogue/import', boss, files)).statusCode).toBe(200);
+    // Two ingredient.created entries and the import's own, written together at the end.
+    expect(await entries()).toBe(before + 3);
+    const check = await runWithTenant(a.id, () =>
+      db.transaction().execute((trx) => verifyAuditChain(trx)),
+    );
+    expect(check.brokenAt).toBeNull();
+  });
+
+  it('lets only editors import, and the import itself needs a fresh passkey or code', async () => {
+    const files = { ingredients: `Name,Unit\nCardamom ${tag()},g`, update: false };
+    const pupil = (await signIn(app, a, await newPerson(a, 'student'))).cookie;
+    expect((await call('POST', '/api/catalogue/import/check', pupil, files)).statusCode).toBe(403);
+    expect((await call('POST', '/api/catalogue/import', pupil, files)).statusCode).toBe(403);
+    // An editor whose passkey or code was checked over 10 minutes ago may check, not import.
+    const professor = await newPerson(a, 'professor');
+    const stale = await strongSession(app, a, professor);
+    await call('POST', `/api/people/${professor.id}/grants`, boss, {
+      permission: 'catalogue.edit',
+    });
+    await platformDb
+      .updateTable('auth_sessions')
+      .set({ last_strong_auth_at: new Date(Date.now() - 11 * 60_000) })
+      .where('user_id', '=', professor.id)
+      .execute();
+    expect((await call('POST', '/api/catalogue/import/check', stale, files)).statusCode).toBe(200);
+    const unconfirmed = await call('POST', '/api/catalogue/import', stale, files);
+    expect(unconfirmed.statusCode).toBe(403);
+    expect(unconfirmed.json<{ error: string }>().error).toBe('recent_check_required');
   });
 });
