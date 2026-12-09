@@ -242,10 +242,15 @@ export function visibleTo(db: Db, user: RequestUser) {
   );
 }
 
+/** A college principal's name and address, checked as anyone's: before anything is made. */
+export const PrincipalInput = z.object({ name: PersonName, email: PersonEmail });
+
 /**
- * A new college's first principal, by email (tenant:create --invite-principal): they choose their own
- * password from the link, so no password is ever made, shown or kept by anyone else. There is no one
- * yet to ask for the invite, so the principal is its requester; the audit names the operator.
+ * A college's principal, by email (tenant:create --invite-principal, principal:invite): they choose
+ * their own password from the link, so no password is ever made, shown or kept by anyone else.
+ * Asked again while they are still invited, a new invite goes out: the way back from an expired or
+ * lost link, or a college whose principal was never added. There is no one to ask for the invite,
+ * so the principal is its requester; the audit names the operator. Returns the principal's id.
  */
 export async function invitePrincipal(
   db: Db,
@@ -253,10 +258,33 @@ export async function invitePrincipal(
   tenantId: string,
   input: { email: string; name: string },
 ): Promise<string> {
-  const p = z.object({ name: PersonName, email: PersonEmail }).parse(input);
+  const p = PrincipalInput.parse(input);
   const platform: AuditActor = { actorKind: 'platform' };
   return runWithTenant(tenantId, () =>
     db.transaction().execute(async (trx) => {
+      const existing = await trx
+        .selectFrom('users as u')
+        .leftJoin('user_roles as ur', 'ur.user_id', 'u.id')
+        .leftJoin('roles as r', 'r.id', 'ur.role_id')
+        .select(['u.id', 'u.status', 'r.key as role'])
+        .where('u.email', '=', p.email)
+        .execute();
+      const [first] = existing;
+      if (first) {
+        if (!existing.some((row) => row.role === 'principal'))
+          throw new Error("This address belongs to someone who is not this college's principal.");
+        if (first.status !== 'invited')
+          throw new Error('This principal has already chosen a password: nothing to send.');
+        await queueInvite(
+          trx,
+          queue,
+          { id: first.id, tenantId },
+          first.id,
+          'principal-invite',
+          platform,
+        );
+        return first.id;
+      }
       const { id } = await createPerson(trx, {
         email: p.email,
         name: p.name,

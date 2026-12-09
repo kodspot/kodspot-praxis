@@ -15,7 +15,7 @@ import { createDb, createQueue, runWithTenant, sql, writeAudit } from '@praxis/d
 import { importCatalogue } from './catalogue-import.ts';
 import { fillDemo, masked } from './demo-fill.ts';
 import { lockAccount, reopenAccount } from './incident.ts';
-import { invitePrincipal } from './people.ts';
+import { invitePrincipal, PrincipalInput } from './people.ts';
 import { assignRole, createCollege } from './colleges.ts';
 
 const local = join(import.meta.dirname, '..', '..', '..', '.env.local');
@@ -138,12 +138,55 @@ if (command === 'account:lock' || command === 'account:reopen') {
   process.exit();
 }
 
+/** Invites a college's principal by email: the app role, in that college's context. */
+async function invite(tenantId: string, principal: { email: string; name: string }): Promise<void> {
+  const appUrl = process.env.DATABASE_URL_APP;
+  if (!appUrl) throw new Error('DATABASE_URL_APP is not set');
+  const appDb = createDb(appUrl, { max: 2 });
+  const queue = createQueue(appDb, 'sender');
+  try {
+    await queue.start();
+    await invitePrincipal(appDb, queue, tenantId, principal);
+    console.log(
+      `Principal invited: ${masked(principal.email)} (the email asks them to choose a password).`,
+    );
+  } finally {
+    await queue.stop({ graceful: true });
+    await appDb.destroy();
+  }
+}
+
+if (command === 'principal:invite') {
+  // The way back: a college whose principal was never added, or whose invite expired or bounced.
+  const { values } = parseArgs({
+    args: rest,
+    options: { host: { type: 'string' }, email: { type: 'string' }, name: { type: 'string' } },
+  });
+  if (!values.host || !values.email) throw new Error('--host and --email are required');
+  const principal = PrincipalInput.parse({ email: values.email, name: values.name ?? 'Principal' });
+  const appUrl = process.env.DATABASE_URL_APP;
+  if (!appUrl) throw new Error('DATABASE_URL_APP is not set');
+  const lookup = createDb(appUrl, { max: 1 });
+  let tenantId: string | null | undefined;
+  try {
+    const { rows } = await sql<{
+      id: string | null;
+    }>`select resolve_tenant(${values.host.toLowerCase()}) as id`.execute(lookup);
+    tenantId = rows[0]?.id;
+  } finally {
+    await lookup.destroy();
+  }
+  if (!tenantId) throw new Error(`There is no college at ${values.host}.`);
+  await invite(tenantId, principal);
+  process.exit();
+}
+
 const url = process.env.DATABASE_URL_PLATFORM;
 if (!url) throw new Error('DATABASE_URL_PLATFORM is not set');
 
 if (command !== 'tenant:create') {
   console.error(
-    'Usage: pnpm admin tenant:create … | catalogue:import --host … [--ingredients …] [--dishes …] [--dry-run] [--update] | demo:fill --host … [--professor-email …] [--student-email …] | account:lock|account:reopen --host … --email … --reason …',
+    'Usage: pnpm admin tenant:create … [--invite-principal] | principal:invite --host … --email … [--name …] | catalogue:import --host … [--ingredients …] [--dishes …] [--dry-run] [--update] | demo:fill --host … [--professor-email …] [--student-email …] | account:lock|account:reopen --host … --email … --reason …',
   );
   process.exit(1);
 }
@@ -166,6 +209,26 @@ const { name, slug, host } = values;
 const shortName = values['short-name'];
 if (!name || !shortName || !slug || !host?.length)
   throw new Error('--name, --short-name, --slug and --host are required');
+// Everything the principal needs is checked before the college is made, so a typo cannot leave a
+// college without its principal (principal:invite is the way back if the invite itself fails).
+if (values['invite-principal'] && !values['principal-email'])
+  throw new Error('--invite-principal needs --principal-email');
+const principal = values['principal-email']
+  ? PrincipalInput.parse({
+      email: values['principal-email'],
+      name: values['principal-name'] ?? 'Principal',
+    })
+  : undefined;
+if (values['invite-principal'] && !process.env.DATABASE_URL_APP)
+  throw new Error('DATABASE_URL_APP is not set');
+// A printed password would pass through the operator's screen: on prod only a demo college gets one.
+if (
+  principal &&
+  !values['invite-principal'] &&
+  process.env.APP_ENV === 'prod' &&
+  !slug.endsWith('demo')
+)
+  throw new Error('On prod a real principal is invited: add --invite-principal.');
 
 const db = createDb(url, { max: 2 });
 try {
@@ -178,27 +241,10 @@ try {
   });
   console.log(`Created ${shortName} (${tenantId}) at ${host.join(', ')}.`);
 
-  const email = values['principal-email'];
-  if (email && values['invite-principal']) {
-    // A real principal: the app role in the new college's context, and the invite email; nothing
-    // secret is printed (people.ts invitePrincipal).
-    const appUrl = process.env.DATABASE_URL_APP;
-    if (!appUrl) throw new Error('DATABASE_URL_APP is not set');
-    const appDb = createDb(appUrl, { max: 2 });
-    const queue = createQueue(appDb, 'sender');
-    try {
-      await queue.start();
-      await invitePrincipal(appDb, queue, tenantId, {
-        email,
-        name: values['principal-name'] ?? 'Principal',
-      });
-      console.log(
-        `Principal invited: ${masked(email)} (the email asks them to choose a password).`,
-      );
-    } finally {
-      await queue.stop({ graceful: true });
-      await appDb.destroy();
-    }
+  const email = principal?.email;
+  if (principal && values['invite-principal']) {
+    // A real principal: the invite email, nothing secret printed (people.ts invitePrincipal).
+    await invite(tenantId, principal);
   } else if (email) {
     // Shown once, here only. The principal must change it at first sign-in.
     const password = randomBytes(15).toString('base64url');

@@ -1107,12 +1107,52 @@ describe("a new college's first principal, invited by email (tenant:create --inv
     expect(roles.map((r) => r.key)).toEqual(['principal']);
     expect(password).toEqual([]);
     expect(invite).toEqual([{ template: 'invite', status: 'queued', requested_by: id }]);
+    // The worker finds the email in the right college.
+    const emailId = await runWithTenant(college.id, () =>
+      db
+        .selectFrom('email_messages')
+        .select('id')
+        .where('user_id', '=', id)
+        .executeTakeFirstOrThrow()
+        .then((r) => r.id),
+    );
+    const jobs = await app.queue.findJobs<EmailJob>(QUEUES.email, { data: { emailId } });
+    expect(jobs.map((j) => j.data)).toEqual([{ tenantId: college.id, emailId }]);
     // The operator acted, never a person of the college.
     expect(audit).toEqual([
       { action: 'person.created', actor_kind: 'platform' },
       { action: 'role.assigned', actor_kind: 'platform' },
       { action: 'invite.queued', actor_kind: 'platform' },
     ]);
+  });
+
+  it('sends the principal a new invite while they have not chosen a password: the way back (principal:invite)', async () => {
+    const college = await newCollege();
+    const email = `principal-${randomBytes(4).toString('hex')}@example.com`;
+    const id = await invitePrincipal(db, app.queue, college.id, { email, name: 'Meera Synthetic' });
+    expect(
+      await invitePrincipal(db, app.queue, college.id, { email, name: 'Meera Synthetic' }),
+    ).toBe(id);
+    const [people, invites] = await runWithTenant(college.id, () =>
+      Promise.all([
+        db.selectFrom('users').select('id').execute(),
+        db.selectFrom('email_messages').select('id').where('user_id', '=', id).execute(),
+      ]),
+    );
+    expect(people).toEqual([{ id }]);
+    expect(invites).toHaveLength(2);
+  });
+
+  it('refuses a principal who has already chosen a password, and an address that is someone else’s', async () => {
+    const college = await newCollege();
+    const active = await newPerson(college, 'principal');
+    await expect(
+      invitePrincipal(db, app.queue, college.id, { email: active.email, name: 'X' }),
+    ).rejects.toThrow(/already chosen/);
+    const pupil = await newPerson(college, 'student');
+    await expect(
+      invitePrincipal(db, app.queue, college.id, { email: pupil.email, name: 'X' }),
+    ).rejects.toThrow(/not this college's principal/);
   });
 
   it('refuses an address that is not one, and changes nothing', async () => {

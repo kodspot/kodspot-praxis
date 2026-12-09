@@ -1,6 +1,6 @@
 # Real-phone checklist
 
-Kishan's walk-through on real phones, on prod's demo college (`https://praxis-demo.kodspot.app`), once v0.1.3 is live. It gathers every check the phase reports left for real phones. Tick each line, and for anything that looks wrong send a screenshot and the step number.
+Kishan's walk-through on real phones, on prod's demo college (`https://praxis-demo.kodspot.app`), once v0.1.3 is live. It gathers the checks the phase reports left for real phones, on the steps that matter most. Tick each line, and for anything that looks wrong send a screenshot and the step number.
 
 You need:
 
@@ -35,6 +35,7 @@ You need:
 | 3.1 | iPhone app (installed, step 1.3) | Inbox, then turn on notifications | iOS asks for permission only after the tap | |
 | 3.2 | Laptop, principal | Announcements, send one to all students | The iPhone shows it on the lock screen; tapping it opens the inbox | |
 | 3.3 | Android, Chrome (no install needed) | Same as 3.1 and 3.2 | The notification arrives | |
+| 3.4 | iPhone app, student | Sign out, sign in again with the passkey, then send another announcement from the laptop | Notifications still arrive after a fresh passkey sign-in | |
 
 ## 4. A lab record from start to finish
 
@@ -47,7 +48,7 @@ You need:
 | 4.5 | iPhone | Turn on Airplane Mode, change a quantity, take another photo | The screen says it is saved on this phone; a chip shows the photo waiting | |
 | 4.6 | iPhone | Turn Airplane Mode off and open the app again | The change and the photo reach the server; the waiting chip goes | |
 | 4.7 | iPhone | Submit the record | It says submitted; My records lists it under Waiting for review | |
-| 4.8 | Laptop or phone, professor | Reviews, open it, rate, mark, sign off | A passkey or code check is asked before signing off | |
+| 4.8 | Laptop or phone, professor | Reviews, open it, rate, mark, sign off | Signed off. If your last passkey or code check was more than 10 minutes ago, one is asked first | |
 | 4.9 | iPhone, student | My records, Reviewed | The rating and marks show; the record shows the feedback | |
 
 ## 5. Attendance
@@ -55,16 +56,17 @@ You need:
 | # | On | Do | Expected | ✔ |
 |---|---|---|---|---|
 | 5.1 | Laptop, professor | Open a session's attendance and show the moving QR code | The code changes every few seconds | |
-| 5.2 | iPhone app, student | Attendance, scan the laptop screen | iOS asks for the camera once; the student is marked present | |
-| 5.3 | iPhone | Scan again with the code typed by hand instead | Accepted the same way | |
-| 5.4 | Android, Chrome | Same as 5.2 | Marked present | |
+| 5.2 | iPhone app, student | Attendance. The first time it says "Set up this phone": tap it, then scan the laptop screen | iOS asks for the camera once; the student is marked present | |
+| 5.3 | iPhone, student | In another session, tap "Or type the six digits under the code" and type them | Marked present; the professor's list shows it as Typed. (A second try in the same session says "You were already marked") | |
+| 5.4 | Android, student | Only after the professor taps "Release phone" for this student (one attendance phone per student): set up and scan as in 5.2 | Marked present; the first week shows "New phone" to the professor. Otherwise it says "This is not your attendance phone", which is right | |
+| 5.5 | iPhone, principal, standing at the college | Settings, the attendance location, "Use where I am now (stand at the college)" | The college's position fills in without typing | |
 
 ## 6. Journal, sharing, showcase
 
 | # | On | Do | Expected | ✔ |
 |---|---|---|---|---|
 | 6.1 | iPhone, Safari or app, student | My journal, pick a design, Make my journal, then Download when it is ready | The PDF opens or saves; it shows the records with their photos | |
-| 6.2 | iPhone | On a reviewed record, Share, then WhatsApp | The share sheet opens with the picture; the caption pastes from the clipboard | |
+| 6.2 | iPhone | On a reviewed record, Share, then WhatsApp (a chat, then your status) | The share sheet opens with the picture; the caption pastes from the clipboard. For the status, note whether the whole caption fits (we allow 700 characters) | |
 | 6.3 | iPhone | Same with Instagram (story, then feed) | The picture goes in; the caption pastes; at most 5 hashtags | |
 | 6.4 | Android | Same as 6.2 and 6.3 | Same | |
 | 6.5 | iPhone | The showcase strip on Today | Scrolls sideways smoothly; pictures are sharp | |
@@ -75,7 +77,7 @@ You need:
 |---|---|---|---|---|
 | 7.1 | iPhone, principal | Today's dashboard | Figures readable; tapping a bar shows its number; the table view works | |
 | 7.2 | iPhone | People, open a person | Their profile; a bounced invite shows "Invite not delivered" | |
-| 7.3 | iPhone | Rights requests, a data bundle Download | The file downloads in Safari | |
+| 7.3 | iPhone, student, then principal | As the student: Privacy, See my data, Send the request. As the principal: Rights requests, that request, Make the data bundle. As the student: Privacy, Download | The file downloads in Safari | |
 
 ## 8. Afterwards
 

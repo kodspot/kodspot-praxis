@@ -488,7 +488,7 @@
     },
     "V6.3.2": {
       "status": "Met",
-      "note": "No default accounts. The CLI creates each college's principal with a one-time password."
+      "note": "No default accounts. The CLI creates each college's principal and emails them an invite to choose their own password (`tenant:create --invite-principal`, `principal:invite`); a printed one-time password is for demo or synthetic colleges only, and refused on prod for any other."
     },
     "V6.3.3": {
       "status": "Partial",
