@@ -313,7 +313,18 @@ Tests, each failing first on CI: `e2e/navigation.spec.ts`: a principal sets up a
 | 1 | PASS | No blocking problems: the forced sign-in step still moves on, a passkey-only user still gets the form, the `users` read runs in the caller's college. Taken from the notes: the confirmation is announced and focused, the sheet's first control keeps its whole focus outline, and the QA reason corrected. An older bug found on the way (locking an account leaves `two_factor_enabled` set, so a reopened staff account meets a second step it can no longer pass) is fixed in its own slice, test first |
 
 
-<<<<<<< HEAD
+## 0B-m: locking an account also clears its authenticator flag (9 Dec 2026)
+
+Found in review of 0B-l. `account:lock` (the incident response for a taken-over account) deleted the person's authenticator app but left `users.two_factor_enabled` set. After `account:reopen`, a staff member who had an app signed in with the one-time password and met a second step asking for the app the lock had removed, with no backup codes left; and since the flag said "set up", they were never offered a new one. The lock now clears the flag with the factor, as erasure does. The incident runbook's promise ("the person signs in with the one-time password and sets a new password and MFA") holds again.
+
+Test, failing first (local run: `/api/me` answered 401): `apps/api/test/incident.int.test.ts`, a professor with a real authenticator app (set up through the API) is locked and reopened, signs in with the one-time password, gets a session, and is asked to set up a second step. The earlier test missed it because it inserted the factor row without the flag.
+
+### Review
+
+| Round | Result | Findings and what was done |
+|---|---|---|
+| 1 | PASS | The audit entry still counts the removed factors; only the lock and erasure delete authenticators, and both now clear the flag; every reader of the flag expects false once the factor is gone; `reopenAccount` needs nothing more; the test proves a real session with `/api/me`. Noted: a dev account locked before this fix keeps the stale flag until it is locked again |
+
 ## 0B-n: an invitation to install the app (9 Dec 2026)
 
 Kishan asked (9 Dec 2026) that anyone opening the app be invited to install it, on the first page and again after signing in, with "Not now" not losing it for good.
@@ -330,22 +341,10 @@ Tests, failing first (local run on the phone project), passing after: `e2e/insta
 ### Not checked
 
 - A real install on Android Chrome and on an iPhone: on prod, after the next release (Kishan's iPhone check).
-=======
-## 0B-m: locking an account also clears its authenticator flag (9 Dec 2026)
-
-Found in review of 0B-l. `account:lock` (the incident response for a taken-over account) deleted the person's authenticator app but left `users.two_factor_enabled` set. After `account:reopen`, a staff member who had an app signed in with the one-time password and met a second step asking for the app the lock had removed, with no backup codes left; and since the flag said "set up", they were never offered a new one. The lock now clears the flag with the factor, as erasure does. The incident runbook's promise ("the person signs in with the one-time password and sets a new password and MFA") holds again.
-
-Test, failing first (local run: `/api/me` answered 401): `apps/api/test/incident.int.test.ts`, a professor with a real authenticator app (set up through the API) is locked and reopened, signs in with the one-time password, gets a session, and is asked to set up a second step. The earlier test missed it because it inserted the factor row without the flag.
->>>>>>> origin/main
 
 ### Review
 
 | Round | Result | Findings and what was done |
 |---|---|---|
-<<<<<<< HEAD
 | 1 | FAIL | 1. The announcements test's iPhone step now found the install steps twice (the closed account menu holds them too): its locator looks in the page itself (`getByRole('main')`), the assertion unchanged. 2. Reading `localStorage` while rendering would break the sign-in page in a browser that blocks site data: guarded, with an in-memory fallback, and unit-tested. 3. The card's buttons removed themselves with the focus: focus goes to the page heading, and the menu's Install closes the menu, which hands focus back to its button. 4. axe now runs with the card and with the menu open, and the iPhone menu's steps are tested. Also taken: copy that fits laptops and newer iPhone layouts, no empty gap when the card is hidden, the Safari-tab caveat in the notes, and the storage keys in `asvs-status.json` |
 | 2 | PASS | The four round-1 problems checked. Taken from the notes: the unit test now reloads the module before reading "Not now" back (so the saved timestamp itself is tested, with a 15-day check), the browser test checks the focus lands on the heading, and `asvs-l2.md` matches `asvs-status.json` |
-=======
-| 1 | PASS | The audit entry still counts the removed factors; only the lock and erasure delete authenticators, and both now clear the flag; every reader of the flag expects false once the factor is gone; `reopenAccount` needs nothing more; the test proves a real session with `/api/me`. Noted: a dev account locked before this fix keeps the stale flag until it is locked again |
-
->>>>>>> origin/main
