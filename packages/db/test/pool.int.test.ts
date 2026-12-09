@@ -31,3 +31,12 @@ it('returns the rows of every statement of a query that holds several (pg-boss u
   // And a single statement as before.
   expect((await sql<{ n: number }>`select ${3}::int as n`.execute(quick)).rows).toEqual([{ n: 3 }]);
 });
+
+it('drops a connection a failed query left inside its transaction, and the next query works (review, 10 Dec 2026)', async () => {
+  // A query of several statements that fails half way leaves its connection in a failed
+  // transaction: pg-boss's upkeep can do that. The next query on the pool must not inherit it.
+  await expect(sql.raw('begin; select 1 / 0; commit;').execute(quick)).rejects.toMatchObject({
+    code: '22012',
+  });
+  expect((await sql<{ one: number }>`select 1 as one`.execute(quick)).rows).toEqual([{ one: 1 }]);
+});

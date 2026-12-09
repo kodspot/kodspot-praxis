@@ -82,14 +82,22 @@ export function createDb(
         Client,
         options: pool.options,
         async connect() {
-          const client = await pool.connect();
-          try {
-            await client.query("select set_config('app.tenant_id', $1, false)", [
-              tenantContext.getStore() ?? '',
-            ]);
-          } catch (error) {
-            client.release(error instanceof Error ? error : true);
-            throw error;
+          let client: PoolClient;
+          // A query of several statements that failed half way (pg-boss's upkeep can) leaves its
+          // connection inside a failed transaction (25P02): it is dropped, and the next one taken.
+          // Each try drops one such connection, so the tries end.
+          for (let tries = 1; ; tries++) {
+            client = await pool.connect();
+            try {
+              await client.query("select set_config('app.tenant_id', $1, false)", [
+                tenantContext.getStore() ?? '',
+              ]);
+              break;
+            } catch (error) {
+              client.release(error instanceof Error ? error : true);
+              const failedTransaction = Reflect.get(Object(error), 'code') === '25P02';
+              if (!failedTransaction || tries > (options.max ?? 10)) throw error;
+            }
           }
           let each = wrapped.get(client);
           if (!each) {

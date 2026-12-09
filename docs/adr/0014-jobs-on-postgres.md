@@ -29,3 +29,4 @@ Use **pg-boss 12.40** on the same PostgreSQL. No Redis or Valkey at launch.
 - Queue tables add write load to PostgreSQL. This is negligible at launch volume.
 - **Add Valkey when** a second API instance exists (in-process rate limits stop being correct) or the queue sustains more than about 50 jobs a second.
 - The worker is a separate container from the same image, so a rendering spike cannot starve the API.
+- pg-boss reaches the database through the tenant-aware pool (`fromKysely`), and its upkeep sends several statements in one query. The pool hands out clients that return the rows of every statement, and drops a connection a failed one left inside its transaction (10 Dec 2026, found by the VM's health check). `packages/db/test/queue.int.test.ts` runs the upkeep and `pool.int.test.ts` both rules: run them on every pg-boss or Kysely upgrade.
