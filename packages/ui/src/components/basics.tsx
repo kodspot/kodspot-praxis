@@ -8,7 +8,7 @@ export function cn(...classes: ClassValue[]): string {
   return twMerge(clsx(classes));
 }
 
-const button = cva(
+export const button = cva(
   'inline-flex min-h-11 select-none items-center justify-center gap-2 rounded-pill px-5 font-semibold transition-[transform,background-color,box-shadow,opacity] duration-(--duration-2) ease-(--ease-standard) active:scale-[0.97] disabled:pointer-events-none disabled:opacity-50',
   {
     variants: {

@@ -533,3 +533,28 @@ Tests: `apps/api/test/demo-fill.int.test.ts`: refuses a college that is not a de
 |---|---|---|
 | 1 | FAIL | Prod safety (demo slug, empty college, one transaction), tenant scoping, the fictional data and the reserved-address regex held up. 1. Records carried the professor's name as the student's sign-off, none came in late, and the dish's cooking time and temperature were not copied: each submitted record now has its student's own sign-off, most come within the session's upload window and about one in ten after it (flagged late), and the dish's time and temperature are copied. 2. Attendance and reviews lacked their history: each entry begins as a scan (`present`, its event at the scan), late and excused are the professor's corrections afterwards (reason, `corrected_by`, an event and an `attendance.corrected` audit entry), and each sign-off has its assessment event. 3. Terms had fixed 2026 dates while sessions move with the fill day: terms now run from 120 days before to 45 after the fill day; session times are the college's own time zone. 4. The reserved-address guard had no behaviour test: added in the worker's email tests. 5. The invites and people made through `onboard()` were audited as the principal: `onboard()` takes who the audit names, the platform here, while the principal still requests the invite. 6. The two addresses were not validated: parsed as anyone added is (lower-cased); a test refuses one that is not an address, and caught that the professor's had not been changed at first. Tests added: sign-offs, lateness and copied times; every entry's history and every correction's reason; every sign-off's event; the platform in the audit; a fill in March 2027 with every session inside its term; a bad address refused; the guard records failed, sends nothing, throws nothing, and sends as before when off |
 | 2 | PASS | The six round-1 fixes checked: sign-offs, lateness from the session's own upload window, copied times; scans then corrections with their events and audit; sign-off events; terms around any fill day and start times in the college's zone; the guard's behaviour tested; the platform audited while the principal still requests the invite; both addresses parsed inside the transaction. To check at run time on prod: an active principal and the college's time zone on praxis-demo |
+
+On prod, 9 Dec 2026: the fill ran on praxis-demo (v0.1.1): 61 ingredients, 14 dishes, 8 professors, 36 students, 14 sessions, 147 records, 2 invites sent. Kishan removed the SSH inbound rule from the VM's security group the same day; the operator works through SSM only.
+
+## 0B-u: staff security set-up on a phone (9 Dec 2026)
+
+Kishan, on his phone as the demo professor: the forced set-up was hard. The authenticator app on the same phone could not scan the QR code on that phone's screen, and adding a passkey asked for NFC. He chose to keep the set-up required for staff (professors see students' records, some under 18) and make it easy.
+
+- Authenticator app: an "Open in authenticator app" link hands the app the key (`otpauth://`, which Google Authenticator, Microsoft Authenticator and the iPhone's Passwords app open), and a "Copy key" button copies the key for typing in. The QR code stays for a computer.
+- Passkey: on a phone (a touch screen as its main pointer) the passkey is asked of the phone's own screen lock (`authenticatorAttachment: platform`), so the phone does not fall back to the security-key sheet that asks for NFC. A laptop still may use a phone or a key.
+- If a passkey still fails, the message says to open the page in Chrome or Safari, not inside an email app, and for staff points to the authenticator app below.
+
+Tests: `e2e/auth.spec.ts` (a phone asks for the platform authenticator, a laptop does not), `e2e/navigation.spec.ts` (the link carries the same key as the one shown; Copy key copies it). Both failed before the change; `auth` and `navigation` pass in full on phone and laptop (50 passed, 2 skipped).
+
+### Not checked
+
+- A real phone. Which browser Kishan's link opened in is not known; a browser with no passkey support at all (some in-app or maker browsers) still cannot add one, and now says so. Kishan checks on his phone after the release.
+
+
+### Review
+
+| Round | Result | Findings and what was done |
+|---|---|---|
+| 1 | PASS | User verification stays required: the server's options are merged after the defaults and only the attachment comes from the request, limited to `platform` or `cross-platform`; verification takes its rule from the server. The 10-minute checks and the forced set-up are untouched. The key goes to the app on the device, never to our server or the page history; Copy key puts it on the clipboard, as Copy codes does with the backup codes. Noted, not a security risk: if a phone reloads the page while the person is in the authenticator app, set-up starts again with a new key |
+
+After round 1, CI's Semgrep refused a regular expression built from the key in `e2e/navigation.spec.ts`. The test now reads the link with `URL`: the same check (an `otpauth://totp/` link whose secret is the key shown), and it passes on phone and laptop.

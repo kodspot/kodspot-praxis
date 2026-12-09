@@ -49,13 +49,20 @@ test('a professor must add a passkey first, then signs in with it', async ({
   request,
   baseURL,
   browserName,
+  isMobile,
 }) => {
   test.skip(browserName !== 'chromium', 'The virtual authenticator is a Chromium DevTools feature');
   await addVirtualAuthenticator(page);
   const professor = await makePerson(request, String(baseURL), 'professor');
   await signIn(page, professor);
   await expect(page.getByRole('heading', { name: 'Secure your account' })).toBeVisible();
+  const options = page.waitForRequest(/generate-register-options/);
   await page.getByRole('button', { name: 'Add a passkey' }).click();
+  // A phone asks for its own screen lock, not a security key over NFC; a laptop may still use a
+  // phone or a key (Kishan, 9 Dec 2026).
+  expect(new URL((await options).url()).searchParams.get('authenticatorAttachment')).toBe(
+    isMobile ? 'platform' : null,
+  );
   // Registering the first passkey needed fingerprint or face, so this session counts as checked.
   await expect(page.getByRole('heading', { name: /Good to see you/ })).toBeVisible();
 
