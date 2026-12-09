@@ -30,9 +30,7 @@ export function HomeScreen({ data, me }: { data: Bootstrap; me: Me }) {
             ? t.home.lead
             : t.home.professorLead}
       </PageHeader>
-      <div className="mb-4">
-        <InstallCard place="app" app={data.tenant.appName} />
-      </div>
+      <InstallCard place="app" app={data.tenant.appName} className="mb-4" />
       <div className="stagger grid grid-cols-1 gap-4 md:grid-cols-2">
         {can(me, 'people.manage') ? (
           <Card className="flex flex-col gap-3 p-6">

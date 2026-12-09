@@ -50,9 +50,7 @@ export function AuthLayout({ college, children }: { college: string; children: R
         <div className="glass rounded-lg border border-border bg-surface-raised p-6 shadow-raised sm:p-8">
           {children}
         </div>
-        <div className="mt-4">
-          <InstallCard place="sign-in" app={college} />
-        </div>
+        <InstallCard place="sign-in" app={college} className="mt-4" />
       </main>
       <footer className="pb-6 text-center text-xs text-text-muted">Powered by KodSpot</footer>
     </div>

@@ -321,10 +321,18 @@ Kishan asked (9 Dec 2026) that anyone opening the app be invited to install it, 
 - The account menu has "Install the app" while the app can still be installed.
 - Chrome on Android and laptops: the card's Install button opens Chrome's own install dialog (the offer is kept from the moment the page starts: `apps/web/src/install.ts` is loaded with the first screen, so an early offer is not missed, as it could be when it was loaded with the notifications code).
 - iPhone and iPad (Safari has no install dialog): the card and the menu show the three steps (Share, Add to Home Screen, Add).
-- Once installed, nothing shows.
+- Once installed, nothing shows inside the installed app. (In a Safari tab after Add to Home Screen the steps still show: Safari cannot tell the app was added.)
+- A browser that blocks site data keeps "Not now" until the page reloads; nothing breaks.
 
-Tests, failing first (local run on the phone project), passing after: `e2e/install.spec.ts`: Chrome's offer shows the card on the sign-in page, "Not now" hides it there, it shows again after signing in, the account menu offers it, and Install uses the offer and removes the card; an iPhone's Safari shows the steps and "Got it" hides them.
+Tests, failing first (local run on the phone project), passing after: `e2e/install.spec.ts`: Chrome's offer shows the card on the sign-in page, "Not now" hides it there, it shows again after signing in, the account menu offers it, and Install uses the offer and removes the card; an iPhone's Safari shows the steps, "Got it" hides them, and the account menu shows them after signing in; axe runs with the card and with the menu open. `apps/web/src/install.test.ts`: the 14 days, and storage that throws or is missing.
 
 ### Not checked
 
 - A real install on Android Chrome and on an iPhone: on prod, after the next release (Kishan's iPhone check).
+
+### Review
+
+| Round | Result | Findings and what was done |
+|---|---|---|
+| 1 | FAIL | 1. The announcements test's iPhone step now found the install steps twice (the closed account menu holds them too): its locator looks in the page itself (`getByRole('main')`), the assertion unchanged. 2. Reading `localStorage` while rendering would break the sign-in page in a browser that blocks site data: guarded, with an in-memory fallback, and unit-tested. 3. The card's buttons removed themselves with the focus: focus goes to the page heading, and the menu's Install closes the menu, which hands focus back to its button. 4. axe now runs with the card and with the menu open, and the iPhone menu's steps are tested. Also taken: copy that fits laptops and newer iPhone layouts, no empty gap when the card is hidden, the Safari-tab caveat in the notes, and the storage keys in `asvs-status.json` |
+

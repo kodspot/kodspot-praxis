@@ -15,13 +15,33 @@ function IosSteps() {
   );
 }
 
+/** The card's button removes the card: focus moves to the page's heading, not to nowhere. */
+function focusHeading() {
+  const heading = document.querySelector<HTMLElement>('main h1, h1');
+  if (!heading) return;
+  if (!heading.hasAttribute('tabindex')) heading.setAttribute('tabindex', '-1');
+  heading.focus();
+}
+
 /** A card that invites installing, until installed or put off with "Not now". */
-export function InstallCard({ place, app }: { place: 'sign-in' | 'app'; app: string }) {
+export function InstallCard({
+  place,
+  app,
+  className,
+}: {
+  place: 'sign-in' | 'app';
+  app: string;
+  className?: string;
+}) {
   const way = useInstallWay();
   const hidden = useHidden(place);
   if (!way || hidden) return null;
   return (
-    <Card className="flex flex-col gap-3 p-5" role="region" aria-label={t.install.region}>
+    <Card
+      className={`flex flex-col gap-3 p-5 ${className ?? ''}`}
+      role="region"
+      aria-label={t.install.region}
+    >
       <p className="flex items-center gap-2 font-display text-lg font-semibold">
         {way === 'ios' ? (
           <Share aria-hidden className="size-5" />
@@ -33,12 +53,23 @@ export function InstallCard({ place, app }: { place: 'sign-in' | 'app'; app: str
       {way === 'ios' ? <IosSteps /> : <p className="text-text-muted">{t.install.lead}</p>}
       <div className="flex flex-wrap gap-2">
         {way === 'prompt' ? (
-          <Button onClick={() => void install()}>
+          <Button
+            onClick={() => {
+              focusHeading();
+              void install();
+            }}
+          >
             <Download aria-hidden className="size-4" />
             {t.install.install}
           </Button>
         ) : null}
-        <Button variant="ghost" onClick={() => hide(place)}>
+        <Button
+          variant="ghost"
+          onClick={() => {
+            focusHeading();
+            hide(place);
+          }}
+        >
           {way === 'ios' ? t.install.gotIt : t.install.notNow}
         </Button>
       </div>
@@ -51,7 +82,14 @@ export function InstallMenuEntry() {
   const way = useInstallWay();
   if (way === 'prompt')
     return (
-      <Button variant="secondary" onClick={() => void install()}>
+      <Button
+        variant="secondary"
+        onClick={(event) => {
+          // The entry goes once used: closing the menu hands focus back to its own button.
+          event.currentTarget.closest('dialog')?.close();
+          void install();
+        }}
+      >
         <Download aria-hidden className="size-4" />
         {t.install.menu}
       </Button>

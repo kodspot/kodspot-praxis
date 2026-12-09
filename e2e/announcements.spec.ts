@@ -116,7 +116,8 @@ test('the principal reaches one batch, and sees who has read it', async ({
   await signIn(safari, onIphone);
   await expect(safari.getByRole('heading', { name: /Good to see you/ })).toBeVisible();
   await safari.goto('/inbox');
-  await expect(safari.getByText(/Add to Home Screen/)).toBeVisible();
+  // In the page itself: the closed account menu now holds the install steps too.
+  await expect(safari.getByRole('main').getByText(/Add to Home Screen/)).toBeVisible();
   await expect(safari.getByRole('button', { name: 'Turn on notifications' })).toHaveCount(0);
 
   // A student of another batch, with notifications blocked: no announcement, the inbox still works.

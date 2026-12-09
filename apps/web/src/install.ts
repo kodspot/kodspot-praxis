@@ -70,13 +70,27 @@ export const useInstallWay = (): InstallWay => useSyncExternalStore(subscribe, i
 const HIDE_MS = 14 * 24 * 60 * 60 * 1000;
 const key = (place: string) => `praxis-install-hidden:${place}`;
 
+// A browser that blocks site data throws on localStorage, or has none: "Not now" then lasts until
+// the page reloads, and nothing breaks the sign-in page (review, 9 Dec 2026).
+const hiddenHere = new Set<string>();
+
 export function hiddenAt(place: string, now = Date.now()): boolean {
-  const at = Number(localStorage.getItem(key(place)) ?? 0);
-  return now - at < HIDE_MS;
+  if (hiddenHere.has(place)) return true;
+  try {
+    const at = Number(globalThis.localStorage?.getItem(key(place)) ?? 0);
+    return now - at < HIDE_MS;
+  } catch {
+    return false;
+  }
 }
 
 export function hide(place: string): void {
-  localStorage.setItem(key(place), String(Date.now()));
+  hiddenHere.add(place);
+  try {
+    globalThis.localStorage?.setItem(key(place), String(Date.now()));
+  } catch {
+    // Kept in memory only.
+  }
   changed();
 }
 

@@ -2,7 +2,7 @@
 // after signing in even when the first was put off, the account menu keeps it one tap away, and an
 // iPhone gets Safari's steps.
 import type { Page } from '@playwright/test';
-import { expect, makePerson, test } from './support.ts';
+import { expect, expectAccessible, makePerson, test } from './support.ts';
 
 /** Chrome's install offer, as Chrome fires it once the app may be installed. */
 async function offerInstall(page: Page) {
@@ -29,6 +29,7 @@ test('the sign-in page and the app invite installing, and the account menu keeps
   await offerInstall(page);
   const card = page.getByRole('region', { name: 'Install the app' });
   await expect(card).toBeVisible();
+  await expectAccessible(page);
   await card.getByRole('button', { name: 'Not now' }).click();
   await expect(card).toBeHidden();
 
@@ -48,6 +49,7 @@ test('the sign-in page and the app invite installing, and the account menu keeps
   }
   const menu = page.getByRole('dialog');
   await expect(menu.getByRole('button', { name: 'Install the app' })).toBeVisible();
+  await expectAccessible(page);
   await menu.getByRole('button', { name: 'Close' }).click();
 
   // Installing uses the offer once; the invitation then goes.
@@ -56,7 +58,12 @@ test('the sign-in page and the app invite installing, and the account menu keeps
   await expect(card).toBeHidden();
 });
 
-test('an iPhone gets the steps to add the app to its Home Screen', async ({ browser, baseURL }) => {
+test('an iPhone gets the steps to add the app to its Home Screen, on the page and in the menu', async ({
+  browser,
+  request,
+  baseURL,
+}) => {
+  const student = await makePerson(request, String(baseURL), 'student');
   const iphone = await browser.newContext({
     baseURL: String(baseURL),
     userAgent:
@@ -68,7 +75,24 @@ test('an iPhone gets the steps to add the app to its Home Screen', async ({ brow
   const card = page.getByRole('region', { name: 'Install the app' });
   await expect(card.getByText(/to your Home Screen/)).toBeVisible();
   await expect(card.getByText(/Add to Home Screen/)).toBeVisible();
+  await expectAccessible(page);
   await card.getByRole('button', { name: 'Got it' }).click();
   await expect(card).toBeHidden();
+
+  // After signing in, the account menu keeps the steps one tap away.
+  await page.getByLabel('Email').fill(student.email);
+  await page.getByLabel('Password', { exact: true }).fill(student.password);
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await expect(page.getByRole('heading', { name: /Good to see you/ })).toBeVisible();
+  for (const button of await page.getByRole('button', { name: /^Your account/ }).all()) {
+    if (await button.isVisible()) {
+      await button.click();
+      break;
+    }
+  }
+  const menu = page.getByRole('dialog');
+  await menu.getByText('Install the app').click();
+  await expect(menu.getByText(/Add to Home Screen/)).toBeVisible();
+  await expectAccessible(page);
   await iphone.close();
 });

@@ -93,12 +93,12 @@ export const t = {
   install: {
     region: 'Install the app',
     title: (app: string) => `Install ${app} on this device`,
-    lead: 'It opens from your Home Screen like any app, and keeps working when the network drops.',
+    lead: 'It opens like any other app, from your Home Screen or desktop, and keeps working when the network drops.',
     install: 'Install',
     notNow: 'Not now',
     iosTitle: (app: string) => `Add ${app} to your Home Screen`,
     iosSteps: [
-      'Tap the Share button in Safari (the square with an arrow).',
+      'Tap the Share button (the square with an arrow; on newer iPhones it may be under the ⋯ button).',
       'Choose “Add to Home Screen”.',
       'Tap Add, then open the app from your Home Screen.',
     ],
