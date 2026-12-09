@@ -348,3 +348,27 @@ Tests, failing first (local run on the phone project), passing after: `e2e/insta
 |---|---|---|
 | 1 | FAIL | 1. The announcements test's iPhone step now found the install steps twice (the closed account menu holds them too): its locator looks in the page itself (`getByRole('main')`), the assertion unchanged. 2. Reading `localStorage` while rendering would break the sign-in page in a browser that blocks site data: guarded, with an in-memory fallback, and unit-tested. 3. The card's buttons removed themselves with the focus: focus goes to the page heading, and the menu's Install closes the menu, which hands focus back to its button. 4. axe now runs with the card and with the menu open, and the iPhone menu's steps are tested. Also taken: copy that fits laptops and newer iPhone layouts, no empty gap when the card is hidden, the Safari-tab caveat in the notes, and the storage keys in `asvs-status.json` |
 | 2 | PASS | The four round-1 problems checked. Taken from the notes: the unit test now reloads the module before reading "Not now" back (so the saved timestamp itself is tested, with a 15-day check), the browser test checks the focus lands on the heading, and `asvs-l2.md` matches `asvs-status.json` |
+
+## 0B-o: the catalogue in Excel (9 Dec 2026)
+
+Kishan asked (9 Dec 2026) for the ingredients and dishes to come in from Excel, with a template an AI tool can fill, and to go out to Excel so next year's changes can be made in the file and brought back.
+
+- The Catalogue screen has an Excel button for editors (the principal, or a professor with the grant). Its sheet offers:
+  - **Download the template**: the Ingredients and Dishes sheets with only their column names, and a "How to fill" sheet: each column explained, the rules for importing again, a small worked example (four ingredients, one dish), and the unit codes. The example lives only on that sheet, so a template sent back unfilled adds nothing.
+  - **Export the catalogue**: every active ingredient and dish in the same columns, one row per ingredient line.
+  - **Choose a filled file**, then **Check the file**: a dry run that says how many ingredients and dishes are new, updated or already there, and lists each row with a problem by sheet and row number (the row Excel shows). Rows with a problem are skipped; a dish with one bad line is not created half-made.
+  - **Update what is already there** (off by default): off, an ingredient with the same name or a dish with the same code is left as it is; on, it is changed to match the file. An unchanged item counts as "already there", so an export imported back changes nothing.
+  - **Import**: needs a passkey or code check from the last 10 minutes, as the people import does. Each change is audited as if made on the screen, by the person who imported, and the run is kept in `import_runs` with their id.
+- The workbook is read in the browser and sent as CSV text, so the server parses no Excel files. Both libraries (`read-excel-file` 9.3.20, `write-excel-file` 4.1.1, MIT) load only when used. Files over 5 MB, or sheets over the server's 400,000 and 500,000 characters, are refused with a plain message.
+- The super-admin CLI gains `--update` and reports updated counts. A file without its column names is now a 400 with the missing columns named, not a server fault.
+
+Tests, the integration ones failing first (404) on the local stack, all passing after:
+
+- `apps/api/test/catalogue.int.test.ts`: a check then an import; the export holds what was imported and imports back unchanged; an edited export (more rice, a new alias) is left alone without "update" and brought in line with it; the dish's audit trail reads created, updated. A file without its columns is a 400 naming them. College B's ingredient is in B's export and never in A's. A student is refused both routes; an editor whose check is over 10 minutes old may check but not import.
+- `apps/web/src/catalogue-excel.test.ts`: cells to CSV (commas, quotes, a line break in a cell, numbers, dates, empty rows keep their row numbers); the sheets found by name in any case; the template's example only on the guide sheet; a dish written one row per line.
+- `e2e/catalogue.spec.ts` (phone and laptop): the principal downloads the template (three sheets, the column names), uploads a filled workbook with one bad row, sees the counts and the problem row, imports, exports (the new dish line by line) and finds the dish in the list; axe with the sheet open and with the report.
+
+### Not checked
+
+- A workbook saved by Google Sheets or LibreOffice (only files written by the library were tested); dates typed into number columns are reported as problems, not converted.
+- A real AI tool filling the template.

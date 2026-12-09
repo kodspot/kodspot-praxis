@@ -56,7 +56,7 @@ This table maps at chapter level, with the chapter names of the official ASVS 5.
 
 - Only the principal adds people. A new person gets an emailed single-use link or a one-time password shown once on the principal's screen; either way the first password is their own choice.
 - The invite token is made by the worker, emailed, and stored only as its SHA-256. It works once, for 7 days, and a new invite ends the earlier links. It travels in the URL fragment (`/welcome#<token>`), so it never reaches a server log or a Referer, and the page wipes it from the address bar.
-- Grants, the CSV import, a new one-time password, changing someone's email or date of birth, and putting a teacher on a batch (also when adding a professor with a batch) need a passkey or code check from the last 10 minutes.
+- Grants, the CSV import, the catalogue import (its check, a dry run, does not), a new one-time password, changing someone's email or date of birth, and putting a teacher on a batch (also when adding a professor with a batch) need a passkey or code check from the last 10 minutes.
 - A link works only for someone who has never set a password; an active person gets a one-time password instead, so no link can reset an active account. Changing a person's email, or giving them a one-time password, ends their unused links; a one-time password also calls off invite emails still waiting to be sent. A link whose email failed to send is removed, so the earlier one keeps working.
 - A professor sees only themselves, the students of the batches they teach, and those batches; the queries apply this, and each record is checked again with can() and a record-level rule.
 - The API checks access before it reads any input, so a refusal never depends on the request's contents.
@@ -295,6 +295,7 @@ Field-level rules for the three default roles, as the API applies them (ASVS V8.
 | units | reads | reads | reads | — |
 | ingredient: name, other names, default unit, category, status, used-by count | reads, writes | reads; writes only with the principal's grant | reads | Archived items are listed only when asked for. Nothing is deleted |
 | dish: code, name, base pax, cooking time, temperature, portion size and unit, lines (ingredient, quantity, unit, mise en place), status | reads, writes | reads; writes only with the grant | reads | Same |
+| Excel import and export (the same fields as above) | export reads; check (a dry run) reads; import writes, with the fresh check | export reads; check and import only with the grant | export reads (the same lists it already reads; the screen offers Excel only to editors) | The workbook is read in the browser and sent as CSV text, at most 400,000 and 500,000 characters; the check allows 30 an hour, the import 10. Each change is audited as if made on the screen |
 | ingredient request: name, lines waiting, date | reads; writes (add, merge, reject with a note) | — ; with the grant: reads, writes | writes (made by asking for a free-text name on a record line); sees its status on their own line | Only an open request can be resolved; at most 20 open per student |
 
 ### Session
