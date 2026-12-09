@@ -647,3 +647,4 @@ Tests: `packages/db/test/queue.int.test.ts`: pg-boss's upkeep (`supervise()`) th
 |---|---|---|
 | 1 | PASS | Joined rows match pg-boss's own result handling; COMMIT and ROLLBACK, affected-row counts, cursors, cancellation, release and the tenant setting are unchanged; no other multi-statement SQL goes through the pool. Noted and done: a connection left in a failed transaction is now dropped at checkout (tested); ADR-0014 says the queue relies on the pool's rules; this section's account of expiry and of which test failed how is corrected |
 
+| 2 | PASS | The checkout loop: the client is always set, the tries end, any other error is released and thrown as before, only healthy clients are wrapped; the new test failed before. Noted, outside this change: a query that leaves a healthy transaction open would still be handed on; none in the repo does |
