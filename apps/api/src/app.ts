@@ -19,6 +19,7 @@ import { registerBranding } from './modules/branding.ts';
 import { registerCore } from './modules/core.ts';
 import { registerInvites } from './modules/invites.ts';
 import { registerPeople } from './modules/people.ts';
+import { registerDashboard } from './modules/dashboard.ts';
 import { registerPictures } from './modules/pictures.ts';
 import { registerProfiles } from './modules/profiles.ts';
 import { MAX_UPLOAD_BYTES, registerPhotos, UPLOAD_ROUTE } from './modules/photos.ts';
@@ -297,6 +298,7 @@ export async function buildApp(
   registerPeople(router, o.db, o.queue, o.storage);
   registerProfiles(router, o.db);
   registerPictures(router, o.db, o.storage);
+  registerDashboard(router, o.db);
   registerAcademic(router, o.db);
   registerCatalogue(router, o.db);
   registerSessions(router, o.db);
