@@ -141,12 +141,12 @@ Add about 200 for Bugsink and 400 for the OS and Docker. Typical use is about 2.
 ## 7. Deploy flow
 
 1. A pull request runs static checks, unit tests and integration tests.
-2. Merge to `main` builds one arm64 image and pushes it to GHCR.
-3. GitHub Actions assumes an AWS role through OIDC and runs one SSM command that deploys the image to dev: migrate, seed synthetic data, restart.
-4. The full Playwright suite runs against live dev.
-5. Prod is started by hand on a `v*` tag with a typed confirmation: backup, migrate, deploy the same image digest that passed on dev, smoke test.
+2. When CI passes on `main`, one arm64 image is built on GitHub's arm runner and pushed to GHCR.
+3. GitHub Actions assumes an AWS role through OIDC and sends one SSM document, which deploys that digest to dev (migrate, restart, wait for health) and records the commit as released.
+4. Not yet: the full Playwright suite against live dev after each deploy.
+5. Prod is started by hand on a `v*` tag with a typed confirmation and Kishan's approval: backup, migrate, deploy the digest dev ran.
 
-Rollback is redeploying the previous image digest. Migrations are written to be backward compatible for one release.
+Rollback is deploying an earlier tag: its image is pulled again from GHCR by digest. Migrations are written to be backward compatible for one release.
 
 ## 8. Scale path
 

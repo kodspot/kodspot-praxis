@@ -48,7 +48,8 @@ Done 6 and 7 December 2026 (ADR-0009, ADR-0017, ADR-0023). Kishan keeps a privat
 6. No CORS rule is needed: files pass through the app, never from the browser to S3 (ADR-0017 amendment of 7 Dec 2026). The rules saved on the files buckets during setup do no harm and can be deleted.
 7. Four IAM users, each with one inline policy for one bucket (`s3:ListBucket` on the bucket; `GetObject`, `PutObject`, `DeleteObject` on its objects): `praxis-prod-app`, `praxis-prod-backup`, `praxis-dev-app`, `praxis-dev-backup`. Access keys downloaded as CSV and never opened in a spreadsheet (one key was corrupted that way and replaced). Each key was tested from the VM against its own bucket and refused on the other three.
 8. No budget or cost alarm, on either AWS account (Kishan, 7 Dec 2026): the company account carries other products and is paid from credits. Cost is checked by reading the bill (section 10).
-9. Still to do: a weekly EBS snapshot policy, and the GitHub OIDC roles for deploys (dev trusts `main`, prod trusts `v*` tags).
+9. Deploys (9 Dec 2026, ADR-0016 amendment). IAM identity provider: OpenID Connect `https://token.actions.githubusercontent.com`, audience `sts.amazonaws.com`. Role `praxis-deploy-dev`: trusts that provider when `aud` is `sts.amazonaws.com` and `sub` is `repo:kodspot/kodspot-praxis:ref:refs/heads/main`. Role `praxis-deploy-prod`: the same with `sub` `repo:kodspot/kodspot-praxis:environment:production`. Each has one inline policy: `ssm:SendCommand` on `arn:aws:ec2:ap-south-1:<account>:instance/<the VM>` and on its own document (`arn:aws:ssm:ap-south-1:<account>:document/Praxis-Release-Dev` or `…/Praxis-Release-Prod`), plus `ssm:GetCommandInvocation` and `ssm:ListCommandInvocations` on `*`. Systems Manager documents `Praxis-Release-Dev` and `Praxis-Release-Prod`: type Command, JSON content from `infra/ssm/`. IAM user `praxis-operator` (Claude's operator access, accepted risk in SECURITY.md): no console access, one inline policy allowing `ssm:SendCommand` on the VM with `AWS-RunShellScript` and `Praxis-Release-Dev`, plus `GetCommandInvocation`, `ListCommandInvocations` and `DescribeInstanceInformation`; its key is in Kishan's key folder only, rotated every 90 days. GitHub: secrets `AWS_ROLE_DEV`, `AWS_ROLE_PROD`, `AWS_INSTANCE_ID`; environment `production` with required reviewer Kishan and only `v*` tags.
+10. Still to do: a weekly EBS snapshot policy, and removing the temporary SSH rule once a release through the pipeline has worked.
 
 **Cloudflare, `kodspot.app`**
 
@@ -82,19 +83,20 @@ Done 6 and 7 December 2026 (ADR-0009, ADR-0017, ADR-0023). Kishan keeps a privat
 
 **On the VM** (`infra/`): `sudo infra/init-env.sh <env>` creates that environment's secret files once (random values, root-only, never printed; safe to run again). `sudo infra/deploy.sh <env> <image>` puts `infra/compose.yaml` in `/opt/praxis/<env>`, starts the database, runs the `migrate` service (`apps/api/src/migrate.ts`: roles, `dbmate up` as the owner, the three syncs), then starts the API, the worker, Mailpit on dev, and the Tunnel once `tunnel.env` exists, and waits until they are healthy. A failed migration stops the deploy before the new app starts. No port is published; the Tunnel reaches the API on the project network. Prod gets the larger memory limits of ADR-0009.
 
-> **The workflows are not built yet.** Until they are, the image is built on the VM from the branch and `deploy.sh` is run by hand (first done for dev on 7 Dec 2026, `docs/qa/phase-0b.md`). The steps below are the target.
+**Through SSM, never SSH** (ADR-0016 amendment, 9 Dec 2026). Each deploy role may run only its own SSM document (`infra/ssm/`, created in Systems Manager from those files): the VM fetches the commit's scripts into `/opt/praxis/releases/<commit>` and runs `infra/release.sh`. Five release folders and ten images are kept; any older image is pulled again from GHCR by digest.
 
-**Dev** is automatic on merge to `main`.
+**Dev** is automatic: when CI passes on a push to `main`, the Deploy workflow builds the arm64 image, pushes it to GHCR and releases it to dev. The commit is recorded in `/opt/praxis/released/` only if the deploy succeeded.
 
 **Prod**
 
-1. Check dev is green for the image you want.
-2. Tag: `git tag vX.Y.Z` on that commit and push the tag.
-3. In GitHub Actions run "deploy-prod" by hand, give the tag and type the confirmation.
-4. The workflow takes a backup, runs migrations, deploys the same image digest that passed on dev, and runs the smoke test. After migrating it must also run the sync that `pnpm db:migrate` runs locally (permissions, system roles, default units, in `scripts/db.ts`): without it, existing colleges miss permissions added by a release, such as `sessions.*` in Phase 3.
-5. Check `/version`, sign in, open a record.
+1. Check that the commit is recorded as released to dev (the Deploy run for it is green).
+2. Tag it: `git tag vX.Y.Z <commit>` and push the tag.
+3. In GitHub, Actions → Deploy → **Run workflow**, choose the tag under "Use workflow from", type `deploy production`.
+4. Kishan approves the waiting `production` deployment in GitHub.
+5. The VM takes a backup, migrates (the syncs run with the migrations), deploys the digest dev ran, and waits until every service is healthy.
+6. Check `/version`, sign in, open a record.
 
-**Rollback:** run "deploy-prod" with the previous tag. Roll back the image only: migrations are backward compatible for one release, so the older image runs on the newer schema. Never run a down step in prod: several destroy data (the erasure archive, announcements, the retention warnings, the audit chain's `actor_kind`). If a schema change itself must be undone, restore the backup taken before the deploy. Down steps are for local development only.
+**Rollback:** run Deploy with the previous tag (its image is pulled again by digest); `/opt/praxis/prod/previous-image` names what ran before the last deploy. Roll back the image only: migrations are backward compatible for one release, so the older image runs on the newer schema. Never run a down step in prod: several destroy data (the erasure archive, announcements, the retention warnings, the audit chain's `actor_kind`). If a schema change itself must be undone, restore the backup taken before the deploy. Down steps are for local development only.
 
 ## 7. Database
 
