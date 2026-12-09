@@ -1,22 +1,33 @@
 // Profiles (Kishan, 9 Dec 2026): a person fills in what their college asks for; the principal and
 // the professors who teach them see it. Required fields are asked for once, after the notice.
 import {
+  Avatar,
   Button,
   Card,
   ErrorState,
   LoadingList,
   PageHeader,
   SelectField,
+  Switch,
   TextField,
 } from '@praxis/ui';
-import { BLOOD_GROUPS, GENDERS, GUARDIAN_RELATIONS, type ProfileGroup } from '@praxis/shared';
+import {
+  AVATAR_KEYS,
+  AVATARS,
+  BLOOD_GROUPS,
+  GENDERS,
+  GUARDIAN_RELATIONS,
+  type ProfileGroup,
+} from '@praxis/shared';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { UserRound } from 'lucide-react';
-import { useState, type FormEvent } from 'react';
+import { useRef, useState, type FormEvent } from 'react';
 import { Notice, Problem, useAction } from '../action.tsx';
 import { apiJson, field, type Bootstrap, type Me } from '../api.ts';
 import { AuthLayout, AuthTitle } from '../brand.tsx';
 import { pr } from '../messages-profile.ts';
+import { compressPhoto } from '../photo.ts';
+import { avatarProps, ownPhoto, photoAsBase64 } from '../picture.ts';
 import { t } from '../messages.ts';
 import { Shell } from '../shell.tsx';
 import { useRefreshBootstrap } from './auth.tsx';
@@ -186,7 +197,8 @@ export default function ProfileScreen({ data, me }: { data: Bootstrap; me: Me })
   return (
     <Shell data={data} me={me} active="profile">
       <PageHeader title={pr.title}>{pr.lead}</PageHeader>
-      <Card className="flex max-w-xl flex-col gap-4 p-6">
+      <PictureCard name={me.name} />
+      <Card className="mt-5 flex max-w-xl flex-col gap-4 p-6">
         <Notice>{notice}</Notice>
         <Loaded query={query}>
           {(view) => (
@@ -296,5 +308,175 @@ export function PersonProfile({ personId }: { personId: string }) {
         }}
       </Loaded>
     </section>
+  );
+}
+
+interface PictureView {
+  mode: 'avatars' | 'avatars_and_photo' | 'photo';
+  avatar: string | null;
+  hasPhoto: boolean;
+  shown: { avatar: string | null; photoId: string | null };
+  consent: { on: boolean; locked: boolean };
+}
+
+const pictureQuery = {
+  queryKey: ['picture'],
+  queryFn: () => apiJson<PictureView>('/api/me/picture'),
+};
+
+const titled = (key: string) => key.charAt(0).toUpperCase() + key.slice(1);
+
+/** An avatar from the set, or a photo with its own consent, as the college allows. */
+function PictureCard({ name }: { name: string }) {
+  const query = useQuery(pictureQuery);
+  return (
+    <Card className="flex max-w-xl flex-col gap-4 p-6">
+      <h2 className="font-display text-xl font-semibold">{pr.picture.title}</h2>
+      <p className="text-sm text-text-muted">{pr.picture.lead}</p>
+      {query.error ? (
+        <ErrorState
+          title={navigator.onLine ? pr.picture.unreachable : t.app.offlineAction}
+          onRetry={() => void query.refetch()}
+          retryLabel={t.app.retry}
+        />
+      ) : query.data ? (
+        <PictureChoices name={name} view={query.data} />
+      ) : (
+        <LoadingList rows={2} label={pr.picture.loading} />
+      )}
+    </Card>
+  );
+}
+
+function PictureChoices({ name, view }: { name: string; view: PictureView }) {
+  const queryClient = useQueryClient();
+  const refresh = useRefreshBootstrap();
+  const action = useAction();
+  const file = useRef<HTMLInputElement>(null);
+  const [notice, setNotice] = useState<string>();
+  const change = (work: () => Promise<PictureView | undefined>) =>
+    void action.run(async () => {
+      setNotice(undefined);
+      const next = await work();
+      if (!next) return;
+      queryClient.setQueryData(['picture'], next);
+      setNotice(pr.picture.saved);
+      // The menu's picture, and the privacy screen's switch, follow.
+      await Promise.all([refresh(), queryClient.invalidateQueries({ queryKey: ['privacy'] })]);
+    });
+  const pick = (picked: File) =>
+    change(async () => {
+      let jpeg: string;
+      try {
+        jpeg = await photoAsBase64(picked, (f) => compressPhoto(f, 1024));
+      } catch {
+        action.setError(pr.picture.tooLarge);
+        return undefined;
+      }
+      return apiJson<PictureView>('/api/me/picture/photo', 'PUT', { jpeg });
+    });
+  const avatars = view.mode !== 'photo';
+  const photos = view.mode !== 'avatars';
+  return (
+    <div className="flex flex-col gap-5">
+      <Avatar name={name} {...avatarProps(view.shown, ownPhoto)} className="size-20 text-2xl" />
+      <Notice>{notice}</Notice>
+      <Problem>{action.error}</Problem>
+      {avatars ? (
+        <fieldset className="flex flex-col gap-2">
+          <legend className="mb-1 font-semibold">{pr.picture.avatars}</legend>
+          <div className="flex flex-wrap gap-2">
+            {AVATAR_KEYS.map((key) => (
+              <button
+                key={key}
+                type="button"
+                aria-pressed={view.avatar === key}
+                aria-label={titled(key)}
+                disabled={action.busy}
+                onClick={() =>
+                  change(() =>
+                    apiJson<PictureView>('/api/me/picture/avatar', 'PUT', { avatar: key }),
+                  )
+                }
+                className="inline-flex size-12 items-center justify-center rounded-full border border-border text-2xl transition-colors aria-pressed:border-accent aria-pressed:bg-accent-soft"
+              >
+                <span aria-hidden>{AVATARS[key]}</span>
+              </button>
+            ))}
+          </div>
+          {view.avatar ? (
+            <Button
+              variant="ghost"
+              disabled={action.busy}
+              onClick={() =>
+                change(() =>
+                  apiJson<PictureView>('/api/me/picture/avatar', 'PUT', { avatar: null }),
+                )
+              }
+            >
+              {pr.picture.noAvatar}
+            </Button>
+          ) : null}
+        </fieldset>
+      ) : null}
+      {photos ? (
+        <section className="flex flex-col gap-3" aria-labelledby="photo-title">
+          <h3 id="photo-title" className="font-semibold">
+            {pr.picture.photo}
+          </h3>
+          <p className="text-sm text-text-muted">{pr.picture.photoHint}</p>
+          {view.consent.locked ? (
+            <p className="text-sm font-medium">{pr.picture.locked}</p>
+          ) : (
+            <Switch
+              label={pr.picture.consent}
+              checked={view.consent.on}
+              onCheckedChange={(on) =>
+                change(async () => {
+                  await apiJson('/api/me/privacy/consents', 'POST', {
+                    purpose: 'profile_photo',
+                    on,
+                  });
+                  return apiJson<PictureView>('/api/me/picture');
+                })
+              }
+            />
+          )}
+          {view.consent.on ? (
+            <>
+              <input
+                ref={file}
+                type="file"
+                accept="image/*"
+                className="hidden"
+                onChange={(event) => {
+                  const picked = event.target.files?.[0];
+                  event.target.value = '';
+                  if (picked) pick(picked);
+                }}
+              />
+              <Button
+                variant="secondary"
+                loading={action.busy}
+                onClick={() => file.current?.click()}
+              >
+                {view.hasPhoto ? pr.picture.replace : pr.picture.choose}
+              </Button>
+              {view.hasPhoto ? (
+                <Button
+                  variant="ghost"
+                  disabled={action.busy}
+                  onClick={() =>
+                    change(() => apiJson<PictureView>('/api/me/picture/photo/remove', 'POST'))
+                  }
+                >
+                  {pr.picture.remove}
+                </Button>
+              ) : null}
+            </>
+          ) : null}
+        </section>
+      ) : null}
+    </div>
   );
 }

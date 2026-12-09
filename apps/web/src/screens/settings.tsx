@@ -12,7 +12,7 @@ import {
   Switch,
   TextField,
 } from '@praxis/ui';
-import { FIELD_MODES, PROFILE_GROUPS, type ProfileGroup } from '@praxis/shared';
+import { FIELD_MODES, PICTURE_MODES, PROFILE_GROUPS, type ProfileGroup } from '@praxis/shared';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { useState } from 'react';
@@ -59,6 +59,7 @@ export default function SettingsScreen({ data, me }: { data: Bootstrap; me: Me }
         <AttendanceCard />
         <ShowcaseCard />
         <ProfilesCard />
+        <PicturesCard />
         {can(me, 'audit.read') ? (
           <Card className="flex max-w-xl flex-col gap-2 p-5">
             <h2 className="font-display text-xl font-semibold">{au.title}</h2>
@@ -466,6 +467,58 @@ function ProfilesCard() {
         </>
       ) : (
         <LoadingList rows={2} label={pr.settings.loading} />
+      )}
+    </Card>
+  );
+}
+
+/** Avatars, photos, or either (Kishan, 9 Dec 2026). A photo always needs its own consent. */
+function PicturesCard() {
+  const queryClient = useQueryClient();
+  const action = useAction();
+  const [notice, setNotice] = useState<string>();
+  const query = useQuery({
+    queryKey: ['settings', 'pictures'],
+    queryFn: () => apiJson<{ mode: string }>('/api/settings/pictures'),
+  });
+  return (
+    <Card className="flex max-w-xl flex-col gap-4 p-5">
+      <h2 className="font-display text-lg font-semibold">{pr.settings.pictures}</h2>
+      <Notice>{notice}</Notice>
+      <Problem>{action.error}</Problem>
+      {query.error ? (
+        <ErrorState
+          title={navigator.onLine ? pr.settings.unreachable : t.app.offlineAction}
+          onRetry={() => void query.refetch()}
+          retryLabel={t.app.retry}
+        />
+      ) : query.data ? (
+        <SelectField
+          label={pr.settings.pictures}
+          description={pr.settings.picturesHint}
+          value={query.data.mode}
+          disabled={action.busy}
+          options={PICTURE_MODES.map((mode) => ({
+            value: mode,
+            label: pr.settings.pictureModes[mode] ?? mode,
+          }))}
+          onChange={(e) => {
+            const mode = e.target.value;
+            void action.run(async () => {
+              setNotice(undefined);
+              queryClient.setQueryData(
+                ['settings', 'pictures'],
+                await apiJson<{ mode: string }>('/api/settings/pictures', 'PUT', { mode }),
+              );
+              setNotice(m.settings.saved);
+              // What people show changes with it.
+              await queryClient.invalidateQueries({ queryKey: ['bootstrap'] });
+              await queryClient.invalidateQueries({ queryKey: ['people'] });
+            });
+          }}
+        />
+      ) : (
+        <LoadingList rows={1} label={pr.settings.loading} />
       )}
     </Card>
   );

@@ -28,6 +28,7 @@ import { onChange } from './offline/store.ts';
 import { syncAll, waiting } from './offline/sync.ts';
 import { useOnline } from './online.ts';
 import { InstallMenuEntry } from './install-prompt.tsx';
+import { avatarProps, ownPhoto } from './picture.ts';
 import { SignOut } from './sign-out.tsx';
 
 const ROLE_NAMES: Record<string, string> = {
@@ -119,7 +120,11 @@ export function Shell({
       brand={{ name: data.tenant.appName, mark: <CollegeMark name={data.tenant.appName} /> }}
       nav={nav}
       active={active}
-      user={{ name: me.name, role: me.roles.map((r) => ROLE_NAMES[r] ?? r).join(', ') }}
+      user={{
+        name: me.name,
+        role: me.roles.map((r) => ROLE_NAMES[r] ?? r).join(', '),
+        picture: avatarProps(me.picture, ownPhoto),
+      }}
       banner={<SyncBanner online={online} />}
       onNavigate={(href) => void navigate({ to: href })}
       moreLabel={t.nav.more}
