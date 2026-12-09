@@ -19,12 +19,13 @@ Inside the app users see the college's logo and name: login, header, PWA icon an
 
 | Stage | Host | Tenant |
 |---|---|---|
-| Prod | `praxis.kodspot.app` | The college |
+| Prod | `praxis-kle.kodspot.app` | The college (one host per college, `praxis-<college>.kodspot.app`; ADR-0023 amendment) |
+| Prod | `praxis-demo.kodspot.app` | A demo college, fictional data only |
 | Dev | `praxis-dev.kodspot.app` | Synthetic college A |
 | Dev | `praxis-dev-b.kodspot.app` | Synthetic college B, for isolation tests |
 | Local | `<name>.localhost` | Any |
 
-**Later, for SaaS:** each college gets `<college>.kodspot.app`, covered by the free wildcard certificate (one level), and college-owned domains come through Cloudflare for SaaS. The base domain is a config value. Amended 7 Dec 2026: the product domain is `kodspot.app` (ADR-0023).
+**Later, for SaaS:** each college gets `praxis-<college>.kodspot.app` (ADR-0023 amendment, 9 Dec 2026), covered by the free wildcard certificate (one level), and college-owned domains come through Cloudflare for SaaS. The base domain is a config value. Amended 7 Dec 2026: the product domain is `kodspot.app` (ADR-0023).
 
 ## Alternatives considered
 

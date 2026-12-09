@@ -236,6 +236,9 @@ Kishan set up the AWS side (9 Dec 2026): GitHub as an OIDC identity provider, th
 
 | What | Evidence |
 |---|---|
+| GitHub's OIDC subject | The first Deploy run (9 Dec 2026) built and pushed the image, then the dev job could not assume its role: the repository uses GitHub's immutable subject (`repo:kodspot@<org id>/kodspot-praxis@<repo id>:…`), not the short form in the first trust policies. Kishan updated both trust policies; the immutable form is kept, since a renamed or recreated repository cannot pose as this one |
+| The pipeline end to end | After Kishan made the GHCR package public (the image holds only the public repository's code; secrets stay in the VM's env files), the first Deploy run for `main` (`5853a4d`) succeeded: CI built the arm64 image, the dev job assumed its role through OIDC, sent `Praxis-Release-Dev`, and the VM pulled the image by digest, migrated, deployed and recorded the commit in `/opt/praxis/released/`. Prod still runs the image started by hand (0B-k), until its first release through the pipeline |
+| The operator key | AWS refuses it on `Praxis-Release-Prod` (AccessDenied) and checks its input on `Praxis-Release-Dev` against the pattern (InvalidParameters for a bad commit), without running anything |
 | SSM reaches the VM | A test command ran through SSM as root with the operator key (9 Dec 2026) |
 | A release through SSM | The first version of this branch was released to dev through SSM before merging; it found that SSM runs `sh` (not `bash`). That version built on the VM; the review then moved the build to CI (below) |
 | Production environment in GitHub | `production`: required reviewer Kishan, only `v*` tags |
@@ -246,18 +249,17 @@ Tests: `scripts/release.test.ts`: both scripts refuse a wrong environment, anyth
 
 ### Not checked
 
-- The workflow itself, GitHub's OIDC token and the `workflow_run` trigger: they run only after the merge. The SSM documents and the role changes wait for Kishan's console steps.
-- The prod route, a rollback, and pruning beyond five folders and ten images: never run yet.
-- Whether the first GHCR push makes the package public (the VM pulls without a login).
+- ~~The workflow itself, GitHub's OIDC token, the `workflow_run` trigger and the GHCR package's visibility~~ Checked 9 Dec 2026 (rows above).
+- The prod route (the prod role's policy and trust, `Praxis-Release-Prod`), a rollback, and pruning beyond five folders and ten images: never run yet.
 
 ### Open items
 
 | Item | Who |
 |---|---|
-| Create the two SSM documents; limit each deploy role to its own; the prod role to trust the `production` environment | Kishan (console steps given) |
+| ~~Create the two SSM documents; limit each deploy role to its own; the prod role to trust the `production` environment~~ Done 9 Dec 2026 (Kishan); the trust policies use GitHub's immutable subject | Kishan |
 | Remove the temporary SSH rule once a release through the pipeline has worked | Kishan, then Claude records it |
-| Decide how hard the prod gate should be against this PC: ask rules in `.claude/settings.json` for pushing tags, `gh workflow run`, `gh api …pending_deployments` and `aws ssm`, or a `gh` login without admin rights. Until then the approval is a human checkpoint and "Claude never deploys prod" is a rule Claude follows | Kishan |
-| Remove the round-one local images (`praxis:<commit>`, `praxis:<date>`) from the VM once the pipeline has deployed from GHCR | Claude |
+| ~~Decide how hard the prod gate should be against this PC~~ Done 9 Dec 2026: Kishan chose ask rules, added to `.claude/settings.json` (tags, workflow runs, deployment approvals and environments, the prod release, `aws`, SSM and `ssh` commands) | Kishan |
+| Remove the round-one local images (`praxis:<commit>`, `praxis:<date>`) from the VM, except `praxis:d667d27…`, which prod runs and which becomes its rollback target: keep that one until prod runs a GHCR image and that release has held | Claude |
 
 ### Review
 
@@ -267,3 +269,28 @@ Tests: `scripts/release.test.ts`: both scripts refuse a wrong environment, anyth
 | 2 | FAIL | 1. Prod's check ran in the code being deployed, so a tag on a commit that never passed dev (or a fork's commit) could bring a script that skips it: prod's document now refuses an unreleased commit before fetching anything. 2. The approval was described as a control: the ADR now says it is a human checkpoint against this PC, and the decision is an open item for Kishan. 3. RUNBOOK section 4 did not record the deploy setup: item 9 now does, with placeholders for account numbers. Also: SECURITY.md says the deployed arm64 image is not scanned separately; the old local images will be removed |
 | 3 | PASS | Prod's document refuses an unreleased commit before fetching any of its code; the ADR, SECURITY.md, RUNBOOK section 4 and the open items match. Not checked until Kishan's console steps and the merge: the policies and documents as created in AWS, the GHCR package's visibility, and the workflow end to end |
 | 3b | (CI) | Semgrep blocked checking out `workflow_run.head_sha` (dangerous when a fork's pull request triggers the run). The dev job now uses main's own copy of the helper; the build job must build that commit and runs only after a push to main, so its one checkout is marked reviewed with the reason beside it |
+
+## 0B-k: production started, the demo college, ask rules (9 Dec 2026)
+
+| What | Evidence |
+|---|---|
+| Prod tunnel | `praxis-prod`, routes `praxis-kle`, `praxis-demo` and `praxis-admin.kodspot.app` to `http://api:3000`, four connections in Mumbai. The token went to the VM over SSH into `tunnel.env` (root-only), never printed |
+| Prod secrets | `init-env.sh prod` (random values), the real Turnstile keys from Kishan's widget `praxis-prod` (added over SSH, never printed), and Web Push (VAPID) keys made on the VM for prod and dev |
+| Prod started by hand, with Kishan's approval (9 Dec 2026) | `deploy.sh prod` with the image dev ran (`praxis:d667d27…`): first full backup, migrations, every service healthy, 2.4 GB of memory still available. `/healthz` and `/readyz` answer 200 on all three hosts, with the CSP and HSTS headers |
+| Super-admin host | Cloudflare Access application `praxis-admin` (Kishan only, Cloudflare one-time PIN, 12-hour session): `praxis-admin.kodspot.app` answers 302 to the Access sign-in; the college hosts stay open |
+| Demo college on prod | `tenant:create`: KLE Hotel Management, slug `kle-demo`, host `praxis-demo.kodspot.app`, Kishan as principal. The one-time password was written to a root-only file over SSH, copied to Kishan's key folder without being shown, and deleted on the VM |
+| Ask rules | `.claude/settings.json` asks Kishan before pushing or creating version tags, `gh workflow run`, `gh api` on pending deployments and environments, anything naming the prod release, `aws` and SSM commands, and `ssh` (his decision, 9 Dec 2026) |
+
+### Not checked
+
+- Kishan's first sign-in on prod (his step). Signing in from a phone on prod, and installing the app there.
+- Prod's first release through the pipeline (a `v*` tag, the typed confirmation and Kishan's approval).
+
+### Review
+
+| Round | Result | Findings and what was done |
+|---|---|---|
+| 1 | FAIL | 1 to 3. The ask rules missed forms of the same routes (`gh api graphql` and `dispatches`, `gh run rerun`, tags through refspecs, `--follow-tags` or `git -C`, the runner by full path, quoted `deploy.sh` paths, `admin.sh prod`): added, the operator's scripts renamed `praxis-ssm…`, and the ADR calls the rules a speed bump, not a barrier. 4. The approved hosts were not in the ADRs: ADR-0023 amendment, with ADR-0010, ADR-0005, ARCHITECTURE and RUNBOOK section 4 following. 5. Removing the old images would delete prod's rollback target: `praxis:d667d27…` is kept until a GHCR release has held. 6, 7. Stale QA items and ADR wording: corrected |
+| 2 | FAIL | RUNBOOK said prod already ran through the pipeline; two "later" rows still named `<college>.kodspot.app`; ARCHITECTURE called all of prod public: all corrected. `gh api *graphql*` widened; the naming rule for the operator's scripts recorded where later sessions read it |
+| 3 | PASS | The round-2 fixes checked; nothing new |
+

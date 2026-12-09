@@ -17,9 +17,9 @@ Praxis lives on its own domain, **`kodspot.app`**, registered at Cloudflare Regi
 
 | Stage | Host |
 |---|---|
-| Prod | `praxis.kodspot.app` |
+| Prod | `praxis-<college>.kodspot.app` (amendment below) |
 | Dev | `praxis-dev.kodspot.app`, `praxis-dev-b.kodspot.app` |
-| Later, one per college | `<college>.kodspot.app` (one level, covered by the free wildcard certificate) |
+| One per college (amendment below) | `praxis-<college>.kodspot.app` (one level, covered by the free wildcard certificate) |
 
 Zone settings: SSL/TLS Full (strict), Always Use HTTPS, minimum TLS 1.2, TLS 1.3, Automatic HTTPS Rewrites, Certificate Transparency Monitoring. HSTS is turned on after launch.
 
@@ -44,3 +44,17 @@ Zone settings: SSL/TLS Full (strict), Always Use HTTPS, minimum TLS 1.2, TLS 1.3
 - `.app` is on the browsers' HSTS preload list: plain HTTP never works, which suits the app.
 - The domain costs about $14 a year.
 - `docs/PRIVACY.md` lists Cloudflare as a processor for traffic and forwarding (it stores no files), and the mailbox the forwarded mail lands in; the legal drafts follow, for the lawyer.
+
+## Amendment, 9 December 2026: one host per college, and the super-admin host
+
+Decided by Kishan (9 Dec 2026). A college's host is `praxis-<college>.kodspot.app`: "praxis" stays in every address, and one level under `kodspot.app` keeps Cloudflare's free certificate (a deeper name such as `kle.praxis.kodspot.app` needs a paid one). `praxis.kodspot.app` is not used for now; it can become a front page.
+
+| Host | What |
+|---|---|
+| `praxis-kle.kodspot.app` | The college (KLE), prod |
+| `praxis-demo.kodspot.app` | A demo college on prod, fictional data only |
+| `praxis-admin.kodspot.app` | The super-admin console, prod, behind Cloudflare Access (Kishan only) as well as the app's own passkey sign-in. Until the console exists it serves no college: the app answers "not found" |
+| `praxis-dev.kodspot.app`, `praxis-dev-b.kodspot.app` | Dev, unchanged |
+
+Passkeys bind to the exact host (ADR-0005), so a college's host is fixed before its staff enrol. Each host is a public hostname on the prod Tunnel and on the Turnstile widget `praxis-prod`.
+

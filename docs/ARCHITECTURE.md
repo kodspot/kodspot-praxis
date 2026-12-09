@@ -114,10 +114,10 @@ Code is organised by module inside `apps/api/src/modules/<name>` and `apps/web/s
 
 | | Local | Dev | Prod |
 |---|---|---|---|
-| Host | `*.localhost` | `praxis-dev.kodspot.app`, `praxis-dev-b.kodspot.app` | `praxis.kodspot.app` |
+| Host | `*.localhost` | `praxis-dev.kodspot.app`, `praxis-dev-b.kodspot.app` | `praxis-kle.kodspot.app` (the college), `praxis-demo.kodspot.app` (demo), `praxis-admin.kodspot.app` (super-admin) |
 | Runs on | Your PC: PostgreSQL from the project folder, no Docker | The VM, project `praxis-dev` | The VM, project `praxis-prod` |
 | Data | Synthetic | Synthetic only | Real |
-| Access | Open | Cloudflare Access login | Public |
+| Access | Open | Cloudflare Access login | Public; `praxis-admin` behind Cloudflare Access (Kishan only) |
 | Email | Mailpit | Mailpit | SES |
 | Storage | An in-memory stand-in in tests | Dev buckets on S3 Mumbai | Prod buckets on S3 Mumbai |
 | Turnstile | Dummy keys | Dummy keys | Real keys |
