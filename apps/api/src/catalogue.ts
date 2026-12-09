@@ -87,6 +87,61 @@ export function duplicate(existing: { name: string; status: string }): HttpError
 
 type Audit = AuditActor & { requestId?: string };
 
+/**
+ * Changes an ingredient in the caller's transaction: name, aliases, default unit or category.
+ * Refuses a name or alias another ingredient holds, and an unknown unit. Shared by the screen and
+ * the import, so both keep the same rules.
+ */
+export async function updateIngredient(
+  trx: Db,
+  actor: Audit,
+  id: string,
+  input: Partial<IngredientInput>,
+): Promise<void> {
+  await lockNames(trx);
+  const current = await trx
+    .selectFrom('ingredients')
+    .select(['name', 'aliases', 'default_unit_id', 'category'])
+    .where('id', '=', id)
+    .forUpdate()
+    .executeTakeFirst();
+  if (!current) throw new HttpError(404, 'not_found', 'There is no such ingredient.');
+  const name = input.name ?? current.name;
+  const names = namesOf(name, input.aliases ?? current.aliases);
+  const clash = await nameClash(trx, names, id);
+  if (clash) throw duplicate(clash);
+  if (input.defaultUnitId) {
+    const unit = await trx
+      .selectFrom('units')
+      .select('id')
+      .where('id', '=', input.defaultUnitId)
+      .executeTakeFirst();
+    if (!unit)
+      throw new HttpError(409, 'conflict', 'There is no such unit.', [
+        { path: 'defaultUnitId', message: 'There is no such unit.' },
+      ]);
+  }
+  await trx
+    .updateTable('ingredients')
+    .set({
+      name,
+      normalized_name: names[0] ?? '',
+      aliases: names.slice(1),
+      default_unit_id: input.defaultUnitId ?? current.default_unit_id,
+      category: input.category === undefined ? current.category : input.category,
+    })
+    .where('id', '=', id)
+    .execute();
+  await writeAudit(trx, {
+    ...actor,
+    action: 'ingredient.updated',
+    entityType: 'ingredient',
+    entityId: id,
+    before: { name: current.name, aliases: current.aliases },
+    after: { name, aliases: names.slice(1) },
+  });
+}
+
 /** Adds an ingredient in the caller's transaction. Refuses a name or alias already in use. */
 export async function createIngredient(
   trx: Db,
