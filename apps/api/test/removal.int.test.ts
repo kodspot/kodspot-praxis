@@ -132,6 +132,29 @@ async function studentWithWork() {
   return { person: { ...person, ...marks, guardian }, cookie, recordId, key };
 }
 
+/** A profile photo for the person, with its consent; its file's key. Erased with the rest. */
+async function addPhoto(cookie: string, personId: string): Promise<string> {
+  await call('POST', '/api/me/privacy/consents', cookie, { purpose: 'profile_photo', on: true });
+  const pictured = await call('PUT', '/api/me/picture/photo', cookie, {
+    jpeg: (
+      await sharp({ create: { width: 400, height: 400, channels: 3, background: '#468' } })
+        .jpeg()
+        .toBuffer()
+    ).toString('base64'),
+  });
+  expect(pictured.statusCode).toBe(200);
+  return (
+    await runWithTenant(a.id, () =>
+      db
+        .selectFrom('media')
+        .select('object_key')
+        .where('kind', '=', 'profile_photo')
+        .where('owner_user_id', '=', personId)
+        .executeTakeFirstOrThrow(),
+    )
+  ).object_key;
+}
+
 /** Every text-like column of every table, as the platform role sees it, for any of the needles. A
  * column no role may read (the erasure archive's payload) must hold no row of the person at all. */
 async function traces(needles: string[], personId: string, skip: string[] = []): Promise<string[]> {
@@ -343,7 +366,8 @@ describe('J12: block and delete', () => {
 
   it('erases at once after the grace when there is no hold: no trace in any table (J12.3)', async () => {
     await setting('erasure.statutory_hold_days', 0);
-    const { person, recordId, key } = await studentWithWork();
+    const { person, recordId, key, cookie } = await studentWithWork();
+    const photoKey = await addPhoto(cookie, person.id);
     // A sign-in counter keyed by the hash of their address, locked past the erasure, so only the
     // erasure can remove it (review, 6 Dec 2026).
     const hash = createHash('sha256').update(person.email.trim().toLowerCase()).digest();
@@ -371,6 +395,7 @@ describe('J12: block and delete', () => {
     expect(report16.erased).toBe(1);
     expect(await statusOf(person.id)).toBe('erased');
     expect(await app.storage.get(key)).toBeNull();
+    expect(await app.storage.get(photoKey)).toBeNull();
     const record = await runWithTenant(a.id, () =>
       db.selectFrom('work_records').select('id').where('id', '=', recordId).execute(),
     );

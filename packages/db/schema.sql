@@ -1124,7 +1124,7 @@ CREATE TABLE public.consent_entries (
     CONSTRAINT consent_entries_check CHECK (((method <> 'paper_letter'::text) OR ((letter_on IS NOT NULL) AND (recorded_by IS NOT NULL)))),
     CONSTRAINT consent_entries_given_by_check CHECK ((given_by = ANY (ARRAY['self'::text, 'parent'::text]))),
     CONSTRAINT consent_entries_method_check CHECK ((method = ANY (ARRAY['in_app'::text, 'paper_letter'::text]))),
-    CONSTRAINT consent_entries_purpose_key_check CHECK ((purpose_key = ANY (ARRAY['privacy_notice'::text, 'social_sharing'::text, 'showcase_name'::text, 'selfie_attendance'::text, 'location_check'::text, 'core_use_minor'::text])))
+    CONSTRAINT consent_entries_purpose_key_check CHECK ((purpose_key = ANY (ARRAY['privacy_notice'::text, 'social_sharing'::text, 'showcase_name'::text, 'selfie_attendance'::text, 'location_check'::text, 'core_use_minor'::text, 'profile_photo'::text])))
 );
 
 ALTER TABLE ONLY public.consent_entries FORCE ROW LEVEL SECURITY;
@@ -1342,7 +1342,7 @@ CREATE TABLE public.media (
     CONSTRAINT media_byte_size_check CHECK ((byte_size > 0)),
     CONSTRAINT media_check CHECK (((entity_type IS NULL) = (entity_id IS NULL))),
     CONSTRAINT media_credit_text_check CHECK ((length(credit_text) <= 200)),
-    CONSTRAINT media_kind_check CHECK ((kind = ANY (ARRAY['dish_photo'::text, 'selfie'::text, 'consent_scan'::text, 'pdf_export'::text, 'share_image'::text, 'tenant_logo'::text, 'tenant_icon'::text, 'data_export'::text]))),
+    CONSTRAINT media_kind_check CHECK ((kind = ANY (ARRAY['dish_photo'::text, 'selfie'::text, 'consent_scan'::text, 'pdf_export'::text, 'share_image'::text, 'tenant_logo'::text, 'tenant_icon'::text, 'data_export'::text, 'profile_photo'::text]))),
     CONSTRAINT media_sha256_check CHECK ((length(sha256) = 32)),
     CONSTRAINT media_status_check CHECK ((status = ANY (ARRAY['pending'::text, 'processing'::text, 'ready'::text, 'rejected'::text, 'taken_down'::text, 'deleted'::text])))
 );
@@ -1892,6 +1892,8 @@ CREATE TABLE public.user_profiles (
     blood_group text,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    avatar text,
+    CONSTRAINT user_profiles_avatar_check CHECK ((avatar = ANY (ARRAY['curry'::text, 'dumpling'::text, 'noodles'::text, 'salad'::text, 'cake'::text, 'cupcake'::text, 'croissant'::text, 'pizza'::text, 'chilli'::text, 'lemon'::text, 'avocado'::text, 'doughnut'::text, 'cheese'::text, 'carrot'::text, 'cookie'::text, 'watermelon'::text]))),
     CONSTRAINT user_profiles_blood_group_check CHECK ((blood_group = ANY (ARRAY['A+'::text, 'A-'::text, 'B+'::text, 'B-'::text, 'AB+'::text, 'AB-'::text, 'O+'::text, 'O-'::text, 'unknown'::text]))),
     CONSTRAINT user_profiles_gender_check CHECK ((gender = ANY (ARRAY['female'::text, 'male'::text, 'other'::text, 'prefer_not_to_say'::text]))),
     CONSTRAINT user_profiles_guardian_name_check CHECK (((char_length(guardian_name) >= 1) AND (char_length(guardian_name) <= 200))),
@@ -5786,4 +5788,5 @@ INSERT INTO public.schema_migrations (version) VALUES
     ('20261206080000'),
     ('20261206090000'),
     ('20261206100000'),
-    ('20261209090017');
+    ('20261209090017'),
+    ('20261209100327');

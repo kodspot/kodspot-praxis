@@ -12,7 +12,12 @@ export {
   type RoleKey,
 } from './access.ts';
 export { isTurnstileTestKey, parseEnv, parseWorkerEnv, type Env, type WorkerEnv } from './env.ts';
-export { NOTICE_VERSION, OPTIONAL_PURPOSES, type OptionalPurpose } from './privacy.ts';
+export {
+  NOTICE_VERSION,
+  OPTIONAL_PURPOSES,
+  purposeState,
+  type OptionalPurpose,
+} from './privacy.ts';
 export {
   BLOOD_GROUPS,
   FIELD_MODES,
@@ -20,6 +25,13 @@ export {
   GROUP_FIELDS,
   GUARDIAN_RELATIONS,
   isFieldMode,
+  AVATARS,
+  AVATAR_KEYS,
+  isAvatarKey,
+  isPictureMode,
+  PICTURE_MODES,
+  type AvatarKey,
+  type PictureMode,
   PROFILE_GROUPS,
   type FieldMode,
   type ProfileGroup,

@@ -2,6 +2,7 @@
 import { sql, type Db } from '@praxis/db';
 import type { RequestUser } from '@praxis/shared';
 import { z } from 'zod';
+import { pictureOf } from '../pictures.ts';
 import { missingFor } from '../profiles.ts';
 import { HttpError, type Router } from '../routes.ts';
 import { noticeAccepted } from './privacy.ts';
@@ -21,6 +22,8 @@ export const MeView = z.object({
   noticeRequired: z.boolean(),
   /** Profile groups the college requires that this person has not filled in: asked next. */
   profileMissing: z.array(z.string()),
+  /** What the person shows (Kishan, 9 Dec 2026): their photo by id, or avatar, or neither. */
+  picture: z.object({ avatar: z.string().nullable(), photoId: z.string().nullable() }),
 });
 
 export async function meView(db: Db, user: RequestUser): Promise<z.input<typeof MeView>> {
@@ -29,6 +32,7 @@ export async function meView(db: Db, user: RequestUser): Promise<z.input<typeof 
     permissions: [...user.permissions].toSorted(),
     noticeRequired: !(await noticeAccepted(db, user.id)),
     profileMissing: await missingFor(db, user.id, user.roles),
+    picture: await pictureOf(db, user.id),
     authenticatorApp: (
       await db
         .selectFrom('users')

@@ -88,6 +88,7 @@ export const p = {
       showcase_name: 'Show their name with showcased work',
       selfie_attendance: 'Selfie at attendance',
       location_check: 'Location check at attendance',
+      profile_photo: 'Profile photo',
     } as Record<string, string>,
   },
   importer: {

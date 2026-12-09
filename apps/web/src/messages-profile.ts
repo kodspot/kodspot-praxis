@@ -37,6 +37,24 @@ export const pr = {
   bloodGroup: 'Blood group',
   bloodUnknown: 'Not known',
   bloodGroupHint: 'For an emergency in the kitchen.',
+  picture: {
+    title: 'Your picture',
+    lead: 'An avatar, or a photo of you, as your college allows. Without one, your initials show.',
+    avatars: 'Choose an avatar',
+    noAvatar: 'No avatar',
+    photo: 'Your photo',
+    photoHint:
+      'Only you, the principal and the professors who teach you see it. Turning your consent off deletes it.',
+    consent: 'I agree to show a photo of me',
+    locked: 'Your college needs a letter from your parent before you can add a photo.',
+    choose: 'Choose a photo',
+    replace: 'Choose another photo',
+    remove: 'Remove the photo',
+    tooLarge: 'This photo is too large. Choose another one.',
+    saved: 'Saved.',
+    loading: 'Loading your picture',
+    unreachable: 'Your picture could not be loaded.',
+  },
   settings: {
     title: 'Profiles',
     lead: 'What your college asks people to fill in. Required fields are asked of students before they start; staff may fill them in too. A hidden field is neither asked for nor shown; what people gave before is kept, and shows again if you ask for it again.',
@@ -46,6 +64,14 @@ export const pr = {
       string,
       string
     >,
+    pictures: 'Pictures',
+    pictureModes: {
+      avatars: 'Avatars only',
+      avatars_and_photo: 'Avatars, or a photo with consent',
+      photo: 'Photos only, with consent',
+    } as Record<string, string>,
+    picturesHint:
+      'A photo always needs the person’s own consent, and for a student under 18 their parent’s letter too.',
     groups: {
       gender: 'Gender',
       phone: 'Phone number',

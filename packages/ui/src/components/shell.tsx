@@ -45,7 +45,7 @@ export function AppShell({
   brand: { name: string; mark?: ReactNode };
   nav: NavItem[];
   active: string;
-  user: { name: string; role: string };
+  user: { name: string; role: string; picture?: { emoji?: string | null; src?: string | null } };
   banner?: ReactNode;
   onNavigate?: (href: string) => void;
   moreLabel?: string;
@@ -106,7 +106,7 @@ export function AppShell({
               onClick={() => menu.current?.showModal()}
               className="mt-auto flex items-center gap-3 rounded-md px-2 py-2 text-left transition-colors enabled:hover:bg-surface-sunken disabled:cursor-default"
             >
-              <Avatar name={user.name} />
+              <Avatar name={user.name} {...user.picture} />
               <span className="min-w-0">
                 {/* The visible name stays in the button's name; this only says what it opens. */}
                 {account ? <span className="sr-only">{account.label}: </span> : null}
@@ -131,11 +131,11 @@ export function AppShell({
                 >
                   {/* Named by hidden text, not a label: the initials shown are decoration. */}
                   <span className="sr-only">{account.label}</span>
-                  <Avatar name={user.name} className="size-9" />
+                  <Avatar name={user.name} {...user.picture} className="size-9" />
                 </button>
               ) : (
                 <span className="ml-auto">
-                  <Avatar name={user.name} className="size-9" />
+                  <Avatar name={user.name} {...user.picture} className="size-9" />
                 </span>
               )}
               <span aria-hidden className="sheen-line absolute inset-x-0 -bottom-px h-px" />
@@ -202,7 +202,7 @@ export function AppShell({
             >
               <div className="p-6">
                 <div className="mb-4 flex items-center gap-3">
-                  <Avatar name={user.name} />
+                  <Avatar name={user.name} {...user.picture} />
                   <div className="min-w-0 flex-1">
                     <h2 id={menuTitle} className="truncate font-display text-lg font-semibold">
                       {user.name}

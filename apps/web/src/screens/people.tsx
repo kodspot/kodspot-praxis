@@ -24,6 +24,7 @@ import { ApiError, apiJson, can, field, type Bootstrap, type Me } from '../api.t
 import { p } from '../messages-people.ts';
 import { rm } from '../messages-removal.ts';
 import { BulkSheet, RemovalSection } from './people-removal.tsx';
+import { avatarProps, personPhoto, type Picture } from '../picture.ts';
 import { PersonProfile } from './profile.tsx';
 import { t } from '../messages.ts';
 import { Shell } from '../shell.tsx';
@@ -40,6 +41,8 @@ export interface Person {
   invite: string | null;
   /** When a deletion in its grace becomes erasure (J12.2). */
   deletionScheduledFor: string | null;
+  /** Their photo (by id) or avatar, as the college allows and they consented. */
+  picture?: Picture;
 }
 
 export interface Structure {
@@ -229,7 +232,7 @@ export default function PeopleScreen({ data, me }: { data: Bootstrap; me: Me }) 
                     // flex-1, not w-full: the checkbox beside it takes its share of the row.
                     className="flex min-h-16 min-w-0 flex-1 items-center gap-3 py-2.5 text-left disabled:cursor-default"
                   >
-                    <Avatar name={x.name} />
+                    <Avatar name={x.name} {...avatarProps(x.picture, personPhoto(x.id))} />
                     <span className="min-w-0 flex-1">
                       <span className="block truncate font-semibold">{x.name}</span>
                       <span className="block truncate text-sm text-text-muted">

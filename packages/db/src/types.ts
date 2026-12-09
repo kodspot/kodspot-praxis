@@ -680,6 +680,7 @@ export interface UserPermissionGrants {
 }
 
 export interface UserProfiles {
+  avatar: string | null;
   blood_group: string | null;
   created_at: Generated<Timestamp>;
   gender: string | null;

@@ -388,6 +388,18 @@ describe('the access bundle', () => {
       bloodGroup: 'B+',
     });
     expect(profiled.statusCode).toBe(200);
+    await call('POST', '/api/me/privacy/consents', mine.cookie, {
+      purpose: 'profile_photo',
+      on: true,
+    });
+    const pictured = await call('PUT', '/api/me/picture/photo', mine.cookie, {
+      jpeg: (
+        await sharp({ create: { width: 400, height: 400, channels: 3, background: '#468' } })
+          .jpeg()
+          .toBuffer()
+      ).toString('base64'),
+    });
+    const photoId = pictured.json<{ shown: { photoId: string } }>().shown.photoId;
     const bloodGroup = (mode: string) =>
       call('PUT', '/api/settings/profiles', boss, {
         gender: 'optional',
@@ -401,6 +413,10 @@ describe('the access bundle', () => {
       await call('POST', `/api/rights/${id}/bundle`, boss);
       await make(id);
       const zip = await call('GET', `/api/rights/${id}/bundle`, mine.cookie);
+      // The profile photo is one of their files.
+      expect(Object.keys(unzipSync(new Uint8Array(zip.rawPayload)))).toContain(
+        `profile-photo/${photoId}.jpg`,
+      );
       const data = z
         .object({
           records: z.array(z.object({ assessment: z.record(z.string(), z.unknown()) })),

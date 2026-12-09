@@ -27,6 +27,7 @@ Version [n], dated [date].
 | A log of which account did what and when | Security and legal duties | Needed |
 | A share image of your dish | So you can post it to social media | Optional. Only with your consent. |
 | Your name beside a showcased dish | To credit you when faculty showcase your work | Optional. Only with your consent. |
+| A photo of you as your picture in the app | So the principal and the faculty who teach you recognise you. One small square, with no camera details kept. You can remove it at any time. | Optional. Only with your consent, if the College allows photos. |
 | A selfie when you scan attendance | An extra check, only if the College turns it on. Deleted after 7 days. | Optional. Only with your consent. |
 | Whether you were inside the campus area when you scanned | An extra check, only if the College turns it on. Your exact location is never stored. | Optional. Only with your consent. |
 | Method text you ask the app to improve | Sent to an AI service without your name or any identifier | Optional. Only when you tap the button. |
