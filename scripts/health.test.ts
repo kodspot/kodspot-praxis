@@ -112,10 +112,10 @@ describe.skipIf(process.platform === 'win32')('infra/health.sh', () => {
     expect(run.body).toBe(
       [
         'disk 91% full',
+        'prod: 6 errors logged in 16 minutes',
         'prod api: running unhealthy',
         'dev worker: missing',
         'dev: /readyz does not answer',
-        'prod: 6 errors logged in 16 minutes',
         '',
       ].join('\n'),
     );

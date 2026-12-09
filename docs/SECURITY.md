@@ -23,7 +23,7 @@ This table maps at chapter level, with the chapter names of the official ASVS 5.
 | V13 Configuration | Env schema validated at start-up. Secrets outside the repo. Dev and prod fully separate. |
 | V14 Data Protection | PII inventory with retention, private buckets, encrypted backups, no personal data in logs. |
 | V15 Secure Coding and Architecture | Pinned dependencies, CI scans, route registry, reviewer agent. |
-| V16 Security Logging and Error Handling | JSON request logs with request ids, an append-only hash-chained audit log; who and where on every line, and alerts, still to come (section 6). |
+| V16 Security Logging and Error Handling | JSON request logs with request ids, an append-only hash-chained audit log; who and where on every line; alerts by email from the VM's health check and the backup heartbeat (section 6). |
 | V17 WebRTC | Not used. |
 
 ## 2. Authentication

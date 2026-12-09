@@ -12,6 +12,18 @@ disk="$(df --output=pcent / | tail -1 | tr -dc 0-9)"
 mem="$(awk '/^MemTotal:/ { t = $2 } /^MemAvailable:/ { a = $2 } END { print int(a * 100 / t) }' /proc/meminfo)"
 ((mem >= 10)) || problems+=("memory ${mem}% available")
 
+# Counted over 16 minutes, before the pause below, so back-to-back runs leave no gap between them.
+# pino's levels 50 and 60 are errors: a few can be a bad request's bad luck, a burst is a fault.
+count() { docker logs --since 16m "praxis-prod-$1-1" 2>&1 | grep -c -- "$2"; }
+errors=$(($(count api '"level":[56]0') + $(count worker '"level":[56]0')))
+((errors < 5)) || problems+=("prod: $errors errors logged in 16 minutes")
+# The nightly audit chain check (SECURITY.md section 6): one break is one too many.
+broken="$(count worker 'AUDIT CHAIN BROKEN')"
+((broken == 0)) || problems+=("prod: audit chain broken ($broken)")
+# Refused sign-in steps across every college: a burst is someone guessing.
+refused="$(count api 'sign-in step refused')"
+((refused < 50)) || problems+=("prod: $refused sign-in steps refused in 16 minutes")
+
 # One line per fault, "key|text": a fault counts only if its key is still there after a pause.
 services() {
   local env svc state
@@ -36,18 +48,6 @@ if [[ -n "$first" ]]; then
     grep -q "^$key|" <<<"$first" && problems+=("$text")
   done <<<"$second"
 fi
-
-# Counted over 16 minutes, so back-to-back runs leave no gap between them. pino's levels 50 and 60
-# are errors: a few can be a bad request's bad luck, a burst is a fault.
-count() { docker logs --since 16m "praxis-prod-$1-1" 2>&1 | grep -c -- "$2"; }
-errors=$(($(count api '"level":[56]0') + $(count worker '"level":[56]0')))
-((errors < 5)) || problems+=("prod: $errors errors logged in 16 minutes")
-# The nightly audit chain check (SECURITY.md section 6): one break is one too many.
-broken="$(count worker 'AUDIT CHAIN BROKEN')"
-((broken == 0)) || problems+=("prod: audit chain broken ($broken)")
-# Refused sign-in steps across every college: a burst is someone guessing.
-refused="$(count api 'sign-in step refused')"
-((refused < 50)) || problems+=("prod: $refused sign-in steps refused in 16 minutes")
 
 if [[ ! -r "$url_file" ]]; then
   # Not set up yet: say what it found, alert no one.

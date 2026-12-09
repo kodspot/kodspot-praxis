@@ -575,3 +575,11 @@ Tests: `scripts/health.test.ts` (Linux, in CI). Health: all well pings plainly; 
 - On the VM: the timer is installed and the two URL files written after the merge, through SSM (section 4, item 21), once Kishan has saved the URLs. Then one manual run of each script shows a ping on healthchecks.io. `install-timers.sh prod` also enables prod's nightly backup timer, if it was not.
 - The weekly EBS snapshot policy and UptimeRobot: Kishan sets them up (his steps, 9 Dec 2026). No Recycle Bin rule may keep EBS snapshots in the region, or deleted snapshots would outlive the 35 days.
 - The thresholds (85% disk, 10% memory, 5 errors, 50 refused sign-ins) against the VM's real baseline: watched for the first week.
+
+### Review
+
+| Round | Result | Findings and what was done |
+|---|---|---|
+| 1 | FAIL | 1. The nightly audit chain check logs a break as one error line, which the 5-errors threshold never reached: any `AUDIT CHAIN BROKEN` line now alerts on its own. 2. A deploy or a reboot passes through exited, missing and starting, and the timer fired at boot: a container or `/readyz` now counts only if still wrong after a 90-second pause, and the timer no longer catches up at boot. 3. Under `set -e` a failed ping ended a good backup with an error: a monitor that cannot be reached is ignored, and the backup's own exit code is kept on failure. 4. Docs: the promised sign-in failure alert is built (50 refused steps in 16 minutes), SECURITY's 80% made 85% as built, the finished SSH and heartbeat items struck, the snapshot policy marked as Kishan's step with the Recycle Bin caution, log windows overlap by a minute. Tests added for each |
+| 2 | PASS | All four fixed. Noted and done: the log counts now run before the pause, so a paused run leaves no gap; the ASVS V16 row no longer says alerts are to come |
+
