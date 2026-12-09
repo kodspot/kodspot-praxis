@@ -69,7 +69,7 @@ test('a college asks for a phone and a guardian; a student gives them first, the
     // The principal sees it on the student's sheet.
     await page.goto('/people');
     await page.getByLabel('Search by name, email or URN').fill(student.email);
-    await page.getByRole('button', { name: new RegExp(student.email) }).click();
+    await page.getByRole('button', { name: student.email }).click();
     const sheet = page.getByRole('dialog');
     await expect(sheet.getByText('+919876543210')).toBeVisible();
     await expect(sheet.getByText('Sunita Synthetic · Mother · 9876500000')).toBeVisible();
