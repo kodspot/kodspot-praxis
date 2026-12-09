@@ -233,7 +233,8 @@ test('a staff member sets up an authenticator app from Security, and Done brings
   const principal = await makePerson(request, String(baseURL), 'principal');
   await staffWithPasskey(page, principal);
   await page.goto('/security');
-  await page.getByText('Use an authenticator app').click();
+  // Exact: the page's intro sentence also mentions an authenticator app.
+  await page.getByText('Use an authenticator app', { exact: true }).click();
   await page.getByLabel('Your password').fill(principal.password);
   await page.getByRole('button', { name: 'Show the code to scan' }).click();
   const key =
@@ -248,7 +249,7 @@ test('a staff member sets up an authenticator app from Security, and Done brings
   // Back to the page, which now says the app is set up instead of offering it again.
   await expect(page.getByRole('heading', { name: 'Save your backup codes' })).toBeHidden();
   await expect(page.getByText('Authenticator app is set up.')).toBeVisible();
-  await expect(page.getByText('Use an authenticator app')).toHaveCount(0);
+  await expect(page.getByText('Use an authenticator app', { exact: true })).toHaveCount(0);
 });
 
 test('a long sheet keeps its title and close button in view while its form scrolls (Kishan, 9 Dec 2026)', async ({
