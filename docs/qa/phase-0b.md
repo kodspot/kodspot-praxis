@@ -598,4 +598,12 @@ Tests: `apps/api/test/email-events.int.test.ts`: a hard bounce lands on the emai
 
 - The AWS side: Kishan creates the topic, the subscription and the event destination (RUNBOOK section 4, item 14); Claude sets `SES_EVENTS_TOPIC_ARN` on prod and restarts the API. Then a mail to SES's bounce simulator (`bounce@simulator.amazonses.com`) shows the round trip.
 - Whether Cloudflare lets SNS's posts through to `/email-events` on prod: seen when the subscription confirms.
+- `.env.example` does not list `SES_EVENTS_TOPIC_ARN`: env files are not read or written by Claude (CLAUDE.md); the env schema and RUNBOOK item 14 document it.
+- The topic's access policy stays SNS's default (the account may publish). Same-account principals with `sns:Publish` could publish to it whatever its policy says; to do harm they would also need a college's id and an email's id.
+
+### Review
+
+| Round | Result | Findings and what was done |
+|---|---|---|
+| 1 | FAIL | 1. The certificate host check matched any `sns.*.amazonaws.com`, which S3 also serves for a bucket named `sns`: the host must now be SNS in the topic's own region, the path SNS's certificate path with no query, and a confirmation link a `ConfirmSubscription` on that host. 2. Every fetched certificate stayed cached, keyed with its query: now only a certificate that proved a signature is kept, four at most. 3. A complaint was recorded but shown nowhere: the people list says "Invite marked as spam" and the dashboard counts it among invites that did not get through. 4. No test proved the `Origin` exemption: every test now posts without an `Origin`, as SNS does (removing the exemption fails all 8, checked), and the 404 without a topic and the SHA-1 signature are tested. 5. ASVS V1.3.6 and V3.5.1 now describe the SNS addresses and the exemption. 6. A signed message that is not JSON answered 500 and could quote its text in the log: it now answers 200 and records nothing |
 

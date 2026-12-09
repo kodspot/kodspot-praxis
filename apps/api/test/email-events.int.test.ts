@@ -14,7 +14,7 @@ import {
 } from './helpers.ts';
 
 const TOPIC = 'arn:aws:sns:ap-south-1:123456789012:praxis-ses-events';
-const CERT = 'https://sns.ap-south-1.amazonaws.com/SimpleNotificationService-test.pem';
+const CERT = 'https://sns.ap-south-1.amazonaws.com/SimpleNotificationService-0123abcd.pem';
 const { privateKey, publicKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
 const fetched: string[] = [];
 
@@ -37,8 +37,8 @@ afterAll(async () => {
   await closeDbs();
 });
 
-/** A message as SNS signs it (signature version 2). */
-function sns(fields: Record<string, string>, key = privateKey): string {
+/** A message as SNS signs it: signature version 2 (SHA-256), or the older 1 (SHA-1). */
+function sns(fields: Record<string, string>, key = privateKey, version: '1' | '2' = '2'): string {
   const keys =
     fields.Type === 'Notification'
       ? ['Message', 'MessageId', 'Subject', 'Timestamp', 'TopicArn', 'Type']
@@ -47,10 +47,12 @@ function sns(fields: Record<string, string>, key = privateKey): string {
     .filter((k) => fields[k] !== undefined)
     .map((k) => `${k}\n${fields[k]}\n`)
     .join('');
-  const signature = createSign('RSA-SHA256').update(text).sign(key, 'base64');
+  const signature = createSign(version === '2' ? 'RSA-SHA256' : 'RSA-SHA1')
+    .update(text)
+    .sign(key, 'base64');
   return JSON.stringify({
     ...fields,
-    SignatureVersion: '2',
+    SignatureVersion: version,
     Signature: signature,
     SigningCertURL: CERT,
   });
@@ -65,11 +67,12 @@ const report = (college: string, email: string, event: object, topic = TOPIC) =>
     Message: JSON.stringify({ ...event, mail: { tags: { college: [college], email: [email] } } }),
   });
 
-const post = (body: string, host = a.host) =>
-  app.inject(host, {
+// As SNS posts: text/plain, and no Origin header at all.
+const post = (body: string, host = a.host, to = app) =>
+  to.inject(host, {
     method: 'POST',
     url: '/email-events',
-    headers: { 'content-type': 'text/plain; charset=UTF-8' },
+    headers: { 'content-type': 'text/plain; charset=UTF-8', origin: '' },
     body,
   });
 
@@ -150,21 +153,79 @@ describe('SES reports', () => {
     expect((await post(forged)).statusCode).toBe(403);
     const otherTopic = report(a.id, email, permanent, TOPIC.replace('praxis-ses-events', 'other'));
     expect((await post(otherTopic)).statusCode).toBe(403);
-    const elsewhere = JSON.stringify({
-      ...JSON.parse(report(a.id, email, permanent)),
-      SigningCertURL: 'https://attacker.example/cert.pem',
-    });
-    expect((await post(elsewhere)).statusCode).toBe(403);
-    expect(fetched).not.toContain('https://attacker.example/cert.pem');
+    // A certificate anywhere but SNS's own host in the topic's region, at its own path, is never
+    // fetched: an S3 bucket named "sns" would pass a looser check.
+    for (const cert of [
+      'https://attacker.example/cert.pem',
+      'https://sns.s3.amazonaws.com/SimpleNotificationService-0123abcd.pem',
+      'https://sns.us-east-1.amazonaws.com/SimpleNotificationService-0123abcd.pem',
+      `${CERT}?x=1`,
+      'https://sns.ap-south-1.amazonaws.com/other/key.pem',
+    ]) {
+      const moved = JSON.stringify({
+        ...JSON.parse(report(a.id, email, permanent)),
+        SigningCertURL: cert,
+      });
+      expect((await post(moved)).statusCode).toBe(403);
+      expect(fetched).not.toContain(cert);
+    }
     expect((await post('not json')).statusCode).toBe(400);
     expect((await state(a, email)).status).toBe('sent');
+  });
+
+  it('takes the older SHA-1 signature too', async () => {
+    const email = await sentEmail(a);
+    const old = sns(
+      {
+        Type: 'Notification',
+        MessageId: 'm-3',
+        TopicArn: TOPIC,
+        Timestamp: new Date().toISOString(),
+        Message: JSON.stringify({
+          ...permanent,
+          mail: { tags: { college: [a.id], email: [email] } },
+        }),
+      },
+      privateKey,
+      '1',
+    );
+    expect((await post(old)).statusCode).toBe(200);
+    expect((await state(a, email)).status).toBe('bounced');
+  });
+
+  it('answers a signed message that is not a report, such as a test publish, without a retry', async () => {
+    const text = sns({
+      Type: 'Notification',
+      MessageId: 'm-4',
+      TopicArn: TOPIC,
+      Timestamp: new Date().toISOString(),
+      Message: 'Hello from the console',
+    });
+    expect((await post(text)).statusCode).toBe(200);
+  });
+
+  it('is off without a topic: 404', async () => {
+    const off = await startApp();
+    try {
+      const email = await sentEmail(a);
+      expect((await post(report(a.id, email, permanent), a.host, off)).statusCode).toBe(404);
+      expect((await state(a, email)).status).toBe('sent');
+    } finally {
+      await off.close();
+    }
   });
 
   it('confirms the subscription once, only at an SNS address', async () => {
     const confirm = 'https://sns.ap-south-1.amazonaws.com/?Action=ConfirmSubscription&Token=t';
     expect((await post(confirmation(confirm))).statusCode).toBe(200);
     expect(fetched).toContain(confirm);
-    expect((await post(confirmation('https://attacker.example/confirm'))).statusCode).toBe(400);
-    expect(fetched).not.toContain('https://attacker.example/confirm');
+    for (const url of [
+      'https://attacker.example/confirm',
+      'https://sns.s3.amazonaws.com/?Action=ConfirmSubscription&Token=t',
+      'https://sns.ap-south-1.amazonaws.com/?Action=Publish&Token=t',
+    ]) {
+      expect((await post(confirmation(url))).statusCode).toBe(400);
+      expect(fetched).not.toContain(url);
+    }
   });
 });

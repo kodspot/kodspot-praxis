@@ -41,20 +41,28 @@ const SesReport = z.object({
   }),
 });
 
-/** An https address on SNS's own host, so a forged message cannot make us fetch anything else. */
-function isSnsUrl(value: string | undefined): value is string {
-  if (!value) return false;
+/**
+ * An address on SNS's own host in the topic's region, plain https: never one a forged message
+ * chooses (a bucket named "sns" on S3 would pass a looser check).
+ */
+function snsUrl(value: string | undefined, host: string): URL | null {
+  if (!value) return null;
   try {
     const url = new URL(value);
-    return (
-      url.protocol === 'https:' &&
-      url.port === '' &&
-      /^sns\.[a-z0-9-]+\.amazonaws\.com$/.test(url.hostname)
-    );
+    const plain = url.protocol === 'https:' && url.port === '' && !url.username && !url.password;
+    return plain && url.hostname === host ? url : null;
   } catch {
-    return false;
+    return null;
   }
 }
+
+/** SNS's signing certificate: exactly this path, no query. */
+const isCertificate = (url: URL) =>
+  /^\/SimpleNotificationService-[0-9a-f]+\.pem$/.test(url.pathname) && url.search === '';
+
+/** The link that confirms a subscription. */
+const isConfirmation = (url: URL) =>
+  url.pathname === '/' && url.searchParams.get('Action') === 'ConfirmSubscription';
 
 /** The text SNS signs: these fields in this order, each as its name and its value on a line. */
 function signedText(m: Envelope): string {
@@ -68,26 +76,27 @@ function signedText(m: Envelope): string {
     .join('');
 }
 
-const certs = new Map<string, Promise<string>>();
+// Only certificates that have proved a signature, and a few at most: SNS uses one at a time.
+const certs = new Map<string, string>();
 
-async function signedBySns(m: Envelope, snsFetch: SnsFetch): Promise<boolean> {
-  if (!isSnsUrl(m.SigningCertURL) || !new URL(m.SigningCertURL).pathname.endsWith('.pem')) {
-    return false;
-  }
-  let cert = certs.get(m.SigningCertURL);
-  if (!cert) {
-    cert = snsFetch(m.SigningCertURL);
-    certs.set(m.SigningCertURL, cert);
-    // A failed fetch is tried again next time, not remembered.
-    cert.catch(() => certs.delete(m.SigningCertURL));
-  }
+async function signedBySns(m: Envelope, host: string, snsFetch: SnsFetch): Promise<boolean> {
+  const url = snsUrl(m.SigningCertURL, host);
+  if (!url || !isCertificate(url)) return false;
+  const known = certs.get(url.href);
+  const cert = known ?? (await snsFetch(url.href));
+  let valid = false;
   try {
-    return createVerify(m.SignatureVersion === '2' ? 'RSA-SHA256' : 'RSA-SHA1')
+    valid = createVerify(m.SignatureVersion === '2' ? 'RSA-SHA256' : 'RSA-SHA1')
       .update(signedText(m), 'utf8')
-      .verify(await cert, m.Signature, 'base64');
+      .verify(cert, m.Signature, 'base64');
   } catch {
-    return false;
+    valid = false;
   }
+  if (valid && !known) {
+    if (certs.size >= 4) certs.clear();
+    certs.set(url.href, cert);
+  }
+  return valid;
 }
 
 export function registerEmailEvents(
@@ -96,6 +105,8 @@ export function registerEmailEvents(
   topicArn: string | undefined,
   snsFetch: SnsFetch = fetchFromSns,
 ): void {
+  // SNS's host in the topic's own region: arn:aws:sns:<region>:<account>:<name>.
+  const host = topicArn ? `sns.${topicArn.split(':')[3]}.amazonaws.com` : '';
   router.open({
     method: 'POST',
     url: '/email-events',
@@ -110,20 +121,28 @@ export function registerEmailEvents(
       } catch {
         throw new HttpError(400, 'bad_request', 'Not an SNS message.');
       }
-      if (message.TopicArn !== topicArn || !(await signedBySns(message, snsFetch))) {
+      if (message.TopicArn !== topicArn || !(await signedBySns(message, host, snsFetch))) {
         throw new HttpError(403, 'refused', 'Refused.');
       }
       if (message.Type === 'SubscriptionConfirmation') {
-        if (!isSnsUrl(message.SubscribeURL)) {
+        const confirm = snsUrl(message.SubscribeURL, host);
+        if (!confirm || !isConfirmation(confirm)) {
           throw new HttpError(400, 'bad_request', 'Not an SNS address.');
         }
-        await snsFetch(message.SubscribeURL);
+        await snsFetch(confirm.href);
         req.log.info('SES report topic subscribed');
         return { ok: true };
       }
       if (message.Type !== 'Notification') return { ok: true };
 
-      const report = SesReport.safeParse(JSON.parse(message.Message));
+      // A test message published by hand is not JSON: nothing to record, and not worth a retry.
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(message.Message);
+      } catch {
+        return { ok: true };
+      }
+      const report = SesReport.safeParse(parsed);
       const tags = report.success ? report.data.mail.tags : undefined;
       if (!report.success || !tags) return { ok: true };
       const kind = report.data.eventType ?? report.data.notificationType;

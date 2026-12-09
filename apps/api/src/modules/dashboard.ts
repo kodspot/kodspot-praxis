@@ -22,7 +22,7 @@ const Dashboard = z.object({
   people: z.object({
     students: z.object({ active: z.number(), invited: z.number() }),
     professors: z.object({ active: z.number(), invited: z.number() }),
-    /** Invited people whose invite email failed or bounced. */
+    /** Invited people whose invite email failed, bounced or was marked as spam. */
     inviteProblems: z.number(),
   }),
   batches: z.number(),
@@ -95,7 +95,7 @@ export async function dashboard(db: Db, now = new Date()): Promise<z.input<typeo
       where u.status = 'invited'
         and (select m.status from email_messages m
              where m.user_id = u.id and m.template = 'invite'
-             order by m.created_at desc limit 1) in ('failed', 'bounced')`.execute(c);
+             order by m.created_at desc limit 1) in ('failed', 'bounced', 'complained')`.execute(c);
     const batches = await c
       .selectFrom('batches')
       .select((eb) => eb.fn.countAll<string>().as('n'))

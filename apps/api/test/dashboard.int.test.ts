@@ -425,6 +425,33 @@ describe('the principal’s dashboard', () => {
     expect(attendance.lowTotal).toBe(2);
   });
 
+  it('counts an invite marked as spam among those that did not get through (SES reports)', async () => {
+    const invited = await app.inject(a.host, {
+      method: 'POST',
+      url: '/api/people',
+      cookie: boss,
+      payload: {
+        name: 'Farah Synthetic',
+        email: `${randomBytes(5).toString('hex')}@example.com`,
+        role: 'student',
+        urn: `URN-${randomBytes(3).toString('hex')}`,
+        dateOfBirth: '2005-01-01',
+      },
+    });
+    const id = invited.json<{ id: string }>().id;
+    await inA(() =>
+      db
+        .updateTable('email_messages')
+        .set({ status: 'complained' })
+        .where('user_id', '=', id)
+        .execute(),
+    );
+    const view = (
+      await app.inject(a.host, { method: 'GET', url: '/api/dashboard', cookie: boss })
+    ).json<Dashboard>();
+    expect(view.people.inviteProblems).toBe(2);
+  });
+
   it('is the principal’s: a professor and a student are refused', async () => {
     const teacher = await strongSession(app, a, professor);
     const pupil = (await signIn(app, a, s1)).cookie;
