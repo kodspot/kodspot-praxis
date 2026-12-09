@@ -421,6 +421,9 @@ Item 4 of Kishan's list (9 Dec 2026), first half: the profile fields. Pictures (
 - **Settings → Profiles**: the principal sets each group to required, optional (the default) or hidden.
 - **Required** is asked of students: one missing a required group sees "Complete your profile" after the privacy notice, before anything else, and the server refuses a save that leaves it empty. Staff may fill the same fields in but are never stopped: otherwise the principal would be the first one stopped, the moment they asked for something. (Found by the browser test: the first build asked staff too, and the principal met the screen as soon as they saved.)
 - **Hidden**: neither asked for nor shown to anyone, and a save cannot change it; what was given is kept and shows again if the field is asked for again.
+- **Blood group** can be given as "Not known", so a student who does not know theirs is never stuck and never guesses (it is shown to staff for emergencies).
+- **The privacy notice** now names the profile data, who sees it and why, and its version moved to 2026-12-09: everyone accepts it once more at their next sign-in (the legal draft `docs/legal/privacy-notice.md` has the same row).
+- **Privacy and Your rights stay open** from "Complete your profile", which links to them: someone who cannot or will not give something can still ask, correct or complain. If the college stops requiring a field meanwhile, the screen offers Continue.
 - **Who sees a profile**: the person, the principal (on the person's sheet), and the professors who teach the student (a professor can now open a student's sheet, read only, showing just the profile). Not other students, and not another college.
 - Changes are audited as `profile.updated` with the names of the fields, never their values; the settings as `settings.profiles_changed`.
 - Stored in `user_profiles` (migration `20261209090017_profiles.sql`) under the college's row-level security. Erasure deletes it at once (not archived: a hold needs none of it), and the data bundle includes it, a hidden field's value too.
@@ -443,4 +446,10 @@ Tests:
 ### Not checked
 
 - A professor opening a student's sheet in the browser (the API is tested; the sheet shares the principal's profile panel).
+
+### Review
+
+| Round | Result | Findings and what was done |
+|---|---|---|
+| 1 | FAIL | Isolation, who reads whose profile, hidden groups, the settings type change and erasure held up. 1. The privacy notice did not name the new data: it does now, and its version moved so everyone sees it again. 2. A required blood group had no honest answer for a student who does not know it: "Not known" added (the migration had run only on the PC, so it was rolled back and changed there). 3. The profile step blocked Privacy and Your rights: both stay open and are linked from it; and a step with nothing left to ask offers Continue. 4. Two saves the tests relied on were not checked: they are, and new tests cover a professor whose teaching ended (404), a hidden field and a non-student's guardian blanked for staff, and "Not known" meeting a requirement; the browser test follows the link to Privacy and back. 5. PRIVACY.md's "What erased means" (the profile goes at once, even with the hold: for the lawyer), the bundle's class list in DATA_MODEL, and the bundle's own text (it holds the guardian contact the person gave) are updated |
 

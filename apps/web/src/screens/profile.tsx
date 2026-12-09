@@ -144,7 +144,10 @@ function ProfileForm({
           description={hint('bloodGroup', pr.bloodGroupHint)}
           defaultValue={profile.bloodGroup ?? ''}
           error={action.issues.bloodGroup}
-          options={options(Object.fromEntries(BLOOD_GROUPS.map((b) => [b, b])), BLOOD_GROUPS)}
+          options={options(
+            Object.fromEntries(BLOOD_GROUPS.map((b) => [b, b === 'unknown' ? pr.bloodUnknown : b])),
+            BLOOD_GROUPS,
+          )}
         />
       ) : null}
       <Problem>{action.error}</Problem>
@@ -220,8 +223,25 @@ export function ProfileGate({ college }: { college: string }) {
       <AuthTitle>{pr.completeTitle}</AuthTitle>
       <p className="mb-6 mt-2 text-text-muted">{pr.completeLead}</p>
       <Loaded query={query}>
-        {(view) => <ProfileForm view={view} submitLabel={pr.continue} onSaved={refresh} />}
+        {(view) =>
+          (['gender', 'phone', 'guardian', 'bloodGroup'] as const).some(
+            (g) => asked(view, g) && view.modes[g] === 'required',
+          ) ? (
+            <ProfileForm view={view} submitLabel={pr.continue} onSaved={refresh} />
+          ) : (
+            // The college stopped asking meanwhile: nothing to do but go on.
+            <Button size="lg" wide onClick={() => void refresh()}>
+              {pr.continue}
+            </Button>
+          )
+        }
       </Loaded>
+      <a
+        href="/privacy"
+        className="mt-6 block text-center text-sm font-semibold text-accent-ink underline underline-offset-4"
+      >
+        {pr.privacyLink}
+      </a>
     </AuthLayout>
   );
 }
@@ -258,7 +278,10 @@ export function PersonProfile({ personId }: { personId: string }) {
                   .join(' · ') || null,
             });
           if (asked(view, 'bloodGroup'))
-            rows.push({ label: pr.bloodGroup, value: profile.bloodGroup });
+            rows.push({
+              label: pr.bloodGroup,
+              value: profile.bloodGroup === 'unknown' ? pr.bloodUnknown : profile.bloodGroup,
+            });
           if (rows.length === 0) return <p className="text-text-muted">{pr.nothingAsked}</p>;
           return (
             <dl className="grid grid-cols-1 gap-x-4 gap-y-2 sm:grid-cols-[auto_1fr]">

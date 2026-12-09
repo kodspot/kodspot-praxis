@@ -3,6 +3,7 @@ export const pr = {
   title: 'Profile',
   lead: 'What your college asks you to share. Only you, the principal and the professors who teach you can see it.',
   completeTitle: 'Complete your profile',
+  privacyLink: 'Your privacy and rights',
   completeLead:
     'Your college asks for these before you start. You can change them later from your account menu.',
   loading: 'Loading the profile',
@@ -34,6 +35,7 @@ export const pr = {
   } as Record<string, string>,
   guardianPhone: 'Their phone number',
   bloodGroup: 'Blood group',
+  bloodUnknown: 'Not known',
   bloodGroupHint: 'For an emergency in the kitchen.',
   settings: {
     title: 'Profiles',

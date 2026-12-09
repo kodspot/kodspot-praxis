@@ -10,7 +10,8 @@ export type ProfileGroup = (typeof PROFILE_GROUPS)[number];
 
 export const GENDERS = ['female', 'male', 'other', 'prefer_not_to_say'] as const;
 export const GUARDIAN_RELATIONS = ['mother', 'father', 'guardian', 'other'] as const;
-export const BLOOD_GROUPS = ['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'] as const;
+/** 'unknown': a student who does not know theirs says so rather than guess (it is for emergencies). */
+export const BLOOD_GROUPS = ['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-', 'unknown'] as const;
 
 /** The fields of each group, as the API names them. */
 export const GROUP_FIELDS = {

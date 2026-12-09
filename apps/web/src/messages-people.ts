@@ -190,6 +190,7 @@ export const p = {
     noticeTitle: 'Before you start',
     notice: [
       'Praxis keeps your name, email, college details and the lab work you record, so your college can teach and assess you. Your data stays in India.',
+      'If your college asks for them, Praxis also keeps your gender, your phone number, your blood group and, for students, a parent’s or guardian’s name and phone, so the college can reach your family and help in an emergency. Only you, the principal and the professors who teach you see them, and you can change them from Profile.',
       'Some features are optional. Each one has its own switch, and you can turn it off at any time.',
       'If you are under 18, optional features stay off until your parent signs a letter for your college.',
     ],

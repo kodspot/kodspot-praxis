@@ -147,8 +147,13 @@ function Gate({ data, path }: { data: Bootstrap; path: string }) {
         <NoticeScreen college={college} />
       </Lazy>
     );
-  // Then what the college requires of the profile, once (the API keeps its own checks).
-  if ((me.profileMissing ?? []).length > 0)
+  // Then what the college requires of the profile, once (the API keeps its own checks). Privacy
+  // and rights stay open: a person who cannot give something can still ask or complain.
+  if (
+    (me.profileMissing ?? []).length > 0 &&
+    !path.startsWith('/privacy') &&
+    !path.startsWith('/rights')
+  )
     return (
       <Lazy>
         <ProfileGate college={college} />

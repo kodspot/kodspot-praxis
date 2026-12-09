@@ -291,7 +291,7 @@ Legal basis codes, all for the lawyer to confirm:
 | `auth_sign_in_attempts.email_hash` | Contact, hashed. Kept for unknown emails too. | Until 1 day after the last failure | SEC |
 | `consent_entries` | Legal | With the account | LEGAL |
 | `rights_requests.details`, `resolution` | Legal, may hold personal details | Resolution + 1 year (the nightly job). Erasing the person replaces both with "Erased with the person." | LEGAL |
-| A `data_export` media file: the bundle answering an access request | A copy of the person's own Identity, Contact, Child, Academic, Image, Device and Legal data (no Secret) | 7 days (the nightly job), or at once when the person is erased | LEGAL |
+| A `data_export` media file: the bundle answering an access request | A copy of the person's own Identity, Contact, Child, Academic, Image, Device, Health and Legal data (no Secret), and the parent's or guardian's contact the person gave in their profile | 7 days (the nightly job), or at once when the person is erased | LEGAL |
 | `rights_requests.bundle_status`, `bundle_media_id`, `bundle_expires_at` | Usage | With the request | LEGAL |
 | `rights_requests.user_id`, `raised_by`, `handled_by`, `type` (that a person asked for erasure, or complained), `status`, dates | Identity, Usage | Resolution + 1 year; for a person since erased whose request was never answered, 90 days + 1 year after it was raised. Kept after erasure, pointing at the tombstone: the record that the request was answered | LEGAL |
 | `audit_log` actor, entity ids, old and new values | Academic and usage | At least 1 year. On erasure the ids point at an empty tombstone. | SEC, LEGAL |

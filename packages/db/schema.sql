@@ -1892,7 +1892,7 @@ CREATE TABLE public.user_profiles (
     blood_group text,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
-    CONSTRAINT user_profiles_blood_group_check CHECK ((blood_group = ANY (ARRAY['A+'::text, 'A-'::text, 'B+'::text, 'B-'::text, 'AB+'::text, 'AB-'::text, 'O+'::text, 'O-'::text]))),
+    CONSTRAINT user_profiles_blood_group_check CHECK ((blood_group = ANY (ARRAY['A+'::text, 'A-'::text, 'B+'::text, 'B-'::text, 'AB+'::text, 'AB-'::text, 'O+'::text, 'O-'::text, 'unknown'::text]))),
     CONSTRAINT user_profiles_gender_check CHECK ((gender = ANY (ARRAY['female'::text, 'male'::text, 'other'::text, 'prefer_not_to_say'::text]))),
     CONSTRAINT user_profiles_guardian_name_check CHECK (((char_length(guardian_name) >= 1) AND (char_length(guardian_name) <= 200))),
     CONSTRAINT user_profiles_guardian_phone_check CHECK ((guardian_phone ~ '^\+?[0-9]{7,15}$'::text)),

@@ -13,7 +13,10 @@ create table user_profiles (
   guardian_name text check (char_length(guardian_name) between 1 and 200),
   guardian_relation text check (guardian_relation in ('mother', 'father', 'guardian', 'other')),
   guardian_phone text check (guardian_phone ~ '^\+?[0-9]{7,15}$'),
-  blood_group text check (blood_group in ('A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-')),
+  -- 'unknown': a student who does not know theirs can say so instead of guessing.
+  blood_group text check (
+    blood_group in ('A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-', 'unknown')
+  ),
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
   primary key (tenant_id, user_id),

@@ -302,7 +302,7 @@ async function collect(db: Db, personId: string, now: Date) {
   const data = {
     madeAt: now.toISOString(),
     about:
-      'What Praxis keeps about you in this college, and your files. Left out on purpose: sign-in secrets (password, passkey keys, codes, session tokens, push addresses), the log of staff actions, reviews not yet signed off, marks your college does not show students, and other people’s data.',
+      'What Praxis keeps about you in this college, and your files. Left out on purpose: sign-in secrets (password, passkey keys, codes, session tokens, push addresses), the log of staff actions, reviews not yet signed off, marks your college does not show students, and other people’s data (except the parent’s or guardian’s contact you gave in your profile).',
     person,
     profile: profile ?? null,
     roles,
