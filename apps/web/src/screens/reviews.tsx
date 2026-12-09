@@ -31,6 +31,7 @@ import { BackLink } from '../back-link.tsx';
 import { Shell } from '../shell.tsx';
 import { ReadOnly, ReviewCard, type RecordData, type Review, type Unit } from './record.tsx';
 import { ShowcaseCard } from '../showcase.tsx';
+import { dateLabel } from '../dates.ts';
 
 type Status = 'to_review' | 'reviewed';
 interface QueueItem {
@@ -140,7 +141,7 @@ function Queue() {
                       ) : null}
                     </span>
                     <span className="text-sm text-text-muted">
-                      {row.dishName} · {row.scheduledOn} · {m.queue.sheet(row.sheetNo)}
+                      {row.dishName} · {dateLabel(row.scheduledOn)} · {m.queue.sheet(row.sheetNo)}
                     </span>
                   </span>
                   <span className="flex flex-wrap items-center gap-2 text-sm">
@@ -171,7 +172,7 @@ function Queue() {
             m.queue.session,
             options.data.sessions.map((s) => ({
               value: s.id,
-              label: `${s.scheduledOn} · ${s.batchName}`,
+              label: `${dateLabel(s.scheduledOn)} · ${s.batchName}`,
             })),
           )}
           {choose(
@@ -267,7 +268,9 @@ function Panel({ id }: { id: string }) {
     <>
       <BackLink to="/reviews" label={m.panel.back} />
       <PageHeader
-        eyebrow={record.data ? `${record.data.dishName} · ${record.data.recordOn}` : undefined}
+        eyebrow={
+          record.data ? `${record.data.dishName} · ${dateLabel(record.data.recordOn)}` : undefined
+        }
         title={m.panel.title}
       />
       {body}

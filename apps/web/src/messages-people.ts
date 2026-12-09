@@ -130,6 +130,7 @@ export const p = {
     startYear: 'Start year',
     endsOn: 'Course ends on',
     semesterNo: 'Semester',
+    semesterN: (n: number) => `Semester ${n}`,
     startsOn: 'Starts on',
     termEnds: 'Ends on',
     subjectName: 'Subject name',

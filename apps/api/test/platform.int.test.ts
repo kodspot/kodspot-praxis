@@ -273,7 +273,8 @@ describe('web app', () => {
       const page = await web.inject(a.host, { method: 'GET', url: '/some/screen' });
       expect(page.headers['content-type']).toContain('text/html');
       expect(page.body).toContain(`<title>${a.host.split('.')[0]}</title>`);
-      expect(page.headers['cache-control']).toBe('no-cache');
+      // no-transform: Cloudflare then leaves the page as written (no analytics script injected).
+      expect(page.headers['cache-control']).toBe('no-cache, no-transform');
       const asset = await web.inject(a.host, { method: 'GET', url: '/assets/app-1234.js' });
       expect(asset.headers['cache-control']).toContain('immutable');
       expect(

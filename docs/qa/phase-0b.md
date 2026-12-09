@@ -199,3 +199,33 @@ Checked on dev with the test browser: every principal, professor and student pag
 | Round | Result | Findings and what was done |
 |---|---|---|
 | 1 | PASS | No problems. Checked: every responsive grid now has a phone column; the tab indicator scrolls with its row and the focus ring is not clipped; the manifest is same-origin and built from the host alone, so sending cookies with it exposes nothing, and prod is unchanged; fonts load on demand as files; both tests failed first on CI. Noted, not blocking: the OTP and email-wrap fixes and seven screens' grids rely on the dev check, not a test |
+
+## 0B-i: older phones keep the tab bar, dates read as dates, no build-phase wording (9 Dec 2026)
+
+Found while checking dev with the fictional college (44 people, labs and records) on the Android emulator (Chrome 113, an older phone's browser) and with a test browser past Access.
+
+| Found | Cause | Fixed |
+|---|---|---|
+| On Chrome 113 the tab bar sat at the end of a long page (789 px down on Today, 2,420 px on My journal), seen only after scrolling to the bottom | Older browsers (Chrome before 117, Safari 16) give a container-query box layout containment, which makes it the frame of anything fixed inside it | The tab bar stays fixed but sits in a fixed box of its own outside the layout box; that box spans the screen, so its own container query matches the layout's. Bottom sheets were not affected (they render outside the shell) |
+| The server's dates on screen: `2026-11-30` on a record, the academic screen, the journal, reviews and a session's attendance | Each screen printed the day as stored | One formatter (`apps/web/src/dates.ts`), spelled out so browsers and Node agree, in the app's existing style: `30-Nov-2026` |
+| Semesters as a bare number: `1: …` on a batch, `(1)` after a subject | Same | "Semester 1" |
+| A student's home said records "arrive as each part is built"; planning an outside activity said its attendance "comes in a later phase" (it works now) | Wording left from the build | Rewritten; a unit test keeps build-phase wording out of every message file |
+| A submitted record showed drag handles on its ingredient lines | The read-only line drew the editor's grip icon | Removed from the read-only line |
+| Cloudflare injected its Web Analytics script into every page (refused by the CSP, so nothing was collected) | Automatic Web Analytics setup on the zone | Pages are sent with `Cache-Control: no-cache, no-transform`, which Cloudflare honours by leaving them as written |
+
+Tests, each failing first on CI (first commit of the PR): the tab bar stays at the bottom of a 600 px tall phone with every container-query box given layout containment, as older browsers do (`e2e/navigation.spec.ts`); the academic screen shows "Semester 1: 01-Aug-2026 – 31-Dec-2026" and no date in the server's form (`e2e/navigation.spec.ts`); a locked record shows its date as `dd-Mon-yyyy` and no grip handles (`e2e/records.spec.ts`); `apps/web/src/messages.test.ts`; `apps/web/src/dates.test.ts`; the page's `cache-control` (`apps/api/test/platform.int.test.ts`, the one changed assertion: `no-cache` became `no-cache, no-transform`, stricter).
+
+Also done on dev, with Kishan's yes (9 Dec 2026): the six unused check-only accounts were deleted through the app (audited); their 15-day grace was brought forward on dev so the nightly erasure removes them.
+
+### Not checked
+
+- A real iPhone (Safari 16 is the other browser named above). A student's list of their own drafts from earlier labs: there is none (a gap in the spec, raised with Kishan, not built).
+
+### Review
+
+| Round | Result | Findings and what was done |
+|---|---|---|
+| 1 | FAIL | 1. The rewritten welcome line on Today goes to everyone who is not the principal, professors included, and spoke of "your records and your chef's feedback": professors now get their own line (labs for their batches, records waiting for review), with a test that failed first. Also taken: the tab-bar test fails if it cannot find the box it simulates on and pins the bar to the bottom; the date test no longer makes cutting a timestamp intended; the design preview's comment is current. Checked and fine: the sticky bar on short and long pages and in the glass look, safe-area padding, landmark and tab order, dialogs in the top layer, every date call site gets a plain day, attendance for outside activities, the cache header only on pages |
+| 1b | (CI) | The first fix made the bar sticky at the end of the page column. CI's accessibility sweeps then failed: axe counts tap targets under a sticky bar as crowded (a People row, a Privacy switch, the code boxes in the design preview), as it does not for a fixed bar, and an offline record test lost a line. The bar is fixed again, in its own fixed box outside the layout box; the tab-bar test now contains every container-query box, as older browsers do |
+| 2 | PASS | The professor's line and the tightened tests checked. The fixed box: zero height so it blocks no taps, the bar lands at the bottom whether or not the browser contains it, the glass look, layering under sheets and dialogs, landmarks and tab order as on main, both design-preview frames. Noted, not blocking: on a desktop with classic scrollbars the box and the layout can differ by a scrollbar's width, so in the design preview's laptop frame at 1041 to 1056 px neither the bar nor the rail shows; phones use overlay scrollbars |
+

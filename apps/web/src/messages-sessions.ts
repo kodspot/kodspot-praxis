@@ -36,7 +36,7 @@ export const s = {
     alternate: 'Students may pick another dish from the subject’s syllabus',
     menu: 'Menu',
     menuHint: 'One to six dishes.',
-    outside: 'An outside activity has no menu. Attendance for it comes in a later phase.',
+    outside: 'An outside activity has no menu. Attendance is taken as for a lab.',
     dish: (n: number) => `Dish ${n}`,
     addDish: 'Add a dish',
     removeDish: 'Remove',

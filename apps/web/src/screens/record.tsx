@@ -60,6 +60,7 @@ import { ShowcaseCard, ShowcaseStrip } from '../showcase.tsx';
 import { BackLink } from '../back-link.tsx';
 import { Shell } from '../shell.tsx';
 import { fromServer, mergeAnswer, type Line, type ServerLine } from './record-lines.ts';
+import { dateLabel } from '../dates.ts';
 
 export interface RecordData {
   id: string;
@@ -1768,7 +1769,7 @@ export function ReadOnly({
       ) : null}
       <Card className="grid grid-cols-2 gap-3 p-5 text-sm">
         <span>
-          {r.date}: {record.recordOn}
+          {r.date}: {dateLabel(record.recordOn)}
         </span>
         <span>
           {r.pax}: {record.pax}

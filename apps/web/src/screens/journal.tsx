@@ -18,6 +18,7 @@ import { ApiError, apiJson, type Bootstrap, type Me } from '../api.ts';
 import { j } from '../messages-journal.ts';
 import { t } from '../messages.ts';
 import { Shell } from '../shell.tsx';
+import { dateLabel } from '../dates.ts';
 
 type Template = 'mise' | 'pass' | 'glasshouse';
 const DESIGNS: Template[] = ['mise', 'pass', 'glasshouse'];
@@ -125,7 +126,7 @@ function Builder({ choices }: { choices: Choice[] }) {
                 <span className="flex flex-1 flex-col">
                   <span className="font-medium">{j.sheet(c.sheetNo, c.dishName)}</span>
                   <span className="text-sm text-text-muted">
-                    {c.recordOn} · {j.photos(c.photos)}
+                    {dateLabel(c.recordOn)} · {j.photos(c.photos)}
                   </span>
                 </span>
                 {c.status === 'reviewed' ? <Badge tone="success">{j.reviewed}</Badge> : null}
