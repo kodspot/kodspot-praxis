@@ -16,9 +16,17 @@ import {
   TextField,
 } from '@praxis/ui';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Plus } from 'lucide-react';
-import { useDeferredValue, useState, type FormEvent, type ReactNode } from 'react';
-import { Notice, Problem, useAction } from '../action.tsx';
+import { Download, FileSpreadsheet, FileUp, Plus } from 'lucide-react';
+import { useDeferredValue, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { Notice, Problem, useAction, useRecheck } from '../action.tsx';
+import {
+  catalogueFiles,
+  download,
+  LIMITS,
+  readWorkbook,
+  workbook,
+  type CatalogueExport,
+} from '../catalogue-excel.ts';
 import { ListStates } from '../list-states.tsx';
 import { apiJson, can, field, type Bootstrap, type Me } from '../api.ts';
 import { c } from '../messages-catalogue.ts';
@@ -84,6 +92,7 @@ const listUrl = (kind: string, q: string, archived: boolean) => {
 
 export default function CatalogueScreen({ data, me }: { data: Bootstrap; me: Me }) {
   const [tab, setTab] = useState('dishes');
+  const [excel, setExcel] = useState(false);
   const edit = can(me, 'catalogue.edit');
   if (!can(me, 'catalogue.read')) {
     return (
@@ -96,6 +105,15 @@ export default function CatalogueScreen({ data, me }: { data: Bootstrap; me: Me 
   return (
     <Shell data={data} me={me} active="catalogue">
       <PageHeader title={c.title}>{edit ? c.lead : `${c.lead} ${c.readOnly}`}</PageHeader>
+      {edit ? (
+        <div className="mb-4 flex justify-end">
+          <Button variant="secondary" onClick={() => setExcel(true)}>
+            <FileSpreadsheet aria-hidden className="size-4" />
+            {c.excel.open}
+          </Button>
+        </div>
+      ) : null}
+      {excel ? <ExcelSheet onClose={() => setExcel(false)} /> : null}
       <Tabs
         value={tab}
         onValueChange={setTab}
@@ -106,6 +124,188 @@ export default function CatalogueScreen({ data, me }: { data: Bootstrap; me: Me 
         ]}
       />
     </Shell>
+  );
+}
+
+interface ImportReport {
+  ingredients: { created: number; updated: number; existing: number };
+  dishes: { created: number; updated: number; existing: number };
+  problems: { file: 'ingredients' | 'dishes'; line: number; message: string }[];
+}
+
+const MAX_FILE_BYTES = 5 * 1024 * 1024;
+const changes = (result: ImportReport) =>
+  result.ingredients.created +
+  result.ingredients.updated +
+  result.dishes.created +
+  result.dishes.updated;
+
+/** Template, export and import in Excel. The check writes nothing; the import needs a fresh check. */
+function ExcelSheet({ onClose }: { onClose: () => void }) {
+  const queryClient = useQueryClient();
+  const recheck = useRecheck();
+  const action = useAction(recheck);
+  const units = useQuery(unitsQuery);
+  const [chosen, setChosen] = useState<{ name: string; files: Record<string, string> }>();
+  const [update, setUpdate] = useState(false);
+  const [report, setReport] = useState<ImportReport>();
+  const [done, setDone] = useState<ImportReport>();
+  const picker = useRef<HTMLInputElement>(null);
+  const x = c.excel;
+
+  const template = () =>
+    void action.run(() =>
+      download(workbook({ ingredients: [], dishes: [] }, units.data ?? []), x.templateFile),
+    );
+  const exportNow = () =>
+    void action.run(async () => {
+      const data = await apiJson<CatalogueExport>('/api/catalogue/export');
+      await download(
+        workbook(data, units.data ?? []),
+        x.exportFile(new Date().toLocaleDateString('en-CA')),
+      );
+    });
+  async function choose(file: File) {
+    setChosen(undefined);
+    setReport(undefined);
+    setDone(undefined);
+    action.setError(undefined);
+    if (file.size > MAX_FILE_BYTES) return action.setError(x.tooBig);
+    const sheets = await readWorkbook(file).catch(() => undefined);
+    if (!sheets) return action.setError(x.notExcel);
+    const files = catalogueFiles(sheets);
+    if (!files.ingredients && !files.dishes) return action.setError(x.noSheets);
+    if (
+      (files.ingredients?.length ?? 0) > LIMITS.ingredients ||
+      (files.dishes?.length ?? 0) > LIMITS.dishes
+    )
+      return action.setError(x.tooBig);
+    setChosen({ name: file.name, files });
+  }
+  const send = (url: string) => apiJson<ImportReport>(url, 'POST', { ...chosen?.files, update });
+  const check = () =>
+    void action.run(async () => {
+      setDone(undefined);
+      setReport(await send('/api/catalogue/import/check'));
+    });
+  const importNow = () =>
+    void action.run(async () => {
+      setDone(await send('/api/catalogue/import'));
+      setReport(undefined);
+      await queryClient.invalidateQueries({ queryKey: ['catalogue'] });
+    });
+
+  const summary = (result: ImportReport) => (
+    <>
+      <p>{x.counts(x.ingredientsSheet, result.ingredients)}</p>
+      <p>{x.counts(x.dishesSheet, result.dishes)}</p>
+    </>
+  );
+
+  return (
+    <Sheet
+      open
+      onOpenChange={(next) => (next ? undefined : onClose())}
+      title={x.title}
+      description={x.lead}
+    >
+      <div className="flex flex-col gap-4">
+        <div className="flex flex-col gap-1">
+          <Button variant="secondary" onClick={template} disabled={!units.data}>
+            <Download aria-hidden className="size-4" />
+            {x.template}
+          </Button>
+          <p className="text-sm text-text-muted">{x.templateHint}</p>
+        </div>
+        <div className="flex flex-col gap-1">
+          <Button variant="secondary" onClick={exportNow} disabled={!units.data}>
+            <Download aria-hidden className="size-4" />
+            {x.export}
+          </Button>
+          <p className="text-sm text-text-muted">{x.exportHint}</p>
+        </div>
+        <hr className="border-border" />
+        <input
+          ref={picker}
+          type="file"
+          accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+          className="hidden"
+          onChange={(event) => {
+            const file = event.target.files?.[0];
+            event.target.value = '';
+            if (file) void choose(file);
+          }}
+        />
+        <Button variant="secondary" onClick={() => picker.current?.click()}>
+          <FileUp aria-hidden className="size-4" />
+          {x.choose}
+        </Button>
+        {chosen ? <p className="text-sm font-medium">{x.chosen(chosen.name)}</p> : null}
+        <div>
+          <Switch
+            label={x.update}
+            checked={update}
+            onCheckedChange={(next) => {
+              setUpdate(next);
+              setReport(undefined);
+            }}
+          />
+          <p className="text-sm text-text-muted">{x.updateHint}</p>
+        </div>
+        <Problem>{action.error}</Problem>
+        <Button onClick={check} loading={action.busy && !report} disabled={!chosen}>
+          {x.check}
+        </Button>
+
+        {done ? (
+          <div
+            role="status"
+            className="rounded-md bg-success-soft px-4 py-3 text-sm font-medium text-success"
+          >
+            <p className="font-semibold">{x.doneTitle}</p>
+            {summary(done)}
+          </div>
+        ) : null}
+
+        {report ? (
+          <section aria-labelledby="excel-report" className="flex flex-col gap-3">
+            <h3 id="excel-report" className="font-display text-lg font-semibold">
+              {x.reportTitle}
+            </h3>
+            <div className="text-sm">{summary(report)}</div>
+            {report.problems.length > 0 ? (
+              <div className="flex flex-col gap-2">
+                <p className="text-sm font-semibold text-danger">
+                  {x.problems(report.problems.length)}
+                </p>
+                <ul className="flex flex-col gap-1 text-sm">
+                  {report.problems.map((p) => (
+                    <li key={`${p.file}-${p.line}-${p.message}`}>
+                      <span className="font-medium">
+                        {x.row(
+                          p.file === 'ingredients' ? x.ingredientsSheet : x.dishesSheet,
+                          p.line,
+                        )}
+                      </span>
+                      {`: ${p.message}`}
+                    </li>
+                  ))}
+                </ul>
+                <p className="text-sm text-text-muted">{x.problemsNote}</p>
+              </div>
+            ) : null}
+            {changes(report) > 0 ? (
+              <Button size="lg" wide loading={action.busy} onClick={importNow}>
+                {x.importNow(changes(report))}
+              </Button>
+            ) : (
+              <p className="text-sm text-text-muted">{x.nothing}</p>
+            )}
+          </section>
+        ) : null}
+      </div>
+      {recheck.sheet}
+    </Sheet>
   );
 }
 
