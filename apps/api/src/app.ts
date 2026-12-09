@@ -19,6 +19,7 @@ import { registerBranding } from './modules/branding.ts';
 import { registerCore } from './modules/core.ts';
 import { registerInvites } from './modules/invites.ts';
 import { registerPeople } from './modules/people.ts';
+import { registerProfiles } from './modules/profiles.ts';
 import { MAX_UPLOAD_BYTES, registerPhotos, UPLOAD_ROUTE } from './modules/photos.ts';
 import { registerPrivacy } from './modules/privacy.ts';
 import { registerWriting } from './modules/writing.ts';
@@ -293,6 +294,7 @@ export async function buildApp(
   registerAuth(router, { authFor, originOf, clientIp, logKey: o.env.AUTH_SECRET });
   registerBranding(router);
   registerPeople(router, o.db, o.queue);
+  registerProfiles(router, o.db);
   registerAcademic(router, o.db);
   registerCatalogue(router, o.db);
   registerSessions(router, o.db);

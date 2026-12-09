@@ -15,6 +15,7 @@ import {
   collegeToday,
   visibleTo,
 } from '../people.ts';
+import { isStudent, Modes, Profile, profileModes, readProfile, shown } from '../profiles.ts';
 import { HttpError, requireRecentCheck, uniqueOr409, type Router } from '../routes.ts';
 
 const PersonView = z.object({
@@ -46,6 +47,23 @@ async function findPerson(db: Db, user: RequestUser, id: string) {
     .executeTakeFirst();
   if (!person) throw notFound();
   return person;
+}
+
+/** Who teaches the person's current batch: the people.read rule checks it. */
+async function teachersOf(db: Db, userId: string): Promise<string[]> {
+  const rows = await db
+    .selectFrom('batch_members as s')
+    .innerJoin('batch_members as f', (j) =>
+      j.onRef('f.batch_id', '=', 's.batch_id').onRef('f.tenant_id', '=', 's.tenant_id'),
+    )
+    .select('f.user_id')
+    .where('s.user_id', '=', userId)
+    .where('s.member_kind', '=', 'student')
+    .where('s.left_on', 'is', null)
+    .where('f.member_kind', '=', 'faculty')
+    .where('f.left_on', 'is', null)
+    .execute();
+  return rows.map((r) => r.user_id);
 }
 
 async function rolesOf(db: Db, userId: string): Promise<string[]> {
@@ -157,6 +175,28 @@ export function registerPeople(router: Router, db: Db, queue: Queue): void {
           deletionScheduledFor: r.deletion_scheduled_for?.toISOString() ?? null,
         }));
       return { items, capped: found.length > PEOPLE_CAP };
+    },
+  });
+
+  // A person's profile, for whoever may see that person (the principal; a professor, the students
+  // they teach), without what the college does not ask for.
+  router.guarded({
+    method: 'GET',
+    url: '/api/people/:id/profile',
+    permission: 'people.read',
+    params: IdParams,
+    response: z.object({ profile: Profile, modes: Modes, student: z.boolean() }),
+    handler: async ({ user, params }) => {
+      const person = await findPerson(db, user, params.id);
+      if (!can(user, 'people.read', { id: person.id, teacherIds: await teachersOf(db, person.id) }))
+        throw notFound();
+      const [modes, profile, roles] = await Promise.all([
+        profileModes(db),
+        readProfile(db, person.id),
+        rolesOf(db, person.id),
+      ]);
+      const student = isStudent(roles);
+      return { profile: shown(modes, profile, student), modes, student };
     },
   });
 

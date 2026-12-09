@@ -2,6 +2,7 @@
 import { sql, type Db } from '@praxis/db';
 import type { RequestUser } from '@praxis/shared';
 import { z } from 'zod';
+import { missingFor } from '../profiles.ts';
 import { HttpError, type Router } from '../routes.ts';
 import { noticeAccepted } from './privacy.ts';
 
@@ -18,6 +19,8 @@ export const MeView = z.object({
   authenticatorApp: z.boolean(),
   /** The privacy notice is not accepted yet: shown before anything else after sign-in. */
   noticeRequired: z.boolean(),
+  /** Profile groups the college requires that this person has not filled in: asked next. */
+  profileMissing: z.array(z.string()),
 });
 
 export async function meView(db: Db, user: RequestUser): Promise<z.input<typeof MeView>> {
@@ -25,6 +28,7 @@ export async function meView(db: Db, user: RequestUser): Promise<z.input<typeof 
     ...user,
     permissions: [...user.permissions].toSorted(),
     noticeRequired: !(await noticeAccepted(db, user.id)),
+    profileMissing: await missingFor(db, user.id, user.roles),
     authenticatorApp: (
       await db
         .selectFrom('users')

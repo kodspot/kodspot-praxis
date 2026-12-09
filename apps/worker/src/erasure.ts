@@ -193,6 +193,8 @@ export async function erasePerson(
     await trx.deleteFrom('batch_members').where('user_id', '=', userId).execute();
     await trx.deleteFrom('user_roles').where('user_id', '=', userId).execute();
     await trx.deleteFrom('user_permission_grants').where('user_id', '=', userId).execute();
+    // Gender, phone, a guardian's contact, blood group: nothing a hold needs.
+    await trx.deleteFrom('user_profiles').where('user_id', '=', userId).execute();
     await trx.deleteFrom('invites').where('user_id', '=', userId).execute();
     await trx.deleteFrom('email_messages').where('user_id', '=', userId).execute();
     // The sign-in counter is keyed by a plain hash of the address: anyone with it could confirm

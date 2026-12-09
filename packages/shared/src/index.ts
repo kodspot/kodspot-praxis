@@ -14,6 +14,17 @@ export {
 export { isTurnstileTestKey, parseEnv, parseWorkerEnv, type Env, type WorkerEnv } from './env.ts';
 export { NOTICE_VERSION, OPTIONAL_PURPOSES, type OptionalPurpose } from './privacy.ts';
 export {
+  BLOOD_GROUPS,
+  FIELD_MODES,
+  GENDERS,
+  GROUP_FIELDS,
+  GUARDIAN_RELATIONS,
+  isFieldMode,
+  PROFILE_GROUPS,
+  type FieldMode,
+  type ProfileGroup,
+} from './profiles.ts';
+export {
   ASSESSMENT_STATUS,
   ATTENDANCE_STATUS,
   ITEM_STATUS,

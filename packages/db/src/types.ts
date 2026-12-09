@@ -679,6 +679,19 @@ export interface UserPermissionGrants {
   valid_until: Timestamp | null;
 }
 
+export interface UserProfiles {
+  blood_group: string | null;
+  created_at: Generated<Timestamp>;
+  gender: string | null;
+  guardian_name: string | null;
+  guardian_phone: string | null;
+  guardian_relation: string | null;
+  phone: string | null;
+  tenant_id: Generated<string>;
+  updated_at: Generated<Timestamp>;
+  user_id: string;
+}
+
 export interface UserRoles {
   created_at: Generated<Timestamp>;
   id: Generated<string>;
@@ -799,6 +812,7 @@ export interface DB {
   units: Units;
   user_devices: UserDevices;
   user_permission_grants: UserPermissionGrants;
+  user_profiles: UserProfiles;
   user_roles: UserRoles;
   users: Users;
   work_records: WorkRecords;

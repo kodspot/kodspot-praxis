@@ -39,9 +39,19 @@ export const SETTING_DEFAULTS = {
   // PRIVACY.md section 7: a student's records are kept this many days after their course ends,
   // then erased after two warnings (30 days and 48 hours before).
   'retention.after_course_days': 365,
+  // Profiles (Kishan, 9 Dec 2026): each field required, optional or hidden; optional to start.
+  // The guardian's contact is asked of students only.
+  'profile.gender': 'optional',
+  'profile.phone': 'optional',
+  'profile.guardian': 'optional',
+  'profile.blood_group': 'optional',
 } as const;
 export type SettingKey = keyof typeof SETTING_DEFAULTS;
-type Value<K extends SettingKey> = (typeof SETTING_DEFAULTS)[K] extends boolean ? boolean : number;
+type Value<K extends SettingKey> = (typeof SETTING_DEFAULTS)[K] extends boolean
+  ? boolean
+  : (typeof SETTING_DEFAULTS)[K] extends number
+    ? number
+    : string;
 
 export async function setting<K extends SettingKey>(db: Db, key: K): Promise<Value<K>> {
   const row = await db
