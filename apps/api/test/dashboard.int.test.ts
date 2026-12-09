@@ -2,6 +2,7 @@
 import { randomBytes } from 'node:crypto';
 import { runWithTenant } from '@praxis/db';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { dashboard } from '../src/modules/dashboard.ts';
 import { collegeToday } from '../src/people.ts';
 import {
   closeDbs,
@@ -45,6 +46,7 @@ type Dashboard = {
     rate: number | null;
     byBatch: { name: string; rate: number | null; sessions: number }[];
     low: { id: string; name: string; batch: string; rate: number; sessions: number }[];
+    lowTotal: number;
   };
   dishes: { name: string; records: number }[];
 };
@@ -122,6 +124,7 @@ let s1: Person;
 let s2: Person;
 let s3: Person;
 let s4: Person;
+let s5: Person;
 let professor: Person;
 
 beforeAll(async () => {
@@ -213,15 +216,21 @@ beforeAll(async () => {
         .orderBy('scheduled_on')
         .execute()
     ).map((r) => r.id);
-    const record = (sheet: number, status: string, submittedAt: Date) =>
-      db
+    // Each record with the status history the app writes when it is sent and reviewed.
+    const record = async (
+      sheet: number,
+      status: string,
+      submittedAt: Date | null,
+      sentAt: Date,
+    ) => {
+      const row = await db
         .insertInto('work_records')
         .values({
           session_id: sessionIds[sheet - 1] ?? '',
           student_id: s1.id,
           dish_id: dish.id,
           sheet_no: sheet,
-          record_on: submittedAt.toISOString().slice(0, 10),
+          record_on: sentAt.toISOString().slice(0, 10),
           base_pax: 4,
           pax: 4,
           dish_name: 'Jeera rice',
@@ -230,19 +239,121 @@ beforeAll(async () => {
         })
         .returning('id')
         .executeTakeFirstOrThrow();
-    await record(1, 'submitted', new Date(Date.now() - 10 * DAY));
-    await record(2, 'submitted', new Date());
+      await db
+        .insertInto('status_events')
+        .values({
+          entity_type: 'work_record',
+          entity_id: row.id,
+          from_status: 'draft',
+          to_status: 'submitted',
+          at: sentAt,
+        })
+        .execute();
+      return row;
+    };
+    const tenDays = new Date(Date.now() - 10 * DAY);
+    await record(1, 'submitted', tenDays, tenDays);
+    const justNow = new Date();
+    await record(2, 'submitted', justNow, justNow);
     const submitted = new Date(Date.now() - 5 * DAY);
-    const reviewed = await record(3, 'reviewed', submitted);
+    const reviewed = await record(3, 'reviewed', submitted, submitted);
+    await db
+      .insertInto('status_events')
+      .values({
+        entity_type: 'work_record',
+        entity_id: reviewed.id,
+        from_status: 'submitted',
+        to_status: 'reviewed',
+        at: new Date(submitted.getTime() + 2 * DAY),
+      })
+      .execute();
+    // Amended today: its sign-off time moves, its first sign-off does not.
     await db
       .insertInto('assessments')
       .values({
         record_id: reviewed.id,
         assessor_id: professor.id,
         status: 'signed_off',
-        signed_off_at: new Date(submitted.getTime() + 2 * DAY),
+        signed_off_at: new Date(),
         signoff_name: 'Synthetic Professor',
       })
+      .execute();
+    // Sent three days ago and returned since: it still counts in the week it was sent.
+    const returned = await record(4, 'draft', null, new Date(Date.now() - 3 * DAY));
+    await db
+      .insertInto('status_events')
+      .values({
+        entity_type: 'work_record',
+        entity_id: returned.id,
+        from_status: 'submitted',
+        to_status: 'draft',
+      })
+      .execute();
+  });
+
+  // A student who moved from batch A to batch C two days ago, absent from all four of their
+  // sessions: one person at 0%, named by the batch they are in now. Batch C's two sessions
+  // closed, a third still open (not counted yet); batch B's second session marked by hand.
+  const batchC = await batch(programmeId, '2026 C');
+  s5 = await newPerson(a, 'student');
+  await inA(async () => {
+    await db
+      .updateTable('users')
+      .set({ name: 'Farhan Synthetic' })
+      .where('id', '=', s5.id)
+      .execute();
+    await db
+      .insertInto('batch_members')
+      .values([
+        {
+          batch_id: batchA,
+          user_id: s5.id,
+          member_kind: 'student',
+          joined_on: '2026-01-01',
+          left_on: daysAgo(2),
+        },
+        { batch_id: batchC, user_id: s5.id, member_kind: 'student', joined_on: daysAgo(2) },
+      ])
+      .execute();
+  });
+  await held(batchC, daysAgo(2), professor.id, []);
+  await held(batchC, daysAgo(1), professor.id, []);
+  await inA(async () => {
+    const open = await db
+      .insertInto('activity_sessions')
+      .values({
+        kind: 'kitchen_lab',
+        batch_id: batchC,
+        scheduled_on: daysAgo(1),
+        starts_at: new Date(),
+        created_by: professor.id,
+      })
+      .returning('id')
+      .executeTakeFirstOrThrow();
+    await db
+      .insertInto('attendance_windows')
+      .values({
+        session_id: open.id,
+        opened_by: professor.id,
+        opened_at: new Date(),
+        closes_at: new Date(Date.now() + 10 * 60_000),
+        secret_encrypted: Buffer.alloc(60, 1),
+      })
+      .execute();
+    const byHand = await db
+      .insertInto('activity_sessions')
+      .values({
+        kind: 'kitchen_lab',
+        batch_id: batchB,
+        scheduled_on: daysAgo(3),
+        starts_at: new Date(`${daysAgo(3)}T03:30:00Z`),
+        created_by: professor.id,
+      })
+      .returning('id')
+      .executeTakeFirstOrThrow();
+    await db
+      .insertInto('attendance_entries')
+      .values({ session_id: byHand.id, student_id: s4.id, status: 'present', method: 'manual' })
       .execute();
   });
 
@@ -261,11 +372,11 @@ describe('the principal’s dashboard', () => {
       await app.inject(a.host, { method: 'GET', url: '/api/dashboard', cookie: boss })
     ).json<Dashboard>();
     expect(view.people).toEqual({
-      students: { active: 4, invited: 1 },
+      students: { active: 5, invited: 1 },
       professors: { active: 1, invited: 0 },
       inviteProblems: 1,
     });
-    expect(view.batches).toBe(2);
+    expect(view.batches).toBe(3);
     expect(view.sessionsToday).toBe(1);
   });
 
@@ -274,7 +385,8 @@ describe('the principal’s dashboard', () => {
       await app.inject(a.host, { method: 'GET', url: '/api/dashboard', cookie: boss })
     ).json<Dashboard>();
     expect(records.weeks).toHaveLength(8);
-    expect(records.weeks.reduce((sum, w) => sum + w.submitted, 0)).toBe(3);
+    // Four sent, the returned one included.
+    expect(records.weeks.reduce((sum, w) => sum + w.submitted, 0)).toBe(4);
     expect(records.weeks.at(-1)?.weekOf).toBe(
       new Date(
         Date.parse(`${today}T00:00:00Z`) -
@@ -291,22 +403,26 @@ describe('the principal’s dashboard', () => {
       oldestWaitDays: 10,
       reviewDaysMedian: 2,
     });
-    expect(dishes).toEqual([{ name: 'Jeera rice', records: 3 }]);
+    expect(dishes).toEqual([{ name: 'Jeera rice', records: 4 }]);
   });
 
   it('works out attendance by batch, leaving excused sessions out, and names who needs a word', async () => {
     const { attendance } = (
       await app.inject(a.host, { method: 'GET', url: '/api/dashboard', cookie: boss })
     ).json<Dashboard>();
-    // Aarav 4/4, Bela 1/4, Chirag 2/2 (two excused), Diya 1/1: 8 of 11.
-    expect(attendance.rate).toBe(0.727);
+    // A: Aarav 4/4, Bela 1/4, Chirag 2/2 (two excused), Farhan 0/2 = 7 of 12. B: Diya 2/2, one
+    // marked by hand. C: Farhan 0/2; its open session not counted. In all, 9 of 16.
+    expect(attendance.rate).toBe(0.563);
     expect(attendance.byBatch).toEqual([
-      { batchId: expect.any(String), name: '2026 A', rate: 0.7, sessions: 4 },
-      { batchId: expect.any(String), name: '2026 B', rate: 1, sessions: 1 },
+      { batchId: expect.any(String), name: '2026 A', rate: 0.583, sessions: 4 },
+      { batchId: expect.any(String), name: '2026 B', rate: 1, sessions: 2 },
+      { batchId: expect.any(String), name: '2026 C', rate: 0, sessions: 2 },
     ]);
     expect(attendance.low).toEqual([
+      { id: s5.id, name: 'Farhan Synthetic', batch: '2026 C', rate: 0, sessions: 4 },
       { id: s2.id, name: 'Bela Synthetic', batch: '2026 A', rate: 0.25, sessions: 4 },
     ]);
+    expect(attendance.lowTotal).toBe(2);
   });
 
   it('is the principal’s: a professor and a student are refused', async () => {
@@ -316,5 +432,34 @@ describe('the principal’s dashboard', () => {
       expect(
         (await app.inject(a.host, { method: 'GET', url: '/api/dashboard', cookie })).statusCode,
       ).toBe(403);
+  });
+});
+
+// Review of 0B-s, round 1.
+describe('the dashboard’s weeks, on a fixed clock', () => {
+  it('puts a submission in the college’s own week, around midnight in India', async () => {
+    const c = await newCollege();
+    // Wednesday 9 Dec 2026, 11:30 in India. Monday 7 Dec begins at 18:30 UTC on Sunday 6 Dec.
+    const now = new Date('2026-12-09T06:00:00Z');
+    await runWithTenant(c.id, () =>
+      db
+        .insertInto('status_events')
+        .values(
+          ['2026-12-06T18:00:00Z', '2026-12-06T19:00:00Z'].map((at) => ({
+            entity_type: 'work_record',
+            entity_id: crypto.randomUUID(),
+            from_status: 'draft',
+            to_status: 'submitted',
+            at: new Date(at),
+          })),
+        )
+        .execute(),
+    );
+    const { records } = await runWithTenant(c.id, () => dashboard(db, now));
+    expect(records.weeks.slice(-2)).toEqual([
+      { weekOf: '2026-11-30', submitted: 1 },
+      { weekOf: '2026-12-07', submitted: 1 },
+    ]);
+    expect(records.submittedThisWeek).toBe(1);
   });
 });
