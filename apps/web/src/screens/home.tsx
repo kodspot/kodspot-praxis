@@ -23,7 +23,11 @@ export function HomeScreen({ data, me }: { data: Bootstrap; me: Me }) {
         eyebrow={`${data.tenant.shortName} · ${new Date().toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long' })}`}
         title={t.home.greeting(me.name)}
       >
-        {can(me, 'people.manage') ? t.home.principalLead : t.home.lead}
+        {can(me, 'people.manage')
+          ? t.home.principalLead
+          : can(me, 'records.write')
+            ? t.home.lead
+            : t.home.professorLead}
       </PageHeader>
       <div className="stagger grid grid-cols-1 gap-4 md:grid-cols-2">
         {can(me, 'people.manage') ? (

@@ -147,13 +147,14 @@ test('the tab bar stays on screen in browsers whose layout box holds fixed bars 
   await staffWithPasskey(page, principal);
   // Older browsers give the container-query box layout containment, which makes it the frame of
   // anything fixed inside it: a fixed bar then sits at the end of a long page, off screen.
-  // The simulation must find the box, or the test would pass without simulating anything.
+  // Every container-query box, as those browsers do; the simulation must find at least one, or
+  // the test would pass without simulating anything.
   const contained = await page.evaluate(() => {
-    const box = document.querySelector<HTMLElement>('[class~="@container"]');
-    box?.style.setProperty('contain', 'layout');
-    return Boolean(box);
+    const boxes = document.querySelectorAll<HTMLElement>('[class~="@container"]');
+    for (const box of boxes) box.style.setProperty('contain', 'layout');
+    return boxes.length;
   });
-  expect(contained).toBe(true);
+  expect(contained).toBeGreaterThan(0);
   await page.evaluate(() => window.scrollTo(0, 0));
   const tabs = page.getByRole('navigation', { name: 'Main' }).last();
   await expect(tabs).toBeVisible();

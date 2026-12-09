@@ -94,6 +94,7 @@ export const t = {
     greeting: (name: string) => `Good to see you, ${name.split(' ')[0] ?? name}`,
     lead: 'Your lab journal lives here: today’s lab, your records and your chef’s feedback.',
     principalLead: 'Set up your college: its programmes and batches, then its people.',
+    professorLead: 'Today’s labs for your batches, and the records waiting for your review.',
     peopleTitle: 'People',
     peopleLead:
       'Add students and professors one by one, or import a whole class from a spreadsheet.',
