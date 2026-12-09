@@ -629,3 +629,4 @@ Tests: `apps/api/test/marking.int.test.ts` ("J4.9 My records"): only the student
 |---|---|---|
 | 1 | FAIL | 1. The list gave a signed-off review's rating and marks even when the college hides them or marking is off (J7.3, J7.4), the one student surface that did: it now uses `studentSees`, the record screen's own rule moved into one helper, and leaves the keys out. 2. No test covered that, nor the phone bar J4.9 names: both tested, and the tests cite J4.9. 3. `/records` was missing from the screen sweeps, so its states went unchecked for staff: added, and both sweeps pass |
 
+| 2 | PASS | All three fixed: the keys are absent when hidden or off, the tests would fail without the check and cite J4.9, the phone bar is tested, `/records` is in both sweeps. Noted, outside this change: the worker's journal and bundle keep their own copies of the same settings check |
