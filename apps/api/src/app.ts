@@ -36,6 +36,7 @@ import { registerRemoval } from './modules/removal.ts';
 import { registerRights } from './modules/rights.ts';
 import { registerAudit } from './modules/audit.ts';
 import { registerSessions } from './modules/sessions.ts';
+import { registerEmailEvents, type SnsFetch } from './modules/email-events.ts';
 import { registerTestApi } from './modules/test-api.ts';
 import { registerWeb, WEB_ROUTE } from './modules/web.ts';
 import { loadRequestUser } from './request-user.ts';
@@ -52,6 +53,7 @@ export interface AppOptions {
         | 'VAPID_PRIVATE_KEY'
         | 'VAPID_SUBJECT'
         | 'TURNSTILE_SITE_KEY'
+        | 'SES_EVENTS_TOPIC_ARN'
       >
     >;
   db: Db;
@@ -68,6 +70,8 @@ export interface AppOptions {
   webDist?: string;
   /** Where files live. Absent until set up (S3 comes with Phase 0B): photo routes then say so. */
   storage?: Storage;
+  /** How SES reports reach SNS's certificates and confirmation links: a stand-in in tests. */
+  snsFetch?: SnsFetch;
   /** "Improve my method". Absent without a provider key: the feature then says it is unavailable. */
   writing?: WritingProvider;
   /** The Typst binary, for share cards (J9). Absent: the share screen says it is unavailable. */
@@ -256,6 +260,9 @@ export async function buildApp(
   // CSRF: a state-changing request must come from this exact origin (SECURITY.md section 6).
   app.addHook('onRequest', async (req, reply) => {
     if (SAFE_METHODS.has(req.method)) return undefined;
+    // No college, so no session for a forged request to ride on; the SES webhook checks SNS's
+    // signature instead.
+    if (req.routeOptions.config.noTenant) return undefined;
     if (req.headers.origin !== originOf(req)) {
       return reply.code(403).send({ error: 'bad_origin', message: 'Request refused.' });
     }
@@ -293,6 +300,7 @@ export async function buildApp(
     o.env.APP_ENV !== 'prod',
     o.env.APP_ENV === 'local' ? null : (o.env.TURNSTILE_SITE_KEY ?? null),
   );
+  registerEmailEvents(router, o.db, o.env.SES_EVENTS_TOPIC_ARN, o.snsFetch);
   registerAuth(router, { authFor, originOf, clientIp, logKey: o.env.AUTH_SECRET });
   registerBranding(router);
   registerPeople(router, o.db, o.queue, o.storage);
