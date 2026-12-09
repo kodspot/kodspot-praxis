@@ -1,7 +1,8 @@
 // Consent purposes and the privacy notice (PRIVACY.md section 4, DATA_MODEL consent_entries).
 
 /** The notice everyone accepts at first sign-in. A new version asks everyone again. */
-export const NOTICE_VERSION = '2026-12-04';
+// 2026-12-09: profiles (gender, phone, a guardian's contact, blood group) added to the notice.
+export const NOTICE_VERSION = '2026-12-09';
 
 /**
  * Optional purposes, each with its own consent. For a student under 18 each stays locked until

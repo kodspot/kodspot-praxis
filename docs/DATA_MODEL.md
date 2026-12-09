@@ -55,13 +55,14 @@ create policy tenant_isolation on work_records to praxis_app
 | `tenants` | One row per college, plus one `platform` row for KodSpot | `kind`, `name`, `short_name`, `slug`, `status`, `timezone` |
 | `tenant_domains` | Host names that map to a tenant | `host` unique, `is_primary` |
 | `tenant_branding` | Logo, header, icons, app name, accent colour, PDF header text. One row per tenant; `tenant_id` is the key. | `logo_media_id`, `header_media_id`, `app_name`, `accent_color`, `pdf_header_text` |
-| `tenant_settings` | Module toggles and every configurable default. Keys in use: `ai.enabled`, `ai.daily_limit`, `ai.monthly_stop_paise`, `marking.enabled`, `marking.show_rating`, `marking.show_marks`, `marking.marks_max`, `attendance.window_minutes`, `attendance.user_verification`, `attendance.location`, `attendance.latitude`, `attendance.longitude`, `attendance.radius_m`, `attendance.selfie`, `sharing.reviewed_only`, `journal.per_hour`, `showcase.picks_per_dish`, `erasure.statutory_hold_days`, `retention.after_course_days` (defaults in `packages/db/src/settings.ts`) and `records.photos_per_dish` (in the photos module) | `key`, `value jsonb`, `updated_by`; primary key `(tenant_id, key)` |
+| `tenant_settings` | Module toggles and every configurable default. Keys in use: `ai.enabled`, `ai.daily_limit`, `ai.monthly_stop_paise`, `marking.enabled`, `marking.show_rating`, `marking.show_marks`, `marking.marks_max`, `attendance.window_minutes`, `attendance.user_verification`, `attendance.location`, `attendance.latitude`, `attendance.longitude`, `attendance.radius_m`, `attendance.selfie`, `sharing.reviewed_only`, `journal.per_hour`, `showcase.picks_per_dish`, `erasure.statutory_hold_days`, `retention.after_course_days`, `profile.gender`, `profile.phone`, `profile.guardian`, `profile.blood_group` (each `required`, `optional` or `hidden`; defaults in `packages/db/src/settings.ts`) and `records.photos_per_dish` (in the photos module) | `key`, `value jsonb`, `updated_by`; primary key `(tenant_id, key)` |
 
 ### People and access
 
 | Table | Holds | Key columns |
 |---|---|---|
 | `users` | Every person in a tenant | `email`, `name`, `urn`, `date_of_birth`, `minor_until` (computed from the date of birth), `status`, `must_change_password`, `deletion_scheduled_for`, `retention_stage` (0, 1 or 2: the course-end warnings given) and `retention_warned_at`, `last_processed_at`; for the auth library: `email_verified`, `image` (never used), `two_factor_enabled` |
+| `user_profiles` | What a college asks of a person beyond name, email and URN (Kishan, 9 Dec 2026): one row once anything is given. The principal makes each group required (asked of students before they start; staff are never stopped), optional or hidden (neither asked for nor shown; what was given is kept). The guardian's contact is asked of students only. Read by the person, the principal and the professors who teach the student; erased with the person, not archived | `user_id` (with the college, the primary key), `gender` (female, male, other, prefer_not_to_say), `phone` and `guardian_phone` (7 to 15 digits, + allowed first), `guardian_name`, `guardian_relation` (mother, father, guardian, other), `blood_group` (A+ to O-, or unknown) |
 | `auth_sessions`, `auth_accounts`, `auth_verifications`, `auth_passkeys`, `auth_two_factors` | Tables owned by the auth library, renamed with the `auth_` prefix and snake_case columns | `auth_sessions.last_seen_at` and `last_strong_auth_at` are ours |
 | `auth_code_uses` | Ours: each authenticator code that passed, as the SHA-256 of the person's id and the code, so it is not taken twice within 90 seconds (ASVS V6.5.1) | Primary key (college, person, hash) lets one of two at once through |
 | `auth_sign_in_attempts` | Failed sign-ins per email, for delays and the temporary lock | `email_hash` (SHA-256 of the lower-cased email), `window_started_at`, `window_failures`, `consecutive_failures`, `locked_until` |
@@ -214,6 +215,7 @@ One vocabulary in `packages/shared`. Every change writes a `status_events` row.
 |---|---|
 | Tenants and branding | `tenants`, `tenant_domains`, `tenant_branding` |
 | Users, roles, permissions, per-user grants | `users`, `roles`, `permissions`, `role_permissions`, `user_roles`, `user_permission_grants` |
+| Profiles (Kishan, 9 Dec 2026) | `user_profiles`, `tenant_settings` `profile.*` |
 | Programme, batch, semester, subject or syllabus | `programmes`, `batches`, `terms`, `subjects`, `syllabus_items`, `batch_members` |
 | Units, ingredients, dishes, dish defaults | `units`, `ingredients`, `dishes`, `dish_ingredients` |
 | Lab sessions and session dishes | `activity_sessions`, `session_items` |
@@ -235,7 +237,7 @@ The paper-sheet fields map to `work_records`, `record_ingredient_lines`, `media`
 
 ## 8. PII inventory
 
-Classes: **Identity**, **Contact**, **Child** (data kept because someone is under 18), **Academic**, **Image**, **Device** (device or network identifiers), **Secret** (authentication secrets), **Legal** (records kept to prove compliance).
+Classes: **Identity**, **Contact**, **Child** (data kept because someone is under 18), **Academic**, **Image**, **Device** (device or network identifiers), **Secret** (authentication secrets), **Legal** (records kept to prove compliance), **Health** (a blood group).
 
 Legal basis codes, all for the lawyer to confirm:
 
@@ -252,6 +254,10 @@ Legal basis codes, all for the lawyer to confirm:
 | `users.urn` | Identity | Until the account is erased | EDU |
 | `users.date_of_birth`, `minor_until` | Child | Only while under 18. Cleared on the 18th birthday. Never stored for adults. | EDU |
 | `users.retention_stage`, `retention_warned_at` | Usage | Until the account is erased | EDU |
+| `user_profiles.gender` | Identity | Until the account is erased; a hidden field's value too | EDU, EMP |
+| `user_profiles.phone` | Contact | Until the account is erased | EDU, EMP |
+| `user_profiles.guardian_name`, `guardian_relation`, `guardian_phone` | Contact of a third party: the student's parent or guardian | Until the student's account is erased | EDU (safety); PRIVACY.md question 15 |
+| `user_profiles.blood_group` | Health | Until the account is erased | EDU (safety in the kitchen); PRIVACY.md question 14 |
 | `batch_members` | Academic | Course end + 1 year | EDU |
 | `work_records`, `record_ingredient_lines`, `record_revisions` | Academic | Course end + 1 year | EDU |
 | `ingredient_requests.requested_by`, `resolved_by`, `name`, `note` | Usage (who asked, who decided; the name and note are free text) | 1 year after the decision; an open request no record uses, 1 year after it was made. Lines keep their text. | EDU |
@@ -285,7 +291,7 @@ Legal basis codes, all for the lawyer to confirm:
 | `auth_sign_in_attempts.email_hash` | Contact, hashed. Kept for unknown emails too. | Until 1 day after the last failure | SEC |
 | `consent_entries` | Legal | With the account | LEGAL |
 | `rights_requests.details`, `resolution` | Legal, may hold personal details | Resolution + 1 year (the nightly job). Erasing the person replaces both with "Erased with the person." | LEGAL |
-| A `data_export` media file: the bundle answering an access request | A copy of the person's own Identity, Contact, Child, Academic, Image, Device and Legal data (no Secret) | 7 days (the nightly job), or at once when the person is erased | LEGAL |
+| A `data_export` media file: the bundle answering an access request | A copy of the person's own Identity, Contact, Child, Academic, Image, Device, Health and Legal data (no Secret), and the parent's or guardian's contact the person gave in their profile | 7 days (the nightly job), or at once when the person is erased | LEGAL |
 | `rights_requests.bundle_status`, `bundle_media_id`, `bundle_expires_at` | Usage | With the request | LEGAL |
 | `rights_requests.user_id`, `raised_by`, `handled_by`, `type` (that a person asked for erasure, or complained), `status`, dates | Identity, Usage | Resolution + 1 year; for a person since erased whose request was never answered, 90 days + 1 year after it was raised. Kept after erasure, pointing at the tombstone: the record that the request was answered | LEGAL |
 | `audit_log` actor, entity ids, old and new values | Academic and usage | At least 1 year. On erasure the ids point at an empty tombstone. | SEC, LEGAL |

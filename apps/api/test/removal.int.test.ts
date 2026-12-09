@@ -31,7 +31,7 @@ let teacher: string;
 let dish = '';
 let batchId = '';
 
-type Method = 'GET' | 'POST' | 'PATCH';
+type Method = 'GET' | 'POST' | 'PATCH' | 'PUT';
 const call = (method: Method, url: string, cookie: string, payload?: object) =>
   app.inject(a.host, { method, url, cookie, ...(payload ? { payload } : {}) });
 const tag = () => randomBytes(4).toString('hex');
@@ -117,7 +117,19 @@ async function studentWithWork() {
         .executeTakeFirstOrThrow(),
     )
   ).object_key;
-  return { person: { ...person, ...marks }, cookie, recordId, key };
+  // A profile too (Kishan, 9 Dec 2026): erased with the rest.
+  const guardian = `Guardian ${tag()}`;
+  const profiled = await call('PUT', '/api/me/profile', cookie, {
+    gender: 'female',
+    phone: '9876543210',
+    guardianName: guardian,
+    guardianRelation: 'mother',
+    guardianPhone: '9876500000',
+    bloodGroup: 'O+',
+  });
+  // Without it, the search below would find nothing because nothing was stored.
+  expect(profiled.statusCode).toBe(200);
+  return { person: { ...person, ...marks, guardian }, cookie, recordId, key };
 }
 
 /** Every text-like column of every table, as the platform role sees it, for any of the needles. A
@@ -363,7 +375,9 @@ describe('J12: block and delete', () => {
       db.selectFrom('work_records').select('id').where('id', '=', recordId).execute(),
     );
     expect(record).toEqual([]);
-    expect(await traces([person.name, person.email, person.urn], person.id)).toEqual([]);
+    expect(
+      await traces([person.name, person.email, person.urn, person.guardian], person.id),
+    ).toEqual([]);
     const attempts = await runWithTenant(a.id, () =>
       db
         .selectFrom('auth_sign_in_attempts')
@@ -395,7 +409,9 @@ describe('J12: block and delete', () => {
     expect(await statusOf(person.id)).toBe('erased');
     // Nowhere the app reads; the file waits for the hold.
     expect(
-      await traces([person.name, person.email, person.urn], person.id, ['erasure_archive']),
+      await traces([person.name, person.email, person.urn, person.guardian], person.id, [
+        'erasure_archive',
+      ]),
     ).toEqual([]);
     expect(await app.storage.get(key)).not.toBeNull();
     // The app's own role can see that the archive holds someone, never what.
@@ -422,7 +438,9 @@ describe('J12: block and delete', () => {
     );
     expect(later.archivePurged).toBeGreaterThanOrEqual(1);
     expect(await app.storage.get(key)).toBeNull();
-    expect(await traces([person.name, person.email, person.urn], person.id)).toEqual([]);
+    expect(
+      await traces([person.name, person.email, person.urn, person.guardian], person.id),
+    ).toEqual([]);
     await setting('erasure.statutory_hold_days', 0);
   });
 

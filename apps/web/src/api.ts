@@ -10,6 +10,8 @@ export interface Me {
   mfaEnrolmentRequired: boolean;
   mfaStepUpRequired: boolean;
   noticeRequired: boolean;
+  /** Profile groups the college requires and this person has not given: asked next. */
+  profileMissing?: string[];
   /** Absent from a copy saved before it existed. */
   authenticatorApp?: boolean;
 }

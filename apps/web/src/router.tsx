@@ -26,6 +26,11 @@ const CatalogueScreen = lazy(() => import('./screens/catalogue.tsx'));
 const SessionsScreen = lazy(() => import('./screens/sessions.tsx'));
 const RecordScreen = lazy(() => import('./screens/record.tsx'));
 const PrivacyScreen = lazy(() => import('./screens/privacy.tsx'));
+// Profiles (Kishan, 9 Dec 2026).
+const ProfileScreen = lazy(() => import('./screens/profile.tsx'));
+const ProfileGate = lazy(() =>
+  import('./screens/profile.tsx').then((m) => ({ default: m.ProfileGate })),
+);
 const NoticeScreen = lazy(() =>
   import('./screens/privacy.tsx').then((m) => ({ default: m.NoticeScreen })),
 );
@@ -142,6 +147,14 @@ function Gate({ data, path }: { data: Bootstrap; path: string }) {
         <NoticeScreen college={college} />
       </Lazy>
     );
+  // Then what the college requires of the profile, once (the API keeps its own checks). Privacy
+  // and rights stay open: a person who cannot give something can still ask or complain.
+  if ((me.profileMissing ?? []).length > 0 && !path.startsWith('/privacy') && path !== '/rights')
+    return (
+      <Lazy>
+        <ProfileGate college={college} />
+      </Lazy>
+    );
   if (path.startsWith('/security'))
     return (
       <Lazy>
@@ -183,6 +196,8 @@ function Gate({ data, path }: { data: Bootstrap; path: string }) {
       <JournalScreen data={data} me={me} />
     ) : path.startsWith('/privacy') ? (
       <PrivacyScreen data={data} me={me} />
+    ) : path === '/profile' ? (
+      <ProfileScreen data={data} me={me} />
     ) : null;
   return screen ? <Lazy>{screen}</Lazy> : <HomeScreen data={data} me={me} />;
 }

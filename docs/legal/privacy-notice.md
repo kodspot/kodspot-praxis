@@ -16,6 +16,7 @@ Version [n], dated [date].
 | Data | Why | Needed or optional |
 |---|---|---|
 | Your name, college email, URN, batch and semester | To create your account and put your name on your records | Needed |
+| Your gender, phone number and blood group, and a parent's or guardian's name, relation and phone (students), as far as the College asks for them | So the College can reach you and your family, and help in an emergency in the kitchen. Seen only by you, the principal and the faculty who teach you. | Each needed, optional or not asked, as the College decides. Blood group may be given as not known. |
 | Your date of birth, only if you are under 18 | To apply the protections the law gives to people under 18. Deleted when you turn 18. | Needed if you are under 18 |
 | Your lab records: ingredients, quantities, method, notes, yield, portion size | To keep your practical journal and let faculty assess it | Needed |
 | Photos of your dishes, and any credit you add | Part of your record | Needed if you add photos |

@@ -8,9 +8,11 @@ import {
   LoadingList,
   NoPermissionState,
   PageHeader,
+  SelectField,
   Switch,
   TextField,
 } from '@praxis/ui';
+import { FIELD_MODES, PROFILE_GROUPS, type ProfileGroup } from '@praxis/shared';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { useState } from 'react';
@@ -19,6 +21,7 @@ import { ApiError, apiJson, can, type Bootstrap, type Me } from '../api.ts';
 import { at } from '../messages-attendance.ts';
 import { au } from '../messages-audit.ts';
 import { m } from '../messages-marking.ts';
+import { pr } from '../messages-profile.ts';
 import { sh } from '../messages-sharing.ts';
 import { sc } from '../messages-showcase.ts';
 import { t } from '../messages.ts';
@@ -55,6 +58,7 @@ export default function SettingsScreen({ data, me }: { data: Bootstrap; me: Me }
         <SharingCard />
         <AttendanceCard />
         <ShowcaseCard />
+        <ProfilesCard />
         {can(me, 'audit.read') ? (
           <Card className="flex max-w-xl flex-col gap-2 p-5">
             <h2 className="font-display text-xl font-semibold">{au.title}</h2>
@@ -402,6 +406,66 @@ function ShowcaseCard() {
         </>
       ) : (
         <LoadingList rows={1} label={sc.settings.loading} />
+      )}
+    </Card>
+  );
+}
+
+/** Which profile fields the college asks for (Kishan, 9 Dec 2026). */
+function ProfilesCard() {
+  const queryClient = useQueryClient();
+  const action = useAction();
+  const [changes, setChanges] = useState<Partial<Record<ProfileGroup, string>>>({});
+  const [notice, setNotice] = useState<string>();
+  const query = useQuery({
+    queryKey: ['settings', 'profiles'],
+    queryFn: () => apiJson<Record<ProfileGroup, string>>('/api/settings/profiles'),
+  });
+  const modes = FIELD_MODES.map((mode) => ({
+    value: mode,
+    label: pr.settings.modes[mode] ?? mode,
+  }));
+  return (
+    <Card className="flex max-w-xl flex-col gap-4 p-5">
+      <h2 className="font-display text-lg font-semibold">{pr.settings.title}</h2>
+      <p className="text-sm text-text-muted">{pr.settings.lead}</p>
+      <Notice>{notice}</Notice>
+      <Problem>{action.error}</Problem>
+      {query.error ? (
+        <ErrorState
+          title={navigator.onLine ? pr.settings.unreachable : t.app.offlineAction}
+          onRetry={() => void query.refetch()}
+          retryLabel={t.app.retry}
+        />
+      ) : query.data ? (
+        <>
+          {PROFILE_GROUPS.map((group) => (
+            <SelectField
+              key={group}
+              label={pr.settings.groups[group] ?? group}
+              value={changes[group] ?? query.data[group]}
+              options={modes}
+              onChange={(e) => setChanges((all) => ({ ...all, [group]: e.target.value }))}
+            />
+          ))}
+          <Button
+            loading={action.busy}
+            onClick={() =>
+              void action.run(async () => {
+                await apiJson('/api/settings/profiles', 'PUT', { ...query.data, ...changes });
+                setChanges({});
+                setNotice(m.settings.saved);
+                await queryClient.invalidateQueries({ queryKey: ['settings', 'profiles'] });
+                // Someone's own "still to fill in" may have changed with it.
+                await queryClient.invalidateQueries({ queryKey: ['bootstrap'] });
+              })
+            }
+          >
+            {m.settings.save}
+          </Button>
+        </>
+      ) : (
+        <LoadingList rows={2} label={pr.settings.loading} />
       )}
     </Card>
   );

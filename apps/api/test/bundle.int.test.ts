@@ -32,7 +32,7 @@ let teacher: string;
 let dish = '';
 let batchId = '';
 
-type Method = 'GET' | 'POST' | 'PATCH';
+type Method = 'GET' | 'POST' | 'PATCH' | 'PUT';
 const call = (method: Method, url: string, cookie: string, payload?: object) =>
   app.inject(a.host, { method, url, cookie, ...(payload ? { payload } : {}) });
 const tag = () => randomBytes(4).toString('hex');
@@ -378,6 +378,24 @@ describe('the access bundle', () => {
           .execute(),
       );
     await marking(false);
+    // A profile, with a field the college then hides: the bundle holds what is kept.
+    const profiled = await call('PUT', '/api/me/profile', mine.cookie, {
+      gender: null,
+      phone: '9876543210',
+      guardianName: 'Sunita Synthetic',
+      guardianRelation: 'mother',
+      guardianPhone: '9876500000',
+      bloodGroup: 'B+',
+    });
+    expect(profiled.statusCode).toBe(200);
+    const bloodGroup = (mode: string) =>
+      call('PUT', '/api/settings/profiles', boss, {
+        gender: 'optional',
+        phone: 'optional',
+        guardian: 'optional',
+        bloodGroup: mode,
+      });
+    await bloodGroup('hidden');
     try {
       const id = await askForData(mine.cookie);
       await call('POST', `/api/rights/${id}/bundle`, boss);
@@ -389,6 +407,11 @@ describe('the access bundle', () => {
           revisions: z.array(z.object({ content: z.string() })),
           devices: z.array(z.object({ key_thumbprint: z.string() })),
           passkeys: z.array(z.unknown()),
+          profile: z.object({
+            phone: z.string(),
+            guardian_name: z.string(),
+            blood_group: z.string(),
+          }),
           about: z.string(),
         })
         .parse(
@@ -402,7 +425,13 @@ describe('the access bundle', () => {
       expect(data.revisions.map((r) => r.content)).toEqual(['My earlier method']);
       expect(data.devices.map((d) => d.key_thumbprint)).toEqual(['T'.repeat(43)]);
       expect(data.about).toMatch(/Left out/);
+      expect(data.profile).toMatchObject({
+        phone: '9876543210',
+        guardian_name: 'Sunita Synthetic',
+        blood_group: 'B+',
+      });
     } finally {
+      await bloodGroup('optional');
       await marking(true);
     }
   });

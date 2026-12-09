@@ -17,6 +17,7 @@ import {
   Settings,
   Megaphone,
   Scale,
+  UserRound,
 } from 'lucide-react';
 import { useEffect, useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
@@ -126,6 +127,7 @@ export function Shell({
         label: t.nav.account,
         email: me.email,
         links: [
+          { key: 'profile', label: t.nav.profile, icon: <UserRound />, href: '/profile' },
           { key: 'security', label: t.nav.security, icon: <ShieldCheck />, href: '/security' },
           { key: 'privacy', label: t.nav.privacy, icon: <Lock />, href: '/privacy' },
         ],

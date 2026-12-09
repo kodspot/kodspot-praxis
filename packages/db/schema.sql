@@ -1878,6 +1878,32 @@ ALTER TABLE ONLY public.user_permission_grants FORCE ROW LEVEL SECURITY;
 
 
 --
+-- Name: user_profiles; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.user_profiles (
+    tenant_id uuid DEFAULT public.current_tenant_id() NOT NULL,
+    user_id uuid NOT NULL,
+    gender text,
+    phone text,
+    guardian_name text,
+    guardian_relation text,
+    guardian_phone text,
+    blood_group text,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT user_profiles_blood_group_check CHECK ((blood_group = ANY (ARRAY['A+'::text, 'A-'::text, 'B+'::text, 'B-'::text, 'AB+'::text, 'AB-'::text, 'O+'::text, 'O-'::text, 'unknown'::text]))),
+    CONSTRAINT user_profiles_gender_check CHECK ((gender = ANY (ARRAY['female'::text, 'male'::text, 'other'::text, 'prefer_not_to_say'::text]))),
+    CONSTRAINT user_profiles_guardian_name_check CHECK (((char_length(guardian_name) >= 1) AND (char_length(guardian_name) <= 200))),
+    CONSTRAINT user_profiles_guardian_phone_check CHECK ((guardian_phone ~ '^\+?[0-9]{7,15}$'::text)),
+    CONSTRAINT user_profiles_guardian_relation_check CHECK ((guardian_relation = ANY (ARRAY['mother'::text, 'father'::text, 'guardian'::text, 'other'::text]))),
+    CONSTRAINT user_profiles_phone_check CHECK ((phone ~ '^\+?[0-9]{7,15}$'::text))
+);
+
+ALTER TABLE ONLY public.user_profiles FORCE ROW LEVEL SECURITY;
+
+
+--
 -- Name: user_roles; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -3076,6 +3102,14 @@ ALTER TABLE ONLY public.user_permission_grants
 
 
 --
+-- Name: user_profiles user_profiles_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.user_profiles
+    ADD CONSTRAINT user_profiles_pkey PRIMARY KEY (tenant_id, user_id);
+
+
+--
 -- Name: user_roles user_roles_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -3719,6 +3753,13 @@ CREATE TRIGGER set_updated_at BEFORE UPDATE ON public.tenant_settings FOR EACH R
 --
 
 CREATE TRIGGER set_updated_at BEFORE UPDATE ON public.tenants FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
+
+
+--
+-- Name: user_profiles set_updated_at; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER set_updated_at BEFORE UPDATE ON public.user_profiles FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
 
 
 --
@@ -4888,6 +4929,22 @@ ALTER TABLE ONLY public.user_permission_grants
 
 
 --
+-- Name: user_profiles user_profiles_tenant_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.user_profiles
+    ADD CONSTRAINT user_profiles_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES public.tenants(id);
+
+
+--
+-- Name: user_profiles user_profiles_tenant_id_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.user_profiles
+    ADD CONSTRAINT user_profiles_tenant_id_user_id_fkey FOREIGN KEY (tenant_id, user_id) REFERENCES public.users(tenant_id, id) ON DELETE CASCADE;
+
+
+--
 -- Name: user_roles user_roles_tenant_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -5600,6 +5657,13 @@ CREATE POLICY tenant_isolation ON public.user_permission_grants TO praxis_app US
 
 
 --
+-- Name: user_profiles tenant_isolation; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY tenant_isolation ON public.user_profiles TO praxis_app USING ((tenant_id = public.current_tenant_id())) WITH CHECK ((tenant_id = public.current_tenant_id()));
+
+
+--
 -- Name: user_roles tenant_isolation; Type: POLICY; Schema: public; Owner: -
 --
 
@@ -5655,6 +5719,12 @@ ALTER TABLE public.user_devices ENABLE ROW LEVEL SECURITY;
 --
 
 ALTER TABLE public.user_permission_grants ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: user_profiles; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.user_profiles ENABLE ROW LEVEL SECURITY;
 
 --
 -- Name: user_roles; Type: ROW SECURITY; Schema: public; Owner: -
@@ -5715,4 +5785,5 @@ INSERT INTO public.schema_migrations (version) VALUES
     ('20261205210000'),
     ('20261206080000'),
     ('20261206090000'),
-    ('20261206100000');
+    ('20261206100000'),
+    ('20261209090017');
