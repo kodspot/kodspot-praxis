@@ -10,6 +10,7 @@ import {
   staffWithPasskey,
   tag,
   test,
+  totp,
 } from './support.ts';
 
 /** The avatar opens the account menu: in the side rail on a laptop, in the top bar on a phone. */
@@ -222,4 +223,52 @@ test("a professor's home speaks to the chef, not to a student (review, 9 Dec 202
     page.getByText('Today’s labs for your batches, and the records waiting for your review.'),
   ).toBeVisible();
   await expect(page.getByText(/Your lab journal lives here/)).toHaveCount(0);
+});
+
+test('a staff member sets up an authenticator app from Security, and Done brings them back (Kishan, 9 Dec 2026)', async ({
+  page,
+  request,
+  baseURL,
+}) => {
+  const principal = await makePerson(request, String(baseURL), 'principal');
+  await staffWithPasskey(page, principal);
+  await page.goto('/security');
+  await page.getByText('Use an authenticator app').click();
+  await page.getByLabel('Your password').fill(principal.password);
+  await page.getByRole('button', { name: 'Show the code to scan' }).click();
+  const key =
+    (await page
+      .locator('code')
+      .filter({ hasText: /^[A-Z2-7]{16,}$/ })
+      .textContent()) ?? '';
+  await page.getByRole('textbox').first().click();
+  await page.keyboard.type(totp(key));
+  await expect(page.getByRole('heading', { name: 'Save your backup codes' })).toBeVisible();
+  await page.getByRole('button', { name: 'Done', exact: true }).click();
+  // Back to the page, which now says the app is set up instead of offering it again.
+  await expect(page.getByRole('heading', { name: 'Save your backup codes' })).toBeHidden();
+  await expect(page.getByText('Authenticator app is set up.')).toBeVisible();
+  await expect(page.getByText('Use an authenticator app')).toHaveCount(0);
+});
+
+test('a long sheet keeps its title and close button in view while its form scrolls (Kishan, 9 Dec 2026)', async ({
+  page,
+  request,
+  baseURL,
+}) => {
+  const principal = await makePerson(request, String(baseURL), 'principal');
+  // Short enough that the form must scroll inside the sheet.
+  await page.setViewportSize({ width: 412, height: 480 });
+  await staffWithPasskey(page, principal);
+  await page.goto('/catalogue');
+  await page.getByRole('button', { name: 'Add a dish' }).first().click();
+  const sheet = page.getByRole('dialog');
+  await expect(sheet.getByRole('button', { name: 'Close' })).toBeVisible();
+  // Scroll whatever scrolls inside the sheet to its end, as a thumb would.
+  await sheet.evaluate((root) => {
+    for (const el of [root, ...root.querySelectorAll<HTMLElement>('*')]) {
+      if (el.scrollHeight > el.clientHeight + 1) el.scrollTop = el.scrollHeight;
+    }
+  });
+  await expect(sheet.getByRole('button', { name: 'Close' })).toBeInViewport();
 });
