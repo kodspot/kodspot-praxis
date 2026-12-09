@@ -56,7 +56,7 @@ Done 6 and 7 December 2026 (ADR-0009, ADR-0017, ADR-0023). Kishan keeps a privat
 10. Registered at Cloudflare Registrar (1 year, auto-renew, WHOIS privacy). DNSSEC on.
 11. SSL/TLS Full (strict); Always Use HTTPS; minimum TLS 1.2; TLS 1.3; Opportunistic Encryption; Automatic HTTPS Rewrites; Certificate Transparency Monitoring to Kishan. HSTS after launch. Do not use the "Email Security" wizard: it does not know about SES.
 12. Email Routing: `support@`, `privacy@` and `dmarc@kodspot.app` forward to Kishan's inbox; catch-all disabled (drop). It owns the root MX and SPF records.
-13. Still to do: Tunnels (one per environment), Access on the dev hosts with one service token for tests, Turnstile for prod.
+13. Tunnels: `praxis-dev` (dev hosts) and `praxis-prod` (`praxis-kle`, `praxis-demo`, `praxis-admin.kodspot.app`), each route a published application to `http://api:3000`. Access: `praxis-dev` over both dev hosts (Kishan only, plus the service token `praxis-e2e-dev` for tests) and `praxis-admin` (Kishan only, Cloudflare one-time PIN, 12 hours). Turnstile: widget `praxis-prod` (Managed, no pre-clearance) on the three prod hosts; dev uses Cloudflare's test keys.
 
 **AWS personal account (SES), Mumbai**
 
@@ -69,7 +69,7 @@ Done 6 and 7 December 2026 (ADR-0009, ADR-0017, ADR-0023). Kishan keeps a privat
 
 18. Docker and Compose, container logs capped (`20m` × 5), 2 GB swap (`vm.swappiness=10`), chrony on the Amazon Time Sync service with the Indian NTP pool as fallback, unattended security upgrades (no automatic reboot), SSM agent running.
 19. `/opt/praxis` is root-only (`700`). Per environment, `/opt/praxis/<env>/` holds root-only env files: `storage.env` (files bucket and app key), `backup.env` (pgBackRest repository and backup key) and, for prod only, `mail.env` (SES SMTP). Secrets are written there by scripts and never printed.
-20. Dev runs (7 Dec 2026, section 6). Still to do: prod, and `/healthz` and `/readyz` through each host once the Tunnels exist.
+20. Dev runs (7 Dec 2026) and prod runs (9 Dec 2026, started by hand, then through the pipeline); `/healthz` and `/readyz` answer 200 through every host.
 
 ## 5. Health checks
 

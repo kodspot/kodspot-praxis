@@ -249,18 +249,17 @@ Tests: `scripts/release.test.ts`: both scripts refuse a wrong environment, anyth
 
 ### Not checked
 
-- The workflow itself, GitHub's OIDC token and the `workflow_run` trigger: they run only after the merge. The SSM documents and the role changes wait for Kishan's console steps.
-- The prod route, a rollback, and pruning beyond five folders and ten images: never run yet.
-- Whether the first GHCR push makes the package public (the VM pulls without a login).
+- ~~The workflow itself, GitHub's OIDC token, the `workflow_run` trigger and the GHCR package's visibility~~ Checked 9 Dec 2026 (rows above).
+- The prod route (the prod role's policy and trust, `Praxis-Release-Prod`), a rollback, and pruning beyond five folders and ten images: never run yet.
 
 ### Open items
 
 | Item | Who |
 |---|---|
-| Create the two SSM documents; limit each deploy role to its own; the prod role to trust the `production` environment | Kishan (console steps given) |
+| ~~Create the two SSM documents; limit each deploy role to its own; the prod role to trust the `production` environment~~ Done 9 Dec 2026 (Kishan); the trust policies use GitHub's immutable subject | Kishan |
 | Remove the temporary SSH rule once a release through the pipeline has worked | Kishan, then Claude records it |
 | ~~Decide how hard the prod gate should be against this PC~~ Done 9 Dec 2026: Kishan chose ask rules, added to `.claude/settings.json` (tags, workflow runs, deployment approvals and environments, the prod release, `aws`, SSM and `ssh` commands) | Kishan |
-| Remove the round-one local images (`praxis:<commit>`, `praxis:<date>`) from the VM once the pipeline has deployed from GHCR | Claude |
+| Remove the round-one local images (`praxis:<commit>`, `praxis:<date>`) from the VM, except `praxis:d667d27…`, which prod runs and which becomes its rollback target: keep that one until prod runs a GHCR image and that release has held | Claude |
 
 ### Review
 

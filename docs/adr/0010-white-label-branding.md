@@ -19,7 +19,8 @@ Inside the app users see the college's logo and name: login, header, PWA icon an
 
 | Stage | Host | Tenant |
 |---|---|---|
-| Prod | `praxis.kodspot.app` | The college |
+| Prod | `praxis-kle.kodspot.app` | The college (one host per college, `praxis-<college>.kodspot.app`; ADR-0023 amendment) |
+| Prod | `praxis-demo.kodspot.app` | A demo college, fictional data only |
 | Dev | `praxis-dev.kodspot.app` | Synthetic college A |
 | Dev | `praxis-dev-b.kodspot.app` | Synthetic college B, for isolation tests |
 | Local | `<name>.localhost` | Any |
