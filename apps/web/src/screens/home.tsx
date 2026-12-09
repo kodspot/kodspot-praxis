@@ -38,7 +38,7 @@ export function HomeScreen({ data, me }: { data: Bootstrap; me: Me }) {
       <InstallCard place="app" app={data.tenant.appName} className="mb-4" />
       {can(me, 'reports.read') ? (
         <Suspense fallback={<LoadingList rows={3} label={t.app.loading} />}>
-          <DashboardSection />
+          <DashboardSection me={me} />
         </Suspense>
       ) : null}
       <div className="stagger grid grid-cols-1 gap-4 md:grid-cols-2">

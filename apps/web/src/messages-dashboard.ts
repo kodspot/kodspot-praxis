@@ -40,4 +40,7 @@ export const d = {
     `${name} (${batch}): ${rate} of ${sessions} sessions`,
   openReviews: 'Open reviews',
   openPeople: 'Open people',
+  openSessions: 'Open sessions',
+  moreStudents: (n: number) =>
+    n === 1 ? 'and 1 more student under 75%' : `and ${n} more students under 75%`,
 };

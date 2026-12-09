@@ -12,7 +12,7 @@ import {
 } from '@praxis/ui';
 import { useQuery } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
-import { apiJson } from '../api.ts';
+import { apiJson, can, type Me } from '../api.ts';
 import { dateLabel } from '../dates.ts';
 import { d } from '../messages-dashboard.ts';
 import { t } from '../messages.ts';
@@ -38,6 +38,7 @@ interface Dashboard {
     rate: number | null;
     byBatch: { batchId: string; name: string; rate: number | null; sessions: number }[];
     low: { id: string; name: string; batch: string; rate: number; sessions: number }[];
+    lowTotal: number;
   };
   dishes: { name: string; records: number }[];
 }
@@ -46,7 +47,7 @@ const percent = (share: number) => `${Math.round(share * 100)}%`;
 const BATCHES_SHOWN = 8;
 const count = (n: number) => n.toLocaleString('en-IN');
 
-export function DashboardSection() {
+export function DashboardSection({ me }: { me: Me }) {
   const navigate = useNavigate();
   const query = useQuery({
     queryKey: ['dashboard'],
@@ -138,16 +139,30 @@ export function DashboardSection() {
           {attention.length === 0 ? (
             <p className="text-text-muted">{d.attentionNone}</p>
           ) : (
-            <ul className="flex list-disc flex-col gap-1 pl-5">
-              {attention.map((item) => (
-                <li key={item.key}>{item.text}</li>
-              ))}
-            </ul>
+            <>
+              <ul className="flex list-disc flex-col gap-1 pl-5">
+                {attention.map((item) => (
+                  <li key={item.key}>{item.text}</li>
+                ))}
+              </ul>
+              {v.attendance.lowTotal > v.attendance.low.length ? (
+                <p className="text-sm text-text-muted">
+                  {d.moreStudents(v.attendance.lowTotal - v.attendance.low.length)}
+                </p>
+              ) : null}
+            </>
           )}
           <div className="mt-auto flex flex-wrap gap-2 pt-2">
-            <Button variant="secondary" onClick={() => void navigate({ to: '/reviews' })}>
-              {d.openReviews}
-            </Button>
+            {/* The review queue is for reviewers; a principal without that right plans sessions. */}
+            {can(me, 'records.review') ? (
+              <Button variant="secondary" onClick={() => void navigate({ to: '/reviews' })}>
+                {d.openReviews}
+              </Button>
+            ) : (
+              <Button variant="secondary" onClick={() => void navigate({ to: '/sessions' })}>
+                {d.openSessions}
+              </Button>
+            )}
             <Button variant="ghost" onClick={() => void navigate({ to: '/people' })}>
               {d.openPeople}
             </Button>

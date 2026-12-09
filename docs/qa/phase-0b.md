@@ -508,3 +508,9 @@ Tests:
 
 - Speed on a college with years of records (the queries use the tables' indexes; not measured).
 
+### Review
+
+| Round | Result | Findings and what was done |
+|---|---|---|
+| 1 | FAIL | Tenant isolation, the permission, the test data and the chart's accessibility held up. 1. Amending a signed-off review moved its sign-off time, so the median review days grew and old reviews came back into the sample: the turnaround is now from the status history, last submission to the first sign-off (written once). 2. "Open reviews" led the principal to a queue they may not use (`records.review`): shown only to those who may; otherwise "Open sessions". 3. A student who moved batch this month was judged per batch (missed, or listed twice): attendance under 75% is now worked out per student across their batches, named by their batch now. 4. Returning a record cleared its submission time, so past weeks changed: submissions now come from the status history, counted in the week they happened. 5. SECURITY section 12 had no dashboard table: added, with the rule that `reports.read` stays the principal's. Also taken from the notes: sessions whose attendance was marked by hand now count, and one whose window is still open does not; the list of students says how many more there are; the figures are worked out on one database connection in turn, not nine at once from a pool every college and every scan shares; a test on a fixed clock puts submissions on either side of midnight in India in the right weeks. Tests (written with the fixes; the amended-review one would have read 5 days with the old query): a returned record still counted, an amended review not moving the median, a student moving batch named once at 0% of 4, a hand-marked session counted, an open window not, the fixed-clock weeks |
+

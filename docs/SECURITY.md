@@ -294,6 +294,13 @@ Field-level rules for the three default roles, as the API applies them (ASVS V8.
 | subject: code, name, semester | reads, writes (create) | reads, subjects of own batches' programmes | — | — |
 | subject syllabus: dishes | reads, writes | reads | reads | An archived dish cannot be newly added |
 
+### Dashboard
+
+| Fields | Principal | Professor | Student | Depends on |
+|---|---|---|---|---|
+| counts and rates: people by role and status, batches, today's sessions, submissions week by week, reviews waiting and overdue, review turnaround, attendance overall and by batch, the dishes cooked most | reads | — | — | `reports.read`; worked out in the database, college by college under row-level security |
+| students under 75% attendance: id, name, current batch, rate, sessions | reads, at most 20 named, with the total | — | — | Active or invited students only. `reports.read` lists every batch, so it stays the principal's (not grantable) until a rule limits it to the batches someone teaches |
+
 ### Catalogue
 
 | Fields | Principal | Professor | Student | Depends on |
