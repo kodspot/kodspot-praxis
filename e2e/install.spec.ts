@@ -32,6 +32,8 @@ test('the sign-in page and the app invite installing, and the account menu keeps
   await expectAccessible(page);
   await card.getByRole('button', { name: 'Not now' }).click();
   await expect(card).toBeHidden();
+  // The focus goes to the page's heading, not to nowhere.
+  await expect(page.getByRole('heading', { name: 'Sign in' })).toBeFocused();
 
   // Signed in without reloading: "Not now" on the sign-in page does not hide it in the app.
   await page.getByLabel('Email').fill(student.email);

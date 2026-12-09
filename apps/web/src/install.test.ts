@@ -17,11 +17,14 @@ const DAY = 24 * 60 * 60 * 1000;
 const later = (days: number) => Date.now() + days * DAY;
 
 describe('"Not now" on the install invitation', () => {
-  it('lasts 14 days, separately for the sign-in page and the app', async () => {
+  it('lasts 14 days across reloads, separately for the sign-in page and the app', async () => {
     vi.stubGlobal('localStorage', memoryStorage());
-    const { hide, hiddenAt } = await fresh();
-    hide('sign-in');
+    (await fresh()).hide('sign-in');
+    // A reload: the module starts again and reads what was saved.
+    vi.resetModules();
+    const { hiddenAt } = await fresh();
     expect(hiddenAt('sign-in', later(13))).toBe(true);
+    expect(hiddenAt('sign-in', later(15))).toBe(false);
     expect(hiddenAt('app', later(0))).toBe(false);
   });
 
