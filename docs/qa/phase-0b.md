@@ -312,3 +312,16 @@ Tests, each failing first on CI: `e2e/navigation.spec.ts`: a principal sets up a
 |---|---|---|
 | 1 | PASS | No blocking problems: the forced sign-in step still moves on, a passkey-only user still gets the form, the `users` read runs in the caller's college. Taken from the notes: the confirmation is announced and focused, the sheet's first control keeps its whole focus outline, and the QA reason corrected. An older bug found on the way (locking an account leaves `two_factor_enabled` set, so a reopened staff account meets a second step it can no longer pass) is fixed in its own slice, test first |
 
+
+## 0B-m: locking an account also clears its authenticator flag (9 Dec 2026)
+
+Found in review of 0B-l. `account:lock` (the incident response for a taken-over account) deleted the person's authenticator app but left `users.two_factor_enabled` set. After `account:reopen`, a staff member who had an app signed in with the one-time password and met a second step asking for the app the lock had removed, with no backup codes left; and since the flag said "set up", they were never offered a new one. The lock now clears the flag with the factor, as erasure does. The incident runbook's promise ("the person signs in with the one-time password and sets a new password and MFA") holds again.
+
+Test, failing first (local run: `/api/me` answered 401): `apps/api/test/incident.int.test.ts`, a professor with a real authenticator app (set up through the API) is locked and reopened, signs in with the one-time password, gets a session, and is asked to set up a second step. The earlier test missed it because it inserted the factor row without the flag.
+
+### Review
+
+| Round | Result | Findings and what was done |
+|---|---|---|
+| 1 | PASS | The audit entry still counts the removed factors; only the lock and erasure delete authenticators, and both now clear the flag; every reader of the flag expects false once the factor is gone; `reopenAccount` needs nothing more; the test proves a real session with `/api/me`. Noted: a dev account locked before this fix keeps the stale flag until it is locked again |
+
