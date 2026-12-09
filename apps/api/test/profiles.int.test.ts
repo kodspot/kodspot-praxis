@@ -203,13 +203,23 @@ describe('what the principal asks for', () => {
 
   it('hides a field everywhere and keeps what was given, untouched, until it is shown again', async () => {
     const learner = await studentIn(batchId);
-    await call('PUT', '/api/me/profile', learner.cookie, FULL);
+    expect((await call('PUT', '/api/me/profile', learner.cookie, FULL)).statusCode).toBe(200);
     await modes({ bloodGroup: 'hidden' });
     try {
       const view = (await call('GET', '/api/me/profile', learner.cookie)).json<View>();
       expect(view.modes.bloodGroup).toBe('hidden');
       expect(view.profile.bloodGroup).toBeNull();
-      await call('PUT', '/api/me/profile', learner.cookie, { ...FULL, bloodGroup: 'AB-' });
+      const save = await call('PUT', '/api/me/profile', learner.cookie, {
+        ...FULL,
+        bloodGroup: 'AB-',
+      });
+      expect(save.statusCode).toBe(200);
+      // Staff see it hidden too.
+      const staffView = (
+        await call('GET', `/api/people/${learner.person.id}/profile`, boss)
+      ).json<View>();
+      expect(staffView.profile.bloodGroup).toBeNull();
+      expect(staffView.profile.phone).toBe('+919876543210');
     } finally {
       await modes({});
     }
@@ -265,5 +275,53 @@ describe('someone else’s profile', () => {
     const theirs = await strongSession(app, b, await newPerson(b, 'principal'));
     const across = await app.inject(b.host, { method: 'GET', url, cookie: theirs });
     expect(across.statusCode).toBe(404);
+  });
+});
+
+// Review of 0B-q, round 1.
+describe('profiles, review fixes', () => {
+  it('takes "not known" as a blood group, so a student who does not know is never stuck', async () => {
+    await modes({ bloodGroup: 'required' });
+    try {
+      const learner = await studentIn(batchId);
+      expect(await missing(learner.cookie)).toEqual(['bloodGroup']);
+      const saved = await call('PUT', '/api/me/profile', learner.cookie, {
+        ...EMPTY,
+        bloodGroup: 'unknown',
+      });
+      expect(saved.statusCode).toBe(200);
+      expect(await missing(learner.cookie)).toEqual([]);
+    } finally {
+      await modes({});
+    }
+  });
+
+  it('stops showing a student to a professor who no longer teaches their batch', async () => {
+    const learner = await studentIn(batchId);
+    const teacher = await teacherOf(batchId);
+    const url = `/api/people/${learner.person.id}/profile`;
+    expect((await call('GET', url, teacher.cookie)).statusCode).toBe(200);
+    await runWithTenant(a.id, () =>
+      db
+        .updateTable('batch_members')
+        .set((eb) => ({ left_on: eb.ref('joined_on') }))
+        .where('user_id', '=', teacher.person.id)
+        .where('member_kind', '=', 'faculty')
+        .execute(),
+    );
+    expect((await call('GET', url, teacher.cookie)).statusCode).toBe(404);
+  });
+
+  it('never shows staff a guardian for someone who is not a student, whatever is stored', async () => {
+    const teacher = await teacherOf(null);
+    await runWithTenant(a.id, () =>
+      db
+        .insertInto('user_profiles')
+        .values({ user_id: teacher.person.id, phone: '9000000001', guardian_name: 'Stored Anyway' })
+        .execute(),
+    );
+    const view = (await call('GET', `/api/people/${teacher.person.id}/profile`, boss)).json<View>();
+    expect(view.student).toBe(false);
+    expect(view.profile).toMatchObject({ phone: '9000000001', guardianName: null });
   });
 });

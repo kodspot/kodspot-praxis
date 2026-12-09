@@ -379,7 +379,7 @@ describe('the access bundle', () => {
       );
     await marking(false);
     // A profile, with a field the college then hides: the bundle holds what is kept.
-    await call('PUT', '/api/me/profile', mine.cookie, {
+    const profiled = await call('PUT', '/api/me/profile', mine.cookie, {
       gender: null,
       phone: '9876543210',
       guardianName: 'Sunita Synthetic',
@@ -387,6 +387,7 @@ describe('the access bundle', () => {
       guardianPhone: '9876500000',
       bloodGroup: 'B+',
     });
+    expect(profiled.statusCode).toBe(200);
     const bloodGroup = (mode: string) =>
       call('PUT', '/api/settings/profiles', boss, {
         gender: 'optional',

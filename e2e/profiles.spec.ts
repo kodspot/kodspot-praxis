@@ -41,6 +41,11 @@ test('a college asks for a phone and a guardian; a student gives them first, the
     await signIn(phone, student);
     await expect(phone.getByRole('heading', { name: 'Complete your profile' })).toBeVisible();
     await expectAccessible(phone);
+    // Privacy and rights stay open from here: someone who cannot give something can still ask.
+    await phone.getByRole('link', { name: 'Your privacy and rights' }).click();
+    await expect(phone.getByRole('heading', { name: 'Privacy', exact: true })).toBeVisible();
+    await phone.goBack();
+    await expect(phone.getByRole('heading', { name: 'Complete your profile' })).toBeVisible();
     // Nothing given: each required field says so.
     await phone.getByRole('button', { name: 'Continue' }).click();
     await expect(phone.getByText('Required by your college.').first()).toBeVisible();

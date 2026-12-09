@@ -119,7 +119,7 @@ async function studentWithWork() {
   ).object_key;
   // A profile too (Kishan, 9 Dec 2026): erased with the rest.
   const guardian = `Guardian ${tag()}`;
-  await call('PUT', '/api/me/profile', cookie, {
+  const profiled = await call('PUT', '/api/me/profile', cookie, {
     gender: 'female',
     phone: '9876543210',
     guardianName: guardian,
@@ -127,6 +127,8 @@ async function studentWithWork() {
     guardianPhone: '9876500000',
     bloodGroup: 'O+',
   });
+  // Without it, the search below would find nothing because nothing was stored.
+  expect(profiled.statusCode).toBe(200);
   return { person: { ...person, ...marks, guardian }, cookie, recordId, key };
 }
 
