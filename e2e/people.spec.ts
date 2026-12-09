@@ -143,3 +143,68 @@ test('a principal finds a person by search and edits them out of it; a long sear
   // The search no longer matches them; their sheet stays open with the result.
   await expect(sheet.getByText('Saved.')).toBeVisible();
 });
+
+test('a principal imports people from an Excel file and exports the list without dates of birth', async ({
+  page,
+  request,
+  baseURL,
+}) => {
+  test.slow();
+  const { default: readXlsxFile } = await import('read-excel-file/node');
+  const { default: writeXlsxFile } = await import('write-excel-file/node');
+  await staff(page, request, String(baseURL), 'principal');
+  await page.goto('/people');
+  await page.getByRole('button', { name: 'Import and export' }).click();
+  await expect(page.getByRole('heading', { name: 'Import and export' })).toBeVisible();
+
+  const downloaded = async (button: string) => {
+    const download = page.waitForEvent('download');
+    await page.getByRole('button', { name: button }).click();
+    const file = await download;
+    return { name: file.suggestedFilename(), sheets: await readXlsxFile(await file.path()) };
+  };
+  const template = await downloaded('Download the template');
+  expect(template.name).toBe('people-template.xlsx');
+  expect(template.sheets.map((s) => s.sheet)).toEqual(['People', 'How to fill']);
+  const header = template.sheets[0]?.data[0]?.map(String) ?? [];
+  expect(header.slice(0, 4)).toEqual(['Name', 'Email', 'URN', 'Date of birth']);
+
+  // The date of birth typed as a real Excel date, as most people will.
+  const email = someEmail();
+  const filled = await writeXlsxFile([
+    {
+      sheet: 'People',
+      data: [
+        header,
+        [
+          'Meera Synthetic',
+          email,
+          `URN-${randomBytes(3).toString('hex')}`,
+          { value: new Date(`${nineteenYearsAgo()}T00:00:00Z`), type: Date, format: 'dd/mm/yyyy' },
+          '',
+          '',
+          'student',
+          '',
+        ],
+      ],
+    },
+  ]).toBuffer();
+  await page.locator('input[type="file"]').setInputFiles({
+    name: 'class.xlsx',
+    mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    buffer: filled,
+  });
+  await expect(page.getByLabel('Rows')).toHaveValue(new RegExp(nineteenYearsAgo()));
+  await page.getByRole('button', { name: 'Check the rows' }).click();
+  await expect(page.getByText('New', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Import 1 person' }).click();
+  await expect(page.getByText('1 added. Each gets an invite email.')).toBeVisible();
+  await expectAccessible(page);
+
+  const exported = await downloaded('Export to Excel');
+  expect(exported.name).toMatch(/^people-\d{4}-\d{2}-\d{2}\.xlsx$/);
+  const rows = exported.sheets[0]?.data ?? [];
+  const meera = rows.find((r) => r[1] === email);
+  expect(meera?.slice(0, 4)).toEqual(['Meera Synthetic', email, expect.any(String), null]);
+  expect(meera?.[6]).toBe('student');
+});

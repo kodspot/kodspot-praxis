@@ -17,7 +17,7 @@ import {
 } from '@praxis/ui';
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
-import { Copy, FileUp, UserPlus } from 'lucide-react';
+import { Copy, FileSpreadsheet, UserPlus } from 'lucide-react';
 import { useDeferredValue, useState, type FormEvent } from 'react';
 import { Notice, Problem, useAction, useRecheck } from '../action.tsx';
 import { ApiError, apiJson, can, field, type Bootstrap, type Me } from '../api.ts';
@@ -265,7 +265,7 @@ export default function PeopleScreen({ data, me }: { data: Bootstrap; me: Me }) 
           manage ? (
             <div className="flex flex-wrap gap-2">
               <Button variant="secondary" onClick={() => void navigate({ to: '/people/import' })}>
-                <FileUp aria-hidden className="size-4" />
+                <FileSpreadsheet aria-hidden className="size-4" />
                 {p.people.import}
               </Button>
               <Button onClick={() => setAdding(true)}>
