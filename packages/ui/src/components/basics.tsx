@@ -135,7 +135,19 @@ export function StatusPill({ status, label }: { status: string; label: string })
   );
 }
 
-export function Avatar({ name, className }: { name: string; className?: string }) {
+/** A person's picture: their photo, else their avatar (an emoji), else their initials. Always
+ * decoration: the person's name is next to it, or in the control's own name. */
+export function Avatar({
+  name,
+  emoji,
+  src,
+  className,
+}: {
+  name: string;
+  emoji?: string | null;
+  src?: string | null;
+  className?: string;
+}) {
   const initials = name
     .split(/\s+/)
     .filter(Boolean)
@@ -146,11 +158,17 @@ export function Avatar({ name, className }: { name: string; className?: string }
     <span
       aria-hidden
       className={cn(
-        'inline-flex size-10 shrink-0 items-center justify-center rounded-full bg-accent-soft font-display text-sm font-semibold text-accent-ink',
+        'inline-flex size-10 shrink-0 items-center justify-center overflow-hidden rounded-full bg-accent-soft font-display text-sm font-semibold text-accent-ink',
         className,
       )}
     >
-      {initials}
+      {src ? (
+        <img src={src} alt="" className="size-full object-cover" />
+      ) : emoji ? (
+        <span className="text-[1.35em] leading-none">{emoji}</span>
+      ) : (
+        initials
+      )}
     </span>
   );
 }

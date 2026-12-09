@@ -45,6 +45,8 @@ export const SETTING_DEFAULTS = {
   'profile.phone': 'optional',
   'profile.guardian': 'optional',
   'profile.blood_group': 'optional',
+  // Pictures: 'avatars', 'avatars_and_photo' or 'photo'; a photo always needs its own consent.
+  'profile.picture': 'avatars_and_photo',
 } as const;
 export type SettingKey = keyof typeof SETTING_DEFAULTS;
 type Value<K extends SettingKey> = (typeof SETTING_DEFAULTS)[K] extends boolean

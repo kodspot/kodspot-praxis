@@ -13,5 +13,7 @@ export const OPTIONAL_PURPOSES = [
   'showcase_name',
   'selfie_attendance',
   'location_check',
+  // A photo of the person as their picture (Kishan, 9 Dec 2026).
+  'profile_photo',
 ] as const;
 export type OptionalPurpose = (typeof OPTIONAL_PURPOSES)[number];

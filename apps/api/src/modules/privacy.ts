@@ -28,10 +28,36 @@ export async function noticeAccepted(db: Db, userId: string): Promise<boolean> {
   return !!row;
 }
 
+/**
+ * One purpose's state from its entries, oldest first. For a minor both must allow it: the parent
+ * (letter) and the student, whose own switch-off stands whatever later letters say. For an adult,
+ * their own newest choice decides. The one rule, for the privacy screen and for pictures.
+ */
+export function purposeState(
+  entries: readonly { action: string; given_by: string }[],
+  minor: boolean,
+): { on: boolean; locked: boolean } {
+  const parent = entries.filter((e) => e.given_by === 'parent').at(-1);
+  const self = entries.filter((e) => e.given_by === 'self').at(-1);
+  if (!minor) return { on: self?.action === 'given', locked: false };
+  const locked = parent?.action !== 'given';
+  return { on: !locked && self?.action !== 'withdrawn', locked };
+}
+
 /** The person's choices after a change. Without selfie consent their selfies are due for deletion
- * now, for the retention job (PRIVACY.md section 2: withdrawal takes effect at once). */
+ * now, for the retention job (PRIVACY.md section 2: withdrawal takes effect at once); without
+ * photo consent, their profile photo stops showing at once and goes the same way. */
 async function expireWithdrawn(db: Db, userId: string): Promise<z.input<typeof PrivacyView>> {
   const state = await privacyState(db, userId);
+  if (!state.purposes.find((p) => p.key === 'profile_photo')?.on) {
+    await db
+      .updateTable('media')
+      .set({ status: 'deleted', delete_after: new Date() })
+      .where('kind', '=', 'profile_photo')
+      .where('owner_user_id', '=', userId)
+      .where('status', '!=', 'deleted')
+      .execute();
+  }
   if (!state.purposes.find((p) => p.key === 'selfie_attendance')?.on) {
     const now = new Date();
     await db
@@ -64,16 +90,13 @@ export async function privacyState(db: Db, userId: string): Promise<z.input<type
     noticeVersion: NOTICE_VERSION,
     noticeAccepted: accepted,
     minor,
-    // For a minor both must allow it: the parent (letter) and the student, whose own switch-off
-    // stands whatever later letters say. For an adult, their own newest choice decides.
-    purposes: OPTIONAL_PURPOSES.map((key) => {
-      const mine = entries.filter((e) => e.purpose_key === key);
-      const parent = mine.filter((e) => e.given_by === 'parent').at(-1);
-      const self = mine.filter((e) => e.given_by === 'self').at(-1);
-      if (!minor) return { key, on: self?.action === 'given', locked: false };
-      const locked = parent?.action !== 'given';
-      return { key, on: !locked && self?.action !== 'withdrawn', locked };
-    }),
+    purposes: OPTIONAL_PURPOSES.map((key) => ({
+      key,
+      ...purposeState(
+        entries.filter((e) => e.purpose_key === key),
+        minor,
+      ),
+    })),
   };
 }
 

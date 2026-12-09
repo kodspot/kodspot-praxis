@@ -324,11 +324,12 @@ export async function runRetention(deps: RetentionDeps, now: Date): Promise<Rete
       report.archivePurged += 1;
     });
 
-  // Selfies after their 7 days, or at once after consent was withdrawn: the file, then the row.
+  // Selfies after their 7 days, or at once after consent was withdrawn, and profile photos whose
+  // consent was withdrawn: the file, then the row.
   const selfies = await db
     .selectFrom('media')
     .select(['id', 'object_key'])
-    .where('kind', '=', 'selfie')
+    .where('kind', 'in', ['selfie', 'profile_photo'])
     .where('delete_after', '<=', now)
     .execute();
   for (const selfie of selfies)

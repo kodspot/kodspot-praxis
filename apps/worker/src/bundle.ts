@@ -25,6 +25,7 @@ const FOLDER: Record<string, string> = {
   pdf_export: 'journals',
   selfie: 'selfies',
   consent_scan: 'letters',
+  profile_photo: 'profile-photo',
 };
 
 /** Bytes and Buffers never go into the JSON (hashes, keys): only what a person can read. */
@@ -278,7 +279,7 @@ async function collect(db: Db, personId: string, now: Date) {
       eb.or([
         eb.and([
           eb('owner_user_id', '=', personId),
-          eb('kind', 'in', ['dish_photo', 'pdf_export', 'selfie']),
+          eb('kind', 'in', ['dish_photo', 'pdf_export', 'selfie', 'profile_photo']),
         ]),
         ...(scans.length ? [eb('id', 'in', scans)] : []),
       ]),
@@ -295,6 +296,7 @@ async function collect(db: Db, personId: string, now: Date) {
       'guardian_relation',
       'guardian_phone',
       'blood_group',
+      'avatar',
       'updated_at',
     ])
     .where('user_id', '=', personId)

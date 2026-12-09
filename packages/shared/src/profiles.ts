@@ -23,3 +23,54 @@ export const GROUP_FIELDS = {
 
 export const isFieldMode = (value: unknown): value is FieldMode =>
   (FIELD_MODES as readonly unknown[]).includes(value);
+
+/**
+ * How people may show themselves (Kishan, 9 Dec 2026): an avatar from the set below, a photo of
+ * themselves (with its own consent), either, as the principal decides. Without one, initials.
+ */
+export const PICTURE_MODES = ['avatars', 'avatars_and_photo', 'photo'] as const;
+export type PictureMode = (typeof PICTURE_MODES)[number];
+export const isPictureMode = (value: unknown): value is PictureMode =>
+  (PICTURE_MODES as readonly unknown[]).includes(value);
+
+/** The avatars, food rather than faces: no one is shown as a gender or a skin tone. Emoji every
+ * phone since 2017 draws. The database checks the same keys (20261209100327_pictures.sql). */
+export const AVATAR_KEYS = [
+  'curry',
+  'dumpling',
+  'noodles',
+  'salad',
+  'cake',
+  'cupcake',
+  'croissant',
+  'pizza',
+  'chilli',
+  'lemon',
+  'avocado',
+  'doughnut',
+  'cheese',
+  'carrot',
+  'cookie',
+  'watermelon',
+] as const;
+export type AvatarKey = (typeof AVATAR_KEYS)[number];
+export const AVATARS: Record<AvatarKey, string> = {
+  curry: '🍛',
+  dumpling: '🥟',
+  noodles: '🍜',
+  salad: '🥗',
+  cake: '🍰',
+  cupcake: '🧁',
+  croissant: '🥐',
+  pizza: '🍕',
+  chilli: '🌶️',
+  lemon: '🍋',
+  avocado: '🥑',
+  doughnut: '🍩',
+  cheese: '🧀',
+  carrot: '🥕',
+  cookie: '🍪',
+  watermelon: '🍉',
+};
+export const isAvatarKey = (value: unknown): value is AvatarKey =>
+  (AVATAR_KEYS as readonly unknown[]).includes(value);

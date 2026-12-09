@@ -1,7 +1,8 @@
 // People and permissions (J1): list, add, edit, batch changes, invites, grants and CSV import.
 import { endResetLinks, setPassword } from '@praxis/auth';
 import { inTransaction, QUEUES, sql, writeAudit, type Db, type Queue } from '@praxis/db';
-import { can, GRANTABLE, type RequestUser } from '@praxis/shared';
+import { AVATAR_KEYS, can, GRANTABLE, type RequestUser } from '@praxis/shared';
+import type { Storage } from '@praxis/storage';
 import { z } from 'zod';
 import { parseCsv } from '../csv.ts';
 import {
@@ -15,7 +16,9 @@ import {
   collegeToday,
   visibleTo,
 } from '../people.ts';
+import { pictureOf, picturesOf } from '../pictures.ts';
 import { isStudent, Modes, Profile, profileModes, readProfile, shown } from '../profiles.ts';
+import { sendPhoto } from './pictures.ts';
 import { HttpError, requireRecentCheck, uniqueOr409, type Router } from '../routes.ts';
 
 const PersonView = z.object({
@@ -31,6 +34,8 @@ const PersonView = z.object({
   invite: z.string().nullable(),
   /** When a deletion in its grace becomes erasure (J12.2). */
   deletionScheduledFor: z.string().nullable(),
+  /** What they show: their photo (by id, also its version) or avatar, as allowed and consented. */
+  picture: z.object({ avatar: z.enum(AVATAR_KEYS).nullable(), photoId: z.string().nullable() }),
 });
 
 const IdParams = z.object({ id: z.uuid() });
@@ -86,7 +91,12 @@ async function rolesOf(db: Db, userId: string): Promise<string[]> {
  */
 export const PEOPLE_CAP = 200;
 
-export function registerPeople(router: Router, db: Db, queue: Queue): void {
+export function registerPeople(
+  router: Router,
+  db: Db,
+  queue: Queue,
+  storage: Storage | undefined,
+): void {
   router.guarded({
     method: 'GET',
     url: '/api/people',
@@ -165,15 +175,20 @@ export function registerPeople(router: Router, db: Db, queue: Queue): void {
         .limit(PEOPLE_CAP + 1)
         .execute();
       const day = await collegeToday(db);
-      const items = found
+      const allowed = found
         .slice(0, PEOPLE_CAP)
-        .filter((r) => can(user, 'people.read', { id: r.id, teacherIds: r.teacher_ids }))
-        .map(({ teacher_ids: _teachers, ...r }) => ({
-          ...r,
-          minor: r.minor_until !== null && r.minor_until > day,
-          invite: r.invite ?? null,
-          deletionScheduledFor: r.deletion_scheduled_for?.toISOString() ?? null,
-        }));
+        .filter((r) => can(user, 'people.read', { id: r.id, teacherIds: r.teacher_ids }));
+      const pictures = await picturesOf(
+        db,
+        allowed.map((r) => r.id),
+      );
+      const items = allowed.map(({ teacher_ids: _teachers, ...r }) => ({
+        ...r,
+        minor: r.minor_until !== null && r.minor_until > day,
+        invite: r.invite ?? null,
+        deletionScheduledFor: r.deletion_scheduled_for?.toISOString() ?? null,
+        picture: pictures.get(r.id) ?? { avatar: null, photoId: null },
+      }));
       return { items, capped: found.length > PEOPLE_CAP };
     },
   });
@@ -197,6 +212,22 @@ export function registerPeople(router: Router, db: Db, queue: Queue): void {
       ]);
       const student = isStudent(roles);
       return { profile: shown(modes, profile, student), modes, student };
+    },
+  });
+
+  // A person's photo, for whoever may see them, while it is allowed and consented.
+  router.guarded({
+    method: 'GET',
+    url: '/api/people/:id/photo',
+    permission: 'people.read',
+    params: IdParams,
+    handler: async ({ user, params, req, reply }) => {
+      const person = await findPerson(db, user, params.id);
+      if (!can(user, 'people.read', { id: person.id, teacherIds: await teachersOf(db, person.id) }))
+        throw notFound();
+      const { photoId } = await pictureOf(db, person.id);
+      if (!photoId) throw new HttpError(404, 'not_found', 'There is no photo.');
+      return sendPhoto(db, storage, photoId, req, reply);
     },
   });
 

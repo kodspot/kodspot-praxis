@@ -16,6 +16,7 @@ export const MEDIA_PREFIX = {
   tenant_logo: 'branding',
   tenant_icon: 'branding',
   data_export: 'data-exports',
+  profile_photo: 'profile-photos',
 } as const;
 export type MediaKind = keyof typeof MEDIA_PREFIX;
 
