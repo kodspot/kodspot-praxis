@@ -96,4 +96,100 @@ describe('filling a demo college', () => {
       /programmes already/,
     );
   });
+
+  // Review of 0B-t, round 1: the history as the app writes it.
+  it('writes records, attendance and reviews as the app would', async () => {
+    const id = await demoCollege();
+    const now = new Date('2026-12-09T12:00:00Z');
+    await runWithTenant(id, () =>
+      fillDemo(db, queue, { studentEmail: 'real.student@mail.test', now }),
+    );
+    await runWithTenant(id, async () => {
+      // A record's sign-off is its student's own; most come in within the upload window.
+      const sent = await db
+        .selectFrom('work_records as r')
+        .innerJoin('users as u', 'u.id', 'r.student_id')
+        .select(['r.signoff_name', 'u.name', 'r.is_late', 'r.cooking_time_min'])
+        .where('r.submitted_at', 'is not', null)
+        .execute();
+      expect(sent.every((r) => r.signoff_name === r.name)).toBe(true);
+      expect(sent.every((r) => r.cooking_time_min !== null)).toBe(true);
+      const late = sent.filter((r) => r.is_late).length;
+      expect(late).toBeGreaterThan(0);
+      expect(late).toBeLessThan(sent.length / 4);
+      // Every entry began as a scan; late and excused are corrections, with a reason.
+      const entries = await db
+        .selectFrom('attendance_entries as e')
+        .select([
+          'e.id',
+          'e.status',
+          'e.corrected_by',
+          'e.correction_reason',
+          (eb) =>
+            eb
+              .selectFrom('status_events as s')
+              .select((x) => x.fn.countAll<string>().as('n'))
+              .whereRef('s.entity_id', '=', 'e.id')
+              .as('events'),
+        ])
+        .execute();
+      for (const e of entries) {
+        const corrected = e.status !== 'present';
+        expect(Number(e.events)).toBe(corrected ? 2 : 1);
+        expect(e.corrected_by !== null).toBe(corrected);
+        expect(e.correction_reason !== null).toBe(corrected);
+      }
+      expect(entries.some((e) => e.status === 'late')).toBe(true);
+      // Every sign-off is in the assessment's history.
+      const unsigned = await db
+        .selectFrom('assessments as a')
+        .select('a.id')
+        .where((eb) =>
+          eb.not(
+            eb.exists(
+              eb
+                .selectFrom('status_events as s')
+                .select('s.id')
+                .whereRef('s.entity_id', '=', 'a.id')
+                .where('s.to_status', '=', 'signed_off'),
+            ),
+          ),
+        )
+        .execute();
+      expect(unsigned).toEqual([]);
+      // The operator's tool is named in the audit log, not the principal.
+      const created = await db
+        .selectFrom('audit_log')
+        .select('actor_kind')
+        .where('action', 'in', ['person.created', 'invite.queued'])
+        .execute();
+      expect(created.map((r) => r.actor_kind)).toEqual(['platform', 'platform']);
+    });
+  });
+
+  it('dates its terms around the fill day, so a later fill still puts every session in its term', async () => {
+    const id = await demoCollege();
+    await runWithTenant(id, () => fillDemo(db, queue, { now: new Date('2027-03-15T06:00:00Z') }));
+    const outside = await runWithTenant(id, () =>
+      db
+        .selectFrom('activity_sessions as s')
+        .innerJoin('terms as t', 't.id', 's.term_id')
+        .select('s.id')
+        .where((eb) =>
+          eb.or([
+            eb('s.scheduled_on', '<', eb.ref('t.starts_on')),
+            eb('s.scheduled_on', '>', eb.ref('t.ends_on')),
+          ]),
+        )
+        .execute(),
+    );
+    expect(outside).toEqual([]);
+  });
+
+  it('refuses an address that is not one', async () => {
+    const id = await demoCollege();
+    await expect(
+      runWithTenant(id, () => fillDemo(db, queue, { professorEmail: 'not an address' })),
+    ).rejects.toThrow(/email/i);
+  });
 });

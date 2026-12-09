@@ -370,3 +370,25 @@ describe('retention warnings (review, 6 Dec 2026)', () => {
     expect(sent).toEqual([]);
   });
 });
+
+// Review of 0B-t: prod never sends to a reserved address (a demo's fictional people).
+describe('reserved addresses', () => {
+  it('in prod, records the email as failed with why, sends nothing and throws nothing to retry', async () => {
+    const { mailer, sent } = capture();
+    const { id } = await queueInvite(a);
+    await runWithTenant(a.id, () => sendEmail({ ...mailer, refuseReserved: true }, id));
+    expect(sent).toEqual([]);
+    const row = await runWithTenant(a.id, () =>
+      db
+        .selectFrom('email_messages')
+        .select(['status', 'error'])
+        .where('id', '=', id)
+        .executeTakeFirstOrThrow(),
+    );
+    expect(row).toEqual({ status: 'failed', error: 'reserved address: not sent' });
+    // Elsewhere (dev, the PC) the same address is sent to as before.
+    const other = await queueInvite(a);
+    await runWithTenant(a.id, () => sendEmail(mailer, other.id));
+    expect(sent).toHaveLength(1);
+  });
+});
