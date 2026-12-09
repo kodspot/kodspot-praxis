@@ -102,6 +102,7 @@ Default permissions by role:
 |---|---|---|---|
 | People: add, block, delete, import | Yes | No | No |
 | Grant and revoke permissions | Yes | No | No |
+| Dashboard (`reports.read`): counts, rates and trends across the college, and the names of students whose attendance is low | Yes | No | No |
 | Catalogue: read | Yes | Yes | Yes |
 | Catalogue: edit, resolve ingredient requests | Yes | Only with the principal's grant | No |
 | Ingredient request: create | No | No | Yes |
