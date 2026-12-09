@@ -22,3 +22,21 @@ it('lets one transaction take its own, longer limit (the audit chain check)', as
   // And the pool's own limit is back afterwards.
   await expect(sql`select pg_sleep(1)`.execute(quick)).rejects.toMatchObject({ code: '57014' });
 });
+
+it('returns the rows of every statement of a query that holds several (pg-boss upkeep, 10 Dec 2026)', async () => {
+  const { rows } = await sql
+    .raw<{ n: number }>('begin; select 1 as n; select 2 as n; commit;')
+    .execute(quick);
+  expect(rows).toEqual([{ n: 1 }, { n: 2 }]);
+  // And a single statement as before.
+  expect((await sql<{ n: number }>`select ${3}::int as n`.execute(quick)).rows).toEqual([{ n: 3 }]);
+});
+
+it('drops a connection a failed query left inside its transaction, and the next query works (review, 10 Dec 2026)', async () => {
+  // A query of several statements that fails half way leaves its connection in a failed
+  // transaction: pg-boss's upkeep can do that. The next query on the pool must not inherit it.
+  await expect(sql.raw('begin; select 1 / 0; commit;').execute(quick)).rejects.toMatchObject({
+    code: '22012',
+  });
+  expect((await sql<{ one: number }>`select 1 as one`.execute(quick)).rows).toEqual([{ one: 1 }]);
+});

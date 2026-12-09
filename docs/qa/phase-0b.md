@@ -630,3 +630,21 @@ Tests: `apps/api/test/marking.int.test.ts` ("J4.9 My records"): only the student
 | 1 | FAIL | 1. The list gave a signed-off review's rating and marks even when the college hides them or marking is off (J7.3, J7.4), the one student surface that did: it now uses `studentSees`, the record screen's own rule moved into one helper, and leaves the keys out. 2. No test covered that, nor the phone bar J4.9 names: both tested, and the tests cite J4.9. 3. `/records` was missing from the screen sweeps, so its states went unchecked for staff: added, and both sweeps pass |
 
 | 2 | PASS | All three fixed: the keys are absent when hidden or off, the tests would fail without the check and cite J4.9, the phone bar is tested, `/records` is in both sweeps. Noted, outside this change: the worker's journal and bundle keep their own copies of the same settings check |
+
+## 0B-y: the job queue's upkeep (10 Dec 2026)
+
+Found by the new health check on its first run on prod: 16 errors in 16 minutes, all the worker's `Queue error: maintenance batch returned no result row`, about once a minute (60 in the hour looked at; counted by message only).
+
+- Cause: pg-boss sends its upkeep as one query of several statements (`BEGIN; ...; COMMIT`) and reads the rows of every statement. pg answers such a query with one result per statement, and Kysely, which every query passes through (the tenant-aware pool, ADR-0002), read a single one, so pg-boss got no rows and every pass failed at its first walk. Finished jobs were never deleted on dev or prod since the queue went live, and the rest of each pass after that walk never ran. Expiry, earlier in the pass, still ran but read no count back, so it did one batch a pass. Sending and retries were not affected.
+- Fix: the client each pool connection hands out joins the rows of every statement of such a query, with no command, so Kysely does not mistake them for a bare `COMMIT`. A single statement is answered exactly as before. One wrapper per pooled client, so Kysely keeps recognising a client the pool hands back. And a connection that such a query left inside a failed transaction (25P02 at the next checkout) is dropped and another taken, so the next caller does not fail with it. ADR-0014 notes both.
+- After the release, the first upkeep pass deletes the old jobs in batches, and the health check's error count falls back to zero.
+
+Tests: `packages/db/test/queue.int.test.ts`: pg-boss's upkeep (`supervise()`) through the app's pool raises no error (failed before with the error prod logs); `packages/db/test/pool.int.test.ts`: a query of several statements returns the rows of each, and a single statement as before (failed before with no rows); a query that fails inside its own transaction does not break the next one (failed before). The whole integration suite and the unit tests pass after the fix.
+
+### Review
+
+| Round | Result | Findings and what was done |
+|---|---|---|
+| 1 | PASS | Joined rows match pg-boss's own result handling; COMMIT and ROLLBACK, affected-row counts, cursors, cancellation, release and the tenant setting are unchanged; no other multi-statement SQL goes through the pool. Noted and done: a connection left in a failed transaction is now dropped at checkout (tested); ADR-0014 says the queue relies on the pool's rules; this section's account of expiry and of which test failed how is corrected |
+
+| 2 | PASS | The checkout loop: the client is always set, the tries end, any other error is released and thrown as before, only healthy clients are wrapped; the new test failed before. Noted, outside this change: a query that leaves a healthy transaction open would still be handed on; none in the repo does |

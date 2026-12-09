@@ -54,3 +54,19 @@ it('drops a job sent inside a transaction that rolls back', async () => {
     await queue.stop({ graceful: false });
   }
 });
+
+it("runs pg-boss's own upkeep through the pool, without an error (found by the VM's health check, 10 Dec 2026)", async () => {
+  // Its upkeep sends BEGIN; ...; COMMIT in one query and reads the rows of every statement: the
+  // pool once kept only one statement's, so every pass failed and old jobs were never deleted.
+  const queue = createQueue(appDb, 'worker');
+  const errors: string[] = [];
+  queue.on('error', (error: unknown) => errors.push(String(error)));
+  await queue.start();
+  try {
+    await queue.createQueue(QUEUES.email);
+    await queue.supervise();
+    expect(errors).toEqual([]);
+  } finally {
+    await queue.stop({ graceful: false });
+  }
+});
