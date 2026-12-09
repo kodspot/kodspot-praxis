@@ -21,6 +21,8 @@ export const sec = {
   copy: 'Copy codes',
   copied: 'Copied',
   done: 'Done',
+  appAdded: 'Authenticator app added. When asked, type the 6-digit code it shows.',
+  appOn: 'Authenticator app is set up.',
   passkeys: 'Your passkeys',
   passkeyName: 'Passkey',
   addedOn: 'Added',

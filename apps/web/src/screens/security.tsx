@@ -79,6 +79,17 @@ export function SecurityScreen({
       return undefined;
     });
 
+  // The sign-in step moves on by itself once the factor counts; opened from the menu, the page
+  // comes back, saying the app is set up (Kishan, 9 Dec 2026: Done did nothing there).
+  const finish = () =>
+    void refresh().then(() => {
+      if (onDone) return onDone();
+      setTotp(undefined);
+      setVerified(false);
+      setNotice(sec.appAdded);
+      return undefined;
+    });
+
   const secret = totp ? (new URL(totp.uri).searchParams.get('secret') ?? '') : '';
   const body = (
     <>
@@ -113,7 +124,7 @@ export function SecurityScreen({
           >
             {sec.copy}
           </Button>
-          <Button size="lg" wide onClick={() => void refresh().then(onDone)}>
+          <Button size="lg" wide onClick={finish}>
             {sec.done}
           </Button>
         </div>
@@ -132,7 +143,12 @@ export function SecurityScreen({
             <Fingerprint aria-hidden className="size-5" />
             {sec.addPasskey}
           </Button>
-          {isStaff(me) ? (
+          {isStaff(me) && me.authenticatorApp ? (
+            <p className="flex items-center gap-2 rounded-md border border-border p-4 font-semibold">
+              <Smartphone aria-hidden className="size-5" />
+              {sec.appOn}
+            </p>
+          ) : isStaff(me) ? (
             <details className="rounded-md border border-border p-4">
               <summary className="flex cursor-pointer items-center gap-2 font-semibold">
                 <Smartphone aria-hidden className="size-5" />

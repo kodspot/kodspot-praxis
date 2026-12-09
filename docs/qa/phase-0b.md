@@ -294,3 +294,14 @@ Tests: `scripts/release.test.ts`: both scripts refuse a wrong environment, anyth
 | 2 | FAIL | RUNBOOK said prod already ran through the pipeline; two "later" rows still named `<college>.kodspot.app`; ARCHITECTURE called all of prod public: all corrected. `gh api *graphql*` widened; the naming rule for the operator's scripts recorded where later sessions read it |
 | 3 | PASS | The round-2 fixes checked; nothing new |
 
+
+## 0B-l: authenticator set-up finishes; sheets keep their close button (9 Dec 2026)
+
+Found by Kishan on dev and on prod's demo college.
+
+| Found | Cause | Fixed |
+|---|---|---|
+| Security opened from the account menu: after the backup codes, Done did nothing until he left the page and came back | The page had nothing to return to: Done refreshed the session data and waited for a caller that only the forced sign-in step has | Done brings the page back with "Authenticator app added"; the page then says the app is set up instead of offering it again, since setting it up twice silently replaces the first (`/api/me` carries `authenticatorApp`) |
+| On a long sheet such as "Add a dish", the close button scrolled away with the form | The whole sheet scrolled, title and close button included | The title row stays put and only the content scrolls, in all 23 sheets |
+
+Tests, each failing first on CI: `e2e/navigation.spec.ts`: a principal sets up an authenticator app from Security (the key under the QR code gives the 6-digit code, RFC 6238), Done returns to the page, which says the app is set up and no longer offers it; on a 480 px tall phone, "Add a dish" scrolled to its end keeps its close button on screen.
