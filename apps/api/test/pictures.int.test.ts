@@ -299,3 +299,123 @@ describe('what the principal allows', () => {
     );
   });
 });
+
+// Review of 0B-r, round 1.
+const ageOf = async (personId: string, years: number) => {
+  const born = new Date();
+  born.setUTCFullYear(born.getUTCFullYear() - years);
+  await runWithTenant(a.id, () =>
+    db
+      .updateTable('users')
+      .set({ date_of_birth: born.toISOString().slice(0, 10) })
+      .where('id', '=', personId)
+      .execute(),
+  );
+};
+const photoRow = (id: string) =>
+  runWithTenant(a.id, () =>
+    db
+      .selectFrom('media')
+      .select(['status', 'delete_after', 'object_key'])
+      .where('id', '=', id)
+      .executeTakeFirst(),
+  );
+const statusTrail = (id: string) =>
+  runWithTenant(a.id, () =>
+    db
+      .selectFrom('status_events')
+      .select(['from_status', 'to_status'])
+      .where('entity_type', '=', 'media')
+      .where('entity_id', '=', id)
+      .orderBy('at')
+      .execute(),
+  );
+
+describe('pictures, review fixes', () => {
+  it('records the student’s own consent with their upload, so the photo stands at 18', async () => {
+    const { person, cookie } = await studentIn(batchId);
+    await ageOf(person.id, 16);
+    await call('POST', `/api/people/${person.id}/parent-letter`, boss, {
+      letterOn: new Date().toISOString().slice(0, 10),
+      verified: true,
+      purposes: [{ purpose: 'profile_photo', given: true }],
+    });
+    const set = await call('PUT', '/api/me/picture/photo', cookie, { jpeg: await jpeg() });
+    expect(set.statusCode).toBe(200);
+    const own = await runWithTenant(a.id, () =>
+      db
+        .selectFrom('consent_entries')
+        .select(['given_by', 'action'])
+        .where('user_id', '=', person.id)
+        .where('purpose_key', '=', 'profile_photo')
+        .orderBy('created_at')
+        .execute(),
+    );
+    expect(own).toEqual([
+      { given_by: 'parent', action: 'given' },
+      { given_by: 'self', action: 'given' },
+    ]);
+    await ageOf(person.id, 19);
+    expect((await call('GET', `/api/people/${person.id}/photo`, boss)).statusCode).toBe(200);
+  });
+
+  it('hides a photo whose consent lapsed at once, lets it be removed, and the night clears the rest', async () => {
+    // A date of birth corrected to under 18, with no letter: the consent no longer holds.
+    const first = await studentIn(batchId);
+    await consent(first.cookie, true);
+    await call('PUT', '/api/me/picture/photo', first.cookie, { jpeg: await jpeg() });
+    await ageOf(first.person.id, 16);
+    expect((await call('GET', `/api/people/${first.person.id}/photo`, boss)).statusCode).toBe(404);
+    const view = (await call('GET', '/api/me/picture', first.cookie)).json<Picture>();
+    expect(view).toMatchObject({ hasPhoto: true, consent: { on: false, locked: true } });
+    const removed = await call('POST', '/api/me/picture/photo/remove', first.cookie);
+    expect(removed.json<Picture>().hasPhoto).toBe(false);
+
+    const second = await studentIn(batchId);
+    await consent(second.cookie, true);
+    const set = await call('PUT', '/api/me/picture/photo', second.cookie, { jpeg: await jpeg() });
+    const id = set.json<Picture>().shown.photoId ?? '';
+    const key = (await photoRow(id))?.object_key ?? '';
+    await ageOf(second.person.id, 16);
+    await runWithTenant(a.id, () => runRetention({ db, storage: app.storage }, new Date()));
+    expect(await photoRow(id)).toBeUndefined();
+    expect(await app.storage.get(key)).toBeNull();
+    expect(await statusTrail(id)).toEqual([
+      { from_status: 'pending', to_status: 'ready' },
+      { from_status: 'ready', to_status: 'deleted' },
+    ]);
+  });
+
+  it('leaves a file the store could not remove for the night, never without its row', async () => {
+    const { cookie } = await studentIn(batchId);
+    await consent(cookie, true);
+    const first = await call('PUT', '/api/me/picture/photo', cookie, { jpeg: await jpeg() });
+    const oldId = first.json<Picture>().shown.photoId ?? '';
+    const oldKey = (await photoRow(oldId))?.object_key ?? '';
+    const remove = app.storage.remove.bind(app.storage);
+    app.storage.remove = () => Promise.reject(new Error('S3 had a moment'));
+    try {
+      const second = await call('PUT', '/api/me/picture/photo', cookie, { jpeg: await jpeg() });
+      expect(second.statusCode).toBe(200);
+    } finally {
+      app.storage.remove = remove;
+    }
+    expect(await photoRow(oldId)).toMatchObject({ status: 'deleted' });
+    expect(await app.storage.get(oldKey)).not.toBeNull();
+    await runWithTenant(a.id, () => runRetention({ db, storage: app.storage }, new Date()));
+    expect(await photoRow(oldId)).toBeUndefined();
+    expect(await app.storage.get(oldKey)).toBeNull();
+  });
+
+  it('sends a photo that browsers never keep, and records each withdrawal in the status history', async () => {
+    const { person, cookie } = await studentIn(batchId);
+    await consent(cookie, true);
+    const set = await call('PUT', '/api/me/picture/photo', cookie, { jpeg: await jpeg() });
+    const id = set.json<Picture>().shown.photoId ?? '';
+    const sent = await call('GET', `/api/people/${person.id}/photo`, boss);
+    expect(sent.headers['cache-control']).toBe('private, no-store');
+    expect(sent.headers.etag).toBeUndefined();
+    await consent(cookie, false);
+    expect((await statusTrail(id)).at(-1)).toEqual({ from_status: 'ready', to_status: 'deleted' });
+  });
+});
