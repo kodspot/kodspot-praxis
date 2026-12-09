@@ -40,3 +40,14 @@ GitHub's "required reviewers" gate on deployment environments is not available f
 - Migrations must be backward compatible for one release, so rolling back the image is safe.
 - GitHub Free gives a limited number of CI minutes. PR checks are kept short, and the full suite can also run from Kishan's PC.
 - GitHub Pro, at $4 a month, would add enforced branch protection. It was offered and is not yet accepted.
+
+## Amendment, 9 December 2026: the image is built on the VM
+
+Built: `.github/workflows/deploy.yml`, `.github/scripts/ssm-release.sh`, `infra/release.sh`.
+
+- **No registry.** The SSM command makes the VM download the commit's archive from GitHub and build the image there, tagged `praxis:<full commit hash>`. The build takes a few minutes on the VM and needs no registry, no registry login, and no image transfer.
+- **The same image, still.** Prod deploys only an image dev already built from that exact commit: `infra/release.sh prod` refuses a commit whose image is not on the VM, and dev builds only after CI passed on `main`. The tag is the commit hash, so the image cannot be swapped under the same name.
+- **Roles and identifiers stay out of the public repository**: the role ARNs and the instance ID are GitHub secrets (`AWS_ROLE_DEV`, `AWS_ROLE_PROD`, `AWS_INSTANCE_ID`).
+- The operator (Claude) runs commands on the VM through SSM with the IAM user `praxis-operator`, allowed only `ssm:SendCommand` on this instance with `AWS-RunShellScript` and reading the results. The temporary SSH rule (ADR-0009 exception) is then removed.
+- Not yet: the Playwright suite against live dev after each deploy (step 4), and the smoke test on prod's own host once it has one.
+- When the repository becomes private, the VM needs a read-only token to download the archive (`shortcut:` in `ssm-release.sh`).

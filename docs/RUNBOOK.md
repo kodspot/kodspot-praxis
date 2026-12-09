@@ -82,9 +82,9 @@ Done 6 and 7 December 2026 (ADR-0009, ADR-0017, ADR-0023). Kishan keeps a privat
 
 **On the VM** (`infra/`): `sudo infra/init-env.sh <env>` creates that environment's secret files once (random values, root-only, never printed; safe to run again). `sudo infra/deploy.sh <env> <image>` puts `infra/compose.yaml` in `/opt/praxis/<env>`, starts the database, runs the `migrate` service (`apps/api/src/migrate.ts`: roles, `dbmate up` as the owner, the three syncs), then starts the API, the worker, Mailpit on dev, and the Tunnel once `tunnel.env` exists, and waits until they are healthy. A failed migration stops the deploy before the new app starts. No port is published; the Tunnel reaches the API on the project network. Prod gets the larger memory limits of ADR-0009.
 
-> **The workflows are not built yet.** Until they are, the image is built on the VM from the branch and `deploy.sh` is run by hand (first done for dev on 7 Dec 2026, `docs/qa/phase-0b.md`). The steps below are the target.
+**Through SSM, never SSH** (ADR-0016 amendment, 9 Dec 2026). `.github/scripts/ssm-release.sh <env> <commit>` sends one SSM command: the VM downloads the commit into `/opt/praxis/releases/<commit>` and runs `infra/release.sh`, which builds `praxis:<commit>` (dev) or checks dev built it (prod), points `/opt/praxis/src` at what dev runs, calls `deploy.sh`, and keeps the five newest release folders and ten newest images. The operator does the same from the PC with the `praxis-operator` key (`C:\Users\kisha\.praxis-keys\aws-operator.csv`, never printed).
 
-**Dev** is automatic on merge to `main`.
+**Dev** is automatic: when CI passes on a push to `main`, the Deploy workflow releases that commit.
 
 **Prod**
 

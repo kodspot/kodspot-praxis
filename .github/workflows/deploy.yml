@@ -1,0 +1,68 @@
+# Deploys through AWS Systems Manager with GitHub's OIDC (ADR-0016): no SSH, no stored AWS keys.
+# Dev: every push to main whose CI passed. Prod: run by hand on a version tag, with the typed
+# confirmation; it deploys the image dev built from the same commit.
+name: Deploy
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: 'Type "deploy production" to deploy this tag to production'
+        required: true
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  dev:
+    if: github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    concurrency:
+      group: deploy-dev
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+          persist-credentials: false
+      - uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        with:
+          role-to-assume: ${{ secrets.AWS_ROLE_DEV }}
+          aws-region: ap-south-1
+      - name: Release the tested commit to dev
+        env:
+          INSTANCE_ID: ${{ secrets.AWS_INSTANCE_ID }}
+          SHA: ${{ github.event.workflow_run.head_sha }}
+        run: bash .github/scripts/ssm-release.sh dev "$SHA"
+
+  prod:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    concurrency:
+      group: deploy-prod
+      cancel-in-progress: false
+    steps:
+      - name: Only a version tag, and only with the typed confirmation
+        env:
+          CONFIRM: ${{ inputs.confirm }}
+        run: |
+          [[ "$GITHUB_REF" == refs/tags/v* ]] || { echo "Run this on a version tag (v…)." >&2; exit 1; }
+          [[ "$CONFIRM" == "deploy production" ]] || { echo 'Type "deploy production".' >&2; exit 1; }
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        with:
+          role-to-assume: ${{ secrets.AWS_ROLE_PROD }}
+          aws-region: ap-south-1
+      - name: Release the tag's commit to prod
+        env:
+          INSTANCE_ID: ${{ secrets.AWS_INSTANCE_ID }}
+        run: bash .github/scripts/ssm-release.sh prod "$GITHUB_SHA"

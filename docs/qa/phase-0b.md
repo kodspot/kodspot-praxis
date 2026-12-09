@@ -229,3 +229,11 @@ Also done on dev, with Kishan's yes (9 Dec 2026): the six unused check-only acco
 | 1b | (CI) | The first fix made the bar sticky at the end of the page column. CI's accessibility sweeps then failed: axe counts tap targets under a sticky bar as crowded (a People row, a Privacy switch, the code boxes in the design preview), as it does not for a fixed bar, and an offline record test lost a line. The bar is fixed again, in its own fixed box outside the layout box; the tab-bar test now contains every container-query box, as older browsers do |
 | 2 | PASS | The professor's line and the tightened tests checked. The fixed box: zero height so it blocks no taps, the bar lands at the bottom whether or not the browser contains it, the glass look, layering under sheets and dialogs, landmarks and tab order as on main, both design-preview frames. Noted, not blocking: on a desktop with classic scrollbars the box and the layout can differ by a scrollbar's width, so in the design preview's laptop frame at 1041 to 1056 px neither the bar nor the rail shows; phones use overlay scrollbars |
 
+
+## 0B-j: deploys through SSM, no SSH (9 Dec 2026)
+
+Kishan set up the AWS side (9 Dec 2026): GitHub as an OIDC identity provider, the roles `praxis-deploy-dev` (trusts `main`) and `praxis-deploy-prod` (trusts `v*` tags), each allowed only to send `AWS-RunShellScript` to the Praxis VM and read the result, and the IAM user `praxis-operator` for Claude with the same narrow rights. Fleet Manager shows the VM online; a test command ran through SSM as root.
+
+The Deploy workflow releases every commit that passed CI on `main` to dev, and a version tag to prod by hand with the typed confirmation "deploy production". The VM builds the image from the commit's archive; prod refuses a commit dev did not build (ADR-0016 amendment).
+
+Tests: `scripts/release.test.ts` (both scripts refuse a wrong environment or anything but a full commit hash, before touching the VM).
