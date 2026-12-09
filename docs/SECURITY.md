@@ -262,7 +262,8 @@ Field-level rules for the three default roles, as the API applies them (ASVS V8.
 | one-time password | writes, with the fresh check; reads it once in the answer | — | — | Only for invited or active accounts |
 | other people's sign-ins (end them all) | writes, with the fresh check; audited | — | — | — |
 | own sign-ins: browser, last active, current | reads, writes (end one or all others) | reads, writes | reads, writes | Own only; never a token or IP |
-| CSV import (same fields as adding a person) | writes, with the fresh check | — | — | — |
+| CSV or Excel import (same fields as adding a person) | writes, with the fresh check | — | — | The workbook is read in the browser and sent as CSV text |
+| list export: name, email, URN, programme, batch, role, status | reads, with the fresh check; audited with the count only | — | — | Never dates of birth; erased people are left out; 10 an hour |
 
 ### Permission grant
 

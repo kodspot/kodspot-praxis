@@ -71,7 +71,7 @@ Criteria are numbered `J<journey>.<n>` and referenced from tests.
 
 - J1.1 The principal adds one student (name, email, URN, date of birth, batch) and one professor (name, email).
 - J1.2 A new person gets an invite with a single-use link. The principal can instead show a one-time password once on screen. Either way, the first sign-in forces a new password before anything else.
-- J1.3 Bulk CSV upload shows a per-row validation report (bad email, duplicate URN, unknown batch, missing date of birth). Uploading the same file twice creates no duplicates.
+- J1.3 Bulk upload, of an Excel workbook or CSV, shows a per-row validation report (bad email, duplicate URN, unknown batch, missing date of birth). Uploading the same file twice creates no duplicates. A template with the college's programmes and batches can be downloaded, and the principal can export the college's list in the same columns, never with dates of birth (Kishan, 9 Dec 2026). A row whose email is already someone's in the college counts as already here whatever else it says, so an exported list with new people added at its end imports only the new ones.
 - J1.4 The principal assigns and changes a student's batch. The history is kept.
 - J1.5 The principal grants and revokes a professor's catalogue-edit permission. It takes effect on the professor's next request.
 - J1.6 A professor cannot add or delete students, by screen or by API.

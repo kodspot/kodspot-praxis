@@ -47,6 +47,8 @@ Rule text marked ✔ was checked on 3 Dec 2026 against a published copy of the D
 | Staff administration | Staff identity and contact | Employment | College |
 | Notifications on a phone (Phase 9) | The browser's push address and keys, while signed in; the announcement's title in each push | Education (the college's own notices), asked for by the person through the browser's prompt; off at any time. To confirm: question 10 | Each person, on their own phone |
 
+The principal can export the college's list (name, email, URN, programme, batch, role, status) to an Excel file for the college's own records, for example to add next year's students at its end and import it. It needs a passkey or code check from the last 10 minutes, is audited (with the count, not the names), and never holds dates of birth. The file is made on the principal's device and is the college's to keep safe (section 1); Praxis keeps no copy.
+
 The field-by-field inventory with class, retention and basis is in `docs/DATA_MODEL.md` section 8.
 
 ## 4. Consent ledger
