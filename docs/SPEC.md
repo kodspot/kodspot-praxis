@@ -111,6 +111,7 @@ Criteria are numbered `J<journey>.<n>` and referenced from tests.
 - J4.6 A student cannot open or change another student's record, by screen or by API.
 - J4.7 A record takes any number of lines (tested with 60).
 - J4.8 Changes save automatically within 2 seconds and the screen says whether they are saved to the server or only on this device.
+- J4.9 My records (Kishan, 9 Dec 2026): a student sees every record they started, newest first, with its sheet number, date, subject, status, lateness and whether it was returned for correction, and the rating and marks once the review is signed off, never before, and only as far as the college shows them (J7.3, J7.4): exactly what the record itself shows. Tabs narrow it to drafts, records waiting for review and reviewed ones; each opens the record. Staff have no such list. On a phone the student's bar shows Today, My records, Attendance and Inbox.
 
 ### J5. Writing, photos, submit, offline
 

@@ -608,3 +608,25 @@ Tests: `apps/api/test/email-events.int.test.ts`: a hard bounce lands on the emai
 | 1 | FAIL | 1. The certificate host check matched any `sns.*.amazonaws.com`, which S3 also serves for a bucket named `sns`: the host must now be SNS in the topic's own region, the path SNS's certificate path with no query, and a confirmation link a `ConfirmSubscription` on that host. 2. Every fetched certificate stayed cached, keyed with its query: now only a certificate that proved a signature is kept, four at most. 3. A complaint was recorded but shown nowhere: the people list says "Invite marked as spam" and the dashboard counts it among invites that did not get through. 4. No test proved the `Origin` exemption: every test now posts without an `Origin`, as SNS does (removing the exemption fails all 8, checked), and the 404 without a topic and the SHA-1 signature are tested. 5. ASVS V1.3.6 and V3.5.1 now describe the SNS addresses and the exemption. 6. A signed message that is not JSON answered 500 and could quote its text in the log: it now answers 200 and records nothing |
 | 2 | FAIL | The six fixes hold. The spec (J1.13), RUNBOOK item 14, this section and the webhook's header still called a complaint "not delivered" or "did not arrive": all now say a bounce shows "Invite not delivered", a complaint "Invite marked as spam", and the dashboard counts both as not getting through; the test list above is complete |
 | 3 | PASS | The wording matches the code in all four places; everything confirmed in rounds 1 and 2 holds. Left for the AWS setup: real SNS and SES messages, and Cloudflare letting SNS through on prod |
+
+## 0B-x: My records (9 Dec 2026)
+
+Item 7 of Kishan's list: a student's own list of every record (SPEC J4.9).
+
+- `GET /api/records/mine` (`records.write`, so students only): the student's own records, newest first (date, then sheet number), with the sheet number, dish, date, subject, status, lateness, whether it was returned and not yet sent again, and the rating and marks only once the review is signed off and only as far as the college shows them (J7.3, J7.4), through the same `studentSees` the record screen uses; a professor's unfinished review stays theirs.
+- The page `/records`: tabs for all, to finish (drafts, returned ones among them), waiting for review, reviewed; each row opens the record. Loading, error, offline (it opens from the last copy, like the record itself), empty and no-permission states through the shared list states.
+- Navigation: students see Today, My records, Attendance, Inbox in a phone's bar; Journal, opened rarely, moves under More. Staff are unchanged.
+
+Tests: `apps/api/test/marking.int.test.ts` ("J4.9 My records"): only the student's own records, newest first, no marks while the review is a draft, marks once signed off, a returned record flagged; hidden rating and marks, and marking off, leave the keys out of the answer; staff refused. `e2e/my-records.spec.ts` (phone and laptop, with the accessibility check): on a phone the bar shows Today, My records, Attendance and Inbox, Journal only under More; both records listed with their status, the tab narrows the list, a row opens its record. `/records` joins the screen sweeps: the accessibility sweep for every role on phone and laptop (22 passed with my-records) and the offline-states sweep (3 passed). The journal test now reaches Journal through More; journal, attendance, removal, navigation and records specs pass on phone and laptop (28).
+
+### Not checked
+
+- A long history: the list is not paged (about 400 records over four years is the most expected); paging when a college's numbers say so.
+
+### Review
+
+| Round | Result | Findings and what was done |
+|---|---|---|
+| 1 | FAIL | 1. The list gave a signed-off review's rating and marks even when the college hides them or marking is off (J7.3, J7.4), the one student surface that did: it now uses `studentSees`, the record screen's own rule moved into one helper, and leaves the keys out. 2. No test covered that, nor the phone bar J4.9 names: both tested, and the tests cite J4.9. 3. `/records` was missing from the screen sweeps, so its states went unchecked for staff: added, and both sweeps pass |
+
+| 2 | PASS | All three fixed: the keys are absent when hidden or off, the tests would fail without the check and cite J4.9, the phone bar is tested, `/records` is in both sweeps. Noted, outside this change: the worker's journal and bundle keep their own copies of the same settings check |

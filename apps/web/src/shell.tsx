@@ -12,6 +12,7 @@ import {
   Lock,
   ClipboardCheck,
   BookOpen,
+  NotebookPen,
   QrCode,
   Inbox,
   Settings,
@@ -65,14 +66,14 @@ export function Shell({
   });
   const nav: NavItem[] = [
     { key: 'home', label: t.nav.today, icon: <Home />, href: '/' },
+    ...(can(me, 'records.write')
+      ? [{ key: 'records', label: t.nav.myRecords, icon: <NotebookPen />, href: '/records' }]
+      : []),
     ...(can(me, 'records.review')
       ? [{ key: 'reviews', label: t.nav.reviews, icon: <ClipboardCheck />, href: '/reviews' }]
       : []),
     ...(can(me, 'attendance.scan')
       ? [{ key: 'attendance', label: t.nav.attendance, icon: <QrCode />, href: '/attendance' }]
-      : []),
-    ...(can(me, 'journal.export')
-      ? [{ key: 'journal', label: t.nav.journal, icon: <BookOpen />, href: '/journal' }]
       : []),
     ...(can(me, 'sessions.manage')
       ? [{ key: 'sessions', label: t.nav.sessions, icon: <CalendarDays />, href: '/sessions' }]
@@ -83,6 +84,10 @@ export function Shell({
       icon: <Inbox />,
       href: '/inbox',
     },
+    // After the inbox: on a phone the bar keeps Today, My records, Attendance and Inbox.
+    ...(can(me, 'journal.export')
+      ? [{ key: 'journal', label: t.nav.journal, icon: <BookOpen />, href: '/journal' }]
+      : []),
     ...(can(me, 'people.read')
       ? [{ key: 'people', label: t.nav.people, icon: <UsersRound />, href: '/people' }]
       : []),

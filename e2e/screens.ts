@@ -19,6 +19,7 @@ export const SCREENS = [
   '/sessions',
   `/sessions/${NOTHING}/attendance`,
   '/attendance',
+  '/records',
   `/records/${NOTHING}`,
   `/records/${NOTHING}/share`,
   '/reviews',

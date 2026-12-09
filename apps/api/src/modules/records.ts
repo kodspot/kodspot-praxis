@@ -5,6 +5,7 @@
 import { createHash } from 'node:crypto';
 import { recordStatus, sql, writeAudit, type Db } from '@praxis/db';
 import {
+  ASSESSMENT_STATUS,
   can,
   ITEM_STATUS,
   normalizeName,
@@ -18,7 +19,7 @@ import {
 import { z } from 'zod';
 import { createIngredient, IngredientInput, lockNames, nameClash } from '../catalogue.ts';
 import { HttpError, type Router } from '../routes.ts';
-import { reviewOf, ReviewView } from './marking.ts';
+import { reviewOf, ReviewView, studentSees } from './marking.ts';
 import { photosOf, PhotoView } from './photos.ts';
 import { LabDay, uploadClosesAt } from './sessions.ts';
 
@@ -443,6 +444,9 @@ async function checkRefs(
   return new Map(ingredients.map((i) => [i.id, i.name]));
 }
 
+/** A numeric column, which PostgreSQL hands over as text. */
+const number = (value: string | number | null) => (value === null ? null : Number(value));
+
 export function registerRecords(router: Router, db: Db): void {
   // Opening a dish of a session makes the record, or finds the one already made (J4.1, J4.5).
   router.guarded({
@@ -575,6 +579,82 @@ export function registerRecords(router: Router, db: Db): void {
         });
         return { id };
       });
+    },
+  });
+
+  // My records: every record of the signed-in student, newest first (J4.9). A review shows only
+  // once signed off, and its rating and marks only as far as the college shows them (J7.3, J7.4):
+  // exactly what the record itself shows the student.
+  router.guarded({
+    method: 'GET',
+    url: '/api/records/mine',
+    permission: 'records.write',
+    response: z.array(
+      z.object({
+        id: z.string(),
+        sheetNo: z.number(),
+        dishName: z.string(),
+        recordOn: z.string(),
+        subject: z.string().nullable(),
+        status: z.string(),
+        late: z.boolean(),
+        /** Sent back for correction and not yet submitted again. */
+        returned: z.boolean(),
+        review: z
+          .object({
+            // Absent, not empty, when the college hides them.
+            rating: z.number().nullable().optional(),
+            marksAwarded: z.number().nullable().optional(),
+            marksMax: z.number().nullable().optional(),
+          })
+          .nullable(),
+      }),
+    ),
+    handler: async ({ user }) => {
+      const sees = await studentSees(db);
+      const rows = await db
+        .selectFrom('work_records as r')
+        .innerJoin('activity_sessions as s', 's.id', 'r.session_id')
+        .leftJoin('subjects as sub', 'sub.id', 's.subject_id')
+        .leftJoin('assessments as a', (join) =>
+          join.onRef('a.record_id', '=', 'r.id').on('a.status', '=', ASSESSMENT_STATUS.signedOff),
+        )
+        .select([
+          'r.id',
+          'r.sheet_no',
+          'r.dish_name',
+          'r.record_on',
+          'r.status',
+          'r.is_late',
+          'r.returned_at',
+          'sub.name as subject',
+          'a.id as reviewId',
+          'a.rating',
+          'a.marks_awarded',
+          'a.marks_max',
+        ])
+        .where('r.student_id', '=', user.id)
+        .orderBy('r.record_on', 'desc')
+        .orderBy('r.sheet_no', 'desc')
+        .execute();
+      return rows.map((r) => ({
+        id: r.id,
+        sheetNo: r.sheet_no,
+        dishName: r.dish_name,
+        recordOn: r.record_on,
+        subject: r.subject,
+        status: r.status,
+        late: r.is_late,
+        returned: r.status === RECORD_STATUS.draft && r.returned_at !== null,
+        review: r.reviewId
+          ? {
+              ...(sees.rating ? { rating: r.rating } : {}),
+              ...(sees.marks
+                ? { marksAwarded: number(r.marks_awarded), marksMax: number(r.marks_max) }
+                : {}),
+            }
+          : null,
+      }));
     },
   });
 

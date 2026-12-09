@@ -45,6 +45,16 @@ export const ReviewView = z.object({
 });
 type Review = z.input<typeof ReviewView>;
 
+/** What a student may see of a signed-off review: the college can hide each, or mark nothing (J7.3, J7.4). */
+export async function studentSees(db: Db): Promise<{ rating: boolean; marks: boolean }> {
+  const [enabled, showRating, showMarks] = await Promise.all([
+    setting(db, 'marking.enabled'),
+    setting(db, 'marking.show_rating'),
+    setting(db, 'marking.show_marks'),
+  ]);
+  return { rating: enabled && showRating, marks: enabled && showMarks };
+}
+
 /**
  * The review of a record for whoever reads it. Staff see all of it, drafts too. The student sees
  * only a signed-off review, without the rating or the marks when the college hides them or marking
@@ -62,23 +72,15 @@ export async function reviewOf(
     .executeTakeFirst();
   if (!a) return null;
   if (forStudent && a.status !== ASSESSMENT_STATUS.signedOff) return null;
-  const [enabled, showRating, showMarks] = forStudent
-    ? await Promise.all([
-        setting(db, 'marking.enabled'),
-        setting(db, 'marking.show_rating'),
-        setting(db, 'marking.show_marks'),
-      ])
-    : [true, true, true];
+  const sees = forStudent ? await studentSees(db) : { rating: true, marks: true };
   return {
     status: a.status === ASSESSMENT_STATUS.signedOff ? 'signed_off' : 'draft',
     feedback: a.feedback,
     signedOffAt: a.signed_off_at?.toISOString() ?? null,
     signoffName: a.signoff_name,
     version: a.version,
-    ...(enabled && showRating ? { rating: a.rating } : {}),
-    ...(enabled && showMarks
-      ? { marksAwarded: num(a.marks_awarded), marksMax: num(a.marks_max) }
-      : {}),
+    ...(sees.rating ? { rating: a.rating } : {}),
+    ...(sees.marks ? { marksAwarded: num(a.marks_awarded), marksMax: num(a.marks_max) } : {}),
   };
 }
 

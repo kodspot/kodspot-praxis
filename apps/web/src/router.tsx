@@ -48,6 +48,7 @@ const SettingsScreen = lazy(() => import('./screens/settings.tsx'));
 const AuditScreen = lazy(() => import('./screens/audit.tsx'));
 // Phase 7: the printed journal.
 const JournalScreen = lazy(() => import('./screens/journal.tsx'));
+const MyRecordsScreen = lazy(() => import('./screens/my-records.tsx'));
 // Phase 8: attendance.
 const AttendanceScreen = lazy(() => import('./screens/attendance.tsx'));
 const AttendanceWindowScreen = lazy(() => import('./screens/attendance-window.tsx'));
@@ -180,6 +181,8 @@ function Gate({ data, path }: { data: Bootstrap; path: string }) {
       <ShareScreen key={path} data={data} me={me} id={idIn(path) ?? ''} />
     ) : path.startsWith('/records/') ? (
       <RecordScreen key={path} data={data} me={me} id={idIn(path) ?? ''} />
+    ) : path === '/records' ? (
+      <MyRecordsScreen data={data} me={me} />
     ) : path.startsWith('/reviews') ? (
       <ReviewsScreen key={path} data={data} me={me} id={idIn(path)} />
     ) : path === '/audit' ? (
@@ -245,6 +248,7 @@ const routeTree = rootRoute.addChildren(
     '/people/import',
     '/catalogue',
     '/sessions',
+    '/records',
     '/records/$id',
     '/records/$id/share',
     '/academic',
