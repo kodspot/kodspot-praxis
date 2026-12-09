@@ -10,6 +10,8 @@ export interface Me {
   mfaEnrolmentRequired: boolean;
   mfaStepUpRequired: boolean;
   noticeRequired: boolean;
+  /** Absent from a copy saved before it existed. */
+  authenticatorApp?: boolean;
 }
 
 export const can = (me: Me, permission: string) => me.permissions.includes(permission);

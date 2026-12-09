@@ -25,8 +25,9 @@ export function Sheet({
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
       <Dialog.Portal>
         <Dialog.Backdrop className="fixed inset-0 z-40 bg-black/40 transition-opacity duration-(--duration-3) data-ending-style:opacity-0 data-starting-style:opacity-0" />
-        <Dialog.Popup className="glass fixed inset-x-0 bottom-0 z-50 max-h-[88dvh] overflow-y-auto rounded-t-lg border border-border bg-surface-raised p-6 shadow-overlay transition-transform duration-(--duration-4) ease-(--ease-standard) data-ending-style:translate-y-full data-starting-style:translate-y-full sm:inset-auto sm:left-1/2 sm:top-1/2 sm:w-[min(32rem,calc(100vw-2rem))] sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded-lg sm:data-ending-style:translate-y-[-45%] sm:data-ending-style:opacity-0 sm:data-starting-style:translate-y-[-45%] sm:data-starting-style:opacity-0">
-          <div className="mb-4 flex items-start gap-3">
+        <Dialog.Popup className="glass fixed inset-x-0 bottom-0 z-50 flex max-h-[88dvh] flex-col overflow-hidden rounded-t-lg border border-border bg-surface-raised shadow-overlay transition-transform duration-(--duration-4) ease-(--ease-standard) data-ending-style:translate-y-full data-starting-style:translate-y-full sm:inset-auto sm:left-1/2 sm:top-1/2 sm:w-[min(32rem,calc(100vw-2rem))] sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded-lg sm:data-ending-style:translate-y-[-45%] sm:data-ending-style:opacity-0 sm:data-starting-style:translate-y-[-45%] sm:data-starting-style:opacity-0">
+          {/* The title and close button stay put; only the content below scrolls (Kishan, 9 Dec 2026). */}
+          <div className="flex shrink-0 items-start gap-3 px-6 pb-2 pt-6">
             <div className="flex-1">
               <Dialog.Title className="font-display text-xl font-semibold">{title}</Dialog.Title>
               {description ? (
@@ -39,7 +40,7 @@ export function Sheet({
               <X aria-hidden className="size-5" />
             </Dialog.Close>
           </div>
-          {children}
+          <div className="min-h-0 flex-1 overflow-y-auto px-6 pb-6 pt-2">{children}</div>
         </Dialog.Popup>
       </Dialog.Portal>
     </Dialog.Root>

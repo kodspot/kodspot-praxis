@@ -14,6 +14,8 @@ export const MeView = z.object({
   mustChangePassword: z.boolean(),
   mfaEnrolmentRequired: z.boolean(),
   mfaStepUpRequired: z.boolean(),
+  /** An authenticator app is set up, so Security shows it instead of offering it again. */
+  authenticatorApp: z.boolean(),
   /** The privacy notice is not accepted yet: shown before anything else after sign-in. */
   noticeRequired: z.boolean(),
 });
@@ -23,6 +25,13 @@ export async function meView(db: Db, user: RequestUser): Promise<z.input<typeof 
     ...user,
     permissions: [...user.permissions].toSorted(),
     noticeRequired: !(await noticeAccepted(db, user.id)),
+    authenticatorApp: (
+      await db
+        .selectFrom('users')
+        .select('two_factor_enabled')
+        .where('id', '=', user.id)
+        .executeTakeFirstOrThrow()
+    ).two_factor_enabled,
   };
 }
 
