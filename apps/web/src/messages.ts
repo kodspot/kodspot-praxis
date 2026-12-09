@@ -72,6 +72,7 @@ export const t = {
   },
   nav: {
     today: 'Today',
+    myRecords: 'My records',
     more: 'More',
     account: 'Your account',
     backTo: (place: string) => `Back to ${place}`,

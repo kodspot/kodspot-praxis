@@ -556,3 +556,45 @@ describe('J7: review and marking', () => {
     }
   });
 });
+
+describe('My records: every record of the student, newest first (Kishan, 9 Dec 2026)', () => {
+  interface Mine {
+    id: string;
+    status: string;
+    returned: boolean;
+    late: boolean;
+    review: { rating: number | null; marksAwarded: number | null; marksMax: number | null } | null;
+  }
+  const mine = async (cookie = pupil) => {
+    const response = await call('GET', '/api/records/mine', cookie);
+    expect(response.statusCode).toBe(200);
+    return response.json<Mine[]>();
+  };
+
+  it('shows marks only once signed off, flags a returned record, and never a classmate’s', async () => {
+    const drafted = await submitted();
+    await call('PUT', `/api/records/${drafted}/review`, teacher, { rating: 2, feedback: 'Draft' });
+    const signed = await submitted();
+    expect((await signOff(signed)).statusCode).toBe(200);
+    const returned = await submitted();
+    await call('POST', `/api/records/${returned}/return`, teacher, { note: 'Add the method' });
+    const theirs = await submitted(classmate);
+
+    const list = await mine();
+    const ids = list.map((r) => r.id);
+    expect(ids).not.toContain(theirs);
+    // Newest first: the last one made leads.
+    expect(ids.indexOf(returned)).toBeLessThan(ids.indexOf(signed));
+    expect(ids.indexOf(signed)).toBeLessThan(ids.indexOf(drafted));
+    const byId = new Map(list.map((r) => [r.id, r]));
+    // The professor's unfinished review stays the professor's.
+    expect(byId.get(drafted)).toMatchObject({ status: 'submitted', review: null });
+    expect(byId.get(signed)).toMatchObject({ status: 'reviewed', review: { rating: 3 } });
+    expect(byId.get(returned)).toMatchObject({ status: 'draft', returned: true, review: null });
+    expect(byId.get(signed)?.returned).toBe(false);
+  });
+
+  it('is for students: staff have no records of their own to list', async () => {
+    expect((await call('GET', '/api/records/mine', teacher)).statusCode).toBe(403);
+  });
+});

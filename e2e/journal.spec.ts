@@ -6,6 +6,7 @@ import {
   expectAccessible,
   idOf,
   makePerson,
+  openFromNav,
   pageApi as api,
   signIn,
   staffWithPasskey as staff,
@@ -89,7 +90,7 @@ test('a student makes their journal in a design of their choice and downloads it
   }
 
   // Both records are chosen; the student picks a design and starts the journal.
-  await pupil.getByRole('link', { name: 'Journal' }).first().click();
+  await openFromNav(pupil, 'Journal');
   await expect(pupil.getByRole('heading', { name: 'My journal' })).toBeVisible();
   await expect(pupil.getByText('2 records chosen')).toBeVisible();
   await expectAccessible(pupil);

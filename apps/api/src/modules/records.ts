@@ -5,6 +5,7 @@
 import { createHash } from 'node:crypto';
 import { recordStatus, sql, writeAudit, type Db } from '@praxis/db';
 import {
+  ASSESSMENT_STATUS,
   can,
   ITEM_STATUS,
   normalizeName,
@@ -443,6 +444,9 @@ async function checkRefs(
   return new Map(ingredients.map((i) => [i.id, i.name]));
 }
 
+/** A numeric column, which PostgreSQL hands over as text. */
+const number = (value: string | number | null) => (value === null ? null : Number(value));
+
 export function registerRecords(router: Router, db: Db): void {
   // Opening a dish of a session makes the record, or finds the one already made (J4.1, J4.5).
   router.guarded({
@@ -575,6 +579,78 @@ export function registerRecords(router: Router, db: Db): void {
         });
         return { id };
       });
+    },
+  });
+
+  // My records: every record of the signed-in student, newest first (Kishan, 9 Dec 2026). A review
+  // shows only once signed off; until then it is the professor's work.
+  router.guarded({
+    method: 'GET',
+    url: '/api/records/mine',
+    permission: 'records.write',
+    response: z.array(
+      z.object({
+        id: z.string(),
+        sheetNo: z.number(),
+        dishName: z.string(),
+        recordOn: z.string(),
+        subject: z.string().nullable(),
+        status: z.string(),
+        late: z.boolean(),
+        /** Sent back for correction and not yet submitted again. */
+        returned: z.boolean(),
+        review: z
+          .object({
+            rating: z.number().nullable(),
+            marksAwarded: z.number().nullable(),
+            marksMax: z.number().nullable(),
+          })
+          .nullable(),
+      }),
+    ),
+    handler: async ({ user }) => {
+      const rows = await db
+        .selectFrom('work_records as r')
+        .innerJoin('activity_sessions as s', 's.id', 'r.session_id')
+        .leftJoin('subjects as sub', 'sub.id', 's.subject_id')
+        .leftJoin('assessments as a', (join) =>
+          join.onRef('a.record_id', '=', 'r.id').on('a.status', '=', ASSESSMENT_STATUS.signedOff),
+        )
+        .select([
+          'r.id',
+          'r.sheet_no',
+          'r.dish_name',
+          'r.record_on',
+          'r.status',
+          'r.is_late',
+          'r.returned_at',
+          'sub.name as subject',
+          'a.id as reviewId',
+          'a.rating',
+          'a.marks_awarded',
+          'a.marks_max',
+        ])
+        .where('r.student_id', '=', user.id)
+        .orderBy('r.record_on', 'desc')
+        .orderBy('r.sheet_no', 'desc')
+        .execute();
+      return rows.map((r) => ({
+        id: r.id,
+        sheetNo: r.sheet_no,
+        dishName: r.dish_name,
+        recordOn: r.record_on,
+        subject: r.subject,
+        status: r.status,
+        late: r.is_late,
+        returned: r.status === RECORD_STATUS.draft && r.returned_at !== null,
+        review: r.reviewId
+          ? {
+              rating: r.rating,
+              marksAwarded: number(r.marks_awarded),
+              marksMax: number(r.marks_max),
+            }
+          : null,
+      }));
     },
   });
 
