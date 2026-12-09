@@ -262,6 +262,8 @@ Field-level rules for the three default roles, as the API applies them (ASVS V8.
 | one-time password | writes, with the fresh check; reads it once in the answer | — | — | Only for invited or active accounts |
 | other people's sign-ins (end them all) | writes, with the fresh check; audited | — | — | — |
 | own sign-ins: browser, last active, current | reads, writes (end one or all others) | reads, writes | reads, writes | Own only; never a token or IP |
+| profile: gender, phone, guardian's name, relation and phone, blood group | own: reads, writes; anyone's: reads | own: reads, writes; their students': reads | own: reads, writes | What the college hides or does not ask of the person reads as empty; staff are never asked for a guardian. Writes audited by field name only; 30 an hour |
+| profile settings (required, optional, hidden per group) | reads, writes; audited | — | — | `settings.manage` |
 | CSV or Excel import (same fields as adding a person) | writes, with the fresh check | — | — | The workbook is read in the browser and sent as CSV text. At most 5,000 rows a file and 1,000 new people an import |
 | list export: name, email, URN, programme, batch, role, status | reads, with the fresh check; audited with the count only | — | — | Never dates of birth; erased people are left out; 10 an hour |
 

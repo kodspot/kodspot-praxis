@@ -413,3 +413,34 @@ Tests, the integration ones failing first (404) on the local stack, all passing 
 | 1 | FAIL | Nothing exposed: the export's fields, college scoping, erased people left out, the count-only audit, string cells only (no formulas) and the "already here first" rule (lower-case emails, scoped to the college, writes nothing) all checked. 1. A college over 1,000 people could not import its own export: the 1,000-row cap now counts only new people, with 5,000 rows a file, and the lookup of people already here is one query. Test, failing first (400): 1,001 rows of someone already here check fine; 1,001 new people and 5,001 rows are refused with the limit named. 2. "Repeated in this file", moved ahead of the new rule, had no test: a new person twice, someone already here twice and a URN under two emails are now tested (passing before and after) |
 | 2 | PASS | Both round-1 fixes checked: a file over 5,000 rows is refused before any row is read; the one lookup of people already here is scoped to the college and skips empty emails; the 1,000-new-people limit is checked inside the import's transaction before anyone is added or audited, so one import still adds at most 1,000; 5,000 emails in one query are well inside Postgres's limits |
 
+## 0B-q: profiles (9 Dec 2026)
+
+Item 4 of Kishan's list (9 Dec 2026), first half: the profile fields. Pictures (avatars, a photo with consent) follow in their own slice.
+
+- **Profile** in the account menu: gender, phone, a parent's or guardian's name, relation and phone (students only), and blood group. Phone numbers keep their digits and a leading +.
+- **Settings → Profiles**: the principal sets each group to required, optional (the default) or hidden.
+- **Required** is asked of students: one missing a required group sees "Complete your profile" after the privacy notice, before anything else, and the server refuses a save that leaves it empty. Staff may fill the same fields in but are never stopped: otherwise the principal would be the first one stopped, the moment they asked for something. (Found by the browser test: the first build asked staff too, and the principal met the screen as soon as they saved.)
+- **Hidden**: neither asked for nor shown to anyone, and a save cannot change it; what was given is kept and shows again if the field is asked for again.
+- **Who sees a profile**: the person, the principal (on the person's sheet), and the professors who teach the student (a professor can now open a student's sheet, read only, showing just the profile). Not other students, and not another college.
+- Changes are audited as `profile.updated` with the names of the fields, never their values; the settings as `settings.profiles_changed`.
+- Stored in `user_profiles` (migration `20261209090017_profiles.sql`) under the college's row-level security. Erasure deletes it at once (not archived: a hold needs none of it), and the data bundle includes it, a hidden field's value too.
+- The settings store takes text values now (`required`, `optional`, `hidden`), next to its true/false and number ones.
+
+Decisions taken, for Kishan to change if he wants:
+
+1. Hiding a field keeps what people gave (reversible). The other way: hiding erases those values, after a warning.
+2. Professors see the profiles of the students they teach, for an emergency in the kitchen. The other way: the principal only, or only the guardian's phone and the blood group.
+3. Required applies to students only.
+
+Two questions added for the lawyer (PRIVACY.md 14 and 15): blood group is health information; a guardian's contact is the data of someone who is not a user.
+
+Tests:
+
+- `apps/api/test/profiles.int.test.ts`: empty and optional to start; a student fills everything in, the phone numbers normalised, and the audit entry holds field names only; a bad phone and a value outside the lists are refused; required phone and guardian are asked of a student, the save refused field by field until complete, never of a professor, who also cannot store a guardian; a hidden blood group reads as empty, a save leaves it untouched, and it shows again; only the principal changes the settings, audited; the principal and the student's professor read the profile, another professor gets 404, a classmate 403, another college's principal 404.
+- `apps/api/test/removal.int.test.ts`: the erased student had a profile; nothing of it is left in any table (the guardian's name added to the search). `apps/api/test/bundle.int.test.ts`: the bundle holds the profile, a field the college hides included. Both checked against the change: with the erasure line or the bundle line taken out, the three tests fail.
+- `e2e/profiles.spec.ts` (phone and laptop, in the second synthetic college so the main one never asks anyone for anything while it runs; the settings go back to optional in a `finally`): the principal makes phone and guardian required and carries on; a new student is asked, sees each field required when continuing with nothing, fills them in and reaches Today; later changes the blood group from Profile; the principal sees all of it on the student's sheet. axe on the settings, the gate and the profile page.
+
+### Not checked
+
+- A professor opening a student's sheet in the browser (the API is tested; the sheet shares the principal's profile panel).
+

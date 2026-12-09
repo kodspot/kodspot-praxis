@@ -79,6 +79,7 @@ Criteria are numbered `J<journey>.<n>` and referenced from tests.
 - J1.8 A student whose date of birth makes them under 18 is marked as a minor, and optional features are locked for them.
 - J1.9 There is no public sign-up route. Every action in this journey writes an audit entry.
 - J1.10 A person who forgot their password asks for a link on the sign-in page and sets a new one; every session ends. The answer is the same whether or not the address has an account. A person is emailed whenever their password changes or a passkey is added to their account. (Added in Phase 13.)
+- J1.11 Profiles (Kishan, 9 Dec 2026): each person keeps gender, phone, a parent's or guardian's contact (students only) and blood group, from Profile in the account menu. The principal sets each group to required, optional (the default) or hidden. A student missing a required group is asked for it after the privacy notice, before anything else; staff may fill the same fields in but are never stopped. A hidden group is neither asked for nor shown, and what was given is kept. The principal and the professors who teach a student see their profile on the person's sheet. Changes are audited by field name, never value.
 
 ### J2. Catalogue
 
