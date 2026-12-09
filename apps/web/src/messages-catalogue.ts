@@ -88,7 +88,8 @@ export const c = {
     nothing: 'Nothing to change: everything in the file is already in the catalogue.',
     noSheets: 'This file has no sheet named Ingredients or Dishes. Start from the template.',
     notExcel: 'This file could not be read as an Excel workbook (.xlsx).',
-    tooBig: 'This file is too large. Split it into two files and import each.',
+    tooBig:
+      'This file is too large. Split it into two files between two dishes, keeping all the rows of a dish in the same file, and import each.',
     ingredientsSheet: 'Ingredients',
     dishesSheet: 'Dishes',
     templateFile: 'catalogue-template.xlsx',
@@ -131,6 +132,7 @@ export const c = {
         'An ingredient with the same name, or a dish with the same code, is not added twice.',
         'Tick “Update what is already there” to change those to match the file.',
         'Nothing is deleted by an import. Archive items in the app.',
+        'Keep all the rows of a dish together in one file: a dish split across two files keeps only part of its ingredients.',
       ],
       example: (sheet: string) => `Example: the ${sheet} sheet`,
       units: 'Unit codes',

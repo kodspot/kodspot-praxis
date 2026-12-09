@@ -100,7 +100,7 @@ function table(csv: string, required: string[], file: ImportProblem['file']) {
     throw new HttpError(
       400,
       'bad_file',
-      `The ${file} sheet has more than ${MAX_ROWS} rows. Split it into two files and import each.`,
+      `The ${file} sheet has more than ${MAX_ROWS} rows. Split it into two files between two dishes, keeping all the rows of a dish in the same file, and import each.`,
     );
   if (missing.length > 0)
     throw new HttpError(

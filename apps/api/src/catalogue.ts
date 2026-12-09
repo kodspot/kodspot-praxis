@@ -117,8 +117,9 @@ export async function updateIngredient(
   const current = await trx
     .selectFrom('ingredients')
     .select(['name', 'aliases', 'default_unit_id', 'category'])
+    // No row lock: lockNames already lets one change through at a time, and a lock here would
+    // hold up students' record lines that use this ingredient for the rest of an import.
     .where('id', '=', id)
-    .forUpdate()
     .executeTakeFirst();
   if (!current) throw new HttpError(404, 'not_found', 'There is no such ingredient.');
   const name = input.name ?? current.name;
