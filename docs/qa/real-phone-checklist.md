@@ -35,7 +35,7 @@ You need:
 | 3.1 | iPhone app (installed, step 1.3) | Inbox, then turn on notifications | iOS asks for permission only after the tap | |
 | 3.2 | Laptop, principal | Announcements, send one to all students | The iPhone shows it on the lock screen; tapping it opens the inbox | |
 | 3.3 | Android, Chrome (no install needed) | Same as 3.1 and 3.2 | The notification arrives | |
-| 3.4 | iPhone app, student | Sign out, sign in again with the passkey, then send another announcement from the laptop | Notifications still arrive after a fresh passkey sign-in | |
+| 3.4 | iPhone app, professor, with notifications on (3.1 done as the professor) | Stay signed in. When the app asks you to confirm with your passkey (signing off a review, step 4.8, more than 10 minutes after signing in), confirm it; then send another announcement to everyone from the laptop | It still arrives. (Signing out turns notifications off on that phone, by design: turn them on again after signing back in) | |
 
 ## 4. A lab record from start to finish
 

@@ -11,7 +11,7 @@ import {
   type Db,
   type Queue,
 } from '@praxis/db';
-import { setResourceRule, type RequestUser } from '@praxis/shared';
+import { setResourceRule, USER_STATUS, type RequestUser } from '@praxis/shared';
 import { z } from 'zod';
 import { assignRole } from './colleges.ts';
 import { todayIn } from './modules/sessions.ts';
@@ -285,6 +285,20 @@ export async function invitePrincipal(
         );
         return first.id;
       }
+      // A college has one principal here: a mistyped address must not make a second one, whose
+      // mailbox would then hold the key to every student's records.
+      const principal = await trx
+        .selectFrom('users as u')
+        .innerJoin('user_roles as ur', 'ur.user_id', 'u.id')
+        .innerJoin('roles as r', 'r.id', 'ur.role_id')
+        .select('u.id')
+        .where('r.key', '=', 'principal')
+        .where('u.status', '!=', USER_STATUS.erased)
+        .executeTakeFirst();
+      if (principal)
+        throw new Error(
+          'This college already has a principal; to send theirs again, use their address.',
+        );
       const { id } = await createPerson(trx, {
         email: p.email,
         name: p.name,

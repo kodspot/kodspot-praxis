@@ -1155,6 +1155,19 @@ describe("a new college's first principal, invited by email (tenant:create --inv
     ).rejects.toThrow(/not this college's principal/);
   });
 
+  it('never adds a second principal: a mistyped address for a college that has one is refused (review, 10 Dec 2026)', async () => {
+    const college = await newCollege();
+    await newPerson(college, 'principal');
+    const typo = `principa1-${randomBytes(4).toString('hex')}@example.com`;
+    await expect(
+      invitePrincipal(db, app.queue, college.id, { email: typo, name: 'X' }),
+    ).rejects.toThrow(/already has a principal/);
+    const found = await runWithTenant(college.id, () =>
+      db.selectFrom('users').select('id').where('email', '=', typo).execute(),
+    );
+    expect(found).toEqual([]);
+  });
+
   it('refuses an address that is not one, and changes nothing', async () => {
     const college = await newCollege();
     await expect(
