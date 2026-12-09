@@ -2,7 +2,7 @@ import { log } from './log.ts';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { createHash } from 'node:crypto';
 import { Kysely, PostgresDialect, sql } from 'kysely';
-import { Client, Pool, types } from 'pg';
+import { Client, Pool, types, type PoolClient } from 'pg';
 import type { DB, JsonObject } from './types.ts';
 
 export { sql, type Insertable, type Selectable, type Transaction, type Updateable } from 'kysely';
@@ -32,6 +32,31 @@ export function currentTenantId(): string | undefined {
 }
 
 /**
+ * pg answers a query of several statements with one result each, and Kysely reads a single one:
+ * pg-boss's upkeep sends BEGIN; ...; COMMIT in one query and reads the rows of every statement, so
+ * every pass failed (found by the VM's health check, 10 Dec 2026). The client a connection hands out
+ * joins them, without a command, so Kysely does not take the joined rows for a bare COMMIT.
+ */
+function allRows(client: PoolClient): PoolClient {
+  return new Proxy(client, {
+    get(target, key) {
+      const value: unknown = Reflect.get(target, key, target);
+      if (typeof value !== 'function') return value;
+      if (key !== 'query') return value.bind(target);
+      return (...args: unknown[]) => {
+        const result: unknown = Reflect.apply(value, target, args);
+        return result instanceof Promise ? result.then(joinResults) : result;
+      };
+    },
+  });
+}
+
+function joinResults(result: unknown): unknown {
+  if (!Array.isArray(result)) return result;
+  return { rows: result.flatMap((one: unknown) => Reflect.get(Object(one), 'rows') ?? []) };
+}
+
+/**
  * The tenant-aware database (ADR-0002). Every connection checkout sets app.tenant_id from the
  * context, or clears it, so row-level security applies to every query. With no tenant in
  * context, tenant tables return no rows. Nothing else in the codebase may open a connection.
@@ -48,6 +73,8 @@ export function createDb(
   });
   // An idle connection that drops (database restart) reports here; unhandled, it ends the process.
   pool.on('error', (error) => log.error(`Idle database connection failed: ${error.message}`));
+  // One wrapper per pooled client, so Kysely knows a client again when the pool hands it back.
+  const wrapped = new WeakMap<PoolClient, PoolClient>();
   return new Kysely<DB>({
     dialect: new PostgresDialect({
       pool: {
@@ -64,7 +91,12 @@ export function createDb(
             client.release(error instanceof Error ? error : true);
             throw error;
           }
-          return client;
+          let each = wrapped.get(client);
+          if (!each) {
+            each = allRows(client);
+            wrapped.set(client, each);
+          }
+          return each;
         },
         end: () => pool.end(),
       },

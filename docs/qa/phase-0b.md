@@ -630,3 +630,14 @@ Tests: `apps/api/test/marking.int.test.ts` ("J4.9 My records"): only the student
 | 1 | FAIL | 1. The list gave a signed-off review's rating and marks even when the college hides them or marking is off (J7.3, J7.4), the one student surface that did: it now uses `studentSees`, the record screen's own rule moved into one helper, and leaves the keys out. 2. No test covered that, nor the phone bar J4.9 names: both tested, and the tests cite J4.9. 3. `/records` was missing from the screen sweeps, so its states went unchecked for staff: added, and both sweeps pass |
 
 | 2 | PASS | All three fixed: the keys are absent when hidden or off, the tests would fail without the check and cite J4.9, the phone bar is tested, `/records` is in both sweeps. Noted, outside this change: the worker's journal and bundle keep their own copies of the same settings check |
+
+## 0B-y: the job queue's upkeep (10 Dec 2026)
+
+Found by the new health check on its first run on prod: 16 errors in 16 minutes, all the worker's `Queue error: maintenance batch returned no result row`, about once a minute (60 in the hour looked at; counted by message only).
+
+- Cause: pg-boss sends its upkeep as one query of several statements (`BEGIN; ...; COMMIT`) and reads the rows of every statement. pg answers such a query with one result per statement, and Kysely, which every query passes through (the tenant-aware pool, ADR-0002), read a single one, so pg-boss got no rows and every pass failed. Finished jobs were never deleted on dev or prod since the queue went live; nothing else was lost (sending, retries and expiry run separately).
+- Fix: the client each pool connection hands out joins the rows of every statement of such a query, with no command, so Kysely does not mistake them for a bare `COMMIT`. A single statement is answered exactly as before. One wrapper per pooled client, so Kysely keeps recognising a client the pool hands back.
+- After the release, the first upkeep pass deletes the old jobs in batches, and the health check's error count falls back to zero.
+
+Tests: `packages/db/test/queue.int.test.ts`: pg-boss's upkeep (`supervise()`) through the app's pool raises no error; `packages/db/test/pool.int.test.ts`: a query of several statements returns the rows of each, and a single statement as before. Both failed before the fix with the error prod logs; the whole integration suite (371) and the unit tests pass after it.
+

@@ -22,3 +22,12 @@ it('lets one transaction take its own, longer limit (the audit chain check)', as
   // And the pool's own limit is back afterwards.
   await expect(sql`select pg_sleep(1)`.execute(quick)).rejects.toMatchObject({ code: '57014' });
 });
+
+it('returns the rows of every statement of a query that holds several (pg-boss upkeep, 10 Dec 2026)', async () => {
+  const { rows } = await sql
+    .raw<{ n: number }>('begin; select 1 as n; select 2 as n; commit;')
+    .execute(quick);
+  expect(rows).toEqual([{ n: 1 }, { n: 2 }]);
+  // And a single statement as before.
+  expect((await sql<{ n: number }>`select ${3}::int as n`.execute(quick)).rows).toEqual([{ n: 3 }]);
+});
