@@ -82,19 +82,20 @@ Done 6 and 7 December 2026 (ADR-0009, ADR-0017, ADR-0023). Kishan keeps a privat
 
 **On the VM** (`infra/`): `sudo infra/init-env.sh <env>` creates that environment's secret files once (random values, root-only, never printed; safe to run again). `sudo infra/deploy.sh <env> <image>` puts `infra/compose.yaml` in `/opt/praxis/<env>`, starts the database, runs the `migrate` service (`apps/api/src/migrate.ts`: roles, `dbmate up` as the owner, the three syncs), then starts the API, the worker, Mailpit on dev, and the Tunnel once `tunnel.env` exists, and waits until they are healthy. A failed migration stops the deploy before the new app starts. No port is published; the Tunnel reaches the API on the project network. Prod gets the larger memory limits of ADR-0009.
 
-**Through SSM, never SSH** (ADR-0016 amendment, 9 Dec 2026). `.github/scripts/ssm-release.sh <env> <commit>` sends one SSM command: the VM downloads the commit into `/opt/praxis/releases/<commit>` and runs `infra/release.sh`, which builds `praxis:<commit>` (dev) or checks dev built it (prod), points `/opt/praxis/src` at what dev runs, calls `deploy.sh`, and keeps the five newest release folders and ten newest images. The operator does the same from the PC with the `praxis-operator` key (`C:\Users\kisha\.praxis-keys\aws-operator.csv`, never printed).
+**Through SSM, never SSH** (ADR-0016 amendment, 9 Dec 2026). Each deploy role may run only its own SSM document (`infra/ssm/`, created in Systems Manager from those files): the VM fetches the commit's scripts into `/opt/praxis/releases/<commit>` and runs `infra/release.sh`. Five release folders and ten images are kept; any older image is pulled again from GHCR by digest.
 
-**Dev** is automatic: when CI passes on a push to `main`, the Deploy workflow releases that commit.
+**Dev** is automatic: when CI passes on a push to `main`, the Deploy workflow builds the arm64 image, pushes it to GHCR and releases it to dev. The commit is recorded in `/opt/praxis/released/` only if the deploy succeeded.
 
 **Prod**
 
-1. Check dev is green for the image you want.
-2. Tag: `git tag vX.Y.Z` on that commit and push the tag.
-3. In GitHub Actions run "deploy-prod" by hand, give the tag and type the confirmation.
-4. The workflow takes a backup, runs migrations, deploys the same image digest that passed on dev, and runs the smoke test. After migrating it must also run the sync that `pnpm db:migrate` runs locally (permissions, system roles, default units, in `scripts/db.ts`): without it, existing colleges miss permissions added by a release, such as `sessions.*` in Phase 3.
-5. Check `/version`, sign in, open a record.
+1. Check that the commit is recorded as released to dev (the Deploy run for it is green).
+2. Tag it: `git tag vX.Y.Z <commit>` and push the tag.
+3. In GitHub, Actions → Deploy → **Run workflow**, choose the tag under "Use workflow from", type `deploy production`.
+4. Kishan approves the waiting `production` deployment in GitHub.
+5. The VM takes a backup, migrates (the syncs run with the migrations), deploys the digest dev ran, and waits until every service is healthy.
+6. Check `/version`, sign in, open a record.
 
-**Rollback:** run "deploy-prod" with the previous tag. Roll back the image only: migrations are backward compatible for one release, so the older image runs on the newer schema. Never run a down step in prod: several destroy data (the erasure archive, announcements, the retention warnings, the audit chain's `actor_kind`). If a schema change itself must be undone, restore the backup taken before the deploy. Down steps are for local development only.
+**Rollback:** run Deploy with the previous tag (its image is pulled again by digest); `/opt/praxis/prod/previous-image` names what ran before the last deploy. Roll back the image only: migrations are backward compatible for one release, so the older image runs on the newer schema. Never run a down step in prod: several destroy data (the erasure archive, announcements, the retention warnings, the audit chain's `actor_kind`). If a schema change itself must be undone, restore the backup taken before the deploy. Down steps are for local development only.
 
 ## 7. Database
 

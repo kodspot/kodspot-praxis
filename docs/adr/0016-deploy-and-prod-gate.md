@@ -41,13 +41,15 @@ GitHub's "required reviewers" gate on deployment environments is not available f
 - GitHub Free gives a limited number of CI minutes. PR checks are kept short, and the full suite can also run from Kishan's PC.
 - GitHub Pro, at $4 a month, would add enforced branch protection. It was offered and is not yet accepted.
 
-## Amendment, 9 December 2026: the image is built on the VM
+## Amendment, 9 December 2026: built as planned, with fixed SSM documents and an approval
 
-Built: `.github/workflows/deploy.yml`, `.github/scripts/ssm-release.sh`, `infra/release.sh`.
+Built: `.github/workflows/deploy.yml`, `.github/scripts/ssm-release.sh`, `infra/release.sh`, `infra/ssm/Praxis-Release-Dev.json` and `infra/ssm/Praxis-Release-Prod.json`.
 
-- **No registry.** The SSM command makes the VM download the commit's archive from GitHub and build the image there, tagged `praxis:<full commit hash>`. The build takes a few minutes on the VM and needs no registry, no registry login, and no image transfer.
-- **The same image, still.** Prod deploys only an image dev already built from that exact commit: `infra/release.sh prod` refuses a commit whose image is not on the VM, and dev builds only after CI passed on `main`. The tag is the commit hash, so the image cannot be swapped under the same name.
-- **Roles and identifiers stay out of the public repository**: the role ARNs and the instance ID are GitHub secrets (`AWS_ROLE_DEV`, `AWS_ROLE_PROD`, `AWS_INSTANCE_ID`).
-- The operator (Claude) runs commands on the VM through SSM with the IAM user `praxis-operator`, allowed only `ssm:SendCommand` on this instance with `AWS-RunShellScript` and reading the results. The temporary SSH rule (ADR-0009 exception) is then removed.
-- Not yet: the Playwright suite against live dev after each deploy (step 4), and the smoke test on prod's own host once it has one.
-- When the repository becomes private, the VM needs a read-only token to download the archive (`shortcut:` in `ssm-release.sh`).
+- **The image** is built by CI on GitHub's arm64 runner when CI passes on a push to `main`, and pushed to GHCR (`ghcr.io/kodspot/kodspot-praxis`, tagged with the commit, deployed by digest). Nothing is built on the VM, so a build never competes with prod for its memory.
+- **Dev** deploys that digest through the SSM document `Praxis-Release-Dev`: the VM fetches the commit's scripts and runs `infra/release.sh dev`, which records `/opt/praxis/released/<commit>` (the digest) only when `deploy.sh` succeeded.
+- **Prod** runs Deploy by hand on a `v*` tag, with the typed confirmation, in the GitHub environment `production`, which waits for Kishan's approval and admits only `v*` tags. The SSM document `Praxis-Release-Prod` takes only the commit, and `release.sh prod` deploys only a digest dev recorded as deployed successfully. A rollback deploys an earlier tag: its image is pulled again from the registry by digest, even after the VM pruned it. Before deploying, prod's current image is saved in `/opt/praxis/prod/previous-image`.
+- **Least privilege.** The dev role may send only `Praxis-Release-Dev`, and the prod role only `Praxis-Release-Prod`; AWS checks each parameter against a pattern (a commit hash, an image digest), so neither role can run anything else. The prod role trusts only the `production` environment of this repository.
+- **The operator key (accepted risk, Kishan, 9 Dec 2026).** The IAM user `praxis-operator`, used by Claude from Kishan's PC, may also send `AWS-RunShellScript` to this one instance: that is root on the VM, which hosts prod too. It replaces SSH (which gave the same), is scoped to one instance, holds no other AWS right, is kept only in Kishan's key folder, and is rotated every 90 days or removed when no longer needed. Claude never deploys prod: a prod deploy needs Kishan's approval in GitHub.
+- **Identifiers** stay out of the public repository: the role ARNs and the instance ID are GitHub secrets.
+- Not yet: the Playwright suite against live dev after each deploy, and a smoke test on prod's own host once it has one.
+- When the repository becomes private: the GHCR package and the commit archive need a read-only token on the VM, and required reviewers on a private repository need a paid GitHub plan.

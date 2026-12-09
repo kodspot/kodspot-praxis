@@ -1,32 +1,32 @@
 #!/usr/bin/env bash
-# Releases a commit to dev or prod through AWS Systems Manager, from a deploy workflow that has
-# assumed its OIDC role (no SSH, no stored keys). The VM fetches the commit and runs
-# infra/release.sh, and this waits for the result and prints it.
-#   INSTANCE_ID=… .github/scripts/ssm-release.sh dev|prod <commit>
+# Releases a commit through AWS Systems Manager, from a deploy workflow that has assumed its OIDC
+# role (no SSH, no stored keys). Each role may run only its own document (infra/ssm/), whose
+# parameters AWS checks against a pattern; this waits for the result and prints it.
+#   INSTANCE_ID=… ssm-release.sh dev <commit> <image by digest>
+#   INSTANCE_ID=… ssm-release.sh prod <commit>
 set -euo pipefail
 env="${1:-}"
 sha="${2:-}"
+image="${3:-}"
 : "${INSTANCE_ID:?INSTANCE_ID is not set}"
-[[ "$env" == dev || "$env" == prod ]] || { echo "dev or prod" >&2; exit 2; }
 [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || { echo "a full commit hash" >&2; exit 2; }
-
-# shortcut: the VM downloads the public repository's archive; when the repository becomes private,
-# the VM needs a read-only token for it (RUNBOOK section 6).
-remote="set -euo pipefail
-mkdir -p /opt/praxis/releases
-d=/opt/praxis/releases/$sha
-if [ ! -d \"\$d\" ]; then
-  t=\$(mktemp -d /opt/praxis/releases/.fetch-XXXXXX)
-  curl -fsSL --retry 3 https://codeload.github.com/kodspot/kodspot-praxis/tar.gz/$sha | tar -xz -C \"\$t\" --strip-components=1
-  mv \"\$t\" \"\$d\"
-fi
-bash \"\$d/infra/release.sh\" $env $sha"
-# SSM runs commands with sh: the script goes base64-encoded into bash, which also spares quoting.
-script="echo $(printf '%s' "$remote" | base64 -w0) | base64 -d | bash"
-jq -n --arg c "$script" '{commands: [$c], executionTimeout: ["1800"]}' >"$RUNNER_TEMP/params.json"
-id="$(aws ssm send-command --instance-ids "$INSTANCE_ID" --document-name AWS-RunShellScript \
+case "$env" in
+  dev)
+    [[ "$image" =~ ^ghcr\.io/kodspot/kodspot-praxis@sha256:[0-9a-f]{64}$ ]] || { echo "an image by digest" >&2; exit 2; }
+    doc=Praxis-Release-Dev
+    params="$(jq -n --arg c "$sha" --arg i "$image" '{commit: [$c], image: [$i]}')"
+    ;;
+  prod)
+    doc=Praxis-Release-Prod
+    params="$(jq -n --arg c "$sha" '{commit: [$c]}')"
+    ;;
+  *) echo "dev or prod" >&2; exit 2 ;;
+esac
+file="$(mktemp)"
+echo "$params" >"$file"
+id="$(aws ssm send-command --instance-ids "$INSTANCE_ID" --document-name "$doc" \
   --comment "release $env ${sha:0:12}" --timeout-seconds 600 \
-  --parameters "file://$RUNNER_TEMP/params.json" --query Command.CommandId --output text)"
+  --parameters "file://$file" --query Command.CommandId --output text)"
 echo "SSM command $id"
 status=Pending
 for _ in $(seq 1 200); do

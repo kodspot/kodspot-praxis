@@ -232,8 +232,27 @@ Also done on dev, with Kishan's yes (9 Dec 2026): the six unused check-only acco
 
 ## 0B-j: deploys through SSM, no SSH (9 Dec 2026)
 
-Kishan set up the AWS side (9 Dec 2026): GitHub as an OIDC identity provider, the roles `praxis-deploy-dev` (trusts `main`) and `praxis-deploy-prod` (trusts `v*` tags), each allowed only to send `AWS-RunShellScript` to the Praxis VM and read the result, and the IAM user `praxis-operator` for Claude with the same narrow rights. Fleet Manager shows the VM online; a test command ran through SSM as root.
+Kishan set up the AWS side (9 Dec 2026): GitHub as an OIDC identity provider, the roles `praxis-deploy-dev` (trusts `main`) and `praxis-deploy-prod` (trusts `v*` tags; to trust the `production` environment instead), and the IAM user `praxis-operator` for Claude. Fleet Manager shows the VM online.
 
-The Deploy workflow releases every commit that passed CI on `main` to dev, and a version tag to prod by hand with the typed confirmation "deploy production". The VM builds the image from the commit's archive; prod refuses a commit dev did not build (ADR-0016 amendment).
+| What | Evidence |
+|---|---|
+| SSM reaches the VM | A test command ran through SSM as root with the operator key (9 Dec 2026) |
+| A release through SSM | The first version of this branch was released to dev through SSM before merging; it found that SSM runs `sh` (not `bash`). That version built on the VM; the review then moved the build to CI (below) |
+| Production environment in GitHub | `production`: required reviewer Kishan, only `v*` tags |
 
-Tests: `scripts/release.test.ts` (both scripts refuse a wrong environment or anything but a full commit hash, before touching the VM).
+How it works now (after review round 1): CI's arm64 runner builds the image and pushes it to GHCR by digest; dev deploys it through the fixed SSM document `Praxis-Release-Dev` and records the commit as released only on success; prod (by hand, on a tag, typed confirmation, Kishan's approval) deploys only a recorded digest through `Praxis-Release-Prod`. A rollback pulls an earlier tag's image again by digest.
+
+Tests: `scripts/release.test.ts`: both scripts refuse a wrong environment, anything but a full commit hash, and for dev anything but a GHCR image by digest, before touching the VM; prod refuses a commit dev never deployed successfully.
+
+### Not checked
+
+- The workflow itself, GitHub's OIDC token and the `workflow_run` trigger: they run only after the merge. The SSM documents and the role changes wait for Kishan's console steps.
+- The prod route, a rollback, and pruning beyond five folders and ten images: never run yet.
+- Whether the first GHCR push makes the package public (the VM pulls without a login).
+
+### Open items
+
+| Item | Who |
+|---|---|
+| Create the two SSM documents; limit each deploy role to its own; the prod role to trust the `production` environment | Kishan (console steps given) |
+| Remove the temporary SSH rule once a release through the pipeline has worked | Kishan, then Claude records it |

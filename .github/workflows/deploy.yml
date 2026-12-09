@@ -1,6 +1,7 @@
 # Deploys through AWS Systems Manager with GitHub's OIDC (ADR-0016): no SSH, no stored AWS keys.
-# Dev: every push to main whose CI passed. Prod: run by hand on a version tag, with the typed
-# confirmation; it deploys the image dev built from the same commit.
+# Dev: every push to main whose CI passed. CI-built arm64 image, pushed to GHCR by digest.
+# Prod: run by hand on a version tag, with the typed confirmation and Kishan's approval (the
+# `production` environment); it deploys the image dev already ran successfully from that commit.
 name: Deploy
 
 on:
@@ -16,13 +17,44 @@ on:
 
 permissions:
   contents: read
-  id-token: write
 
 jobs:
-  dev:
+  build:
     if: github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push'
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      image: ${{ steps.push.outputs.image }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+          persist-credentials: false
+      - name: Build the arm64 image and push it by digest
+        id: push
+        env:
+          SHA: ${{ github.event.workflow_run.head_sha }}
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker buildx build --platform linux/arm64 \
+            --label org.opencontainers.image.source=https://github.com/kodspot/kodspot-praxis \
+            --label org.opencontainers.image.revision="$SHA" \
+            --tag "ghcr.io/kodspot/kodspot-praxis:$SHA" --push --metadata-file meta.json .
+          digest="$(jq -r '."containerimage.digest"' meta.json)"
+          [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+          echo "image=ghcr.io/kodspot/kodspot-praxis@$digest" >>"$GITHUB_OUTPUT"
+
+  dev:
+    needs: build
     runs-on: ubuntu-24.04
     timeout-minutes: 40
+    permissions:
+      contents: read
+      id-token: write
     concurrency:
       group: deploy-dev
       cancel-in-progress: false
@@ -35,16 +67,22 @@ jobs:
         with:
           role-to-assume: ${{ secrets.AWS_ROLE_DEV }}
           aws-region: ap-south-1
+          mask-aws-account-id: true
       - name: Release the tested commit to dev
         env:
           INSTANCE_ID: ${{ secrets.AWS_INSTANCE_ID }}
           SHA: ${{ github.event.workflow_run.head_sha }}
-        run: bash .github/scripts/ssm-release.sh dev "$SHA"
+          IMAGE: ${{ needs.build.outputs.image }}
+        run: bash .github/scripts/ssm-release.sh dev "$SHA" "$IMAGE"
 
   prod:
     if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
     timeout-minutes: 40
+    environment: production
+    permissions:
+      contents: read
+      id-token: write
     concurrency:
       group: deploy-prod
       cancel-in-progress: false
@@ -62,6 +100,7 @@ jobs:
         with:
           role-to-assume: ${{ secrets.AWS_ROLE_PROD }}
           aws-region: ap-south-1
+          mask-aws-account-id: true
       - name: Release the tag's commit to prod
         env:
           INSTANCE_ID: ${{ secrets.AWS_INSTANCE_ID }}
