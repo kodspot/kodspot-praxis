@@ -170,13 +170,13 @@ describe('a person’s own profile', () => {
 });
 
 describe('what the principal asks for', () => {
-  it('asks a student for each required field, and staff only for what applies to them', async () => {
+  it('asks a student for each required field, and never stops staff', async () => {
     await modes({ phone: 'required', guardian: 'required' });
     try {
       const learner = await studentIn(batchId);
       const teacher = await teacherOf(null);
       expect(await missing(learner.cookie)).toEqual(['phone', 'guardian']);
-      expect(await missing(teacher.cookie)).toEqual(['phone']);
+      expect(await missing(teacher.cookie)).toEqual([]);
       const short = await call('PUT', '/api/me/profile', learner.cookie, {
         ...EMPTY,
         phone: '9876543210',

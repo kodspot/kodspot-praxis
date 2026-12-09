@@ -104,8 +104,13 @@ export async function readProfile(db: Db, userId: string): Promise<Profile> {
 export const asked = (modes: Modes, group: ProfileGroup, student: boolean) =>
   modes[group] !== 'hidden' && (group !== 'guardian' || student);
 
-/** The groups this person must still fill in before using the app. */
+/**
+ * The groups this person must still fill in before using the app. "Required" is asked of
+ * students: staff may fill the same fields in, but are never stopped (the principal would be the
+ * first, the moment they asked for something).
+ */
 export function missing(modes: Modes, profile: Profile, student: boolean): ProfileGroup[] {
+  if (!student) return [];
   return PROFILE_GROUPS.filter(
     (group) =>
       asked(modes, group, student) &&
