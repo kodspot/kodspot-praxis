@@ -12,7 +12,7 @@ import {
   PageHeader,
 } from '@praxis/ui';
 import { Fingerprint, ShieldCheck, Smartphone } from 'lucide-react';
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { encode } from 'uqr';
 import { auth } from '../auth-client.ts';
 import { apiJson, field, isStaff, type Bootstrap, type Me } from '../api.ts';
@@ -39,6 +39,11 @@ export function SecurityScreen({
 }) {
   const refresh = useRefreshBootstrap();
   const [notice, setNotice] = useState<string>();
+  // A confirmation is announced and takes the focus, which the button that caused it just lost.
+  const noticeRef = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    if (notice) noticeRef.current?.focus();
+  }, [notice]);
   const [totp, setTotp] = useState<{ uri: string; codes: string[] }>();
   const [verified, setVerified] = useState(false);
   const [added, setAdded] = useState(0);
@@ -94,7 +99,12 @@ export function SecurityScreen({
   const body = (
     <>
       {notice ? (
-        <p className="mb-4 rounded-md bg-success-soft px-4 py-3 text-sm font-medium text-success">
+        <p
+          ref={noticeRef}
+          tabIndex={-1}
+          role="status"
+          className="mb-4 rounded-md bg-success-soft px-4 py-3 text-sm font-medium text-success"
+        >
           {notice}
         </p>
       ) : null}
