@@ -1,6 +1,6 @@
 {
   "schemaVersion": "2.2",
-  "description": "KodSpot Praxis: release to prod the image dev already deployed successfully from this commit (ADR-0016).",
+  "description": "KodSpot Praxis: release to prod the image dev already deployed successfully from this commit (ADR-0016). Refuses any commit dev has not released, before fetching its code.",
   "parameters": {
     "commit": {
       "type": "String",
@@ -16,6 +16,7 @@
         "timeoutSeconds": "1800",
         "runCommand": [
           "set -eu",
+          "[ -s /opt/praxis/released/{{ commit }} ] || { echo 'dev never deployed {{ commit }} successfully' >&2; exit 1; }",
           "mkdir -p /opt/praxis/releases",
           "d=/opt/praxis/releases/{{ commit }}",
           "if [ ! -d \"$d\" ]; then",

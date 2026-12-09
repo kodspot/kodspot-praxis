@@ -173,9 +173,9 @@ A whole class shares the college's one public IP, so per-IP limits stay high and
 **Secrets and supply chain**
 - No secrets in the repo. Claude Code is denied read access to env and secrets files.
 - Exact dependency versions. pnpm installs registry packages only, and nothing released in the last 7 days. The scans also run every night, and each run keeps a bill of materials of the image (CycloneDX). Automated update PRs are not set up (section 10).
-- CI scans: Trivy on the lockfile and on the image (high and critical findings fail the build), gitleaks over the whole history, Semgrep. Every GitHub Action is pinned to a commit hash.
+- CI scans: Trivy on the lockfile and on the image (high and critical findings fail the build), gitleaks over the whole history, Semgrep. Every GitHub Action is pinned to a commit hash. The Trivy image scan and the bill of materials cover CI's amd64 build of each commit; the arm64 image that is deployed is built from the same commit and lockfile but is not scanned separately.
 - Time to fix a known weakness in something we ship (set 6 Dec 2026 under Kishan's delegation; his to change): critical within 48 hours, high within 14 days, the rest with the next routine update. Dependencies are reviewed for updates at least every 3 months.
-- The deploy pipeline holds no long-lived cloud secret (GitHub OIDC). Each deploy role may run only its own fixed SSM document, whose parameters AWS checks against a pattern; prod also needs Kishan's approval in GitHub.
+- The deploy pipeline holds no long-lived cloud secret (GitHub OIDC). Each deploy role may run only its own fixed SSM document, whose parameters AWS checks against a pattern; the document runs the named commit's scripts as root, and prod's refuses any commit dev has not released. Prod also needs Kishan's approval in GitHub, a human checkpoint (the PC's admin `gh` login could approve too).
 - One long-lived key exists, accepted by Kishan (9 Dec 2026): `praxis-operator`, Claude's operator access from Kishan's PC, which may run shell commands as root on the one VM (dev and prod). It replaced SSH, has no other AWS right, and is rotated every 90 days or removed when no longer needed (ADR-0016 amendment).
 
 **Logging, audit, alerts**

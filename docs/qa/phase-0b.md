@@ -240,7 +240,7 @@ Kishan set up the AWS side (9 Dec 2026): GitHub as an OIDC identity provider, th
 | A release through SSM | The first version of this branch was released to dev through SSM before merging; it found that SSM runs `sh` (not `bash`). That version built on the VM; the review then moved the build to CI (below) |
 | Production environment in GitHub | `production`: required reviewer Kishan, only `v*` tags |
 
-How it works now (after review round 1): CI's arm64 runner builds the image and pushes it to GHCR by digest; dev deploys it through the fixed SSM document `Praxis-Release-Dev` and records the commit as released only on success; prod (by hand, on a tag, typed confirmation, Kishan's approval) deploys only a recorded digest through `Praxis-Release-Prod`. A rollback pulls an earlier tag's image again by digest.
+How it works now (after review rounds 1 and 2; prod's document refuses an unreleased commit before fetching its code): CI's arm64 runner builds the image and pushes it to GHCR by digest; dev deploys it through the fixed SSM document `Praxis-Release-Dev` and records the commit as released only on success; prod (by hand, on a tag, typed confirmation, Kishan's approval) deploys only a recorded digest through `Praxis-Release-Prod`. A rollback pulls an earlier tag's image again by digest.
 
 Tests: `scripts/release.test.ts`: both scripts refuse a wrong environment, anything but a full commit hash, and for dev anything but a GHCR image by digest, before touching the VM; prod refuses a commit dev never deployed successfully.
 
@@ -256,3 +256,13 @@ Tests: `scripts/release.test.ts`: both scripts refuse a wrong environment, anyth
 |---|---|
 | Create the two SSM documents; limit each deploy role to its own; the prod role to trust the `production` environment | Kishan (console steps given) |
 | Remove the temporary SSH rule once a release through the pipeline has worked | Kishan, then Claude records it |
+| Decide how hard the prod gate should be against this PC: ask rules in `.claude/settings.json` for pushing tags, `gh workflow run`, `gh api …pending_deployments` and `aws ssm`, or a `gh` login without admin rights. Until then the approval is a human checkpoint and "Claude never deploys prod" is a rule Claude follows | Kishan |
+| Remove the round-one local images (`praxis:<commit>`, `praxis:<date>`) from the VM once the pipeline has deployed from GHCR | Claude |
+
+### Review
+
+| Round | Result | Findings and what was done |
+|---|---|---|
+| 1 | FAIL | 1. The ask rules in `.claude/settings.json` miss every real prod route: left to Kishan (an agent does not change Claude's permissions), recorded as an open item. 2. Prod checked that dev built the image, not that dev's deploy passed: dev now records the commit only after a successful deploy, and prod requires it. 3. Pruning could break a rollback: images now come from GHCR by digest, so any version can be pulled again. 4. Building on the VM ran uncapped beside prod: CI builds the image on GitHub's arm runner (ADR-0016's own plan). 5. `AWS-RunShellScript` let the deploy roles run anything as root: two fixed SSM documents, one per role, parameters checked by pattern; the operator key is recorded as an accepted risk. 6. The account ID could show in public logs: masked. 7. `src` switched before the deploy succeeded: moved after. 8. No test for prod's refusal: added. 9. Docs out of date: RUNBOOK, ARCHITECTURE, QA rewritten, the local key path removed |
+| 2 | FAIL | 1. Prod's check ran in the code being deployed, so a tag on a commit that never passed dev (or a fork's commit) could bring a script that skips it: prod's document now refuses an unreleased commit before fetching anything. 2. The approval was described as a control: the ADR now says it is a human checkpoint against this PC, and the decision is an open item for Kishan. 3. RUNBOOK section 4 did not record the deploy setup: item 9 now does, with placeholders for account numbers. Also: SECURITY.md says the deployed arm64 image is not scanned separately; the old local images will be removed |
+
