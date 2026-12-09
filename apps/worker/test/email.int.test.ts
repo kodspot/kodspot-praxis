@@ -63,11 +63,15 @@ const queueInvite = (c: College) =>
 const resetKey = resetTokenKey({ AUTH_SECRET: 'w'.repeat(32) });
 
 /** A mailer whose transport writes JSON instead of sending, and remembers every message. */
-function capture(): { mailer: Mailer; sent: { to: string; subject: string; text: string }[] } {
+function capture(headers?: Record<string, string>): {
+  mailer: Mailer;
+  sent: { to: string; subject: string; text: string; headers: unknown }[];
+} {
   const json = createTransport({ jsonTransport: true });
-  const sent: { to: string; subject: string; text: string }[] = [];
+  const sent: { to: string; subject: string; text: string; headers: unknown }[] = [];
   const mailer: Mailer = {
     db,
+    ...(headers ? { headers } : {}),
     from: 'Praxis <praxis@mail.localhost>',
     origin: (host) => `https://${host}`,
     resetKey,
@@ -80,6 +84,7 @@ function capture(): { mailer: Mailer; sent: { to: string; subject: string; text:
             to: typeof message.to === 'string' ? message.to : JSON.stringify(message.to),
             subject: String(Reflect.get(parsed, 'subject')),
             text: String(Reflect.get(parsed, 'text')),
+            headers: message.headers,
           });
         }
         return info;
@@ -130,6 +135,21 @@ describe('invite email', () => {
     expect(row).toMatchObject({ status: 'sent', error: null });
     expect(row.provider_message_id).not.toBe('');
     expect(row.sent_at).not.toBeNull();
+  });
+
+  it("in prod, tags each message with its college and email, which SES's reports quote back", async () => {
+    const prod = capture({ 'X-SES-CONFIGURATION-SET': 'praxis-transactional' });
+    const { id } = await queueInvite(a);
+    await runWithTenant(a.id, () => sendEmail(prod.mailer, id));
+    expect(prod.sent[0]?.headers).toEqual({
+      'X-SES-CONFIGURATION-SET': 'praxis-transactional',
+      'X-SES-MESSAGE-TAGS': `college=${a.id}, email=${id}`,
+    });
+    // Dev and the PC send to Mailpit: no configuration set, no tags.
+    const local = capture({});
+    const second = await queueInvite(a);
+    await runWithTenant(a.id, () => sendEmail(local.mailer, second.id));
+    expect(local.sent[0]?.headers).toEqual({});
   });
 
   it('keeps only the newest link working when a person is invited again', async () => {

@@ -31,6 +31,11 @@ const shape = {
   STORAGE_SECRET_ACCESS_KEY: z.string().min(20).optional(),
   /** "Improve my method" (ADR-0007). Without it the feature says it is unavailable. */
   ANTHROPIC_API_KEY: z.string().min(1).optional(),
+  /** The SNS topic SES reports bounces and complaints to (ADR-0011). Without it /email-events is off. */
+  SES_EVENTS_TOPIC_ARN: z
+    .string()
+    .regex(/^arn:aws:sns:[a-z0-9-]+:\d{12}:[\w-]+$/)
+    .optional(),
   /** Encrypts attendance window secrets at rest (ADR-0008). Required outside local. */
   DATA_ENCRYPTION_KEY: z.string().min(32).optional(),
   /** Web push (ADR-0019): all three or none. Without them push is off outside local. */

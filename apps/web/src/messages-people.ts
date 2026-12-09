@@ -25,6 +25,7 @@ export const p = {
     unreachable: 'People could not be loaded.',
     minor: 'Under 18',
     inviteFailed: 'Invite not delivered',
+    inviteSpam: 'Invite marked as spam',
     status: {
       invited: 'Invited',
       active: 'Active',

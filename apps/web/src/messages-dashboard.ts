@@ -35,7 +35,7 @@ export const d = {
       ? '1 record waiting more than 7 days for review'
       : `${n} records waiting more than 7 days for review`,
   inviteProblems: (n: number) =>
-    n === 1 ? '1 invite email did not arrive' : `${n} invite emails did not arrive`,
+    n === 1 ? '1 invite email did not get through' : `${n} invite emails did not get through`,
   lowAttendance: (name: string, batch: string, rate: string, sessions: number) =>
     `${name} (${batch}): ${rate} of ${sessions} sessions`,
   openReviews: 'Open reviews',

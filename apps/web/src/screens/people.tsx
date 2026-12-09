@@ -24,6 +24,7 @@ import { ApiError, apiJson, can, field, type Bootstrap, type Me } from '../api.t
 import { p } from '../messages-people.ts';
 import { rm } from '../messages-removal.ts';
 import { BulkSheet, RemovalSection } from './people-removal.tsx';
+import { inviteTrouble } from '../invite-state.ts';
 import { avatarProps, personPhoto, type Picture } from '../picture.ts';
 import { PersonProfile } from './profile.tsx';
 import { t } from '../messages.ts';
@@ -246,8 +247,12 @@ export default function PeopleScreen({ data, me }: { data: Bootstrap; me: Me }) 
                       </span>
                     </span>
                     {x.minor ? <Badge tone="warning">{p.people.minor}</Badge> : null}
-                    {x.invite === 'failed' || x.invite === 'bounced' ? (
-                      <Badge tone="danger">{p.people.inviteFailed}</Badge>
+                    {inviteTrouble(x.invite) ? (
+                      <Badge tone="danger">
+                        {inviteTrouble(x.invite) === 'spam'
+                          ? p.people.inviteSpam
+                          : p.people.inviteFailed}
+                      </Badge>
                     ) : null}
                     <Badge tone={toneOf(x.status)}>{p.people.status[x.status] ?? x.status}</Badge>
                   </button>
