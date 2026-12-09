@@ -1,6 +1,6 @@
 // Journey J2, the catalogue (SPEC.md section 5), through the API and the bulk import.
 import { randomBytes } from 'node:crypto';
-import { runWithTenant } from '@praxis/db';
+import { runWithTenant, verifyAuditChain } from '@praxis/db';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { importCatalogue } from '../src/catalogue-import.ts';
 import {
@@ -561,6 +561,105 @@ describe('the catalogue in Excel (Kishan, 9 Dec 2026)', () => {
         .ingredients.map((i) => i.name);
     expect(await exportOf(b.host, other)).toContain(theirName);
     expect(await exportOf(a.host, boss)).not.toContain(theirName);
+  });
+
+  // Review of 0B-o, round 1.
+  it('in update mode, refuses a sheet missing a column rather than emptying that field', async () => {
+    const t = tag();
+    await call('POST', '/api/catalogue/import', boss, {
+      ingredients: `Name,Aliases,Unit,Category
+Lentils ${t},dal ${t},g,pulse`,
+      dishes: [
+        'Dish code,Dish name,Base pax,Cooking time min,Temperature C,Portion size,Portion unit,Ingredient,Quantity,Unit,Mise en place',
+        `DAL-${t},Dal ${t},4,30,,,,Lentils ${t},250,g,washed`,
+      ].join('\n'),
+      update: false,
+    });
+    // An AI tool left out the Ingredient column, and Aliases: both named, nothing changed.
+    const partial = await call('POST', '/api/catalogue/import', boss, {
+      ingredients: `Name,Unit,Category
+Lentils ${t},g,pulse`,
+      dishes: `Dish code,Dish name,Base pax,Quantity,Unit
+DAL-${t},Dal ${t},6,250,g`,
+      update: true,
+    });
+    expect(partial.statusCode).toBe(400);
+    expect(partial.json<{ message: string }>().message).toContain('aliases');
+    const dishesOnly = await call('POST', '/api/catalogue/import/check', boss, {
+      dishes: `Dish code,Dish name,Base pax,Quantity,Unit
+DAL-${t},Dal ${t},6,250,g`,
+      update: false,
+    });
+    expect(dishesOnly.statusCode).toBe(400);
+    expect(dishesOnly.json<{ message: string }>().message).toContain('ingredient');
+    const after = (await call('GET', '/api/catalogue/export', boss)).json<Export>();
+    expect(after.dishes.find((d) => d.code === `DAL-${t}`)).toMatchObject({
+      basePax: 4,
+      lines: [{ ingredient: `Lentils ${t}`, quantity: 250, miseEnPlace: 'washed' }],
+    });
+    expect(after.ingredients.find((i) => i.name === `Lentils ${t}`)?.aliases).toEqual([`dal ${t}`]);
+  });
+
+  it('counts a value the database rounds as unchanged, and applies a change of case', async () => {
+    const t = tag();
+    const header =
+      'Dish code,Dish name,Base pax,Cooking time min,Temperature C,Portion size,Portion unit,Ingredient,Quantity,Unit,Mise en place';
+    // What a formula such as =0.1*3 gives.
+    const dish = `${header}
+TEA-${t},Tea ${t},2,,,0.333333,cup,Tea leaves ${t},0.30000000000000004,g,`;
+    const ingredients = `Name,Aliases,Unit,Category
+Tea leaves ${t},,g,`;
+    await call('POST', '/api/catalogue/import', boss, { ingredients, dishes: dish, update: false });
+    const again = await call('POST', '/api/catalogue/import/check', boss, {
+      ingredients,
+      dishes: dish,
+      update: true,
+    });
+    expect(again.json<Report>()).toMatchObject({
+      ingredients: { updated: 0, existing: 1 },
+      dishes: { updated: 0, existing: 1 },
+    });
+    const renamed = await call('POST', '/api/catalogue/import', boss, {
+      ingredients: `Name,Aliases,Unit,Category
+TEA LEAVES ${t},,g,`,
+      update: true,
+    });
+    expect(renamed.json<Report>().ingredients).toEqual({ created: 0, updated: 1, existing: 0 });
+    const names = (await call('GET', '/api/catalogue/export', boss))
+      .json<Export>()
+      .ingredients.map((i) => i.name);
+    expect(names).toContain(`TEA LEAVES ${t}`);
+  });
+
+  it('writes no audit entry for a check, and keeps the audit chain whole after an import', async () => {
+    const t = tag();
+    const entries = () =>
+      runWithTenant(a.id, async () =>
+        Number(
+          (
+            await db
+              .selectFrom('audit_log')
+              .select((eb) => eb.fn.countAll<string>().as('n'))
+              .executeTakeFirstOrThrow()
+          ).n,
+        ),
+      );
+    const files = {
+      ingredients: `Name,Aliases,Unit,Category
+Mace ${t},,g,spice
+Nutmeg ${t},jaiphal ${t},g,spice`,
+      update: false,
+    };
+    const before = await entries();
+    expect((await call('POST', '/api/catalogue/import/check', boss, files)).statusCode).toBe(200);
+    expect(await entries()).toBe(before);
+    expect((await call('POST', '/api/catalogue/import', boss, files)).statusCode).toBe(200);
+    // Two ingredient.created entries and the import's own, written together at the end.
+    expect(await entries()).toBe(before + 3);
+    const check = await runWithTenant(a.id, () =>
+      db.transaction().execute((trx) => verifyAuditChain(trx)),
+    );
+    expect(check.brokenAt).toBeNull();
   });
 
   it('lets only editors import, and the import itself needs a fresh passkey or code', async () => {
