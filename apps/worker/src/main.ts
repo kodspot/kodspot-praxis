@@ -46,6 +46,7 @@ const mailer: Mailer = {
   origin: (host) =>
     env.APP_ENV === 'local' ? `http://${host}:${env.APP_PUBLIC_PORT ?? 5173}` : `https://${host}`,
   resetKey: resetTokenKey(env),
+  refuseReserved: env.APP_ENV === 'prod',
 };
 
 const queue = createQueue(db, 'worker');

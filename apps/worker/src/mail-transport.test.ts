@@ -48,3 +48,20 @@ describe('the mail transport', () => {
     expect(mailHeaders(dev)).toEqual({});
   });
 });
+
+describe('reserved addresses (demo colleges, prod)', () => {
+  it('knows the addresses no one can receive, and leaves real ones alone', async () => {
+    const { isReservedAddress } = await import('./email.ts');
+    for (const to of [
+      'a@example.com',
+      'b@kle-demo.example.com',
+      'c@school.example',
+      'd@nowhere.invalid',
+      'e@x.test',
+      'f@demo.localhost',
+    ])
+      expect(isReservedAddress(to)).toBe(true);
+    for (const to of ['g@gmail.com', 'h@college.edu.in', 'i@example.co.in', 'j@myexample.com'])
+      expect(isReservedAddress(to)).toBe(false);
+  });
+});

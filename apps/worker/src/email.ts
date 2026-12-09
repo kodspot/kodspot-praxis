@@ -18,7 +18,16 @@ export interface Mailer {
   origin: (host: string) => string;
   /** Opens the reset tokens the API sealed (resetTokenKey in packages/db). */
   resetKey: Buffer;
+  /** Prod: never send to a reserved address (example.com, .example, .invalid, .test,
+   * .localhost): a demo's fictional people would only bounce and harm the sender's name. */
+  refuseReserved?: boolean;
 }
+
+/** Addresses no one can receive (RFC 2606, RFC 6761). */
+export const isReservedAddress = (to: string) =>
+  /@(example\.(com|net|org)|[^@]+\.example\.(com|net|org)|[^@]+\.(example|invalid|test|localhost))$/i.test(
+    to.trim(),
+  );
 
 /** A moment in India's time, as the notices give it: "5 December 2026 at 6:30 pm". */
 const atIst = (date: Date) =>
@@ -272,6 +281,15 @@ export async function sendEmail(
   let messageId: unknown;
   try {
     if (!row.to) throw new Error('the email has no recipient');
+    if (mailer.refuseReserved && isReservedAddress(row.to)) {
+      // Not sent, not retried: recorded as failed, with why.
+      await mailer.db
+        .updateTable('email_messages')
+        .set({ status: 'failed', error: 'reserved address: not sent' })
+        .where('id', '=', row.id)
+        .execute();
+      return;
+    }
     message = await compose(mailer, row, sealedToken);
     if (!message) return;
     const info = await mailer.transport.sendMail({
