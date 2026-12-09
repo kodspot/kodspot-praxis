@@ -29,9 +29,12 @@ jobs:
     outputs:
       image: ${{ steps.push.outputs.image }}
     steps:
+      # The commit is one already on main: the job's `if` admits only a CI run triggered by a push
+      # to main, never a pull request (from a fork or not), so the checked-out code is trusted.
+      # nosemgrep: yaml.github-actions.security.workflow-run-target-code-checkout.workflow-run-target-code-checkout
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.event.workflow_run.head_sha }}
+          ref: ${{ github.event.workflow_run.head_sha }} # nosemgrep: yaml.github-actions.security.workflow-run-target-code-checkout.workflow-run-target-code-checkout
           persist-credentials: false
       - name: Build the arm64 image and push it by digest
         id: push
@@ -59,9 +62,9 @@ jobs:
       group: deploy-dev
       cancel-in-progress: false
     steps:
+      # main's own copy of the release helper; the commit itself is named to SSM, not checked out.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.event.workflow_run.head_sha }}
           persist-credentials: false
       - uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
         with:
