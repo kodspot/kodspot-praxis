@@ -16,10 +16,11 @@ import {
 
 test.skip(({ browserName }) => browserName !== 'chromium', 'Staff sign in with a virtual passkey');
 
-test('a student lists their records, narrows them, and opens one', async ({
+test('a student lists their records, narrows them, and opens one (J4.9)', async ({
   browser,
   request,
   baseURL,
+  isMobile,
 }) => {
   const base = String(baseURL);
   const t = tag();
@@ -89,6 +90,20 @@ test('a student lists their records, narrows them, and opens one', async ({
   await api(pupil, 'POST', `/api/records/${submitted}/submit`, {});
 
   const row = (name: string) => pupil.getByRole('button').filter({ hasText: name });
+  if (isMobile) {
+    // A phone's bar: Today, My records, Attendance, Inbox; Journal waits under More.
+    const bar = pupil.getByRole('navigation', { name: 'Main' });
+    for (const name of ['Today', 'My records', 'Attendance']) {
+      await expect(bar.getByRole('link', { name, exact: true })).toBeVisible();
+    }
+    await expect(bar.getByRole('link', { name: /^Inbox/ })).toBeVisible();
+    await expect(bar.getByRole('link', { name: 'Journal', exact: true })).toBeHidden();
+    await bar.getByRole('button', { name: 'More' }).click();
+    await expect(
+      pupil.getByRole('dialog').getByRole('link', { name: 'Journal', exact: true }),
+    ).toBeVisible();
+    await pupil.keyboard.press('Escape');
+  }
   await openFromNav(pupil, 'My records');
   await expect(pupil.getByRole('heading', { name: 'My records' })).toBeVisible();
   await expect(row(lemon)).toContainText('Draft');

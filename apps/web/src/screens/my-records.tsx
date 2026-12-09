@@ -24,7 +24,8 @@ interface Mine {
   status: RecordStatus;
   late: boolean;
   returned: boolean;
-  review: { rating: number | null; marksAwarded: number | null; marksMax: number | null } | null;
+  /** Rating and marks are absent when the college hides them. */
+  review: { rating?: number | null; marksAwarded?: number | null; marksMax?: number | null } | null;
 }
 
 const SHOWS: Record<Filter, (r: Mine) => boolean> = {
@@ -79,9 +80,8 @@ export default function MyRecordsScreen({ data, me }: { data: Bootstrap; me: Me 
                     {row.returned ? <Badge tone="warning">{mr.returned}</Badge> : null}
                     {row.late ? <Badge tone="warning">{mr.late}</Badge> : null}
                     {row.review?.rating ? <span>{mr.stars(row.review.rating)}</span> : null}
-                    {row.review?.marksAwarded !== null &&
-                    row.review?.marksAwarded !== undefined &&
-                    row.review.marksMax !== null ? (
+                    {typeof row.review?.marksAwarded === 'number' &&
+                    typeof row.review.marksMax === 'number' ? (
                       <span>{mr.marks(row.review.marksAwarded, row.review.marksMax)}</span>
                     ) : null}
                     <StatusPill status={row.status} label={mr.status[row.status]} />

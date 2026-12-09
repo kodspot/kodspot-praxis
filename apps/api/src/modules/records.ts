@@ -19,7 +19,7 @@ import {
 import { z } from 'zod';
 import { createIngredient, IngredientInput, lockNames, nameClash } from '../catalogue.ts';
 import { HttpError, type Router } from '../routes.ts';
-import { reviewOf, ReviewView } from './marking.ts';
+import { reviewOf, ReviewView, studentSees } from './marking.ts';
 import { photosOf, PhotoView } from './photos.ts';
 import { LabDay, uploadClosesAt } from './sessions.ts';
 
@@ -582,8 +582,9 @@ export function registerRecords(router: Router, db: Db): void {
     },
   });
 
-  // My records: every record of the signed-in student, newest first (Kishan, 9 Dec 2026). A review
-  // shows only once signed off; until then it is the professor's work.
+  // My records: every record of the signed-in student, newest first (J4.9). A review shows only
+  // once signed off, and its rating and marks only as far as the college shows them (J7.3, J7.4):
+  // exactly what the record itself shows the student.
   router.guarded({
     method: 'GET',
     url: '/api/records/mine',
@@ -601,14 +602,16 @@ export function registerRecords(router: Router, db: Db): void {
         returned: z.boolean(),
         review: z
           .object({
-            rating: z.number().nullable(),
-            marksAwarded: z.number().nullable(),
-            marksMax: z.number().nullable(),
+            // Absent, not empty, when the college hides them.
+            rating: z.number().nullable().optional(),
+            marksAwarded: z.number().nullable().optional(),
+            marksMax: z.number().nullable().optional(),
           })
           .nullable(),
       }),
     ),
     handler: async ({ user }) => {
+      const sees = await studentSees(db);
       const rows = await db
         .selectFrom('work_records as r')
         .innerJoin('activity_sessions as s', 's.id', 'r.session_id')
@@ -645,9 +648,10 @@ export function registerRecords(router: Router, db: Db): void {
         returned: r.status === RECORD_STATUS.draft && r.returned_at !== null,
         review: r.reviewId
           ? {
-              rating: r.rating,
-              marksAwarded: number(r.marks_awarded),
-              marksMax: number(r.marks_max),
+              ...(sees.rating ? { rating: r.rating } : {}),
+              ...(sees.marks
+                ? { marksAwarded: number(r.marks_awarded), marksMax: number(r.marks_max) }
+                : {}),
             }
           : null,
       }));

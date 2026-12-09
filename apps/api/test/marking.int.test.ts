@@ -557,13 +557,17 @@ describe('J7: review and marking', () => {
   });
 });
 
-describe('My records: every record of the student, newest first (Kishan, 9 Dec 2026)', () => {
+describe('J4.9 My records: every record of the student, newest first (Kishan, 9 Dec 2026)', () => {
   interface Mine {
     id: string;
     status: string;
     returned: boolean;
     late: boolean;
-    review: { rating: number | null; marksAwarded: number | null; marksMax: number | null } | null;
+    review: {
+      rating?: number | null;
+      marksAwarded?: number | null;
+      marksMax?: number | null;
+    } | null;
   }
   const mine = async (cookie = pupil) => {
     const response = await call('GET', '/api/records/mine', cookie);
@@ -571,7 +575,7 @@ describe('My records: every record of the student, newest first (Kishan, 9 Dec 2
     return response.json<Mine[]>();
   };
 
-  it('shows marks only once signed off, flags a returned record, and never a classmate’s', async () => {
+  it('shows marks only once signed off, flags a returned record, and never a classmate’s (J4.9)', async () => {
     const drafted = await submitted();
     await call('PUT', `/api/records/${drafted}/review`, teacher, { rating: 2, feedback: 'Draft' });
     const signed = await submitted();
@@ -594,7 +598,38 @@ describe('My records: every record of the student, newest first (Kishan, 9 Dec 2
     expect(byId.get(signed)?.returned).toBe(false);
   });
 
-  it('is for students: staff have no records of their own to list', async () => {
+  it('leaves out what the college hides, as the record itself does (J4.9, J7.3, J7.4)', async () => {
+    const id = await submitted();
+    await call('POST', `/api/records/${id}/review/sign-off`, teacher, {
+      rating: 5,
+      marksAwarded: 9,
+      feedback: 'Neat.',
+    });
+    const reviewOf = async () => {
+      const response = await call('GET', '/api/records/mine', pupil);
+      const row = response.json<Mine[]>().find((r) => r.id === id);
+      return { keys: Object.keys(row?.review ?? {}), body: response.body };
+    };
+    expect((await reviewOf()).keys).toEqual(['rating', 'marksAwarded', 'marksMax']);
+    await setting('marking.show_rating', false);
+    await setting('marking.show_marks', false);
+    try {
+      const hidden = await reviewOf();
+      expect(hidden.keys).toEqual([]);
+      expect(hidden.body).not.toContain('"rating"');
+      expect(hidden.body).not.toContain('"marksAwarded"');
+    } finally {
+      await clear('marking.show_rating', 'marking.show_marks');
+    }
+    await setting('marking.enabled', false);
+    try {
+      expect((await reviewOf()).keys).toEqual([]);
+    } finally {
+      await clear('marking.enabled');
+    }
+  });
+
+  it('is for students: staff have no records of their own to list (J4.9)', async () => {
     expect((await call('GET', '/api/records/mine', teacher)).statusCode).toBe(403);
   });
 });
