@@ -1,5 +1,5 @@
 // SES reports a bounce or a complaint through SNS (ADR-0011): the person's list then shows the
-// email as not delivered, and the dashboard counts it. One address serves every college, since a
+// invite as not delivered or marked as spam, and the dashboard counts it. One address serves every college, since a
 // report names none: the college and the email come from the tags the worker put on the message.
 // Nothing counts until SNS's signature checks out on our own topic.
 import { createVerify } from 'node:crypto';
