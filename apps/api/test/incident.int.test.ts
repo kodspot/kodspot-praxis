@@ -11,6 +11,7 @@ import {
   newPerson,
   platformDb,
   signIn,
+  strongSession,
   startApp,
   type College,
   type TestApp,
@@ -128,6 +129,21 @@ describe('a taken-over account', () => {
       ['person.reopened_by_operator', 'platform'],
     ]);
     expect(JSON.stringify(audit)).not.toContain(email);
+  });
+
+  it('a staff member whose authenticator app was locked away signs in again after reopening, and sets up a second step afresh (review, 9 Dec 2026)', async () => {
+    const email = `app-${Date.now()}@example.com`;
+    const staff = await newPerson(a, 'professor', { email });
+    // A real authenticator app, set up through the API as the person would.
+    await strongSession(app, a, staff);
+    const { oneTimePassword } = await lockAccount(db, a.host, email, 'Phone stolen');
+    await reopenAccount(db, a.host, email, 'Secured after the incident');
+    const fresh = await signIn(app, a, { email, password: oneTimePassword });
+    expect(fresh.response.statusCode).toBe(200);
+    // A session, not a second step asking for an app the lock removed.
+    const me = await app.inject(a.host, { method: 'GET', url: '/api/me', cookie: fresh.cookie });
+    expect(me.statusCode).toBe(200);
+    expect(me.json<{ mfaEnrolmentRequired: boolean }>().mfaEnrolmentRequired).toBe(true);
   });
 
   it('refuses an unknown college or person, changing nothing', async () => {
