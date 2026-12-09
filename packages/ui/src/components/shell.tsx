@@ -140,48 +140,51 @@ export function AppShell({
           {banner}
           <main
             id="main"
-            className="mx-auto w-full max-w-5xl flex-1 px-4 pb-28 pt-5 sm:px-6 @5xl:pb-12 @5xl:pt-10"
+            className="mx-auto w-full max-w-5xl flex-1 px-4 pb-8 pt-5 sm:px-6 @5xl:pb-12 @5xl:pt-10"
           >
             {/* Keyed by the place, so each screen arrives with the same short rise. */}
             <div key={active} className="page-in">
               {children}
             </div>
           </main>
+          {/* Sticky at the end of the page column, not fixed: older browsers (Chrome before 117,
+              Safari 16) make the container-query box the frame of anything fixed inside it, which
+              left a fixed bar at the end of a long page (Kishan, 9 Dec 2026). */}
+          <nav
+            aria-label="Main"
+            className="glass sticky bottom-0 z-30 flex border-t border-border bg-surface-raised px-2 shadow-[0_-12px_30px_-24px_rgb(0_0_0/0.35)] pb-[max(env(safe-area-inset-bottom),0.5rem)] pt-1.5 @5xl:hidden in-data-[direction=glass]:mx-3 in-data-[direction=glass]:bottom-3 in-data-[direction=glass]:rounded-lg in-data-[direction=glass]:border in-data-[direction=glass]:shadow-overlay"
+          >
+            {tabs.map((item) => (
+              <a
+                key={item.key}
+                href={item.href}
+                onClick={(e) => go(e, item.href)}
+                aria-current={item.key === active ? 'page' : undefined}
+                className={TAB}
+              >
+                {item.key === active ? <TabHighlight /> : null}
+                <span className="relative [&>svg]:size-5.5">{item.icon}</span>
+                <span className="relative">{item.label}</span>
+              </a>
+            ))}
+            {rest.length > 0 ? (
+              <button
+                type="button"
+                aria-haspopup="dialog"
+                data-current={restActive || undefined}
+                onClick={() => more.current?.showModal()}
+                className={TAB}
+              >
+                {restActive ? <TabHighlight /> : null}
+                <span className="relative [&>svg]:size-5.5">
+                  <Ellipsis aria-hidden />
+                </span>
+                <span className="relative">{moreLabel}</span>
+              </button>
+            ) : null}
+          </nav>
         </div>
 
-        <nav
-          aria-label="Main"
-          className="glass fixed inset-x-0 bottom-0 z-30 flex border-t border-border bg-surface-raised px-2 shadow-[0_-12px_30px_-24px_rgb(0_0_0/0.35)] pb-[max(env(safe-area-inset-bottom),0.5rem)] pt-1.5 @5xl:hidden in-data-[direction=glass]:inset-x-3 in-data-[direction=glass]:bottom-3 in-data-[direction=glass]:rounded-lg in-data-[direction=glass]:border in-data-[direction=glass]:shadow-overlay"
-        >
-          {tabs.map((item) => (
-            <a
-              key={item.key}
-              href={item.href}
-              onClick={(e) => go(e, item.href)}
-              aria-current={item.key === active ? 'page' : undefined}
-              className={TAB}
-            >
-              {item.key === active ? <TabHighlight /> : null}
-              <span className="relative [&>svg]:size-5.5">{item.icon}</span>
-              <span className="relative">{item.label}</span>
-            </a>
-          ))}
-          {rest.length > 0 ? (
-            <button
-              type="button"
-              aria-haspopup="dialog"
-              data-current={restActive || undefined}
-              onClick={() => more.current?.showModal()}
-              className={TAB}
-            >
-              {restActive ? <TabHighlight /> : null}
-              <span className="relative [&>svg]:size-5.5">
-                <Ellipsis aria-hidden />
-              </span>
-              <span className="relative">{moreLabel}</span>
-            </button>
-          ) : null}
-        </nav>
         <dialog
           ref={more}
           aria-labelledby={moreTitle}

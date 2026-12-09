@@ -1,6 +1,6 @@
 // Pieces specific to a food-production lab: dish art, the lab ticket, ingredient lines, photos,
 // the attendance code, the roster and the rating.
-import { Camera, Clock, GripVertical, PencilLine, Star, Users, X } from 'lucide-react';
+import { Camera, Clock, PencilLine, Star, Users, X } from 'lucide-react';
 import { useEffect, useId, useState, type ReactNode } from 'react';
 import { Avatar, Badge, cn, StatusPill } from './basics.tsx';
 
@@ -175,7 +175,6 @@ export function IngredientLine({
 }) {
   return (
     <li className="flex min-h-14 items-center gap-3 border-b border-border px-1 py-2 last:border-b-0">
-      <GripVertical aria-hidden className="size-4 shrink-0 text-text-muted/60" />
       <div className="min-w-0 flex-1">
         <p className="truncate font-semibold">{name}</p>
         {prep ? <p className="truncate text-sm text-text-muted">{prep}</p> : null}

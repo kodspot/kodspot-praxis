@@ -61,7 +61,12 @@ export async function registerWeb(
         return reply.sendFile(relative(dist, file).split(sep).join('/'));
       }
       if (!req.tenant) throw new Error('page without a college');
-      return reply.type('text/html').header('cache-control', 'no-cache').send(pageFor(req.tenant));
+      // no-transform: Cloudflare leaves the page as written, so it injects no analytics script
+      // (the CSP would refuse it anyway; Kishan, 9 Dec 2026).
+      return reply
+        .type('text/html')
+        .header('cache-control', 'no-cache, no-transform')
+        .send(pageFor(req.tenant));
     },
   });
 }

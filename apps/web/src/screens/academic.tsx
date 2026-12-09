@@ -22,6 +22,7 @@ import { t } from '../messages.ts';
 import { Shell } from '../shell.tsx';
 import { academicQuery, peopleQuery } from './people.tsx';
 import { SyllabusSheet } from './syllabus.tsx';
+import { dateLabel } from '../dates.ts';
 
 type Form =
   | { kind: 'programme' }
@@ -128,7 +129,10 @@ export default function AcademicScreen({ data, me }: { data: Bootstrap; me: Me }
                   {b.terms.length > 0 ? (
                     <p className="tabular text-sm text-text-muted">
                       {b.terms
-                        .map((term) => `${term.semesterNo}: ${term.startsOn} – ${term.endsOn}`)
+                        .map(
+                          (term) =>
+                            `${p.academic.semesterN(term.semesterNo)}: ${dateLabel(term.startsOn)} – ${dateLabel(term.endsOn)}`,
+                        )
                         .join(' · ')}
                     </p>
                   ) : null}
@@ -146,7 +150,7 @@ export default function AcademicScreen({ data, me }: { data: Bootstrap; me: Me }
                   <ul className="flex flex-col">
                     {pr.subjects.map((s) => (
                       <li key={s.id} className="flex flex-wrap items-center justify-between gap-2">
-                        <span className="text-sm text-text-muted">{`${s.code} ${s.name} (${s.semesterNo})`}</span>
+                        <span className="text-sm text-text-muted">{`${s.code} ${s.name} · ${p.academic.semesterN(s.semesterNo)}`}</span>
                         <Button variant="ghost" onClick={() => setSyllabus(s)}>
                           {sy.syllabus.open}
                         </Button>
@@ -155,7 +159,9 @@ export default function AcademicScreen({ data, me }: { data: Bootstrap; me: Me }
                   </ul>
                 ) : (
                   <p className="text-sm text-text-muted">
-                    {pr.subjects.map((s) => `${s.code} ${s.name} (${s.semesterNo})`).join(' · ')}
+                    {pr.subjects
+                      .map((s) => `${s.code} ${s.name} (${p.academic.semesterN(s.semesterNo)})`)
+                      .join(' · ')}
                   </p>
                 )}
               </div>

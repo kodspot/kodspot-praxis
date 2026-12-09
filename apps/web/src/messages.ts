@@ -92,7 +92,7 @@ export const t = {
   },
   home: {
     greeting: (name: string) => `Good to see you, ${name.split(' ')[0] ?? name}`,
-    lead: 'Your lab journal lives here. Today’s lab, your records and feedback arrive as each part is built.',
+    lead: 'Your lab journal lives here: today’s lab, your records and your chef’s feedback.',
     principalLead: 'Set up your college: its programmes and batches, then its people.',
     peopleTitle: 'People',
     peopleLead:

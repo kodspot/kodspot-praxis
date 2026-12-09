@@ -199,3 +199,24 @@ Checked on dev with the test browser: every principal, professor and student pag
 | Round | Result | Findings and what was done |
 |---|---|---|
 | 1 | PASS | No problems. Checked: every responsive grid now has a phone column; the tab indicator scrolls with its row and the focus ring is not clipped; the manifest is same-origin and built from the host alone, so sending cookies with it exposes nothing, and prod is unchanged; fonts load on demand as files; both tests failed first on CI. Noted, not blocking: the OTP and email-wrap fixes and seven screens' grids rely on the dev check, not a test |
+
+## 0B-i: older phones keep the tab bar, dates read as dates, no build-phase wording (9 Dec 2026)
+
+Found while checking dev with the fictional college (44 people, labs and records) on the Android emulator (Chrome 113, an older phone's browser) and with a test browser past Access.
+
+| Found | Cause | Fixed |
+|---|---|---|
+| On Chrome 113 the tab bar sat at the end of a long page (789 px down on Today, 2,420 px on My journal), seen only after scrolling to the bottom | Older browsers (Chrome before 117, Safari 16) give a container-query box layout containment, which makes it the frame of anything fixed inside it | The tab bar is sticky at the end of the page column instead of fixed: the same place on every browser. Bottom sheets were not affected (they render outside the shell) |
+| The server's dates on screen: `2026-11-30` on a record, the academic screen, the journal, reviews and a session's attendance | Each screen printed the day as stored | One formatter (`apps/web/src/dates.ts`), spelled out so browsers and Node agree, in the app's existing style: `30-Nov-2026` |
+| Semesters as a bare number: `1: …` on a batch, `(1)` after a subject | Same | "Semester 1" |
+| A student's home said records "arrive as each part is built"; planning an outside activity said its attendance "comes in a later phase" (it works now) | Wording left from the build | Rewritten; a unit test keeps build-phase wording out of every message file |
+| A submitted record showed drag handles on its ingredient lines | The read-only line drew the editor's grip icon | Removed from the read-only line |
+| Cloudflare injected its Web Analytics script into every page (refused by the CSP, so nothing was collected) | Automatic Web Analytics setup on the zone | Pages are sent with `Cache-Control: no-cache, no-transform`, which Cloudflare honours by leaving them as written |
+
+Tests, each failing first on CI (first commit of the PR): the tab bar stays on screen on a 600 px tall phone with the container given layout containment, as older browsers do (`e2e/navigation.spec.ts`); the academic screen shows "Semester 1: 01-Aug-2026 – 31-Dec-2026" and no date in the server's form (`e2e/navigation.spec.ts`); a locked record shows its date as `dd-Mon-yyyy` and no grip handles (`e2e/records.spec.ts`); `apps/web/src/messages.test.ts`; `apps/web/src/dates.test.ts`; the page's `cache-control` (`apps/api/test/platform.int.test.ts`, the one changed assertion: `no-cache` became `no-cache, no-transform`, stricter).
+
+Also done on dev, with Kishan's yes (9 Dec 2026): the six unused check-only accounts were deleted through the app (audited); their 15-day grace was brought forward on dev so the nightly erasure removes them.
+
+### Not checked
+
+- A real iPhone (Safari 16 is the other browser named above). A student's list of their own drafts from earlier labs: there is none (a gap in the spec, raised with Kishan, not built).

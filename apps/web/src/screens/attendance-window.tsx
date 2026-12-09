@@ -25,6 +25,7 @@ import { at } from '../messages-attendance.ts';
 import { t } from '../messages.ts';
 import { BackLink } from '../back-link.tsx';
 import { Shell } from '../shell.tsx';
+import { dateLabel } from '../dates.ts';
 
 interface ServerWindow {
   id: string;
@@ -95,7 +96,7 @@ export default function AttendanceWindowScreen({
       <PageHeader
         eyebrow={
           roster.data
-            ? `${roster.data.session.batchName} · ${roster.data.session.scheduledOn}`
+            ? `${roster.data.session.batchName} · ${dateLabel(roster.data.session.scheduledOn)}`
             : undefined
         }
         title={at.window.title}
