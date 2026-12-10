@@ -96,9 +96,14 @@ test('a phone that will not add a passkey gives the link to copy into its browse
   await expectAccessible(page);
   await copy.click();
   await expect(page.getByRole('button', { name: 'Copied' })).toBeVisible();
-  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
-    new URL(page.url()).origin,
-  );
+  const address = new URL(page.url()).origin;
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(address);
+  // Going on with the authenticator app instead, it is gone, whatever that says.
+  await page.getByText('Use an authenticator app', { exact: true }).click();
+  await page.getByLabel('Your password').fill('not-the-password-9');
+  await page.getByRole('button', { name: 'Show the code to scan' }).click();
+  await expect(page.getByRole('alert')).not.toContainText('passkey');
+  await expect(page.getByText(address, { exact: true })).toHaveCount(0);
 });
 
 test("one college's session cookie does nothing at another college's host", async ({

@@ -77,6 +77,7 @@ export function SecurityScreen({
 
   function startApp(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    setElsewhere(undefined);
     const password = field(new FormData(event.currentTarget), 'password');
     return run(async () => {
       const { data: app, error: failure } = await (await auth()).twoFactor.enable({ password });
@@ -128,7 +129,7 @@ export function SecurityScreen({
           {error}
         </p>
       ) : null}
-      {elsewhere && !totp ? (
+      {elsewhere ? (
         <div className="mb-4 flex flex-col gap-3 rounded-md border border-border p-4">
           <p className="text-sm text-text-muted">{sec.elsewhere}</p>
           <p className="break-all font-mono text-sm select-all">{location.origin}</p>

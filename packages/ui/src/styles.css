@@ -873,10 +873,11 @@
   .sheen-line {
     background-image: var(--sheen, none);
   }
-  /* Saffron's three colours draw themselves across the top as a screen arrives, once. */
+  /* Saffron's three colours draw themselves across the top as a screen arrives, once. Not with its
+   * spring: past the full width, even for a moment, the line would widen the page on a phone. */
   [data-direction='saffron'] .sheen-line {
     transform-origin: left;
-    animation: sheen-draw 900ms var(--ease-standard) both;
+    animation: sheen-draw var(--duration-4) cubic-bezier(0.2, 0.8, 0.2, 1) both;
   }
 }
 

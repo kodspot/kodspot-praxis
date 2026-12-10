@@ -66,9 +66,13 @@ Kishan's requests after trying v0.1.4 on prod.
 - A phone that will not add a passkey (Kishan's did not, in the installed app) now shows the app's address with "Copy the link", to open in Chrome or Safari; the authenticator app stays offered below. A laptop shows neither.
 - The server: 18 GB of build cache and nine app images from the days when images were built on the VM are gone (disk 74% to 26%), with Kishan's approval; prod answered throughout. `infra/release.sh` clears build leftovers older than a week after each release, and the health check still warns at 85%.
 
-Kishan also reports, from prod: the invite email came to the inbox, not to spam; a professor's onboarding, the password reset and the authenticator set-up worked on his phone.
+Kishan also reports, from prod: the invite email came to his inbox, not to spam (he reads Gmail); a professor's onboarding, the password reset and the authenticator set-up worked on his phone.
 
 Tests: `e2e/auth.spec.ts` (the link shown and copied on a phone, absent on a laptop; failed before); `scripts/themes.test.ts` on the new Saffron, light and dark; `e2e/appearance.spec.ts`. The accessibility check's wait for animations now asks again until none runs: one animation's own promise sometimes never settled and the test hung (12 of 12 runs pass after).
+
+| Review round | Result | Findings and what was done |
+|---|---|---|
+| 1 | FAIL | 1. The link stayed on screen after going on with the authenticator app: gone as soon as that starts, tested. 2. Saffron's line drew itself with the theme's spring, which passes its end: for a moment it was wider than the phone, which widens the page. It has a curve that does not, and the length every arrival has, so the motion rule holds. 3. The accessibility check's new wait could wait for ever on a screen that keeps starting short animations (the attendance code): it waits for those running when it starts |
 
 Not checked: a real push; invite emails at Outlook, Yahoo and the college's own address; why his phone refused the passkey inside the installed app.
 
