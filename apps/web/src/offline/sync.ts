@@ -157,7 +157,11 @@ async function sendPhoto(photo: PendingPhoto): Promise<void> {
     await remove('photos', photo.clientId);
   } catch (error) {
     if (error instanceof ApiError && isFinal(error)) {
-      await write('photos', photo.clientId, { ...photo, problem: error.message });
+      // A phone with no room cannot note why: the photo is asked about again next time, and what
+      // comes after it still goes.
+      await write('photos', photo.clientId, { ...photo, problem: error.message }).catch(
+        () => undefined,
+      );
       return;
     }
     throw error;
@@ -182,15 +186,27 @@ export function setActive(recordId: string | null): void {
   active = recordId;
 }
 
+const STEPS = ['patch', 'lines', 'submit'] as const;
+type Step = (typeof STEPS)[number];
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
 /**
  * Marks a step as sent. The editor writes to the outbox without the lock, so the step is cleared
- * only if it is still the one sent; a newer one written meanwhile stays, and goes next.
+ * only if it is still the one sent; a newer one written meanwhile stays, and goes next. A phone
+ * with no room may refuse the note: the next steps still go (clearSent tidies up after the last).
  */
-async function markSent(id: string, step: 'patch' | 'lines' | 'submit', value: unknown) {
+async function markSent(id: string, step: Step, value: unknown) {
   const now = await pendingFor(id);
-  if (now && same(now[step], value)) await savePending({ ...now, [step]: undefined });
+  if (now && same(now[step], value))
+    await savePending({ ...now, [step]: undefined }).catch(() => undefined);
+}
+
+/** Every step went: drops the entry if nothing newer came. A delete works on a full phone too. */
+async function clearSent(id: string, sent: Pending) {
+  const now = await pendingFor(id);
+  if (!now || now.refused || now.problem) return;
+  if (STEPS.every((step) => now[step] === undefined || same(now[step], sent[step])))
+    await remove('outbox', id);
 }
 
 /** Replays what waits for one record, in order. Stops at the first answer that is not a yes. */
@@ -227,6 +243,7 @@ function syncRecord(id: string): Promise<void> {
         }
         await markSent(id, 'submit', true);
       }
+      await clearSent(id, entry);
     } catch (error) {
       if (isNetworkError(error)) return; // tried again when the network is back
       if (!(error instanceof ApiError)) throw error;

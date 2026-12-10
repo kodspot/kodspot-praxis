@@ -97,8 +97,18 @@ test('a record is edited, photographed and submitted offline, then syncs once', 
   await expect(pupil.getByLabel('Ingredient 1', { exact: true })).toHaveValue(`Rice ${t}`);
   const recordId = pupil.url().split('/').at(-1) ?? '';
 
-  // Offline, after a reload: the record opens from the phone and takes changes.
+  // A line held back online (a quantity without its unit) and put right offline is on this phone.
+  const keptHere = pupil
+    .getByRole('status')
+    .filter({ hasText: 'No connection: saved on this phone' });
+  const unit = pupil.getByLabel('Unit', { exact: true }).first();
+  await unit.selectOption({ label: 'No unit' });
+  await expect(pupil.getByRole('status').filter({ hasText: 'Not saved.' })).toBeVisible();
   await context.setOffline(true);
+  await unit.selectOption({ label: 'g' });
+  await expect(keptHere).toBeVisible();
+
+  // Offline, after a reload: the record opens from the phone and takes changes.
   await pupil.reload();
   const quantity = pupil.getByLabel('Quantity').first();
   await expect(quantity).toHaveValue('200');
@@ -109,9 +119,7 @@ test('a record is edited, photographed and submitted offline, then syncs once', 
   // Still typing past the 1.5 s a first change may wait (J4.8), as anyone offline does.
   await pupil.waitForTimeout(1_600);
   await pupil.getByLabel('Quantity').nth(1).fill('100');
-  await expect(
-    pupil.getByRole('status').filter({ hasText: 'No connection: saved on this phone' }),
-  ).toBeVisible();
+  await expect(keptHere).toBeVisible();
   // Said only once it is true: closing the app right after loses nothing (found 10 Dec 2026).
   const kept = await pupil.evaluate(
     () =>

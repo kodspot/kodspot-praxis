@@ -541,8 +541,10 @@ function Editor({
   const heldBack = Object.keys(fieldErrors).length > 0 || Object.keys(lineErrors).length > 0;
   const heldBackNow = useRef(heldBack);
   heldBackNow.current = heldBack;
-  // "Saved", here or on this phone, leaves out a value held back: the screen says that instead.
-  const settled = state === 'saved' || state === 'offline';
+  // "Saved" leaves out a value held back: the screen says that instead. On this phone every line is
+  // kept as typed, so only the sheet's own fields can be held back there.
+  const leavesOut =
+    (state === 'saved' && heldBack) || (state === 'offline' && Object.keys(fieldErrors).length > 0);
   const unsaved = () =>
     Object.keys(dirtyHeader.current).length > 0 ||
     dirtyLines.current ||
@@ -754,7 +756,10 @@ function Editor({
     clearTimeout(timer.current);
     if (running.current) return running.current.then(() => flush());
     const waiting =
-      Object.keys(dirtyHeader.current).length > 0 || dirtyLines.current || running.current !== null;
+      Object.keys(dirtyHeader.current).length > 0 ||
+      dirtyLines.current ||
+      running.current !== null ||
+      (submitQueued.current && !navigator.onLine);
     if (!waiting) {
       setState('saved');
       return Promise.resolve(true);
@@ -839,7 +844,7 @@ function Editor({
       if (isNetworkError(error)) {
         submitQueued.current = true;
         persistNow();
-        setNotice(r.submit.queued);
+        if (await persisted.current) setNotice(r.submit.queued);
         return;
       }
       if (error instanceof ApiError && error.status === 409) {
@@ -1025,8 +1030,8 @@ function Editor({
       {/* J11.2: earlier batches' best of this dish, while the student cooks it. */}
       <ShowcaseStrip dishId={record.dishId} />
       <SaveStatus
-        state={heldBack && settled ? 'failed' : state}
-        problem={heldBack && settled ? r.save.held : problem}
+        state={leavesOut ? 'failed' : state}
+        problem={leavesOut ? r.save.held : problem}
         onRetry={() => void flush()}
       />
       <HeaderCard
@@ -1102,7 +1107,8 @@ function Editor({
                   submitQueued.current = true;
                   persistNow();
                   setConfirming(false);
-                  setNotice(r.submit.queued);
+                  // Refused by the phone: the line above says "Not saved", with a way to try again.
+                  if (await persisted.current) setNotice(r.submit.queued);
                   return;
                 }
                 // Everything typed reaches the server before the sheet is signed off.
@@ -1915,7 +1921,9 @@ function Photos({ recordId, initial }: { recordId: string; initial: Photo[] }) {
         capturedAt: new Date(file.lastModified || Date.now()).toISOString(),
       };
       // On the device first, so a lost connection or a closed tab loses nothing.
-      await write('photos', photo.clientId, photo);
+      await write('photos', photo.clientId, photo).catch(() => {
+        throw new ApiError(507, 'phone_full', r.photos.phoneFull);
+      });
       setCredit('');
       await sendPhotos(recordId);
     });
