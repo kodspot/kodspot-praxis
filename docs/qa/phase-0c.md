@@ -50,12 +50,13 @@ Kishan decided that a deleted person's data is held for a year, the value the ap
 
 Tests: `apps/worker/test/email.int.test.ts` (the deletion notice and the course-end warning, with the hold and without); it failed before the change. The email, retention and removal tests pass (35).
 
-Open for Kishan: whether the extra year should also apply after a course ends, where the records have already been kept a year.
+Kishan decided the same day that the extra year stays after a course ends too: the records leave the app a year after it, and the locked copy a year later.
 
 | Review round | Result | Findings and what was done |
 |---|---|---|
 | 1 | FAIL | Documents only then. Four places still called the hold open; section 7 of PRIVACY.md gave the wrong end date (it is 365 days from the night of the erasure) and overstated what the copy holds; the same hold after a course ends was written nowhere, and the emails did not mention the copy; the go-live list had dropped the signed agreement and publishing the notice and terms; the status lines left out the legal documents. All corrected, the emails with a test |
-| 2 | FAIL | The code is right: no one at the college can open the copy, and it goes when the notice says. Three lines of the documents: the notice's list was checked against what the app can hold; the reason given for dropping the year after a course was too strong (sign-ins and consents of that last year); ADR-0021 still said the super-admin tool reads the archive. Corrected; the inbox warning's sentence is tested too |
+| 2 | FAIL | The code is right: no one at the college can open the copy, and it goes when the notice says. Three lines of the documents: the notice's list was checked against what the app can hold; the reason given for dropping the year after a course was too strong (consents, marks and records changed in that last year); ADR-0021 still said the super-admin tool reads the archive. Corrected; the inbox warning's sentence is tested too |
+| 3 | FAIL | One sentence: the hold does not keep sign-in sessions, which go on the first night either way. Corrected, with Kishan's decision on the year after a course |
 
 ## Two colleges on live dev (10 Dec 2026)
 

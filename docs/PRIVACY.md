@@ -66,7 +66,7 @@ The field-by-field inventory with class, retention and basis is in `docs/DATA_MO
 1. The principal enters the date of birth when creating a student. The server stores it only if the student is under 18, with the date they turn 18.
 2. Core teaching use runs for minors under the educational-institution exemption. If the lawyer says a parent letter is also needed, the principal switches on one tenant setting and core use is locked until the letter is recorded.
 3. Optional purposes are locked for a minor. The screen explains why.
-4. The college collects a signed parent letter on paper (`docs/legal/parental-consent-letter.md`). The principal records it: date on the letter, a tick that it was matched to the admission record, the purposes ticked, and an optional scan stored in S3 Mumbai.
+4. The college collects a signed parent letter on paper (`docs/legal/parental-consent-letter.md`). The principal records it: date on the letter, a tick that it was matched to the admission record, and the purposes ticked. (A scan of the letter, stored in S3 Mumbai, was planned and is not built: the paper stays with the college.)
 5. The matching features unlock at once. The parent can withdraw through the college; the principal records the withdrawal.
 6. On the 18th birthday a nightly job clears the date of birth and asks the student to confirm each optional purpose personally. Built so far: parent consent stops counting at once on the 18th birthday, so each optional purpose is off until the student switches it on. A profile photo is the exception in practice: its upload is the student's own act and records their own consent with it, so a photo added before 18 stands on both and stays on. The proposed 30-day grace (keep the parent's consent until the student confirms) waits for the lawyer's answer to question 4.
 
@@ -115,7 +115,7 @@ The retention engine is a nightly job. Every rule below is a tenant setting with
 
 Kishan chose 365 for this college on 10 Dec 2026. Both are tested, and another college could be given another value. The deletion notice and the warnings before an erasure say that the locked copy stays, and for how long.
 
-**The same hold applies at course end.** A student's records leave the app a year after the course ends, through the same erasure, so the locked copy goes about two years after it. For the lab records themselves the rule's year has already passed by then; a sign-in or a consent changed during that last year would be kept for less than a year without the hold. **Open for Kishan:** keep the extra year at course end too, or erase at once then.
+**The same hold applies at course end.** A student's records leave the app a year after the course ends, through the same erasure, so the locked copy goes about two years after it. Kishan chose to keep it there too (10 Dec 2026): for lab records last changed before the course ended the rule's year has already passed by then, but a consent, mark or record changed during that last year would otherwise be kept for less than a year. Sign-in sessions go on the first night either way (question 16).
 
 ## 8. Where data lives
 
