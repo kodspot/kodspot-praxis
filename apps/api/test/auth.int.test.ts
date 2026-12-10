@@ -877,6 +877,39 @@ describe('sessions', () => {
     expect(signedSessionToken(cookie, 'another-secret-another-secret-00')).toBeNull();
     expect(signedSessionToken('praxis.session_token=made-up.c2lnbmF0dXJl', app.secret)).toBeNull();
   });
+
+  it('counts a college’s shared address by fixed windows, so steady use never locks it out (found 10 Dec 2026)', async () => {
+    const from = '203.0.113.77';
+    // Limited to 200 in 15 minutes per address, as sign-in is; refused at once without a session.
+    const ask = async () => {
+      const { statusCode } = await app.inject(a.host, {
+        method: 'POST',
+        url: '/api/auth/change-password',
+        remoteAddress: from,
+        payload: { currentPassword: 'x', newPassword: 'y' },
+      });
+      return statusCode === 429 ? 'limited' : 'answered';
+    };
+    const many = async (n: number) => {
+      const answers = [];
+      for (let i = 0; i < n; i++) answers.push(await ask());
+      return answers.filter((x) => x === 'limited').length;
+    };
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      const start = Date.now();
+      const at = (minutes: number) => vi.setSystemTime(start + minutes * 60_000);
+      expect(await many(100)).toBe(0);
+      at(10);
+      expect(await many(100)).toBe(0);
+      expect(await many(1)).toBe(1); // the 201st in one window
+      at(16);
+      expect(await many(200)).toBe(0); // the window ended, though the address was never quiet
+      expect(await many(1)).toBe(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
 
 describe('host spelling', () => {
