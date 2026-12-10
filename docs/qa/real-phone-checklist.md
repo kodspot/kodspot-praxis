@@ -76,7 +76,7 @@ You need:
 | # | On | Do | Expected | ✔ |
 |---|---|---|---|---|
 | 7.1 | iPhone, any account | Account menu, Appearance, choose Liquid, then open a long list and scroll it | The whole app changes at once; the list scrolls smoothly under the glass bars | |
-| 7.2 | Android (a mid-range phone if you can), any account | Same, then Aurora and Glasshouse | Scrolling stays smooth. If it stutters, note the phone's model and the theme | |
+| 7.2 | Android (a mid-range phone if you can), any account | Same, then Saffron, Aurora and Glasshouse | Scrolling stays smooth. If it stutters, note the phone's model and the theme | |
 | 7.3 | iPhone app | Choose Midnight and Dark, close the app, turn on Airplane Mode, open it again | It opens in Midnight, with no flash of the light look | |
 
 ## 8. Principal on a phone

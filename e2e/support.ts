@@ -78,18 +78,14 @@ const WCAG_22_AA = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
 /** No serious or critical WCAG 2.2 AA violations on the page as it is now. */
 export async function expectAccessible(page: Page): Promise<void> {
   // Once fades and moves are over (a re-enabled button fades back in): axe measures what it sees.
-  await page.evaluate(() =>
-    Promise.all(
-      document
-        .getAnimations()
-        .filter((a) => a.effect?.getComputedTiming().endTime !== Infinity)
-        .map((a) =>
-          a.finished.then(
-            () => undefined,
-            () => undefined,
-          ),
-        ),
-    ),
+  // Asked again until none runs: an animation's own "finished" promise may never settle when its
+  // element goes meanwhile (found 10 Dec 2026).
+  await page.waitForFunction(() =>
+    document
+      .getAnimations()
+      .every(
+        (a) => a.effect?.getComputedTiming().endTime === Infinity || a.playState !== 'running',
+      ),
   );
   // In the page, and only the violations in full: the default copies every node's result into a
   // second page, which on a big screen (the local test colleges' catalogue of thousands, grown

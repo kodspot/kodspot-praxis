@@ -71,6 +71,36 @@ test('a professor must add a passkey first, then signs in with it', async ({
   await expect(page.getByRole('heading', { name: /Good to see you/ })).toBeVisible();
 });
 
+test('a phone that will not add a passkey gives the link to copy into its browser (Kishan, 10 Dec 2026)', async ({
+  page,
+  request,
+  baseURL,
+  isMobile,
+}) => {
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+  // As when the installed app, or the phone's prompt, turns it down.
+  await page.addInitScript(() => {
+    navigator.credentials.create = () =>
+      Promise.reject(new DOMException('Not allowed', 'NotAllowedError'));
+  });
+  const professor = await makePerson(request, String(baseURL), 'professor');
+  await signIn(page, professor);
+  await page.getByRole('button', { name: 'Add a passkey' }).click();
+  await expect(page.getByRole('alert')).toContainText('The passkey was not added.');
+  await expect(page.getByRole('alert')).toContainText('Or use an authenticator app below.');
+  // Only a phone needs another browser's address; on a laptop the page is in one already.
+  const copy = page.getByRole('button', { name: 'Copy the link' });
+  await expect(copy).toHaveCount(isMobile ? 1 : 0);
+  if (!isMobile) return;
+  await expect(page.getByText(new URL(page.url()).origin, { exact: true })).toBeVisible();
+  await expectAccessible(page);
+  await copy.click();
+  await expect(page.getByRole('button', { name: 'Copied' })).toBeVisible();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
+    new URL(page.url()).origin,
+  );
+});
+
 test("one college's session cookie does nothing at another college's host", async ({
   page,
   context,

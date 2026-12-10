@@ -58,6 +58,20 @@ Kishan decided the same day that the extra year stays after a course ends too: t
 | 2 | FAIL | The code is right: no one at the college can open the copy, and it goes when the notice says. Three lines of the documents: the notice's list was checked against what the app can hold; the reason given for dropping the year after a course was too strong (consents, marks and records changed in that last year); ADR-0021 still said the super-admin tool reads the archive. Corrected; the inbox warning's sentence is tested too |
 | 3 | FAIL | One sentence: the hold does not keep sign-in sessions, which go on the first night either way. Corrected, with Kishan's decision on the year after a course |
 
+## 0C-e: glass Saffron, the passkey link, a tidy server (10 Dec 2026)
+
+Kishan's requests after trying v0.1.4 on prod.
+
+- Saffron has the glass look: translucent cards with a bright edge over a saffron, marigold and curry-leaf glow, the floating glass tab bar, 22 px of blur on the bars and sheets only, light and dark. Screens rise in with its spring, and its three colours draw themselves across the top once. No parallax: the background already stays still behind the cards, which gives the depth without any cost while scrolling.
+- A phone that will not add a passkey (Kishan's did not, in the installed app) now shows the app's address with "Copy the link", to open in Chrome or Safari; the authenticator app stays offered below. A laptop shows neither.
+- The server: 18 GB of build cache and nine app images from the days when images were built on the VM are gone (disk 74% to 26%), with Kishan's approval; prod answered throughout. `infra/release.sh` clears build leftovers older than a week after each release, and the health check still warns at 85%.
+
+Kishan also reports, from prod: the invite email came to the inbox, not to spam; a professor's onboarding, the password reset and the authenticator set-up worked on his phone.
+
+Tests: `e2e/auth.spec.ts` (the link shown and copied on a phone, absent on a laptop; failed before); `scripts/themes.test.ts` on the new Saffron, light and dark; `e2e/appearance.spec.ts`. The accessibility check's wait for animations now asks again until none runs: one animation's own promise sometimes never settled and the test hung (12 of 12 runs pass after).
+
+Not checked: a real push; invite emails at Outlook, Yahoo and the college's own address; why his phone refused the passkey inside the installed app.
+
 ## Two colleges on live dev (10 Dec 2026)
 
 The exit criterion of Phase 0B that had no evidence: one college cannot reach another's data on the real dev hosts. Read-only, with synthetic accounts, through Cloudflare Access, on the image dev and prod both ran (v0.1.3).
