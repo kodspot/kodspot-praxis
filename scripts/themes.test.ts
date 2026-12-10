@@ -1,9 +1,12 @@
-// Every theme of packages/ui/src/styles.css, light and dark, keeps its text readable: each pair of text and the
-// surface it sits on reaches WCAG AA (4.5:1). A translucent surface is laid over the theme's --base
-// first, and a soft colour over the raised surface it is drawn on.
+// Every theme of packages/ui/src/styles.css, light and dark, keeps its text readable (WCAG AA,
+// 4.5:1) on every surface and on its page background at each colour point of its gradients, and
+// its controls visible (3:1). A translucent colour is laid over what it sits on: the theme's
+// --base, the raised surface for soft fills on cards, or the background itself.
+// The theme keys of styles.css, apps/web/src/themes.ts and apps/web/public/theme.js match.
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { THEMES } from '../apps/web/src/themes.ts';
 
 const css = readFileSync(
   join(import.meta.dirname, '..', 'packages', 'ui', 'src', 'styles.css'),
@@ -27,6 +30,13 @@ for (const block of css.matchAll(
 }
 
 type Rgba = [number, number, number, number];
+/** Every colour named in a background: the points its gradients pass through. */
+const points = (value: string | undefined): Rgba[] =>
+  [...(value ?? '').matchAll(/#[0-9a-f]{6}(?![0-9a-f])|rgb\([^)]*\)/gi)].flatMap((m) => {
+    const colour = parse(m[0]);
+    return colour ? [colour] : [];
+  });
+
 function parse(value: string | undefined): Rgba | null {
   if (!value) return null;
   const hex = /^#([0-9a-f]{6})$/i.exec(value);
@@ -81,6 +91,22 @@ const PAIRS: [string, string][] = [
   ['on-danger', 'danger'],
 ];
 const SOFT = new Set(['accent-soft', 'success-soft', 'warning-soft', 'danger-soft']);
+/** Text drawn straight on the page: headers, notes, and alerts on their soft fill. */
+const ON_PAGE: [string, string | null][] = [
+  ['text', null],
+  ['text-muted', null],
+  ['accent-ink', null],
+  ['danger', 'danger-soft'],
+  ['success', 'success-soft'],
+  ['warning', 'warning-soft'],
+];
+/** Controls and focus against what they sit on, at 3:1. */
+const UI_PARTS: [string, string][] = [
+  ['accent', 'surface'],
+  ['accent', 'surface-raised'],
+  ['focus-ring', 'surface'],
+  ['focus-ring', 'surface-raised'],
+];
 
 const cases = [...themes].flatMap(([key, theme]) => {
   const otherMode = theme.mode ?? 'light';
@@ -92,13 +118,32 @@ const cases = [...themes].flatMap(([key, theme]) => {
 });
 
 describe('themes', () => {
+  it('styles.css, themes.ts and theme.js name the same themes', () => {
+    const script = readFileSync(
+      join(import.meta.dirname, '..', 'apps', 'web', 'public', 'theme.js'),
+      'utf8',
+    );
+    const listed = /var THEMES = \[([^\]]*)\]/.exec(script)?.[1] ?? '';
+    const inScript = [...listed.matchAll(/'([\w-]+)'/g)].map((m) => m[1]);
+    const keys = THEMES.map((t) => t.key);
+    expect(inScript.toSorted((a, b) => (a ?? '').localeCompare(b ?? ''))).toEqual(
+      keys.toSorted((a, b) => (a ?? '').localeCompare(b ?? '')),
+    );
+    expect([...themes.keys()].toSorted((a, b) => (a ?? '').localeCompare(b ?? ''))).toEqual(
+      keys.toSorted((a, b) => (a ?? '').localeCompare(b ?? '')),
+    );
+  });
+
   it('there are eleven, each with a light and a dark block', () => {
     expect(themes.size).toBe(11);
     expect([...themes].filter(([, theme]) => !theme.mode).map(([key]) => key)).toEqual([]);
   });
 
   it.each(cases)('$key in $mode: every text reads at 4.5:1 or more', ({ key, mode, vars }) => {
-    const base = parse(vars.base) ?? [255, 255, 255, 1];
+    // What the page shows behind everything: --base, else the background's own solid colour.
+    const base = parse(vars.base) ??
+      points(vars.backdrop).findLast((c) => c[3] === 1) ??
+      parse(vars.surface) ?? [255, 255, 255, 1];
     const solid = (name: string): Rgba => {
       const colour = parse(vars[name]);
       if (!colour) throw new Error(`${key} ${mode}: --${name} is not a colour`);
@@ -111,6 +156,20 @@ describe('themes', () => {
       const value = ratio(solid(fg), solid(bg));
       return value < 4.5 ? [`${fg} on ${bg}: ${value.toFixed(2)}`] : [];
     });
-    expect(failures).toEqual([]);
+    for (const point of points(vars.backdrop).map((c) => (c[3] < 1 ? over(c, base) : c))) {
+      for (const [fg, fill] of ON_PAGE) {
+        const fillColour = fill ? parse(vars[fill]) : null;
+        const under =
+          fillColour && fillColour[3] < 1 ? over(fillColour, point) : (fillColour ?? point);
+        const value = ratio(solid(fg), under);
+        if (value < 4.5)
+          failures.push(`${fg}${fill ? ` on ${fill}` : ''} on the page: ${value.toFixed(2)}`);
+      }
+    }
+    for (const [fg, bg] of UI_PARTS) {
+      const value = ratio(solid(fg), solid(bg));
+      if (value < 3) failures.push(`${fg} against ${bg}: ${value.toFixed(2)} (controls need 3:1)`);
+    }
+    expect([...new Set(failures)].join(' | ')).toBe('');
   });
 });

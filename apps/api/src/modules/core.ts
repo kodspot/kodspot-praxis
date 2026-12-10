@@ -61,14 +61,17 @@ const Bootstrap = z.object({
   /** The design preview at /dev/ui. Never in prod. */
   devTools: z.boolean(),
   /**
-   * The design preview at /dev/ui: wherever dev tools are, and on a demo college (its host's first
-   * label ends in "demo"), so a college can see every theme on sample screens (Kishan, 10 Dec 2026).
-   * It shows synthetic content only.
+   * The design preview at /dev/ui: wherever dev tools are, and on a demo college, so a college can
+   * see every theme on sample screens (Kishan, 10 Dec 2026). It shows synthetic content only.
    */
   designPreview: z.boolean(),
   /** Turnstile's public site key for sign-in and reset requests; null where it is off (the PC). */
   captchaSiteKey: z.string().nullable(),
 });
+
+/** Dev tools, or a demo college: its slug ends in "demo", the rule demo:fill keeps too. */
+export const showsDesignPreview = (devTools: boolean, slug: string): boolean =>
+  devTools || slug.endsWith('demo');
 
 export function registerCore(
   router: Router,
@@ -113,7 +116,7 @@ export function registerCore(
       const user = await getUser();
       const tenant = req.tenant;
       if (!tenant) throw new Error('bootstrap without a tenant');
-      const designPreview = devTools || /^[^.]*demo\./i.test(req.hostname);
+      const designPreview = showsDesignPreview(devTools, tenant.slug);
       return {
         tenant,
         user: user ? await meView(db, user) : null,

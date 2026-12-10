@@ -23,12 +23,9 @@ test('a student chooses a theme and light or dark for this device, and it stays'
 
   await page.goto('/appearance');
   await expect(page.getByRole('heading', { name: 'Appearance' })).toBeVisible();
-  await page.getByRole('button', { name: /^Liquid/ }).click();
-  await expect(page.getByRole('button', { name: /^Liquid/ })).toHaveAttribute(
-    'aria-pressed',
-    'true',
-  );
-  await page.getByRole('radio', { name: 'Dark' }).click();
+  await page.getByRole('radio', { name: 'Liquid' }).check();
+  await expect(page.getByRole('radio', { name: 'Liquid' })).toBeChecked();
+  await page.getByRole('radio', { name: 'Dark' }).check();
   expect(await root(page)).toMatchObject({ direction: 'liquid', mode: 'dark' });
 
   // Every screen, and after a reload.
@@ -38,15 +35,15 @@ test('a student chooses a theme and light or dark for this device, and it stays'
 
   // The phone's own setting, as it changes.
   await page.goto('/appearance');
-  await page.getByRole('radio', { name: 'Same as my phone' }).click();
+  await page.getByRole('radio', { name: 'Same as my phone' }).check();
   await page.emulateMedia({ colorScheme: 'light' });
   await expect.poll(async () => (await root(page)).mode).toBe('light');
   await page.emulateMedia({ colorScheme: 'dark' });
   await expect.poll(async () => (await root(page)).mode).toBe('dark');
 
   // Back to the college's own look.
-  await page.getByRole('button', { name: /^Mise/ }).click();
-  await page.getByRole('radio', { name: 'Light' }).click();
+  await page.getByRole('radio', { name: 'Mise' }).check();
+  await page.getByRole('radio', { name: 'Light' }).check();
   expect(await root(page)).toMatchObject({ direction: 'mise', mode: 'light' });
 });
 

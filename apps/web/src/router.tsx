@@ -10,6 +10,7 @@ import {
 import { lazy, Suspense, type ReactNode } from 'react';
 import { ApiError, bootstrapQuery, type Bootstrap, type Me } from './api.ts';
 import { t } from './messages.ts';
+import { LOOK_CHANGED } from './themes.ts';
 import { ChangePasswordScreen, SignInScreen, StepUpScreen } from './screens/auth.tsx';
 import { HomeScreen } from './screens/home.tsx';
 
@@ -274,9 +275,17 @@ const routeTree = rootRoute.addChildren(
   ].map((path) => createRoute({ getParentRoute: () => rootRoute, path })),
 );
 
-// Screens change through the browser's view transitions: each theme animates them its own way
-// (styles.css); the default look and reduced motion change at once.
-export const router = createRouter({ routeTree, defaultViewTransition: true });
+// Screens change through the browser's view transitions only in a theme that animates them
+// (styles.css): the default look, and anyone who asks for less motion, change at once and never
+// wait on one. Kept in step as the look changes (Appearance).
+const reducedMotion = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)');
+const transitions = () =>
+  document.documentElement.dataset.direction !== 'mise' && !reducedMotion?.matches;
+export const router = createRouter({ routeTree, defaultViewTransition: transitions() });
+const syncTransitions = () =>
+  router.update({ ...router.options, defaultViewTransition: transitions() });
+globalThis.addEventListener(LOOK_CHANGED, syncTransitions);
+reducedMotion?.addEventListener('change', syncTransitions);
 
 declare module '@tanstack/react-router' {
   interface Register {

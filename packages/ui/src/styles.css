@@ -47,6 +47,15 @@
   --duration-4: calc(320ms * var(--tempo, 1));
 }
 
+/* What a theme may leave out, reset on every theme root first, so a theme drawn inside another
+ * (the Appearance cards, /dev/ui) never inherits the outer one's motion or glass. */
+[data-direction] {
+  --tempo: 1;
+  --ease: initial;
+  --glass-blur: 18px;
+  --glass-saturate: 1.4;
+}
+
 /* 1. Mise — a calm chef's journal: warm paper, ink, paprika, serif headlines. */
 [data-direction='mise'] {
   --font-display: 'Fraunces Variable', Georgia, serif;
@@ -178,18 +187,18 @@
   --on-accent: #ffffff;
   --accent-soft: rgb(14 115 80 / 0.13);
   --accent-ink: #0a5a3e;
-  --success: #1b6b40;
+  --success: #0e5a2c;
   --success-soft: rgb(27 107 64 / 0.13);
-  --warning: #7d5300;
+  --warning: #6a4500;
   --warning-soft: rgb(200 140 0 / 0.16);
-  --danger: #a32b24;
+  --danger: #96201a;
   --on-danger: #ffffff;
   --danger-soft: rgb(163 43 36 / 0.12);
   --focus-ring: #0a5a3e;
   --shadow-raised: 0 1px 0 rgb(255 255 255 / 0.6) inset, 0 16px 40px -22px rgb(20 40 30 / 0.45);
   --shadow-overlay: 0 30px 80px -24px rgb(10 30 20 / 0.5);
   --backdrop:
-    radial-gradient(60% 50% at 10% 0%, #ffb59f 0%, transparent 60%),
+    radial-gradient(60% 50% at 10% 0%, #ffd3c4 0%, transparent 60%),
     radial-gradient(50% 45% at 95% 15%, #ffe09a 0%, transparent 60%),
     radial-gradient(70% 60% at 50% 100%, #b6e6c4 0%, transparent 65%), #f1f4ef;
   /* What the translucent sheets sit on, for the contrast checks. */
@@ -210,7 +219,7 @@
   --success-soft: rgb(111 220 155 / 0.14);
   --warning: #f2c45a;
   --warning-soft: rgb(242 196 90 / 0.14);
-  --danger: #ff8d84;
+  --danger: #ffaaa3;
   --on-danger: #1d0f0e;
   --danger-soft: rgb(255 141 132 / 0.14);
   --focus-ring: #7be3bb;
@@ -242,11 +251,11 @@
   --on-accent: #ffffff;
   --accent-soft: rgb(10 98 216 / 0.12);
   --accent-ink: #084fb0;
-  --success: #17733a;
+  --success: #0e5a2c;
   --success-soft: rgb(23 115 58 / 0.12);
-  --warning: #855600;
+  --warning: #6a4500;
   --warning-soft: rgb(200 140 0 / 0.16);
-  --danger: #b8281d;
+  --danger: #96201a;
   --on-danger: #ffffff;
   --danger-soft: rgb(184 40 29 / 0.11);
   --focus-ring: #084fb0;
@@ -279,7 +288,7 @@
   --success-soft: rgb(94 224 143 / 0.15);
   --warning: #f7c24d;
   --warning-soft: rgb(247 194 77 / 0.15);
-  --danger: #ff8b80;
+  --danger: #ffa69e;
   --on-danger: #1d0f0e;
   --danger-soft: rgb(255 139 128 / 0.15);
   --focus-ring: #94c8ff;
@@ -489,24 +498,22 @@
   --on-accent: #ffffff;
   --accent-soft: rgb(81 69 229 / 0.12);
   --accent-ink: #3f33c9;
-  --success: #12703a;
+  --success: #0e5a2c;
   --success-soft: rgb(18 112 58 / 0.12);
-  --warning: #855600;
+  --warning: #6a4500;
   --warning-soft: rgb(200 140 0 / 0.16);
-  --danger: #b9261c;
+  --danger: #96201a;
   --on-danger: #ffffff;
   --danger-soft: rgb(185 38 28 / 0.11);
   --focus-ring: #3f33c9;
   --shadow-raised: inset 0 1px 0 rgb(255 255 255 / 0.8), 0 14px 34px -18px rgb(10 37 64 / 0.3);
   --shadow-overlay: 0 30px 80px -24px rgb(10 37 64 / 0.45);
   --backdrop:
-    radial-gradient(40% 35% at 15% 10%, #ffb3d1 0%, transparent 70%),
-    radial-gradient(40% 35% at 85% 15%, #a9a4ff 0%, transparent 70%),
-    radial-gradient(45% 40% at 70% 90%, #9be7ff 0%, transparent 70%),
-    radial-gradient(40% 35% at 20% 85%, #ffe3a3 0%, transparent 70%), #f6f5ff;
+    radial-gradient(40% 35% at 15% 10%, #ffd6e7 0%, transparent 70%),
+    radial-gradient(40% 35% at 85% 15%, #dcd9ff 0%, transparent 70%),
+    radial-gradient(45% 40% at 70% 90%, #ccf2ff 0%, transparent 70%),
+    radial-gradient(40% 35% at 20% 85%, #fff0c7 0%, transparent 70%), #f6f5ff;
   --base: #f6f5ff;
-  --backdrop-size: 160% 160%;
-  --backdrop-motion: aurora-drift 26s ease-in-out infinite alternate;
   --sheen: linear-gradient(90deg, transparent, #ff80b588, #9089fc88, #7dd3fc88, transparent);
 }
 [data-direction='aurora'][data-mode='dark'] {
@@ -524,16 +531,16 @@
   --success-soft: rgb(95 224 160 / 0.14);
   --warning: #f7c95a;
   --warning-soft: rgb(247 201 90 / 0.14);
-  --danger: #ff8f88;
+  --danger: #ffbcb6;
   --on-danger: #1d0b0b;
-  --danger-soft: rgb(255 143 136 / 0.14);
+  --danger-soft: rgb(255 143 136 / 0.1);
   --focus-ring: #c9c6ff;
   --shadow-raised: inset 0 1px 0 rgb(255 255 255 / 0.07), 0 16px 40px -20px rgb(0 0 0 / 0.85);
   --shadow-overlay: 0 30px 80px -24px rgb(0 0 0 / 0.9);
   --backdrop:
-    radial-gradient(40% 35% at 15% 10%, #5a1a46 0%, transparent 70%),
+    radial-gradient(40% 35% at 15% 10%, #45132f 0%, transparent 70%),
     radial-gradient(40% 35% at 85% 15%, #2c2780 0%, transparent 70%),
-    radial-gradient(45% 40% at 70% 90%, #0c4a63 0%, transparent 70%),
+    radial-gradient(45% 40% at 70% 90%, #0a3446 0%, transparent 70%),
     radial-gradient(40% 35% at 20% 85%, #5a3d0c 0%, transparent 70%), #070b1f;
   --base: #070b1f;
 }
@@ -552,7 +559,7 @@
   --text: #111111;
   --text-muted: #3d3a34;
   --border: #111111;
-  --accent: #ff6b2c;
+  --accent: #e2500f;
   --on-accent: #111111;
   --accent-soft: #ffd9c4;
   --accent-ink: #9c3300;
@@ -808,9 +815,6 @@
   .bg-backdrop {
     background: var(--backdrop);
     background-attachment: fixed;
-    background-size: var(--backdrop-size, auto);
-    /* Aurora's colour drifts slowly; every other theme stands still. */
-    animation: var(--backdrop-motion, none);
   }
   /* Glass panels blur what is behind them; without blur support they turn solid. */
   .glass {
@@ -864,15 +868,6 @@
   }
 }
 
-@keyframes aurora-drift {
-  from {
-    background-position: 0% 0%;
-  }
-  to {
-    background-position: 100% 100%;
-  }
-}
-
 /* Moving between screens (the router's view transitions). The default look keeps its instant
  * change; the other themes cross-fade, rise or come into focus, each at its own tempo. */
 ::view-transition-old(root),
@@ -901,9 +896,12 @@
 @keyframes vt-focus {
   from {
     opacity: 0;
-    filter: blur(6px);
-    transform: scale(1.01);
+    transform: scale(1.015);
   }
+}
+/* A tap during a screen change reaches the new screen, never the picture of the old one. */
+::view-transition {
+  pointer-events: none;
 }
 
 @keyframes qr-countdown {

@@ -169,10 +169,7 @@ for (const [direction, mode] of ['Mise', 'Pass', 'Glasshouse'].flatMap(
     page,
   }) => {
     await page.goto('/dev/ui');
-    await page
-      .getByRole('radiogroup', { name: 'Direction' })
-      .getByRole('radio', { name: direction })
-      .click();
+    await page.getByLabel('Theme').selectOption({ label: direction });
     await page.getByRole('radiogroup', { name: 'Mode' }).getByRole('radio', { name: mode }).click();
     for (const screen of [
       'Student home',

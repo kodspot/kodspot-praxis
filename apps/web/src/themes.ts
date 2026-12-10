@@ -123,7 +123,8 @@ function store(key: string, value: string): void {
 export function savedLook(): { theme: ThemeKey; mode: ModeChoice } {
   const theme = stored(THEME_KEY);
   const mode = stored(MODE_KEY);
-  return { theme: isTheme(theme) ? theme : 'mise', mode: isMode(mode) ? mode : 'light' };
+  // Nothing chosen: the device's own light or dark setting, as public/theme.js applies it.
+  return { theme: isTheme(theme) ? theme : 'mise', mode: isMode(mode) ? mode : 'auto' };
 }
 
 const darkQuery = () => globalThis.matchMedia?.('(prefers-color-scheme: dark)');
@@ -131,6 +132,9 @@ let following: MediaQueryList | undefined;
 const follow = () => {
   document.documentElement.dataset.mode = darkQuery()?.matches ? 'dark' : 'light';
 };
+
+/** Sent on window when the look changes, so the router can turn screen transitions on or off. */
+export const LOOK_CHANGED = 'praxis:look';
 
 /** Puts a look on the page now; "auto" follows the phone's light or dark setting as it changes. */
 export function applyLook(theme: ThemeKey, mode: ModeChoice): void {
@@ -145,6 +149,7 @@ export function applyLook(theme: ThemeKey, mode: ModeChoice): void {
   } else {
     root.dataset.mode = mode;
   }
+  globalThis.dispatchEvent(new Event(LOOK_CHANGED));
 }
 
 /** Chooses a look for this device: applied at once and kept for the next visit. */
