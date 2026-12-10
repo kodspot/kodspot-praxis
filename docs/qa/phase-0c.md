@@ -21,3 +21,16 @@ Tests: `apps/api/test/auth.int.test.ts` ("counts a college's shared address by f
 | Round | Result | Findings and what was done |
 |---|---|---|
 | 1 | PASS | Same keys, rules and answers as the library's store; no bypass across college hosts; memory capped as before; the test fails without the change. Noted and done: the old store restarted its window only at requests it allowed, so its lockout ended after 15 minutes and came back, and was not endless: the wording here, in SECURITY.md and in the code is corrected; the burst a fixed window allows across its end is named; ADR-0014 no longer says the limits live in the database |
+
+## 0C-c: "saved on this phone" only once it is (10 Dec 2026)
+
+Found by CI on this branch: the offline record test lost the ingredient it had just added when the page was closed and opened again.
+
+- Cause: without a connection the editor writes changes to the phone 250 ms after the last one, but said "No connection: saved on this phone" as soon as it would have sent them. Once a student had been editing offline for more than 1.5 seconds, that was at once, up to 250 ms before the write. Closing the app right after the words lost the last change.
+- Fix: the words appear only once the write has finished; until then it says "Not saved yet". If the phone refuses the write (its storage is full), it says "Not saved" with the button to try again, where it used to claim the work was kept.
+
+Tests: `e2e/offline-records.spec.ts` keeps editing past 1.5 seconds offline and, as soon as the words show, reads the phone's own storage for the last change. Failed before the fix (the quantity was missing), passes after.
+
+### Not checked
+
+- A phone whose storage is really full: the "Not saved" path is read from the code, not seen.

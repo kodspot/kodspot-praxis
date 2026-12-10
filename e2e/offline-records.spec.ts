@@ -106,10 +106,25 @@ test('a record is edited, photographed and submitted offline, then syncs once', 
   // A new line, made on the phone with its own id: it reaches the server once, however often sent.
   await pupil.getByRole('button', { name: 'Add an ingredient' }).click();
   await pupil.getByLabel('Ingredient 2', { exact: true }).fill(dal);
+  // Still typing past the 1.5 s a first change may wait (J4.8), as anyone offline does.
+  await pupil.waitForTimeout(1_600);
   await pupil.getByLabel('Quantity').nth(1).fill('100');
   await expect(
     pupil.getByRole('status').filter({ hasText: 'No connection: saved on this phone' }),
   ).toBeVisible();
+  // Said only once it is true: closing the app right after loses nothing (found 10 Dec 2026).
+  const kept = await pupil.evaluate(
+    () =>
+      new Promise<string>((done, failed) => {
+        const opening = indexedDB.open('praxis-offline');
+        opening.addEventListener('error', () => failed(new Error('no store')));
+        opening.addEventListener('success', () => {
+          const all = opening.result.transaction('outbox').objectStore('outbox').getAll();
+          all.addEventListener('success', () => done(JSON.stringify(all.result)));
+        });
+      }),
+  );
+  expect(kept).toContain(`"ingredientName":"${dal}","quantity":100`);
 
   // A photo waits on the phone too.
   const jpeg = await pupil.evaluate(async () => {

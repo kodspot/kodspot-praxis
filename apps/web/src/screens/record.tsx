@@ -528,7 +528,8 @@ function Editor({
   // What a save under way is sending: kept on the device until the server has it.
   const inFlight = useRef<{ patch?: Record<string, unknown>; lines?: Pending['lines'] }>({});
   const persistTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
-  const persisted = useRef<Promise<void>>(Promise.resolve());
+  /** Whether the last write to the device worked (a full one refuses it). */
+  const persisted = useRef<Promise<boolean>>(Promise.resolve(true));
   const running = useRef<Promise<boolean> | null>(null);
   const firstChange = useRef<number | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -607,6 +608,7 @@ function Editor({
   /** Keeps every change not yet on the server on the device, so nothing is lost offline. */
   function persistNow() {
     clearTimeout(persistTimer.current);
+    persistTimer.current = undefined;
     const dirty = dirtyHeader.current;
     const patch =
       Object.keys(dirty).length > 0 || inFlight.current.patch
@@ -618,12 +620,24 @@ function Editor({
       ...(patch ? { patch } : {}),
       ...(table ? { lines: table } : {}),
       ...(submitQueued.current ? { submit: true } : {}),
-    }).catch(() => undefined);
+    }).then(
+      () => true,
+      () => false,
+    );
   }
   const persist = () => {
     clearTimeout(persistTimer.current);
-    persistTimer.current = setTimeout(persistNow, 250);
+    persistTimer.current = setTimeout(() => {
+      persistNow();
+      void sayKept();
+    }, 250);
   };
+  /** Offline: says the work is on this phone only once the last change is (found 10 Dec 2026). */
+  async function sayKept() {
+    const kept = await persisted.current;
+    if (!navigator.onLine && persistTimer.current === undefined)
+      setState(kept ? 'offline' : 'failed');
+  }
 
   /**
    * One save: the header patch and the ingredient table, each on its own, as they are now. The
@@ -702,8 +716,10 @@ function Editor({
     const waiting = Object.keys(dirtyHeader.current).length > 0 || dirtyLines.current;
     if (ok) inFlight.current = {};
     persistNow();
-    await persisted.current;
-    setState(ok ? (waiting ? 'waiting' : 'saved') : navigator.onLine ? 'failed' : 'offline');
+    const kept = await persisted.current;
+    setState(
+      ok ? (waiting ? 'waiting' : 'saved') : navigator.onLine || !kept ? 'failed' : 'offline',
+    );
     return ok;
   }
 
@@ -734,7 +750,8 @@ function Editor({
       return Promise.resolve(true);
     }
     if (!navigator.onLine) {
-      setState('offline');
+      if (persistTimer.current === undefined) persistNow();
+      void sayKept();
       return Promise.resolve(false);
     }
     const work = saveOnce().finally(() => {
