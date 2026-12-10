@@ -3,7 +3,7 @@
 // theme passes the accessibility check in light and dark.
 import { THEMES } from '../apps/web/src/themes.ts';
 import { settled } from './screens.ts';
-import { expect, test, expectAccessible, makePerson, signIn } from './support.ts';
+import { expect, test, expectAccessible, makePerson, openAccount, signIn } from './support.ts';
 
 const root = (page: import('@playwright/test').Page) =>
   page.evaluate(() => ({
@@ -21,11 +21,17 @@ test('a student chooses a theme and light or dark for this device, and it stays'
   await expect(page.getByRole('heading', { name: /Good to see you/ })).toBeVisible();
   expect(await root(page)).toMatchObject({ direction: 'mise', mode: 'light' });
 
-  await page.goto('/appearance');
+  await openAccount(page);
+  await page.getByRole('dialog').getByRole('link', { name: 'Appearance' }).click();
   await expect(page.getByRole('heading', { name: 'Appearance' })).toBeVisible();
-  await page.getByRole('radio', { name: 'Liquid' }).check();
-  await expect(page.getByRole('radio', { name: 'Liquid' })).toBeChecked();
-  await page.getByRole('radio', { name: 'Dark' }).check();
+  // The radios themselves are for screen readers and keys: a person taps the card or its label.
+  const radio = (name: string) => page.getByRole('radio', { name, exact: true });
+  const tap = async (name: string) => {
+    await page.getByText(name, { exact: true }).click();
+    await expect(radio(name)).toBeChecked();
+  };
+  await tap('Liquid');
+  await tap('Dark');
   expect(await root(page)).toMatchObject({ direction: 'liquid', mode: 'dark' });
 
   // Every screen, and after a reload.
@@ -35,15 +41,21 @@ test('a student chooses a theme and light or dark for this device, and it stays'
 
   // The phone's own setting, as it changes.
   await page.goto('/appearance');
-  await page.getByRole('radio', { name: 'Same as my phone' }).check();
+  await tap('Same as this device');
   await page.emulateMedia({ colorScheme: 'light' });
   await expect.poll(async () => (await root(page)).mode).toBe('light');
   await page.emulateMedia({ colorScheme: 'dark' });
   await expect.poll(async () => (await root(page)).mode).toBe('dark');
 
+  // The arrow keys move between themes, as in any radio group.
+  await radio('Liquid').focus();
+  await page.keyboard.press('ArrowDown');
+  await expect(radio('Expressive')).toBeChecked();
+  expect(await root(page)).toMatchObject({ direction: 'expressive' });
+
   // Back to the college's own look.
-  await page.getByRole('radio', { name: 'Mise' }).check();
-  await page.getByRole('radio', { name: 'Light' }).check();
+  await tap('Mise');
+  await tap('Light');
   expect(await root(page)).toMatchObject({ direction: 'mise', mode: 'light' });
 });
 

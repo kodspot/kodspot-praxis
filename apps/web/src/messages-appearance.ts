@@ -8,7 +8,7 @@ export const ap = {
   modes: {
     light: 'Light',
     dark: 'Dark',
-    auto: 'Same as my phone',
+    auto: 'Same as this device',
   } satisfies Record<ModeChoice, string>,
   themes: 'Theme',
   inUse: 'In use',

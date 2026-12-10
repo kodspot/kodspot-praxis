@@ -225,3 +225,12 @@ export function totp(base32Secret: string, now = Date.now()): string {
   const offset = (mac.at(-1) ?? 0) & 0x0f;
   return ((mac.readUInt32BE(offset) & 0x7fffffff) % 1_000_000).toString().padStart(6, '0');
 }
+
+/** The avatar opens the account menu: in the side rail on a laptop, in the top bar on a phone. */
+export async function openAccount(page: Page): Promise<void> {
+  const buttons = page.getByRole('button', { name: /^Your account/ });
+  for (const button of await buttons.all()) {
+    if (await button.isVisible()) return button.click();
+  }
+  throw new Error('No visible account button');
+}

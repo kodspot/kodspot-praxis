@@ -37,7 +37,7 @@
   --radius-sm: var(--radius-sm);
   --radius-md: var(--radius-md);
   --radius-lg: var(--radius-lg);
-  --radius-pill: 999px;
+  --radius-pill: var(--pill, 999px);
   --shadow-raised: var(--shadow-raised);
   --shadow-overlay: var(--shadow-overlay);
   --ease-standard: var(--ease, cubic-bezier(0.2, 0.8, 0.2, 1));
@@ -52,6 +52,7 @@
 [data-direction] {
   --tempo: 1;
   --ease: initial;
+  --pill: 999px;
   --glass-blur: 18px;
   --glass-saturate: 1.4;
 }
@@ -373,6 +374,7 @@
   --radius-sm: 6px;
   --radius-md: 10px;
   --radius-lg: 14px;
+  --pill: 10px;
   --surface: #08090c;
   --surface-raised: #111318;
   --surface-sunken: #050608;
@@ -432,6 +434,7 @@
   --radius-sm: 4px;
   --radius-md: 6px;
   --radius-lg: 10px;
+  --pill: 6px;
   --surface: #ffffff;
   --surface-raised: #ffffff;
   --surface-sunken: #f4f4f5;
@@ -480,8 +483,8 @@
   --backdrop: #000000;
 }
 
-/* 8. Aurora — after Stripe: a slowly drifting gradient mesh behind clear, frosted cards, deep
- * navy type and a violet accent. The colour moves; the content does not. */
+/* 8. Aurora — after Stripe: a soft gradient mesh behind clear, frosted cards, deep navy type and
+ * a violet accent. The mesh stands still: moving it repaints the page on every frame. */
 [data-direction='aurora'] {
   --font-display: 'Manrope Variable', system-ui, sans-serif;
   --font-body: 'Instrument Sans Variable', system-ui, sans-serif;

@@ -140,13 +140,11 @@ export default function AppearanceScreen({ data, me }: { data: Bootstrap; me: Me
                       </span>
                     </span>
                   </span>
-                  <span
-                    id={`theme-${theme.key}`}
-                    className="mt-2 block px-1 text-sm text-text-muted"
-                  >
-                    {theme.from}. {theme.feel}
-                  </span>
                 </label>
+                <p id={`theme-${theme.key}`} className="mt-2 px-1 text-sm text-text-muted">
+                  <span className="sr-only">{theme.from}. </span>
+                  {theme.feel}
+                </p>
               </li>
             );
           })}
