@@ -1,6 +1,5 @@
 // Finding your way (Kishan's dev check, 7 Dec 2026): every page has a way back, the account menu
 // holds signing out, and the layout follows the window when it is resized, as in DevTools.
-import type { Page } from '@playwright/test';
 import {
   expect,
   idOf,
@@ -11,16 +10,8 @@ import {
   tag,
   test,
   totp,
+  openAccount,
 } from './support.ts';
-
-/** The avatar opens the account menu: in the side rail on a laptop, in the top bar on a phone. */
-async function openAccount(page: Page) {
-  const buttons = page.getByRole('button', { name: /^Your account/ });
-  for (const button of await buttons.all()) {
-    if (await button.isVisible()) return button.click();
-  }
-  throw new Error('No visible account button');
-}
 
 test('the account menu shows who is signed in, opens account security and signs out', async ({
   page,

@@ -10,6 +10,7 @@ export const SCREENS = [
   '/security',
   '/inbox',
   '/privacy',
+  '/appearance',
   '/rights',
   '/settings',
   '/people',

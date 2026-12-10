@@ -246,7 +246,7 @@ export function AppShell({
       <div className="@container fixed inset-x-0 bottom-0 z-30">
         <nav
           aria-label="Main"
-          className="glass fixed inset-x-0 bottom-0 z-30 flex border-t border-border bg-surface-raised px-2 shadow-[0_-12px_30px_-24px_rgb(0_0_0/0.35)] pb-[max(env(safe-area-inset-bottom),0.5rem)] pt-1.5 @5xl:hidden in-data-[direction=glass]:inset-x-3 in-data-[direction=glass]:bottom-3 in-data-[direction=glass]:rounded-lg in-data-[direction=glass]:border in-data-[direction=glass]:shadow-overlay"
+          className="glass fixed inset-x-0 bottom-0 z-30 flex border-t border-border bg-surface-raised px-2 shadow-[0_-12px_30px_-24px_rgb(0_0_0/0.35)] pb-[max(env(safe-area-inset-bottom),0.5rem)] pt-1.5 @5xl:hidden floating:inset-x-3 floating:bottom-3 floating:rounded-lg floating:border floating:shadow-overlay"
         >
           {tabs.map((item) => (
             <a

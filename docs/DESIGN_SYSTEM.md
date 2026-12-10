@@ -1,6 +1,6 @@
 # Design system
 
-The rules for how KodSpot Praxis looks, moves and behaves. Components live in `packages/ui` and are the only UI building blocks the app may use. The visual direction is picked in Phase 0 from real screens at `/dev/ui`. Each component gets its own section here when it is built. Last updated 3 Dec 2026.
+The rules for how KodSpot Praxis looks, moves and behaves. Components live in `packages/ui` and are the only UI building blocks the app may use. The default look is Mise; a person can switch theme for their own device (section 3). Each component gets its own section here when it is built. Last updated 10 Dec 2026.
 
 ## 1. Principles
 
@@ -21,7 +21,8 @@ Tokens are CSS variables defined in Tailwind 4's `@theme`, with a light and a da
 | Space | 4 px base: 4, 8, 12, 16, 24, 32, 48, 64 |
 | Radius | `sm`, `md`, `lg`, `pill` |
 | Elevation | `flat`, `raised`, `overlay` |
-| Motion | Durations 80, 150, 220, 320 ms; one standard easing; two spring presets, `gentle` and `snappy` |
+| Motion | Durations 80, 150, 220, 320 ms times the theme's `--tempo`; one standard easing, which a theme may replace through `--ease` (a CSS `linear()` spring where the browser reads it); two Motion presets, `gentle` and `snappy` |
+| Theme | Per theme and mode: the colours, `--font-display` and `--font-body`, the corners, the shadows, `--backdrop`, `--glass-blur`, `--glass-saturate`, `--sheen`, and `--base` (what a translucent surface is measured over). What a theme may leave out, its easing, durations, glass and header line, is reset on every theme root, so a theme drawn inside another (the Appearance cards) inherits none of it. Two things follow any theme around them, not the nearest one: the floating tab bar and Pass's oversized titles. So a whole screen in a theme is shown by putting the theme on the page, as the preview does |
 | Layout | Breakpoints: phone below 640 px, tablet 640 to 1023, laptop 1024 and up. Minimum touch target 44 px. |
 
 - Fonts are self-hosted variable fonts: at most two families, subset to Latin.
@@ -29,19 +30,39 @@ Tokens are CSS variables defined in Tailwind 4's `@theme`, with a light and a da
 
 ## 3. Visual direction
 
-Three token sets are built on the same components and shown at `/dev/ui` on four screens (student home, record editor, attendance scan, professor review), in light and dark, on phone and laptop, with motion.
+The kickoff built three directions on the same components (Mise, Pass, Glasshouse) for Kishan to pick one. **Mise is the default for every college.** On 10 Dec 2026 Kishan asked to keep it and add many more looks that a person can switch to (ADR-0024), so none is deleted.
 
-| Direction | Feel | Risk |
-|---|---|---|
-| 1. Mise | A calm chef's-journal look. Warm paper tones, serif headlines, photo-first cards, soft springs, photos that fly between screens. | Can feel quiet to students. |
-| 2. Pass | Bold and dark-first. One electric accent, oversized type, pill shapes that morph, a bento home, snappy motion. | Needs discipline in long forms. |
-| 3. Glasshouse | Depth and translucency. Layered glass sheets over food-photo colour, a floating tab bar, parallax. | Blur is costly on mid-range Android, so it is limited to small fixed surfaces with a solid fallback. |
+### Themes (10 Dec 2026)
 
-Kishan picks one on his own phone. The other two token sets are then deleted.
+Mise stays the college's look. Kishan asked for many more, researched from the best interfaces of the day and some of our own, which anyone can switch to on their own device (Appearance in the account menu) and compare on sample screens at `/dev/ui`, on dev and on a demo college.
 
-**Until he does, the app is Mise** (the default in `index.html`), the starting bet of the kickoff proposal: Mise's structure with livelier motion. Pass and Glasshouse stay at `/dev/ui`, so the choice is still his. With no look saved on the device, Mise follows the device's light or dark setting, also when it changes (`apps/web/public/theme.js`). The first polish pass (6 Dec 2026, `docs/qa/ui-1.md`): a warm light and a faint paper grain behind light Mise, an ember glow behind dark; each screen arrives with a short rise and cards one after another (`.page-in`, `.stagger`, both off under reduced motion); a thin warm line under the phone header; a solid tab bar; icon tiles on the home cards; the date on the home page.
+| Theme | After | Feel | Motion |
+|---|---|---|---|
+| Mise (default) | Praxis | Warm paper, ink and paprika, serif headlines | Soft |
+| Liquid | Apple's Liquid Glass (iOS 26) | Translucent layered glass with a bright edge, the system typeface, large soft corners; glass only on the bars and sheets | Gentle spring; screens come into focus |
+| Expressive | Google's Material 3 Expressive | Vivid tonal colour, big rounded shapes, bold variable type | Lively spring; screens rise in |
+| Midnight | Linear, Raycast | Near-black, hairline borders, one indigo accent with a glow | Quick, restrained |
+| Mono | Vercel's Geist | Black and white, sharp small corners, hairlines instead of shadows | Short and plain |
+| Aurora | Stripe | A soft colour mesh behind frosted cards, deep navy type | Calm; screens come into focus |
+| Saffron | Our own, an Indian kitchen | Saffron, marigold and curry leaf on cream, serif headlines | Unhurried spring |
+| Bento | Our own, playful | Cream, black outlines, hard offset shadows, hot orange | Bouncy spring; screens rise in |
+| Nordic | Our own, calm | Sage and sand, airy cards, quiet shadows | Slow, never bounces |
+| Pass | Praxis | Dark first, one electric accent | Snappy |
+| Glasshouse | Praxis | Translucent sheets over food colour, floating tab bar | Soft |
 
-Built in Phase 0A: `/dev/ui` shows student home, record editor, attendance, professor review, the five states and a component sheet, in each direction, light or dark, in a phone frame or at laptop width. "Use this look on this device" keeps the choice on that phone, so the real app can be tried in it. Dish pictures are original plates drawn as SVG from the dish name until real photos exist. axe finds no serious or critical issue on any of these screens in any direction.
+How a theme is made: one block in `packages/ui/src/styles.css` per theme and mode, setting the same variables (colours, fonts, corners, shadows, `--backdrop`, and for motion `--ease` and `--tempo`). Springs use CSS `linear()` inside `@supports`, so a browser that cannot read it keeps the plain curve. A screen arrives by `.page-in`, which a theme may restyle (rise in, come into focus). Every spring stops under reduced motion. Glass (blur) stays on the bars and sheets, never on scrolling cards, for mid-range Android. **Not measured:** the cost of the glass on a real mid-range phone, above all Liquid's, the strongest (26 px); it ships only in themes a person chooses, and the real-phone checklist covers it. The default keeps the 18 px blur behind its phone header that it had before. Aurora's mesh is still, because a moving one repaints the whole page on every frame.
+
+The rules every theme keeps, checked by `scripts/themes.test.ts`: each theme has light and dark; every text sits on its surfaces at 4.5:1 or more (text, muted text, accent text, status colours, text on accent and danger buttons) and on its page background at every colour point of its gradients, which axe cannot judge; controls and focus rings stand out at 3:1 on every surface and on the page; translucent surfaces are measured over the theme's `--base`. `e2e/appearance.spec.ts` runs axe on Today in all 22 looks, and on Appearance, with every theme's card drawn in it, once in light and once in dark.
+
+A person's choice: Appearance keeps a theme and light, dark or the phone's own setting in this browser only (`praxis.direction`, `praxis.mode`); `apps/web/public/theme.js` applies it before the first paint, online and offline (the service worker keeps it), and the app applies it again as it starts and follows the phone from then on. With nothing chosen, Mise follows the phone's setting, as before. A new theme needs its key in `apps/web/src/themes.ts` and in `theme.js`; the tests fail otherwise.
+
+### The default look
+
+The first polish pass (6 Dec 2026, `docs/qa/ui-1.md`): a warm light and a faint paper grain behind light Mise, an ember glow behind dark; each screen arrives with a short rise and cards one after another (`.page-in`, `.stagger`, both off under reduced motion); a thin warm line under the phone header; a solid tab bar; icon tiles on the home cards; the date on the home page.
+
+### The design preview
+
+`/dev/ui` shows student home, record editor, attendance, professor review, the five states and a component sheet in any theme, light or dark, in a phone frame or at laptop width, with made-up content only. The theme being looked at is put on the whole page, and leaving the preview puts this device's own look back. It shows on dev and on a demo college (its slug ends in `demo`), on prod too, signed in or not. "Use this look on this device" keeps the choice, as Appearance does. Dish pictures are original plates drawn as SVG from the dish name until real photos exist.
 
 ## 4. Components
 
@@ -71,11 +92,11 @@ Every screen implements all five. A test opens each state.
 
 ## 6. Motion
 
-- Page and shared-element transitions use React's `<ViewTransition>`. Gestures, springs and layout changes use Motion.
-- Animate `transform` and `opacity` only. Nothing above 320 ms.
-- Motion never delays input: a field is editable the moment it is on screen.
+- A screen arrives by a short CSS animation on its content (`.page-in`). The browser's view transitions are not used: while one plays, a tap on the page is lost (tested 10 Dec 2026). Gestures and layout changes use Motion; a theme's spring is CSS `linear()`.
+- Animate `transform` and `opacity` only. Nothing above 320 ms in the default look; a theme's `--tempo` may stretch its own by up to a third (Nordic, 416 ms).
+- Motion never delays input: a field is editable the moment it is on screen, and a tap while a screen is still arriving counts (`e2e/appearance.spec.ts`).
 - `prefers-reduced-motion` switches every transition to a short fade through one token.
-- Blur and parallax are tested on a throttled mid-range profile before they ship.
+- Blur and parallax in the default look are tested on a throttled mid-range profile before they ship. A theme a person chooses may use blur on the bars and sheets without it (section 3 says what is not measured).
 
 ## 7. Accessibility
 
@@ -111,7 +132,7 @@ Both are first-class for professors and the principal. The same components adapt
 | Review queue | One record at a time, swipe to the next | List on the left, record in the middle, review panel on the right |
 | People, catalogue, audit | Cards with a search bar | Data tables with sort and filters |
 | Attendance window | Full-screen QR | QR beside the live roster |
-| Account | The avatar in the top bar opens the account menu: name, role, email, Security, Privacy, Sign out | The person's card at the foot of the rail opens the same menu |
+| Account | The avatar in the top bar opens the account menu: name, role, email, Profile, Security, Privacy, Appearance, Sign out | The person's card at the foot of the rail opens the same menu |
 | A page below a module (one record, an import, one session's attendance, the audit log) | A "Back to …" link above the title, to the place it belongs to (not history, so it works from a new tab or a notification) | The same |
 
 Every signed-in page sits inside the shell, so the navigation is always there; only the forced first steps (new password, second factor, privacy notice) stand alone. The shell follows the space it is given, not the device: resizing a window, or DevTools switching to a phone, changes it at once. Nothing may be wider than a phone, even with the browser set to very large text: a phone browser widens the whole page to its widest box, cutting off the right side. So a grid states its phone column (`grid-cols-1`, which cannot grow past the screen), long unbroken text such as an email may wrap anywhere, and a row of fixed-width items shrinks or scrolls.
@@ -131,4 +152,5 @@ Every signed-in page sits inside the shell, so the navigation is always there; o
 ## 12. Changing the system
 
 - A screen may not use a raw HTML control or a one-off colour, size or shadow. If something is missing, add it to `packages/ui` first.
+- A new theme is one block per mode in `packages/ui/src/styles.css`, its entry in `apps/web/src/themes.ts` and its key in `apps/web/public/theme.js`; `scripts/themes.test.ts` fails if one is missing or a text is hard to read.
 - A new component ships with its states, its `/dev/ui` example, its axe check and its section in this file.

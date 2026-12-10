@@ -12,6 +12,7 @@ import { ApiError, SIGNED_OUT } from './api.ts';
 import { auth } from './auth-client.ts';
 import { router } from './router.tsx';
 import { listenForInstallOffer } from './install.ts';
+import { applyLook, savedLook } from './themes.ts';
 
 // Set by Vite at build time (vite.config.ts), so each release gets a new service-worker cache.
 declare const PRAXIS_BUILD_ID: string;
@@ -45,6 +46,12 @@ window.addEventListener(
   SIGNED_OUT,
   () => void queryClient.invalidateQueries({ queryKey: ['bootstrap'] }),
 );
+
+// public/theme.js drew this look before the first paint. Again here, in case that file is missing
+// or older than this one (offline, or an old service worker), and to follow the device's light or
+// dark setting from now on.
+const look = savedLook();
+applyLook(look.theme, look.mode);
 
 const root = document.getElementById('root');
 if (!root) throw new Error('No #root element');

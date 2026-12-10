@@ -7,6 +7,7 @@ import {
   GraduationCap,
   Home,
   Palette,
+  SwatchBook,
   ShieldCheck,
   UsersRound,
   Lock,
@@ -115,7 +116,7 @@ export function Shell({
       : []),
     { key: 'privacy', label: t.nav.privacy, icon: <Lock />, href: '/privacy' },
     { key: 'security', label: t.nav.security, icon: <ShieldCheck />, href: '/security' },
-    ...(data.devTools
+    ...(data.designPreview
       ? [{ key: 'design', label: t.nav.design, icon: <Palette />, href: '/dev/ui' }]
       : []),
   ];
@@ -140,6 +141,7 @@ export function Shell({
           { key: 'profile', label: t.nav.profile, icon: <UserRound />, href: '/profile' },
           { key: 'security', label: t.nav.security, icon: <ShieldCheck />, href: '/security' },
           { key: 'privacy', label: t.nav.privacy, icon: <Lock />, href: '/privacy' },
+          { key: 'appearance', label: t.nav.appearance, icon: <SwatchBook />, href: '/appearance' },
         ],
         footer: (
           <>

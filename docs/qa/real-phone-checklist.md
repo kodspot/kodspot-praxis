@@ -71,15 +71,23 @@ You need:
 | 6.4 | Android | Same as 6.2 and 6.3 | Same | |
 | 6.5 | iPhone | The showcase strip on Today | Scrolls sideways smoothly; pictures are sharp | |
 
-## 7. Principal on a phone
+## 7. Themes
 
 | # | On | Do | Expected | ✔ |
 |---|---|---|---|---|
-| 7.1 | iPhone, principal | Today's dashboard | Figures readable; tapping a bar shows its number; the table view works | |
-| 7.2 | iPhone | People, open a person | Their profile; a bounced invite shows "Invite not delivered" | |
-| 7.3 | iPhone, student, then principal | As the student: Privacy, See my data, Send the request. As the principal: Rights requests, that request, Make the data bundle. As the student: Privacy, Download | The file downloads in Safari | |
+| 7.1 | iPhone, any account | Account menu, Appearance, choose Liquid, then open a long list and scroll it | The whole app changes at once; the list scrolls smoothly under the glass bars | |
+| 7.2 | Android (a mid-range phone if you can), any account | Same, then Aurora and Glasshouse | Scrolling stays smooth. If it stutters, note the phone's model and the theme | |
+| 7.3 | iPhone app | Choose Midnight and Dark, close the app, turn on Airplane Mode, open it again | It opens in Midnight, with no flash of the light look | |
 
-## 8. Afterwards
+## 8. Principal on a phone
+
+| # | On | Do | Expected | ✔ |
+|---|---|---|---|---|
+| 8.1 | iPhone, principal | Today's dashboard | Figures readable; tapping a bar shows its number; the table view works | |
+| 8.2 | iPhone | People, open a person | Their profile; a bounced invite shows "Invite not delivered" | |
+| 8.3 | iPhone, student, then principal | As the student: Privacy, See my data, Send the request. As the principal: Rights requests, that request, Make the data bundle. As the student: Privacy, Download | The file downloads in Safari | |
+
+## 9. Afterwards
 
 - Note how the app felt on mobile data: slow screens, jumps, anything hard to tap.
 - Send the screenshots of anything wrong with the step number. Each one becomes a test and a fix.
