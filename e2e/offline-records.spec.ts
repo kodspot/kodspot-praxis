@@ -97,8 +97,18 @@ test('a record is edited, photographed and submitted offline, then syncs once', 
   await expect(pupil.getByLabel('Ingredient 1', { exact: true })).toHaveValue(`Rice ${t}`);
   const recordId = pupil.url().split('/').at(-1) ?? '';
 
-  // Offline, after a reload: the record opens from the phone and takes changes.
+  // A line held back online (a quantity without its unit) and put right offline is on this phone.
+  const keptHere = pupil
+    .getByRole('status')
+    .filter({ hasText: 'No connection: saved on this phone' });
+  const unit = pupil.getByLabel('Unit', { exact: true }).first();
+  await unit.selectOption({ label: 'No unit' });
+  await expect(pupil.getByRole('status').filter({ hasText: 'Not saved.' })).toBeVisible();
   await context.setOffline(true);
+  await unit.selectOption({ label: 'g' });
+  await expect(keptHere).toBeVisible();
+
+  // Offline, after a reload: the record opens from the phone and takes changes.
   await pupil.reload();
   const quantity = pupil.getByLabel('Quantity').first();
   await expect(quantity).toHaveValue('200');
@@ -106,10 +116,23 @@ test('a record is edited, photographed and submitted offline, then syncs once', 
   // A new line, made on the phone with its own id: it reaches the server once, however often sent.
   await pupil.getByRole('button', { name: 'Add an ingredient' }).click();
   await pupil.getByLabel('Ingredient 2', { exact: true }).fill(dal);
+  // Still typing past the 1.5 s a first change may wait (J4.8), as anyone offline does.
+  await pupil.waitForTimeout(1_600);
   await pupil.getByLabel('Quantity').nth(1).fill('100');
-  await expect(
-    pupil.getByRole('status').filter({ hasText: 'No connection: saved on this phone' }),
-  ).toBeVisible();
+  await expect(keptHere).toBeVisible();
+  // Said only once it is true: closing the app right after loses nothing (found 10 Dec 2026).
+  const kept = await pupil.evaluate(
+    () =>
+      new Promise<string>((done, failed) => {
+        const opening = indexedDB.open('praxis-offline');
+        opening.addEventListener('error', () => failed(new Error('no store')));
+        opening.addEventListener('success', () => {
+          const all = opening.result.transaction('outbox').objectStore('outbox').getAll();
+          all.addEventListener('success', () => done(JSON.stringify(all.result)));
+        });
+      }),
+  );
+  expect(kept).toContain(`"ingredientName":"${dal}","quantity":100`);
 
   // A photo waits on the phone too.
   const jpeg = await pupil.evaluate(async () => {
@@ -132,6 +155,19 @@ test('a record is edited, photographed and submitted offline, then syncs once', 
   await expect(pupil.getByText('Waiting to upload')).toBeVisible();
   await expect(pupil.getByText('You are offline.')).toBeVisible();
   await expect(pupil.getByText('1 change, 1 photo')).toBeVisible();
+
+  // A phone that refuses the write as it commits, as a full one does, is never called saved.
+  await pupil.evaluate(() => {
+    // oxlint-disable-next-line typescript/unbound-method -- called with its own store just below
+    const put = IDBObjectStore.prototype.put;
+    IDBObjectStore.prototype.put = function (value: unknown, key?: IDBValidKey) {
+      const writing = put.call(this, value, key);
+      writing.addEventListener('success', () => this.transaction.abort());
+      return writing;
+    };
+  });
+  await pupil.getByLabel('Method').fill('Never reaches this phone.');
+  await expect(pupil.getByRole('status').filter({ hasText: 'Not saved.' })).toBeVisible();
 
   // Still there after another offline reload: nothing lives only in memory.
   await pupil.reload();
