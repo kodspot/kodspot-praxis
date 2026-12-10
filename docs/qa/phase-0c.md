@@ -2,6 +2,24 @@
 
 Work after v0.1.3 reached prod (10 Dec 2026): what the demo and the re-tests turned up, and the design round.
 
+## 0C-a: themes a person chooses (10 Dec 2026)
+
+Kishan's design round: keep the default look, bring the design preview back, and add many more looks anyone can switch to and see everywhere (ADR-0024, DESIGN_SYSTEM.md section 3).
+
+- Eleven themes on the same components, each in light and dark: Mise (the default, unchanged), Liquid, Expressive, Midnight, Mono, Aurora, Saffron, Bento, Nordic, Pass and Glasshouse. A theme is a block of tokens: colours, type, corners, shadows, background and motion.
+- Appearance, in the account menu: every theme drawn as a card in its own style, and light, dark or the same as the device. The choice is kept in that browser only, changes every screen at once, and holds after a reload and when the app opens offline.
+- The design preview (`/dev/ui`, made-up content) shows every theme on six sample screens, in a phone frame or at laptop width, on dev and on a demo college.
+- Seen by eye: all eleven, light and dark, on Today, the record editor and the review, at phone and laptop width.
+
+Tests: `scripts/themes.test.ts` (24): every text at 4.5:1 and every control at 3:1, on every surface and at every colour of the page background; the three lists of theme names match. `e2e/appearance.spec.ts`: choose, reload, follow the device, the arrow keys, back to the default; axe on Today in all 22 looks, and on Appearance in light and dark; a tap while a screen is still arriving counts. `e2e/offline.spec.ts`: the chosen look when the app opens offline. `apps/api/src/design-preview.test.ts`: who sees the preview.
+
+The whole browser suite ran on the PC before the last fixes: 145 passed, 12 skipped, 8 failed. Five were the sign-in limit of 0C-b, a true fault. The other three were this PC: a probe beside the run timed an empty Windows command (`cmd /c exit`), which took between 2 and 28 seconds to start at times. PostgreSQL on Windows starts a process for each new connection, so a call waiting for one waits as long (one took 30.7 seconds while two sent with it took under 0.1); Chromium was slow to close the same way. The API process itself never stopped, and a connection that starts no process never took more than 0.03 seconds. Prod runs Linux: none of its 141 requests after v0.1.3 took over a second. This also explains the five late failures noted in phase-0b.md, 0B-z.
+
+### Not checked
+
+- The cost of the glass themes (above all Liquid) on a real mid-range phone: on the real-phone checklist, section 7. The default look keeps the blur behind its phone header, as before, and gains none.
+- The browser suite against live dev: its test key is only on the VM.
+
 ## 0C-b: the per-address limits clear on time (10 Dec 2026)
 
 Found by the long browser run on the PC (47 minutes, all its sign-ins from one address): the last five tests that sign someone in were refused with 429, "too many requests".
@@ -45,3 +63,4 @@ Tests: `e2e/offline-records.spec.ts` keeps editing past 1.5 seconds offline and,
 | 2 | FAIL | 0C-b's wording is right. 0C-c: 1. The storage code called a write done before its commit, where a full phone refuses it, so "saved on this phone" could still be false: done only at the commit now, tested. 2. A save that lost its connection while the student typed could say "saved" over the newer change: the newer change wins. Also done: an older, slow write no longer speaks for a newer one; a submit offline settles the words too; a longest wait for someone who never pauses; a held-back value is named offline |
 | 3 | FAIL | The six changes do what they say. Two new faults from them: 1. On a full phone, noting a step as sent now failed and stopped everything after it: the note may fail, the rest goes, and the entry is deleted at the end (tested). 2. Offline, an ingredient line put right still read "Not saved": only the sheet's own fields count there (tested). Also done: a submit or photo the phone refuses is not announced as kept |
 | 4 | FAIL | The final delete cannot lose unsent work (checked against a newer change, a change while sending, a photo turned down, a submit already in). Two leftovers on a full phone: 1. A record the server turned down still held back every record after it: tested and fixed. 2. A submit with no answer, on a phone that could not keep it, closed as if it had worked: it now stays open and says Praxis could not be reached |
+| 5 | PASS | Both fixed, and the whole change is complete and consistent |

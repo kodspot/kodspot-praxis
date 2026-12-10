@@ -123,33 +123,33 @@ function store(key: string, value: string): void {
 export function savedLook(): { theme: ThemeKey; mode: ModeChoice } {
   const theme = stored(THEME_KEY);
   const mode = stored(MODE_KEY);
-  // Nothing chosen: the device's own light or dark setting, as public/theme.js applies it.
+  // Nothing chosen: the device's own light or dark setting, as public/theme.js reads it.
   return { theme: isTheme(theme) ? theme : 'mise', mode: isMode(mode) ? mode : 'auto' };
 }
 
+/** Sent on window when the look on the page changes, so Appearance's cards keep in step. */
+export const LOOK_CHANGED = 'praxis:look';
+
 const darkQuery = () => globalThis.matchMedia?.('(prefers-color-scheme: dark)');
 let following: MediaQueryList | undefined;
-const follow = () => {
-  document.documentElement.dataset.mode = darkQuery()?.matches ? 'dark' : 'light';
+const show = (mode: 'light' | 'dark') => {
+  document.documentElement.dataset.mode = mode;
+  globalThis.dispatchEvent(new Event(LOOK_CHANGED));
 };
-
-/** Sent on window when the look changes, so the router can turn screen transitions on or off. */
-export const LOOK_CHANGED = 'praxis:look';
+const showDevice = () => show(darkQuery()?.matches ? 'dark' : 'light');
+/** The device changed: follow it, unless light or dark was chosen since, as in another tab. */
+const follow = () => {
+  if (savedLook().mode === 'auto') showDevice();
+};
 
 /** Puts a look on the page now; "auto" follows the phone's light or dark setting as it changes. */
 export function applyLook(theme: ThemeKey, mode: ModeChoice): void {
-  const root = document.documentElement;
-  root.dataset.direction = theme;
+  document.documentElement.dataset.direction = theme;
   following?.removeEventListener('change', follow);
-  following = undefined;
-  if (mode === 'auto') {
-    following = darkQuery();
-    following?.addEventListener('change', follow);
-    follow();
-  } else {
-    root.dataset.mode = mode;
-  }
-  globalThis.dispatchEvent(new Event(LOOK_CHANGED));
+  following = mode === 'auto' ? darkQuery() : undefined;
+  following?.addEventListener('change', follow);
+  if (mode === 'auto') showDevice();
+  else show(mode);
 }
 
 /** Chooses a look for this device: applied at once and kept for the next visit. */

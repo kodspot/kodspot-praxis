@@ -14,7 +14,8 @@ self.addEventListener('install', (event) => {
       const response = await fetch('/precache.json?v=' + BUILD, { cache: 'no-store' });
       const { assets } = await response.json();
       const cache = await caches.open(SHELL);
-      await cache.addAll(['/', ...assets]);
+      // theme.js is not in the bundle's list: without it the app would flash the default look.
+      await cache.addAll(['/', '/theme.js', ...assets]);
     })(),
   );
 });

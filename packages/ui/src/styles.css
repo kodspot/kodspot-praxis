@@ -40,21 +40,23 @@
   --radius-pill: var(--pill, 999px);
   --shadow-raised: var(--shadow-raised);
   --shadow-overlay: var(--shadow-overlay);
-  --ease-standard: var(--ease, cubic-bezier(0.2, 0.8, 0.2, 1));
-  --duration-1: calc(80ms * var(--tempo, 1));
-  --duration-2: calc(150ms * var(--tempo, 1));
-  --duration-3: calc(220ms * var(--tempo, 1));
-  --duration-4: calc(320ms * var(--tempo, 1));
 }
 
 /* What a theme may leave out, reset on every theme root first, so a theme drawn inside another
- * (the Appearance cards, /dev/ui) never inherits the outer one's motion or glass. */
+ * (the Appearance cards) never inherits the outer one's motion, glass or line. The easing and the
+ * durations are worked out where they are declared, so each root declares them again. */
 [data-direction] {
   --tempo: 1;
   --ease: initial;
   --pill: 999px;
   --glass-blur: 18px;
   --glass-saturate: 1.4;
+  --sheen: initial;
+  --ease-standard: var(--ease, cubic-bezier(0.2, 0.8, 0.2, 1));
+  --duration-1: calc(80ms * var(--tempo));
+  --duration-2: calc(150ms * var(--tempo));
+  --duration-3: calc(220ms * var(--tempo));
+  --duration-4: calc(320ms * var(--tempo));
 }
 
 /* 1. Mise — a calm chef's journal: warm paper, ink, paprika, serif headlines. */
@@ -562,7 +564,7 @@
   --text: #111111;
   --text-muted: #3d3a34;
   --border: #111111;
-  --accent: #e2500f;
+  --accent: #dc4d0e;
   --on-accent: #111111;
   --accent-soft: #ffd9c4;
   --accent-ink: #9c3300;
@@ -577,7 +579,7 @@
   --shadow-raised: 4px 4px 0 #111111;
   --shadow-overlay: 8px 8px 0 #111111;
   --backdrop:
-    radial-gradient(circle at 1px 1px, rgb(17 17 17 / 0.12) 1px, transparent 0) 0 0 / 22px 22px,
+    radial-gradient(circle at 1px 1px, rgb(17 17 17 / 0.1) 1px, transparent 0) 0 0 / 22px 22px,
     #fff6e3;
   --tempo: 0.95;
   --sheen: linear-gradient(90deg, #ff6b2c, #ffc53d, #2ec27e, #3b82f6);
@@ -626,11 +628,11 @@
   --on-accent: #ffffff;
   --accent-soft: #fddcbf;
   --accent-ink: #8f2f08;
-  --success: #2e6a1d;
+  --success: #2a631a;
   --success-soft: #dcefd2;
-  --warning: #855600;
+  --warning: #7a4e00;
   --warning-soft: #fbe6b8;
-  --danger: #b42318;
+  --danger: #ab2016;
   --on-danger: #ffffff;
   --danger-soft: #fbdad5;
   --focus-ring: #8f2f08;
@@ -836,6 +838,12 @@
   .page-in {
     animation: page-in var(--duration-4) var(--ease-standard) both;
   }
+  :is([data-direction='expressive'], [data-direction='bento']) .page-in {
+    animation-name: screen-rise;
+  }
+  :is([data-direction='liquid'], [data-direction='aurora']) .page-in {
+    animation-name: screen-focus;
+  }
   /* Cards in a grid or list arrive one after another. */
   .stagger > * {
     animation: rise var(--duration-4) var(--ease-standard) both;
@@ -871,40 +879,19 @@
   }
 }
 
-/* Moving between screens (the router's view transitions). The default look keeps its instant
- * change; the other themes cross-fade, rise or come into focus, each at its own tempo. */
-::view-transition-old(root),
-::view-transition-new(root) {
-  animation-duration: var(--duration-3);
-  animation-timing-function: var(--ease-standard);
-}
-:root[data-direction='mise']::view-transition-old(root),
-:root[data-direction='mise']::view-transition-new(root) {
-  animation: none;
-}
-:root[data-direction='expressive']::view-transition-new(root),
-:root[data-direction='bento']::view-transition-new(root) {
-  animation-name: vt-rise;
-}
-:root[data-direction='liquid']::view-transition-new(root),
-:root[data-direction='aurora']::view-transition-new(root) {
-  animation-name: vt-focus;
-}
-@keyframes vt-rise {
+/* How a screen arrives in the livelier themes: it rises in, or comes into focus. Never the browser's
+ * view transitions: while one plays, a tap on the page is lost (found 10 Dec 2026). */
+@keyframes screen-rise {
   from {
     opacity: 0;
     transform: translateY(14px) scale(0.985);
   }
 }
-@keyframes vt-focus {
+@keyframes screen-focus {
   from {
     opacity: 0;
     transform: scale(1.015);
   }
-}
-/* A tap during a screen change reaches the new screen, never the picture of the old one. */
-::view-transition {
-  pointer-events: none;
 }
 
 @keyframes qr-countdown {
@@ -925,10 +912,5 @@
     animation-iteration-count: 1 !important;
     transition-duration: 1ms !important;
     scroll-behavior: auto !important;
-  }
-  ::view-transition-group(*),
-  ::view-transition-old(*),
-  ::view-transition-new(*) {
-    animation: none !important;
   }
 }

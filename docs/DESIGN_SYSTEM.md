@@ -22,7 +22,7 @@ Tokens are CSS variables defined in Tailwind 4's `@theme`, with a light and a da
 | Radius | `sm`, `md`, `lg`, `pill` |
 | Elevation | `flat`, `raised`, `overlay` |
 | Motion | Durations 80, 150, 220, 320 ms times the theme's `--tempo`; one standard easing, which a theme may replace through `--ease` (a CSS `linear()` spring where the browser reads it); two Motion presets, `gentle` and `snappy` |
-| Theme | Per theme and mode: the colours, `--font-display` and `--font-body`, the corners, the shadows, `--backdrop`, `--glass-blur`, `--glass-saturate`, `--sheen`, and `--base` (what a translucent surface is measured over). What a theme may leave out is reset on every theme root, so one theme drawn inside another inherits nothing |
+| Theme | Per theme and mode: the colours, `--font-display` and `--font-body`, the corners, the shadows, `--backdrop`, `--glass-blur`, `--glass-saturate`, `--sheen`, and `--base` (what a translucent surface is measured over). What a theme may leave out, its easing, durations, glass and header line, is reset on every theme root, so a theme drawn inside another (the Appearance cards) inherits none of it. Two things follow any theme around them, not the nearest one: the floating tab bar and Pass's oversized titles. So a whole screen in a theme is shown by putting the theme on the page, as the preview does |
 | Layout | Breakpoints: phone below 640 px, tablet 640 to 1023, laptop 1024 and up. Minimum touch target 44 px. |
 
 - Fonts are self-hosted variable fonts: at most two families, subset to Latin.
@@ -38,7 +38,7 @@ Mise stays the college's look. Kishan asked for many more, researched from the b
 
 | Theme | After | Feel | Motion |
 |---|---|---|---|
-| Mise (default) | Praxis | Warm paper, ink and paprika, serif headlines | Soft; page changes are instant |
+| Mise (default) | Praxis | Warm paper, ink and paprika, serif headlines | Soft |
 | Liquid | Apple's Liquid Glass (iOS 26) | Translucent layered glass with a bright edge, the system typeface, large soft corners; glass only on the bars and sheets | Gentle spring; screens come into focus |
 | Expressive | Google's Material 3 Expressive | Vivid tonal colour, big rounded shapes, bold variable type | Lively spring; screens rise in |
 | Midnight | Linear, Raycast | Near-black, hairline borders, one indigo accent with a glow | Quick, restrained |
@@ -50,11 +50,11 @@ Mise stays the college's look. Kishan asked for many more, researched from the b
 | Pass | Praxis | Dark first, one electric accent | Snappy |
 | Glasshouse | Praxis | Translucent sheets over food colour, floating tab bar | Soft |
 
-How a theme is made: one block in `packages/ui/src/styles.css` per theme and mode, setting the same variables (colours, fonts, corners, shadows, `--backdrop`, and for motion `--ease` and `--tempo`). Springs use CSS `linear()` inside `@supports`, so a browser that cannot read it keeps the plain curve. Screens change through the router's view transitions, styled per theme; Mise and reduced motion change at once. Every spring stops under reduced motion. Glass (blur) stays on the bars and sheets, never on scrolling cards, for mid-range Android; Aurora's mesh is still, because a moving one repaints the whole page on every frame and has not been measured.
+How a theme is made: one block in `packages/ui/src/styles.css` per theme and mode, setting the same variables (colours, fonts, corners, shadows, `--backdrop`, and for motion `--ease` and `--tempo`). Springs use CSS `linear()` inside `@supports`, so a browser that cannot read it keeps the plain curve. A screen arrives by `.page-in`, which a theme may restyle (rise in, come into focus). Every spring stops under reduced motion. Glass (blur) stays on the bars and sheets, never on scrolling cards, for mid-range Android. **Not measured:** the cost of the glass on a real mid-range phone, above all Liquid's, the strongest (26 px); it ships only in themes a person chooses, and the real-phone checklist covers it. The default keeps the 18 px blur behind its phone header that it had before. Aurora's mesh is still, because a moving one repaints the whole page on every frame.
 
-The rules every theme keeps, checked by `scripts/themes.test.ts`: each theme has light and dark; every text sits on its surfaces at 4.5:1 or more (text, muted text, accent text, status colours, text on accent and danger buttons) and on its page background at every colour point of its gradients, which axe cannot judge; controls and focus rings stand out at 3:1; translucent surfaces are measured over the theme's `--base`. `e2e/appearance.spec.ts` runs axe on Today and Appearance in all 22 looks.
+The rules every theme keeps, checked by `scripts/themes.test.ts`: each theme has light and dark; every text sits on its surfaces at 4.5:1 or more (text, muted text, accent text, status colours, text on accent and danger buttons) and on its page background at every colour point of its gradients, which axe cannot judge; controls and focus rings stand out at 3:1 on every surface and on the page; translucent surfaces are measured over the theme's `--base`. `e2e/appearance.spec.ts` runs axe on Today in all 22 looks, and on Appearance, with every theme's card drawn in it, once in light and once in dark.
 
-A person's choice: Appearance keeps a theme and light, dark or the phone's own setting in this browser only (`praxis.direction`, `praxis.mode`); `apps/web/public/theme.js` applies it before the first paint. With nothing chosen, Mise follows the phone's setting, as before. A new theme needs its key in `apps/web/src/themes.ts` and in `theme.js`; the tests fail otherwise.
+A person's choice: Appearance keeps a theme and light, dark or the phone's own setting in this browser only (`praxis.direction`, `praxis.mode`); `apps/web/public/theme.js` applies it before the first paint, online and offline (the service worker keeps it), and the app applies it again as it starts and follows the phone from then on. With nothing chosen, Mise follows the phone's setting, as before. A new theme needs its key in `apps/web/src/themes.ts` and in `theme.js`; the tests fail otherwise.
 
 ### The default look
 
@@ -62,7 +62,7 @@ The first polish pass (6 Dec 2026, `docs/qa/ui-1.md`): a warm light and a faint 
 
 ### The design preview
 
-`/dev/ui` shows student home, record editor, attendance, professor review, the five states and a component sheet in any theme, light or dark, in a phone frame or at laptop width, with made-up content only. It shows on dev and on a demo college (its slug ends in `demo`), on prod too, signed in or not. "Use this look on this device" keeps the choice, as Appearance does. Dish pictures are original plates drawn as SVG from the dish name until real photos exist.
+`/dev/ui` shows student home, record editor, attendance, professor review, the five states and a component sheet in any theme, light or dark, in a phone frame or at laptop width, with made-up content only. The theme being looked at is put on the whole page, and leaving the preview puts this device's own look back. It shows on dev and on a demo college (its slug ends in `demo`), on prod too, signed in or not. "Use this look on this device" keeps the choice, as Appearance does. Dish pictures are original plates drawn as SVG from the dish name until real photos exist.
 
 ## 4. Components
 
@@ -92,11 +92,11 @@ Every screen implements all five. A test opens each state.
 
 ## 6. Motion
 
-- Screens change through the router's view transitions, only in a theme that animates them (section 3): never in the default look or under reduced motion. Gestures and layout changes use Motion; a theme's spring is CSS `linear()`.
+- A screen arrives by a short CSS animation on its content (`.page-in`). The browser's view transitions are not used: while one plays, a tap on the page is lost (tested 10 Dec 2026). Gestures and layout changes use Motion; a theme's spring is CSS `linear()`.
 - Animate `transform` and `opacity` only. Nothing above 320 ms in the default look; a theme's `--tempo` may stretch its own by up to a third (Nordic, 416 ms).
-- Motion never delays input: a field is editable the moment it is on screen, and a tap during a screen change reaches the new screen.
+- Motion never delays input: a field is editable the moment it is on screen, and a tap while a screen is still arriving counts (`e2e/appearance.spec.ts`).
 - `prefers-reduced-motion` switches every transition to a short fade through one token.
-- Blur and parallax are tested on a throttled mid-range profile before they ship.
+- Blur and parallax in the default look are tested on a throttled mid-range profile before they ship. A theme a person chooses may use blur on the bars and sheets without it (section 3 says what is not measured).
 
 ## 7. Accessibility
 

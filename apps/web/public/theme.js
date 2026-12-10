@@ -21,18 +21,11 @@
     if (THEMES.indexOf(direction) >= 0) root.dataset.direction = direction;
     var mode = localStorage.getItem('praxis.mode');
     if (mode === 'light' || mode === 'dark') root.dataset.mode = mode;
-    else if (!mode && root.dataset.direction === 'pass') root.dataset.mode = 'dark';
-    else {
-      // Follow the device's light or dark setting, now and when it changes.
-      var dark = window.matchMedia('(prefers-color-scheme: dark)');
-      root.dataset.mode = dark.matches ? 'dark' : 'light';
-      dark.addEventListener('change', function (e) {
-        // Light or dark chosen since (Appearance) wins over the device.
-        var now = localStorage.getItem('praxis.mode');
-        if (now === 'light' || now === 'dark') return;
-        root.dataset.mode = e.matches ? 'dark' : 'light';
-      });
-    }
+    // The device's setting now; the app follows it as it changes (themes.ts, applyLook).
+    else
+      root.dataset.mode = window.matchMedia('(prefers-color-scheme: dark)').matches
+        ? 'dark'
+        : 'light';
   } catch {
     // Storage blocked: keep the defaults in the HTML.
   }

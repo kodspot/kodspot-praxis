@@ -2,11 +2,11 @@
 // on a demo college. "Use this look" keeps it on this device, as Appearance does.
 import { Button, cn } from '@praxis/ui';
 import { Check, Laptop, Moon, Smartphone, Sun } from 'lucide-react';
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import type { Bootstrap } from '../api.ts';
 import { BackLink } from '../back-link.tsx';
 import { t } from '../messages.ts';
-import { chooseLook, isTheme, THEMES, type ThemeKey } from '../themes.ts';
+import { applyLook, chooseLook, isTheme, savedLook, THEMES, type ThemeKey } from '../themes.ts';
 import { Attendance, Components, RecordEditor, Review, States, StudentHome } from './screens.tsx';
 
 const SCREENS = [
@@ -75,6 +75,17 @@ export default function DevUi({ college }: { college: Bootstrap['tenant'] }) {
   const [kept, setKept] = useState(false);
   const current = THEMES.find((d) => d.key === direction) ?? THEMES[0];
 
+  // On the whole page, as a chosen theme is: its bars, sheets and motion are then its own. Leaving
+  // puts this device's look back.
+  useEffect(() => applyLook(direction, mode), [direction, mode]);
+  useEffect(
+    () => () => {
+      const look = savedLook();
+      applyLook(look.theme, look.mode);
+    },
+    [],
+  );
+
   function choose(next: string) {
     if (!isTheme(next)) return;
     setDirection(next);
@@ -89,7 +100,7 @@ export default function DevUi({ college }: { college: Bootstrap['tenant'] }) {
 
   const preview = SCREEN_VIEWS[screen]({ college: college.appName, laptop: frame === 'laptop' });
   return (
-    <div data-direction={direction} data-mode={mode} className="min-h-dvh bg-backdrop text-text">
+    <div className="min-h-dvh bg-backdrop text-text">
       <header className="glass sticky top-0 z-40 border-b border-border bg-surface/90 px-4 py-3">
         <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-3">
           {/* The preview has no app menu of its own: this is the way back into the app. */}

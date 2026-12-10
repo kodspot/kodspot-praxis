@@ -5,17 +5,31 @@
 import { PageHeader, cn } from '@praxis/ui';
 import { useNavigate } from '@tanstack/react-router';
 import { Check, Monitor, Moon, Palette, Sun } from 'lucide-react';
-import { useState, type ReactNode } from 'react';
+import { useState, useSyncExternalStore, type ReactNode } from 'react';
 import type { Bootstrap, Me } from '../api.ts';
 import { ap } from '../messages-appearance.ts';
 import { Shell } from '../shell.tsx';
-import { chooseLook, savedLook, THEMES, type ModeChoice, type ThemeKey } from '../themes.ts';
+import {
+  chooseLook,
+  LOOK_CHANGED,
+  savedLook,
+  THEMES,
+  type ModeChoice,
+  type ThemeKey,
+} from '../themes.ts';
 
 const MODES: { value: ModeChoice; icon: ReactNode }[] = [
   { value: 'light', icon: <Sun aria-hidden className="size-4" /> },
   { value: 'dark', icon: <Moon aria-hidden className="size-4" /> },
   { value: 'auto', icon: <Monitor aria-hidden className="size-4" /> },
 ];
+
+/** The mode the page shows now, as it follows the device. */
+const onLook = (changed: () => void) => {
+  globalThis.addEventListener(LOOK_CHANGED, changed);
+  return () => globalThis.removeEventListener(LOOK_CHANGED, changed);
+};
+const shownMode = () => (document.documentElement.dataset.mode === 'dark' ? 'dark' : 'light');
 
 export default function AppearanceScreen({ data, me }: { data: Bootstrap; me: Me }) {
   const navigate = useNavigate();
@@ -24,8 +38,7 @@ export default function AppearanceScreen({ data, me }: { data: Bootstrap; me: Me
     chooseLook(theme, mode);
     setLook({ theme, mode });
   };
-  // The cards show the mode the page shows.
-  const shown = document.documentElement.dataset.mode === 'dark' ? 'dark' : 'light';
+  const shown = useSyncExternalStore(onLook, shownMode);
 
   return (
     <Shell data={data} me={me} active="appearance">

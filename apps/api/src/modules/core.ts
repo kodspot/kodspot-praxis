@@ -58,8 +58,6 @@ const Bootstrap = z.object({
     accentColor: z.string().nullable(),
   }),
   user: MeView.nullable(),
-  /** The design preview at /dev/ui. Never in prod. */
-  devTools: z.boolean(),
   /**
    * The design preview at /dev/ui: wherever dev tools are, and on a demo college, so a college can
    * see every theme on sample screens (Kishan, 10 Dec 2026). It shows synthetic content only.
@@ -120,7 +118,6 @@ export function registerCore(
       return {
         tenant,
         user: user ? await meView(db, user) : null,
-        devTools,
         designPreview,
         captchaSiteKey,
       };

@@ -96,17 +96,16 @@ const ON_PAGE: [string, string | null][] = [
   ['text', null],
   ['text-muted', null],
   ['accent-ink', null],
+  ['danger', null],
+  ['success', null],
+  ['warning', null],
   ['danger', 'danger-soft'],
   ['success', 'success-soft'],
   ['warning', 'warning-soft'],
 ];
 /** Controls and focus against what they sit on, at 3:1. */
-const UI_PARTS: [string, string][] = [
-  ['accent', 'surface'],
-  ['accent', 'surface-raised'],
-  ['focus-ring', 'surface'],
-  ['focus-ring', 'surface-raised'],
-];
+const UI_PARTS = ['accent', 'focus-ring'];
+const SURFACES = ['surface', 'surface-raised', 'surface-sunken'];
 
 const cases = [...themes].flatMap(([key, theme]) => {
   const otherMode = theme.mode ?? 'light';
@@ -165,10 +164,16 @@ describe('themes', () => {
         if (value < 4.5)
           failures.push(`${fg}${fill ? ` on ${fill}` : ''} on the page: ${value.toFixed(2)}`);
       }
+      for (const part of UI_PARTS) {
+        const value = ratio(solid(part), point);
+        if (value < 3) failures.push(`${part} against the page: ${value.toFixed(2)} (needs 3:1)`);
+      }
     }
-    for (const [fg, bg] of UI_PARTS) {
-      const value = ratio(solid(fg), solid(bg));
-      if (value < 3) failures.push(`${fg} against ${bg}: ${value.toFixed(2)} (controls need 3:1)`);
+    for (const part of UI_PARTS) {
+      for (const bg of SURFACES) {
+        const value = ratio(solid(part), solid(bg));
+        if (value < 3) failures.push(`${part} against ${bg}: ${value.toFixed(2)} (needs 3:1)`);
+      }
     }
     expect([...new Set(failures)].join(' | ')).toBe('');
   });

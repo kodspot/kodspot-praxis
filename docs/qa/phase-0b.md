@@ -30,8 +30,8 @@ Set up with Kishan, screen by screen. What was built is in `docs/RUNBOOK.md` sec
 |---|---|---|
 | ~~Remove the temporary SSH rule (exception to ADR-0009 since 6 Dec 2026) once deploys run through SSM~~ Done 9 Dec 2026 (Kishan) | Kishan | |
 | ~~Files buckets: old versions kept 1 day, so deleted files do not outlive the retention schedule~~ Done 7 Dec 2026: both files buckets now expire old versions, delete markers and unfinished uploads after 1 day (the rule keeps its first name, `old-versions-30-days`) | Kishan | |
-| SNS topic and event destination for bounces and complaints on `praxis-transactional` | Kishan, then Claude for the webhook | Inviting real people |
-| Copy each environment's pgBackRest cipher pass into the password manager (RUNBOOK section 8) | Kishan | Prod data |
+| ~~SNS topic and event destination for bounces and complaints on `praxis-transactional`~~ Done 10 Dec 2026 (Kishan): the subscription is confirmed and the destination enabled. A real bounce end to end has not been seen yet | Kishan, then Claude for the webhook | |
+| ~~Copy each environment's pgBackRest cipher pass into the password manager (RUNBOOK section 8)~~ Done 10 Dec 2026 (Kishan) | Kishan | |
 
 ### Review
 
@@ -597,7 +597,7 @@ Tests: `apps/api/test/email-events.int.test.ts`: a hard bounce lands on the emai
 ### Not checked
 
 - The AWS side: Kishan creates the topic, the subscription and the event destination (RUNBOOK section 4, item 14); Claude sets `SES_EVENTS_TOPIC_ARN` on prod and restarts the API. Then a mail to SES's bounce simulator (`bounce@simulator.amazonses.com`) shows the round trip.
-- Whether Cloudflare lets SNS's posts through to `/email-events` on prod: seen when the subscription confirms.
+- ~~Whether Cloudflare lets SNS's posts through to `/email-events` on prod~~ It does: the subscription confirmed on 10 Dec 2026.
 - `.env.example` does not list `SES_EVENTS_TOPIC_ARN`: env files are not read or written by Claude (CLAUDE.md); the env schema and RUNBOOK item 14 document it.
 - The topic's access policy stays SNS's default (the account may publish). Same-account principals with `sns:Publish` could publish to it whatever its policy says; to do harm they would also need a college's id and an email's id.
 
@@ -657,7 +657,7 @@ Tests: `packages/db/test/queue.int.test.ts`: pg-boss's upkeep (`supervise()`) th
 
 Tests: `apps/api/test/people.int.test.ts` ("a new college's first principal, invited by email"): the person is invited, a principal, has no password, has one queued invite they requested and whose job names the college, and the audit names the platform three times; asked again while invited, a second invite and no second person; someone with a password, and a student's address, refused; a new address for a college that has a principal refused, and no one made; a bad address is refused and nothing is made. Each failed before. Local runs of the real commands: a synthetic college made with only the masked address printed; a bad address refused before any college is made; `principal:invite` sent the same college a new invite.
 
-The night's re-test of main (25b1a38, all of 0B-u to 0B-y): type-check, lint, format, unit, integration all pass; the browser suite 144 passed and 5 failed late in a 29-minute run on the PC, each a 5-second wait for a screen still loading (accessibility on /settings and /privacy, attendance, audit, offline records). All five passed when run again (2, 5 and 1 passed), and the same commit passed every browser test in CI: load on the PC, not faults. Live dev: `/readyz` answers through Access and dev runs the image CI built from 25b1a38. The browser suite against live dev needs dev's test key, which only the VM holds: not run.
+The night's re-test of main (25b1a38, all of 0B-u to 0B-y): type-check, lint, format, unit, integration all pass; the browser suite 144 passed and 5 failed late in a 29-minute run on the PC, each a 5-second wait for a screen still loading (accessibility on /settings and /privacy, attendance, audit, offline records). All five passed when run again (2, 5 and 1 passed), and the same commit passed every browser test in CI. The cause was measured later the same day (phase-0c.md, 0C-a): this PC at times takes seconds to start any new process, and PostgreSQL on Windows starts one for each new connection. Live dev: `/readyz` answers through Access and dev runs the image CI built from 25b1a38. The browser suite against live dev needs dev's test key, which only the VM holds: not run.
 
 ### Review
 
