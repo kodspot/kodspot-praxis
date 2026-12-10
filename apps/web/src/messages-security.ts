@@ -18,6 +18,8 @@ export const sec = {
   reauth: 'For your security, sign out and sign in again before changing these settings.',
   useApp: 'Use an authenticator app',
   confirmPassword: 'Your password',
+  wrongPassword: 'That password is not right. Type the password you sign in with.',
+  appFailed: 'The authenticator app could not be set up. Try again.',
   showQr: 'Show the code to scan',
   scan: 'You need Google Authenticator, Microsoft Authenticator or a similar app. On this phone, tap Open in authenticator app. On a computer, scan the code with your phone. Then type the 6-digit code the app shows.',
   openApp: 'Open in authenticator app',

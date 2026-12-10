@@ -81,9 +81,10 @@ export function SecurityScreen({
     const password = field(new FormData(event.currentTarget), 'password');
     return run(async () => {
       const { data: app, error: failure } = await (await auth()).twoFactor.enable({ password });
-      if (failure && 'code' in failure && failure.code === 'STRONG_AUTH_REQUIRED')
-        return sec.reauth;
-      if (failure || app?.method !== 'totp') return t.password.failed;
+      const code = failure && 'code' in failure ? failure.code : undefined;
+      if (code === 'STRONG_AUTH_REQUIRED') return sec.reauth;
+      if (code === 'INVALID_PASSWORD') return sec.wrongPassword;
+      if (failure || app?.method !== 'totp') return sec.appFailed;
       setTotp({ uri: app.totpURI, codes: app.backupCodes });
       return undefined;
     });

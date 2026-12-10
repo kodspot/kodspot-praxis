@@ -102,7 +102,7 @@ test('a phone that will not add a passkey gives the link to copy into its browse
   await page.getByText('Use an authenticator app', { exact: true }).click();
   await page.getByLabel('Your password').fill('not-the-password-9');
   await page.getByRole('button', { name: 'Show the code to scan' }).click();
-  await expect(page.getByRole('alert')).not.toContainText('passkey');
+  await expect(page.getByRole('alert')).toContainText('That password is not right.');
   await expect(page.getByText(address, { exact: true })).toHaveCount(0);
 });
 
