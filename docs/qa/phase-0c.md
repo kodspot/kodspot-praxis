@@ -20,6 +20,32 @@ The whole browser suite ran on the PC before the last fixes: 145 passed, 12 skip
 - The cost of the glass themes (above all Liquid) on a real mid-range phone: on the real-phone checklist, section 7. The default look keeps the blur behind its phone header, as before, and gains none.
 - The browser suite against live dev: its test key is only on the VM.
 
+### Review
+
+| Round | Result | Findings and what was done |
+|---|---|---|
+| 1 | FAIL | 11. The default look had changed in places (its light and dark rule, its instant screen change): put back, with a test that the three lists of themes match. Contrast was checked on surfaces only: now on every colour of the page background, and 3:1 for controls. The cards became native radios with short names and a visible focus ring. Cost on phones: Aurora's moving mesh and full-screen blur removed. The preview shows by the demo college's slug. Two browser tests repaired without weakening them |
+| 2 | FAIL | 1. The chosen look was lost when the app opened offline: the app applies it again at start, the service worker keeps `theme.js`, tested. 2. A theme inside another kept the outer one's motion: easing, durations and the header line are declared on every theme root, and the preview puts its theme on the page. 3. A tap during a screen change was lost (proved with a test): the browser's view transitions are gone, each theme styles how a screen arrives instead, and the tap counts. 4. The docs implied the glass had been measured: they say it has not, and the phone checklist covers it. The stricter contrast test found Bento's accent and Saffron's status colours a little weak on the page: darker now |
+| 3 | FAIL | The code passes. CLAUDE.md called Phase 0B done without evidence of its isolation check on live dev: the check was made the same day (below) and the status says what is still open |
+
+## Two colleges on live dev (10 Dec 2026)
+
+The exit criterion of Phase 0B that had no evidence: one college cannot reach another's data on the real dev hosts. Read-only, with synthetic accounts, through Cloudflare Access, on the image dev and prod both ran (v0.1.3).
+
+| Check | Result |
+|---|---|
+| College A's signed-in principal (passkey confirmed): their cookie sent to College B's host, 16 lists and 21 single addresses (people, sessions, dishes, announcements, records) | 401 on all 37; B's start page sees no one signed in |
+| Control: the same addresses at College A | 14 answer; the other 7 do not exist there either and prove nothing |
+| College B's student, professor and principal at their own host, asking for A's ids | 403 or 404 on all; none of A's 183 ids in any list they can open. B's staff stop at the passkey step, so theirs is a 403 before any lookup |
+| College A's principal asking for a person of College B: profile, privacy, permissions, photo | 404 on all four; the control, a person of A, answers 200 |
+| B's cookies at A, and a B address and password used to sign in at A | 401 |
+| The session cookie | `__Host-`, for that host only |
+
+### Not checked
+
+- The full browser suite against live dev (PLAN Phase 0B): its test key is only on the VM.
+- College B holds people but no labs or records, so A's principal could ask only for a person of B. In CI, every guarded route refuses another college's session (the authorisation matrix), row-level security is checked on every tenant table, and the modules' integration tests ask for another college's ids.
+
 ## 0C-b: the per-address limits clear on time (10 Dec 2026)
 
 Found by the long browser run on the PC (47 minutes, all its sign-ins from one address): the last five tests that sign someone in were refused with 429, "too many requests".

@@ -1,6 +1,6 @@
 # ADR-0024: Themes a person chooses for their own device
 
-Status: Accepted (Kishan, 10 Dec 2026). Amends DESIGN_SYSTEM.md section 3 ("Kishan picks one; the others are deleted") and the rule that the design preview never shows in prod.
+Status: Accepted (Kishan, 10 Dec 2026). Amends DESIGN_SYSTEM.md section 3 ("Kishan picks one; the others are deleted") and the rule that the design preview never shows in prod. Replaces React's `<ViewTransition>` in ADR-0001's motion row: no view transitions are used.
 
 ## Context
 
