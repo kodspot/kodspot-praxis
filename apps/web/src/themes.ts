@@ -55,7 +55,7 @@ export const THEMES = [
     key: 'saffron',
     name: 'Saffron',
     from: 'Our own, for an Indian kitchen',
-    feel: 'Saffron, marigold and curry leaf on warm cream, serif headlines and a festive glow.',
+    feel: 'Frosted glass over a saffron, marigold and curry-leaf glow, serif headlines and a warm spring.',
     fonts: 'Fraunces and Manrope',
     defaultMode: 'light',
   },

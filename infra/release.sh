@@ -50,4 +50,7 @@ mapfile -t images < <(docker image ls --digests --format '{{.CreatedAt}}|{{.Repo
 for old in "${images[@]:10}"; do
   grep -qxF "$old" <<<"$running" || docker image rm "$old" >/dev/null 2>&1 || true
 done
+# Build leftovers more than a week old: only the database image is ever built here, and the first
+# days' app builds had left 18 GB (cleared 10 Dec 2026).
+docker builder prune -af --filter until=168h >/dev/null 2>&1 || true
 echo "released $sha to $env"

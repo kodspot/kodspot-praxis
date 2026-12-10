@@ -44,7 +44,7 @@ Mise stays the college's look. Kishan asked for many more, researched from the b
 | Midnight | Linear, Raycast | Near-black, hairline borders, one indigo accent with a glow | Quick, restrained |
 | Mono | Vercel's Geist | Black and white, sharp small corners, hairlines instead of shadows | Short and plain |
 | Aurora | Stripe | A soft colour mesh behind frosted cards, deep navy type | Calm; screens come into focus |
-| Saffron | Our own, an Indian kitchen | Saffron, marigold and curry leaf on cream, serif headlines | Unhurried spring |
+| Saffron | Our own, an Indian kitchen | Frosted glass over a saffron, marigold and curry-leaf glow, a bright edge on every card, serif headlines (glass since 10 Dec 2026, at Kishan's wish) | Unhurried spring; screens rise in, and its three colours draw themselves across the top once |
 | Bento | Our own, playful | Cream, black outlines, hard offset shadows, hot orange | Bouncy spring; screens rise in |
 | Nordic | Our own, calm | Sage and sand, airy cards, quiet shadows | Slow, never bounces |
 | Pass | Praxis | Dark first, one electric accent | Snappy |

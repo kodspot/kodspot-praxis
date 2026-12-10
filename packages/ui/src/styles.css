@@ -11,7 +11,7 @@
 
 @custom-variant dark (&:where([data-mode='dark'], [data-mode='dark'] *));
 /* Themes whose tab bar floats above the page, as a glass sheet. */
-@custom-variant floating (&:where([data-direction='glass'] *, [data-direction='liquid'] *, [data-direction='aurora'] *));
+@custom-variant floating (&:where([data-direction='glass'] *, [data-direction='liquid'] *, [data-direction='aurora'] *, [data-direction='saffron'] *));
 
 @theme inline {
   --color-surface: var(--surface);
@@ -610,65 +610,73 @@
     #141414;
 }
 
-/* 10. Saffron — our own, for an Indian kitchen school: saffron, marigold and curry leaf on warm
- * cream, serif headlines, a festive glow from above, and an unhurried spring. */
+/* 10. Saffron — our own, for an Indian kitchen school: frosted glass over a saffron,
+ * marigold and curry-leaf glow, a bright edge on every card, serif headlines, an unhurried spring. */
 [data-direction='saffron'] {
   --font-display: 'Fraunces Variable', Georgia, serif;
   --font-body: 'Manrope Variable', system-ui, sans-serif;
-  --radius-sm: 10px;
-  --radius-md: 16px;
-  --radius-lg: 24px;
-  --surface: #fff7ec;
-  --surface-raised: #fffdf8;
-  --surface-sunken: #fde8cb;
+  --radius-sm: 12px;
+  --radius-md: 18px;
+  --radius-lg: 28px;
+  --surface: rgb(255 249 238 / 0.62);
+  --surface-raised: rgb(255 253 248 / 0.78);
+  --surface-sunken: rgb(255 238 212 / 0.55);
   --text: #2a1608;
-  --text-muted: #694528;
-  --border: #f0d2a6;
-  --accent: #b93c0a;
+  --text-muted: #5f3d22;
+  --border: rgb(190 112 40 / 0.24);
+  --accent: #ad360a;
   --on-accent: #ffffff;
-  --accent-soft: #fddcbf;
-  --accent-ink: #8f2f08;
-  --success: #2a631a;
-  --success-soft: #dcefd2;
-  --warning: #7a4e00;
-  --warning-soft: #fbe6b8;
-  --danger: #ab2016;
+  --accent-soft: rgb(214 92 20 / 0.15);
+  --accent-ink: #842a07;
+  --success: #245816;
+  --success-soft: rgb(56 128 34 / 0.14);
+  --warning: #6c4400;
+  --warning-soft: rgb(214 146 0 / 0.18);
+  --danger: #991c13;
   --on-danger: #ffffff;
-  --danger-soft: #fbdad5;
-  --focus-ring: #8f2f08;
-  --shadow-raised: 0 1px 0 rgb(120 60 10 / 0.08), 0 14px 30px -18px rgb(140 60 0 / 0.4);
-  --shadow-overlay: 0 30px 70px -22px rgb(90 40 5 / 0.45);
+  --danger-soft: rgb(190 40 28 / 0.12);
+  --focus-ring: #842a07;
+  --shadow-raised:
+    inset 0 1px 0 rgb(255 255 255 / 0.9), 0 1px 2px rgb(120 60 10 / 0.07),
+    0 18px 40px -22px rgb(140 60 0 / 0.45);
+  --shadow-overlay: inset 0 1px 0 rgb(255 255 255 / 0.9), 0 30px 80px -24px rgb(90 40 5 / 0.5);
   --backdrop:
-    radial-gradient(90% 45% at 50% -10%, #ffd59a 0%, transparent 62%),
-    radial-gradient(50% 35% at 100% 100%, #d9ecc2 0%, transparent 70%),
-    radial-gradient(40% 30% at 0% 100%, #ffc9a8 0%, transparent 70%), #fff7ec;
+    radial-gradient(62% 48% at 8% 0%, #ffcb85 0%, transparent 62%),
+    radial-gradient(48% 42% at 98% 14%, #ffe08f 0%, transparent 62%),
+    radial-gradient(46% 40% at 0% 78%, #ffc7ac 0%, transparent 66%),
+    radial-gradient(64% 52% at 78% 100%, #cfe8b4 0%, transparent 66%), #fff4e2;
+  --base: #fff4e2;
   --tempo: 1.1;
+  --glass-blur: 22px;
+  --glass-saturate: 1.6;
   --sheen: linear-gradient(90deg, #ff9933, #f9c74f, #ffffff, #4caf50);
 }
 [data-direction='saffron'][data-mode='dark'] {
-  --surface: #190e06;
-  --surface-raised: #26170c;
-  --surface-sunken: #110903;
+  --surface: rgb(38 22 10 / 0.62);
+  --surface-raised: rgb(54 32 16 / 0.74);
+  --surface-sunken: rgb(12 6 2 / 0.45);
   --text: #fdeedb;
-  --text-muted: #d4b598;
-  --border: #40291a;
+  --text-muted: #d9bda2;
+  --border: rgb(255 196 130 / 0.17);
   --accent: #fb9a4b;
   --on-accent: #1a0e05;
-  --accent-soft: #3f2410;
-  --accent-ink: #ffc28a;
-  --success: #8bd47f;
-  --success-soft: #1a3315;
-  --warning: #f6c453;
-  --warning-soft: #3a2a0b;
-  --danger: #ff8d7d;
+  --accent-soft: rgb(251 154 75 / 0.16);
+  --accent-ink: #ffc793;
+  --success: #97dd8b;
+  --success-soft: rgb(139 212 127 / 0.15);
+  --warning: #f8cb63;
+  --warning-soft: rgb(246 196 83 / 0.15);
+  --danger: #ffb8ac;
   --on-danger: #1d0b08;
-  --danger-soft: #3d1813;
-  --focus-ring: #ffc28a;
-  --shadow-raised: 0 1px 0 rgb(0 0 0 / 0.4), 0 14px 32px -18px rgb(0 0 0 / 0.85);
-  --shadow-overlay: 0 30px 70px -22px rgb(0 0 0 / 0.9);
+  --danger-soft: rgb(255 141 125 / 0.15);
+  --focus-ring: #ffc793;
+  --shadow-raised: inset 0 1px 0 rgb(255 224 186 / 0.1), 0 18px 44px -22px rgb(0 0 0 / 0.85);
+  --shadow-overlay: inset 0 1px 0 rgb(255 224 186 / 0.1), 0 30px 80px -24px rgb(0 0 0 / 0.9);
   --backdrop:
-    radial-gradient(90% 45% at 50% -10%, #4a2509 0%, transparent 62%),
-    radial-gradient(50% 35% at 100% 100%, #1d3312 0%, transparent 70%), #190e06;
+    radial-gradient(62% 48% at 8% 0%, #66300a 0%, transparent 62%),
+    radial-gradient(48% 42% at 98% 14%, #54400b 0%, transparent 62%),
+    radial-gradient(64% 52% at 78% 100%, #203d14 0%, transparent 66%), #140a04;
+  --base: #140a04;
   --sheen: linear-gradient(90deg, #ff9933, #f9c74f, #ffffff99, #4caf50);
 }
 
@@ -838,7 +846,8 @@
   .page-in {
     animation: page-in var(--duration-4) var(--ease-standard) both;
   }
-  :is([data-direction='expressive'], [data-direction='bento']) .page-in {
+  :is([data-direction='expressive'], [data-direction='bento'], [data-direction='saffron'])
+    .page-in {
     animation-name: screen-rise;
   }
   :is([data-direction='liquid'], [data-direction='aurora']) .page-in {
@@ -864,6 +873,12 @@
   .sheen-line {
     background-image: var(--sheen, none);
   }
+  /* Saffron's three colours draw themselves across the top as a screen arrives, once. Not with its
+   * spring: past the full width, even for a moment, the line would widen the page on a phone. */
+  [data-direction='saffron'] .sheen-line {
+    transform-origin: left;
+    animation: sheen-draw var(--duration-4) cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  }
 }
 
 @keyframes page-in {
@@ -876,6 +891,12 @@
   from {
     opacity: 0;
     transform: translateY(10px) scale(0.99);
+  }
+}
+
+@keyframes sheen-draw {
+  from {
+    transform: scaleX(0);
   }
 }
 

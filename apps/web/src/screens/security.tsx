@@ -49,10 +49,13 @@ export function SecurityScreen({
   const [verified, setVerified] = useState(false);
   const [added, setAdded] = useState(0);
   const [keyCopied, setKeyCopied] = useState(false);
+  // A phone that would not add a passkey: the link for its browser, and whether it was copied.
+  const [elsewhere, setElsewhere] = useState<'shown' | 'copied'>();
   const { busy, error, run } = useAuthAction();
 
-  const addPasskey = () =>
-    run(async () => {
+  const addPasskey = () => {
+    setElsewhere(undefined);
+    return run(async () => {
       // A phone uses its own fingerprint or face lock: offered every kind, some phones show only a
       // security key over NFC (Kishan, 9 Dec 2026). A laptop may still use a phone or a key.
       const onPhone = matchMedia('(pointer: coarse)').matches;
@@ -62,6 +65,7 @@ export function SecurityScreen({
       if (result?.error) {
         if ('code' in result.error && result.error.code === 'STRONG_AUTH_REQUIRED')
           return sec.reauth;
+        if (onPhone) setElsewhere('shown');
         return isStaff(me) ? `${sec.passkeyFailed} ${sec.passkeyOrApp}` : sec.passkeyFailed;
       }
       setNotice(sec.passkeyAdded);
@@ -69,15 +73,18 @@ export function SecurityScreen({
       await refresh();
       return undefined;
     });
+  };
 
   function startApp(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    setElsewhere(undefined);
     const password = field(new FormData(event.currentTarget), 'password');
     return run(async () => {
       const { data: app, error: failure } = await (await auth()).twoFactor.enable({ password });
-      if (failure && 'code' in failure && failure.code === 'STRONG_AUTH_REQUIRED')
-        return sec.reauth;
-      if (failure || app?.method !== 'totp') return t.password.failed;
+      const code = failure && 'code' in failure ? failure.code : undefined;
+      if (code === 'STRONG_AUTH_REQUIRED') return sec.reauth;
+      if (code === 'INVALID_PASSWORD') return sec.wrongPassword;
+      if (failure || app?.method !== 'totp') return sec.appFailed;
       setTotp({ uri: app.totpURI, codes: app.backupCodes });
       return undefined;
     });
@@ -122,6 +129,20 @@ export function SecurityScreen({
         >
           {error}
         </p>
+      ) : null}
+      {elsewhere ? (
+        <div className="mb-4 flex flex-col gap-3 rounded-md border border-border p-4">
+          <p className="text-sm text-text-muted">{sec.elsewhere}</p>
+          <p className="break-all font-mono text-sm select-all">{location.origin}</p>
+          <Button
+            variant="secondary"
+            onClick={() =>
+              void navigator.clipboard.writeText(location.origin).then(() => setElsewhere('copied'))
+            }
+          >
+            {elsewhere === 'copied' ? sec.copied : sec.copyLink}
+          </Button>
+        </div>
       ) : null}
 
       {verified && totp ? (

@@ -9,11 +9,17 @@ export const sec = {
   addPasskey: 'Add a passkey',
   passkeyAdded: 'Passkey added. Next time, sign in with your fingerprint or face.',
   passkeyFailed:
-    'The passkey was not added. On a phone, open this page in Chrome or Safari, not inside an email app, and try again.',
+    'The passkey was not added. Try again, and confirm with your fingerprint, face or screen lock when asked.',
+  // On a phone only: the installed app, or a page inside an email app, may not be able to add one.
+  elsewhere:
+    'Still not working? Open this link in Chrome or Safari, sign in there and add the passkey:',
+  copyLink: 'Copy the link',
   passkeyOrApp: 'Or use an authenticator app below.',
   reauth: 'For your security, sign out and sign in again before changing these settings.',
   useApp: 'Use an authenticator app',
   confirmPassword: 'Your password',
+  wrongPassword: 'That password is not right. Type the password you sign in with.',
+  appFailed: 'The authenticator app could not be set up. Try again.',
   showQr: 'Show the code to scan',
   scan: 'You need Google Authenticator, Microsoft Authenticator or a similar app. On this phone, tap Open in authenticator app. On a computer, scan the code with your phone. Then type the 6-digit code the app shows.',
   openApp: 'Open in authenticator app',

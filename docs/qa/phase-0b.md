@@ -259,7 +259,7 @@ Tests: `scripts/release.test.ts`: both scripts refuse a wrong environment, anyth
 | ~~Create the two SSM documents; limit each deploy role to its own; the prod role to trust the `production` environment~~ Done 9 Dec 2026 (Kishan); the trust policies use GitHub's immutable subject | Kishan |
 | ~~Remove the temporary SSH rule once a release through the pipeline has worked~~ Done 9 Dec 2026 (Kishan), recorded in 0B-t | Kishan, then Claude records it |
 | ~~Decide how hard the prod gate should be against this PC~~ Done 9 Dec 2026: Kishan chose ask rules, added to `.claude/settings.json` (tags, workflow runs, deployment approvals and environments, the prod release, `aws`, SSM and `ssh` commands) | Kishan |
-| Remove the round-one local images (`praxis:<commit>`, `praxis:<date>`) from the VM, except `praxis:d667d27…`, which prod runs and which becomes its rollback target: keep that one until prod runs a GHCR image and that release has held | Claude |
+| ~~Remove the round-one local images~~ Done 10 Dec 2026, with 18 GB of old build cache (disk 74% to 26%); `infra/release.sh` now clears build leftovers itself. Was: remove (`praxis:<commit>`, `praxis:<date>`) from the VM, except `praxis:d667d27…`, which prod runs and which becomes its rollback target: keep that one until prod runs a GHCR image and that release has held | Claude |
 
 ### Review
 
