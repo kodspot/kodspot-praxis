@@ -61,7 +61,7 @@ Governed by the laws of India. [Lawyer to add jurisdiction and dispute process.]
 | People concerned | Students (some under 18), professors, the principal |
 | Data | Name, college email, URN, batch; date of birth for those under 18; lab records; dish photos; attendance; ratings, marks and feedback; device identifier; sign-in and security data; consent records; optional selfie and inside-or-outside location result |
 | Purposes | Recording and assessing practical work; attendance; account security; optional sharing and showcase with consent |
-| Retention | Student records until course end plus one year; selfies 7 days; logs about 13 months; backups 35 days. Full schedule: `docs/PRIVACY.md` section 7 |
+| Retention | Student records until course end plus one year; after any erasure, a locked copy of the main data for one more year; selfies 7 days; logs about 13 months; backups 35 days. Full schedule: `docs/PRIVACY.md` section 7 |
 | Protections for under-18s | Optional features locked until a parent's letter is recorded; date of birth deleted at 18; no tracking, profiling or advertising |
 
 ## Annex B: Security measures

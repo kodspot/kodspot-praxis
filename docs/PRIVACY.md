@@ -25,7 +25,7 @@ Rule text marked ✔ was checked on 3 Dec 2026 against a published copy of the D
 | Tell affected people of a breach without delay | Rule 7(1) ✔ | In-app and email notice with the five required points. See `docs/INCIDENT_RUNBOOK.md`. |
 | Tell the Board without delay, and in detail within 72 hours | Rule 7(2) ✔ | Incident runbook timeline and templates. The college, as fiduciary, files. KodSpot supplies the facts. |
 | Warn 48 hours before erasure at the end of retention | Rule 8(2) ✔ | The retention engine notifies each person at 30 days and again at least 48 hours before erasing. |
-| Keep personal data and logs at least one year from processing | Rule 8(3) ✔ | **Open point.** See section 7. |
+| Keep personal data and logs at least one year from processing | Rule 8(3) ✔ | A locked archive for 365 days after an erasure (Kishan, 10 Dec 2026): section 7. What it holds is question 16 in section 11 |
 | Publish a privacy contact | Rules (not re-checked) | The grievance and contact page, linked from every screen's footer. |
 | Rights: access, correction, erasure, grievance | Act ss.11 to 13 | Rights requests, section 6. |
 | Answer grievances within 90 days | Rule 14(3) ✔ | Each request gets a due date 90 days out and alerts before it. |
@@ -66,7 +66,7 @@ The field-by-field inventory with class, retention and basis is in `docs/DATA_MO
 1. The principal enters the date of birth when creating a student. The server stores it only if the student is under 18, with the date they turn 18.
 2. Core teaching use runs for minors under the educational-institution exemption. If the lawyer says a parent letter is also needed, the principal switches on one tenant setting and core use is locked until the letter is recorded.
 3. Optional purposes are locked for a minor. The screen explains why.
-4. The college collects a signed parent letter on paper (`docs/legal/parental-consent-letter.md`). The principal records it: date on the letter, a tick that it was matched to the admission record, the purposes ticked, and an optional scan stored in S3 Mumbai.
+4. The college collects a signed parent letter on paper (`docs/legal/parental-consent-letter.md`). The principal records it: date on the letter, a tick that it was matched to the admission record, and the purposes ticked. (A scan of the letter, stored in S3 Mumbai, was planned and is not built: the paper stays with the college.)
 5. The matching features unlock at once. The parent can withdraw through the college; the principal records the withdrawal.
 6. On the 18th birthday a nightly job clears the date of birth and asks the student to confirm each optional purpose personally. Built so far: parent consent stops counting at once on the 18th birthday, so each optional purpose is off until the student switches it on. A profile photo is the exception in practice: its upload is the student's own act and records their own consent with it, so a photo added before 18 stands on both and stays on. The proposed 30-day grace (keep the parent's consent until the student confirms) waits for the lawyer's answer to question 4.
 
@@ -104,16 +104,18 @@ The retention engine is a nightly job. Every rule below is a tenant setting with
 | Rights requests | A year after the answer; one never answered for a person since erased, 90 days and a year after it was raised | Deleted |
 | Mail sent to `support@` or `privacy@kodspot.app` (forwarded to KodSpot's mailbox) | Like rights requests: a year after the matter is closed | Deleted from the mailbox by the operator |
 
-**What "erased" means.** The person's identity fields are wiped and the account becomes an empty tombstone with status `erased`. Their records, lines, photos, assessments, attendance, consent entries, devices, push subscriptions and profile (gender, phone, a guardian's contact, blood group) are deleted. The profile is deleted at once even with the hold (`erasure.statutory_hold_days`), not kept in the locked archive: nothing a hold is for needs it. That is a lighter reading of Rule 8(3) than the cautious one below, for the lawyer to confirm. Audit rows stay but point at the tombstone, which holds no personal data. Showcase picks built on their records are removed. Their rights requests stay, as the record that they asked and were answered (the kind, the dates, the status), with what was written in them and in the answer replaced by "Erased with the person.", until their time in the table above.
+**What "erased" means.** The person's identity fields are wiped and the account becomes an empty tombstone with status `erased`. Their records, lines, photos, assessments, attendance, consent entries, devices, push subscriptions and profile (gender, phone, a guardian's contact, blood group) are deleted. The profile is deleted at once even with the hold (`erasure.statutory_hold_days`), not kept in the locked archive: nothing a hold is for needs it. What the hold keeps, and what goes on the first night, is listed below. Audit rows stay but point at the tombstone, which holds no personal data. Showcase picks built on their records are removed. Their rights requests stay, as the record that they asked and were answered (the kind, the dates, the status), with what was written in them and in the answer replaced by "Erased with the person.", until their time in the table above.
 
 **Account deletion.** A delete starts a 15-day grace period with undo. After it, the person cannot sign in and nothing about them appears anywhere in the app, apart from the bare record of their rights requests above, shown to the principal under "Erased person".
 
-**Open point for the lawyer: Rule 8(3).** The rule says a fiduciary must keep personal data, traffic data and processing logs for at least one year from the date of processing. The kickoff asks for real erasure after the 15-day grace. These can conflict when someone is deleted within a year of their last activity. The engine therefore has one setting, `erasure.statutory_hold_days` (built in Phase 12, ADR-0021; 365 until the lawyer answers):
+**One year after a deletion (Kishan, 10 Dec 2026): Rule 8(3).** The rule says a fiduciary must keep personal data, traffic data and processing logs for at least one year from the date of processing. The kickoff asks for real erasure after the 15-day grace. These can conflict when someone is deleted within a year of their last activity. The engine therefore has one setting, `erasure.statutory_hold_days` (built in Phase 12, ADR-0021):
 
-- `365` (the cautious reading): after the grace period the data moves to a locked archive that no app screen or role can read, and is physically erased one year after the last processing.
+- `365`, the value in use: on the night the grace ends, a copy moves to a locked archive that no app screen or role can read, and is physically erased 365 days after that night. **Held:** name, email, URN, date of birth, lab records with their ingredient lines, assessments, attendance, consent entries and dish photos (and parent-letter scans, should the app ever take them: today it has no way to add one). **Gone on the first night, hold or not:** among others, passwords, passkeys and second factors, sign-in sessions, devices, earlier versions of texts, shares, showcase picks, the inbox, email rows, batch places, roles, selfies, journal files and the profile.
 - `0` (the kickoff as written): physical erasure right after the grace period.
 
-The value is not decided. Both are tested. Retention at course end + 1 year satisfies the rule either way.
+Kishan chose 365 for this college on 10 Dec 2026. Both are tested, and another college could be given another value. The deletion notice and the warnings before an erasure say that the locked copy stays, and for how long.
+
+**The same hold applies at course end.** A student's records leave the app a year after the course ends, through the same erasure, so the locked copy goes about two years after it. Kishan chose to keep it there too (10 Dec 2026): for lab records last changed before the course ended the rule's year has already passed by then, but a consent, mark or record changed during that last year would otherwise be kept for less than a year. Sign-in sessions go on the first night either way (question 16).
 
 ## 8. Where data lives
 
@@ -159,8 +161,10 @@ The value is not decided. Both are tested. Retention at course end + 1 year sati
 
 ## 11. Questions for the lawyer
 
+The college's principal told Kishan that the college looks after the legal side: the five documents in `docs/legal/`, their review and their signing (10 Dec 2026). The drafts and these questions are there for whoever the college asks. Until the college confirms them, the drafts keep their DRAFT line.
+
 1. Does the educational-institution exemption cover all core use for minors, or is the parent letter needed for core use too?
-2. Rule 8(3): does the one-year minimum apply here, and so which value should `erasure.statutory_hold_days` take?
+2. Decided by Kishan, 10 Dec 2026: a year (`erasure.statutory_hold_days` = 365, section 7). Rule 8(3) asks for at least that, if it applies here.
 3. Is a signed paper letter, matched by the college to its admission record, "verifiable consent" under Rule 10?
 4. When a minor with parental consent turns 18, must they consent again personally? Today the parent's consent stops counting on the birthday itself, so optional features switch off until the student consents. Is that right, or is a 30-day grace acceptable?
 5. For adult students, is the basis consent taken at admission or voluntary provision for a specified purpose?
@@ -174,3 +178,4 @@ The value is not decided. Both are tested. Retention at course end + 1 year sati
 13. A professor's or the principal's own access request returns what Praxis keeps about them as a person (their profile, sign-ins, inbox and so on). It does not list what they did as staff: the reviews they signed (their name stays on each), the sessions they planned, the announcements they wrote. Should a staff member's bundle include those?
 14. Blood group is health information. A college may make it required of students, for an emergency in the kitchen. Is education (safety) a sound basis, including for students under 18 under the educational exemption, or must it be consent?
 15. A student gives a parent's or guardian's name and phone number: the personal data of someone who is not a user. Is the college's education basis enough, and must the privacy notice say so?
+16. The locked archive (section 7) holds the academic and consent data of an erased person, but not their sign-in sessions, devices, inbox or profile. Is that enough for Rule 8(3), which speaks of personal data, traffic data and processing logs? The server's logs are kept 400 days either way.

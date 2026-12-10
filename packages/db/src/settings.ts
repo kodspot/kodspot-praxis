@@ -33,8 +33,8 @@ export const SETTING_DEFAULTS = {
   'journal.per_hour': 10,
   // J11.1: how many records of a dish a batch may have in the showcase.
   'showcase.picks_per_dish': 3,
-  // PRIVACY.md section 7, Rule 8(3), open for the lawyer: days an erased person's data waits in
-  // the locked archive before it is erased for good. 365 is the cautious reading; 0 erases at once.
+  // PRIVACY.md section 7, Rule 8(3): days an erased person's data waits in the locked archive
+  // before it is erased for good. 365 (Kishan, 10 Dec 2026) is the cautious reading; 0 erases at once.
   'erasure.statutory_hold_days': 365,
   // PRIVACY.md section 7: a student's records are kept this many days after their course ends,
   // then erased after two warnings (30 days and 48 hours before).

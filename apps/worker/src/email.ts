@@ -3,7 +3,7 @@
 import { randomBytes } from 'node:crypto';
 import { currentTenantId, hashToken, unseal, type Db } from '@praxis/db';
 import type { Transporter } from 'nodemailer';
-import { plannedErasure } from './retention.ts';
+import { heldNote, plannedErasure } from './retention.ts';
 
 /** An invite link works once, for this long. */
 export const INVITE_DAYS = 7;
@@ -165,7 +165,7 @@ async function compose(
       text: [
         greeting,
         '',
-        `${college.name} has asked for your account on ${app} to be deleted. It will be deleted on ${when}, with your records and photos.`,
+        `${college.name} has asked for your account on ${app} to be deleted. It will be deleted on ${when}, with your records and photos.${await heldNote(mailer.db)}`,
         '',
         'Until then the college can undo it. If you did not expect this, contact your college.',
         '',
@@ -234,7 +234,7 @@ async function compose(
       text: [
         greeting,
         '',
-        `${college.name} keeps your lab records, photos, marks and attendance on ${app} until a year after your course ends. Yours will be erased on ${when}.`,
+        `${college.name} keeps your lab records, photos, marks and attendance on ${app} until a year after your course ends. Yours will be erased on ${when}.${await heldNote(mailer.db)}`,
         '',
         `To keep a copy, sign in and ask for your data under Privacy before then: ${mailer.origin(college.host)}/privacy`,
         '',

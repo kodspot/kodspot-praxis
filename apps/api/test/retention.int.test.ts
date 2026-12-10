@@ -68,6 +68,8 @@ const told = (userId: string) =>
         .select('title')
         .where('user_id', '=', userId)
         .where('type', '=', 'retention_warning')
+        // The default hold: every warning says that a locked copy stays (PRIVACY.md section 7).
+        .where('body', 'like', '%kept for 365 days after that, then erased.')
         .orderBy('id')
         .execute()
     ).map((n) => n.title),
