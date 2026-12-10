@@ -844,7 +844,9 @@ function Editor({
       if (isNetworkError(error)) {
         submitQueued.current = true;
         persistNow();
-        if (await persisted.current) setNotice(r.submit.queued);
+        // Neither sent nor kept: the student must know, and try again.
+        if (!(await persisted.current)) throw new ApiError(0, 'unreachable', t.app.unreachable);
+        setNotice(r.submit.queued);
         return;
       }
       if (error instanceof ApiError && error.status === 409) {

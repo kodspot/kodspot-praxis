@@ -279,7 +279,9 @@ export function syncAll(): Promise<void> {
         readAll<PendingPhoto>('photos'),
       ]);
       const ids = new Set([...entries.map((e) => e.recordId), ...photos.map((p) => p.recordId)]);
-      for (const id of ids) if (id !== active) await syncRecord(id);
+      // One record's trouble (a full phone cannot note why it was turned down) never holds back the
+      // next; it stays here and is tried again.
+      for (const id of ids) if (id !== active) await syncRecord(id).catch(() => undefined);
     } finally {
       running = null;
     }

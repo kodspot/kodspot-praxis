@@ -7,6 +7,18 @@ const outbox = new Map<string, Pending>();
 const photos = new Map<string, PendingPhoto>();
 const calls: string[] = [];
 let full = false;
+/** A call the server turns down with a 400. */
+let refused = '';
+
+const { ApiError } = vi.hoisted(() => ({
+  ApiError: class extends Error {
+    readonly status: number;
+    constructor(status: number) {
+      super('Turned down');
+      this.status = status;
+    }
+  },
+}));
 
 vi.mock('./store.ts', () => {
   const stores: Record<string, Map<string, unknown>> = { outbox, photos, cache: new Map() };
@@ -21,9 +33,10 @@ vi.mock('./store.ts', () => {
   };
 });
 vi.mock('../api.ts', () => ({
-  ApiError: class extends Error {},
+  ApiError,
   apiJson: async (path: string, method: string) => {
     calls.push(`${method} ${path}`);
+    if (path === refused) throw new ApiError(400);
     return {};
   },
 }));
@@ -49,6 +62,7 @@ afterEach(() => {
   outbox.clear();
   calls.length = 0;
   full = false;
+  refused = '';
 });
 
 describe('syncAll', () => {
@@ -65,5 +79,14 @@ describe('syncAll', () => {
     await syncAll();
     expect(calls).toEqual([...everyStep('a'), ...everyStep('b')]);
     expect(outbox.size).toBe(0);
+  });
+
+  it('a record turned down never holds back the next, even where the reason cannot be noted', async () => {
+    outbox.set('a', waits('a')).set('b', waits('b'));
+    full = true;
+    refused = '/api/records/a/submit';
+    await syncAll();
+    expect(calls).toEqual([...everyStep('a'), ...everyStep('b')]);
+    expect([...outbox.keys()]).toEqual(['a']);
   });
 });
