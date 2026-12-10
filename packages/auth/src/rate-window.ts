@@ -1,7 +1,8 @@
 // How the auth library's per-address limits count (SECURITY.md section 6). Its own memory store
-// starts the window again at every request, so "200 in 15 minutes" cleared only after 15 quiet
-// minutes: a college signing in steadily from its one address would be locked out (found 10 Dec
-// 2026). Here a window starts at the first request and ends on time.
+// starts the window again at every request it allows, so the count of "200 in 15 minutes" never
+// cleared while people kept signing in: a college in steady use behind its one address would be
+// locked out for 15 minutes at every 200th sign-in (found 10 Dec 2026). Here a window starts at
+// its first request and ends on time.
 
 const MAX_KEYS = 100_000;
 // shortcut: counts in this process only, as the library's did; one API process per environment
