@@ -31,6 +31,17 @@ export interface Planned {
   warnedAt: number | null;
 }
 
+/**
+ * What a notice of an erasure adds while the college holds erased data in the locked archive
+ * (PRIVACY.md section 7): people are told that a copy stays, and for how long.
+ */
+export async function heldNote(db: Db): Promise<string> {
+  const days = await setting(db, 'erasure.statutory_hold_days');
+  return days > 0
+    ? ` A locked copy that no one at your college can open is kept for ${days} days after that, then erased.`
+    : '';
+}
+
 /** Every student kept for a course, with the date their records may go. */
 async function students(db: Db): Promise<(Planned & { id: string; status: string })[]> {
   const afterDays = await setting(db, 'retention.after_course_days');
@@ -106,6 +117,7 @@ async function warn(
   when: string,
   now: Date,
 ) {
+  const held = await heldNote(db);
   await db.transaction().execute(async (trx) => {
     await trx
       .updateTable('users')
@@ -119,7 +131,7 @@ async function warn(
         user_id: person.id,
         type: 'retention_warning',
         title: `Your records will be erased on ${when}`,
-        body: 'A year after your course ended, your lab records, photos, marks and attendance go. To keep a copy, ask for your data under Privacy before then.',
+        body: `A year after your course ended, your lab records, photos, marks and attendance go. To keep a copy, ask for your data under Privacy before then.${held}`,
         link: '/privacy',
       })
       .execute();

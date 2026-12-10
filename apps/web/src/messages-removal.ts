@@ -1,7 +1,7 @@
 // Strings of blocking and deleting people (J12). DESIGN_SYSTEM.md section 10.
 export const rm = {
   title: 'Block or delete',
-  lead: 'Blocking signs them out at once and keeps everything. Deleting gives 15 days to change your mind, then erases them.',
+  lead: 'Blocking signs them out at once and keeps everything. Deleting gives 15 days to change your mind, then erases them from Praxis.',
   reason: 'Reason',
   reasonHint: 'Kept in the audit log. Do not write the person’s name.',
   block: 'Block',

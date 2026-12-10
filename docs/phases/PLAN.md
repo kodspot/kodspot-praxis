@@ -2,7 +2,7 @@
 
 The order of work for KodSpot Praxis: foundation, one slice per journey, hardening, launch. Journeys and their acceptance criteria are in `docs/SPEC.md`. Last updated 3 Dec 2026.
 
-**Status:** approved by Kishan on 3 Dec 2026 with two changes: all files in S3 Mumbai (ADR-0017), and Phase 0 split into 0A (on the PC) and 0B (in the cloud). Phase 0A is done (`docs/qa/phase-0a.md`). Phase 1 is done (`docs/qa/phase-1.md`). Phase 2 is done (`docs/qa/phase-2.md`). Phase 3 is done (`docs/qa/phase-3.md`). Phase 4 is done (`docs/qa/phase-4.md`). Phase 5 is done (`docs/qa/phase-5.md`). Phase 6 is done (`docs/qa/phase-6.md`). Phase 7 is done (`docs/qa/phase-7.md`); its printed-copy check waits for Kishan. Phase 8 is done (`docs/qa/phase-8.md`). Phase 9 is done (`docs/qa/phase-9.md`); its real-phone push check waits for Kishan's phone check. Phase 10 is done (`docs/qa/phase-10.md`). Phase 11 is done (`docs/qa/phase-11.md`). Phase 12 is done (`docs/qa/phase-12.md`). Phase 13 is done (`docs/qa/phase-13.md`); the college takes the legal documents from here. Phase 0B is built and running, prod included (`docs/qa/phase-0b.md`); open: the full browser suite against live dev, the seed-inbox test of invite emails, and one real bounce seen end to end. Phase 0C holds the work after the first release (`docs/qa/phase-0c.md`). Phase 14 waits for the college's details, a pilot with one batch, and Kishan's word that a push and the invite emails arrive on real phones.
+**Status:** approved by Kishan on 3 Dec 2026 with two changes: all files in S3 Mumbai (ADR-0017), and Phase 0 split into 0A (on the PC) and 0B (in the cloud). Phase 0A is done (`docs/qa/phase-0a.md`). Phase 1 is done (`docs/qa/phase-1.md`). Phase 2 is done (`docs/qa/phase-2.md`). Phase 3 is done (`docs/qa/phase-3.md`). Phase 4 is done (`docs/qa/phase-4.md`). Phase 5 is done (`docs/qa/phase-5.md`). Phase 6 is done (`docs/qa/phase-6.md`). Phase 7 is done (`docs/qa/phase-7.md`); its printed-copy check waits for Kishan. Phase 8 is done (`docs/qa/phase-8.md`). Phase 9 is done (`docs/qa/phase-9.md`); its real-phone push check waits for Kishan's phone check. Phase 10 is done (`docs/qa/phase-10.md`). Phase 11 is done (`docs/qa/phase-11.md`). Phase 12 is done (`docs/qa/phase-12.md`). Phase 13 is done except the legal documents, which are with the college (`docs/qa/phase-13.md`). Phase 0B is built and running, prod included (`docs/qa/phase-0b.md`); open: the full browser suite against live dev, the seed-inbox test of invite emails, and one real bounce seen end to end. Phase 0C holds the work after the first release (`docs/qa/phase-0c.md`). Phase 14 waits for the college's written word on the legal documents, its details, a pilot with one batch, and Kishan's word that a push and the invite emails arrive on real phones.
 
 ## Rules for every phase
 
@@ -296,7 +296,7 @@ The college logo is tenant data. A placeholder is used until the real file arriv
 
 **Browser QA script.** Block a signed-in student and watch their next tap. Delete, undo on day 14, delete again and pass day 15. Select six people and try to delete them.
 
-**Risks.** The legal answer on the erasure hold may arrive late; both values are built so it is a setting change.
+**Risks.** The erasure hold is a setting, with both values built and tested: 365 days since Kishan's decision of 10 Dec 2026.
 
 **Exit criteria.** J12 green. Reviewer PASS.
 
@@ -326,7 +326,7 @@ The college logo is tenant data. A placeholder is used until the real file arriv
 
 **Deliverables.** Prod environment configured. The college set up: branding, host, modules, settings. Catalogue and people imported. A restore drill run on prod's own backups. Monitoring and alerts verified on prod. Every runbook procedure performed once and corrected. College acceptance testing on dev with the principal and two professors. Checks on a real iPhone and a mid-range Android. The go-live checklist.
 
-**Go-live checklist.** The college has settled the legal documents (data-processing agreement, privacy notice, terms, parent letter, grievance contact), as its principal told Kishan on 10 Dec 2026, and said so in writing. Parent letters recorded for minors. MFA enrolled for all staff. Invite emails seen in the inbox, not in spam, at Gmail, Outlook, Yahoo and a college address, and one real bounce shown to the principal (ADR-0011). Backups green for 7 days and a restore proved. Incident contacts filled in and printed. Rollback rehearsed. A support contact agreed with the college.
+**Go-live checklist.** The college has settled the legal documents (data-processing agreement, privacy notice, terms, parent letter, grievance contact), as its principal told Kishan on 10 Dec 2026, and said so in writing. The data-processing agreement signed by both, the college and KodSpot. The confirmed notice and terms published in the app, with `NOTICE_VERSION` raised. Parent letters recorded for minors. MFA enrolled for all staff. Invite emails seen in the inbox, not in spam, at Gmail, Outlook, Yahoo and a college address, and one real bounce shown to the principal (ADR-0011). Backups green for 7 days and a restore proved. Incident contacts filled in and printed. Rollback rehearsed. A support contact agreed with the college.
 
 **Areas touched.** `infra/`, configuration, docs.
 

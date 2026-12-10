@@ -44,6 +44,18 @@ Decisions Kishan made with it are in `docs/PRIVACY.md` sections 7 and 11 and `do
 
 Not checked: which lines of the real-phone checklist Kishan went through (above all a push on a real phone), and where the invite emails landed.
 
+## 0C-d: people are told that a copy stays a year (10 Dec 2026)
+
+Kishan decided that a deleted person's data is held for a year, the value the app already used. The emails and the inbox warning named only the day the data leaves the app, as if nothing stayed. They now add: "A locked copy that no one at your college can open is kept for 365 days after that, then erased." The number follows the college's setting, and with no hold the sentence is left out. The documents say what the copy holds, what goes on the first night, and that the same year applies after a course ends.
+
+Tests: `apps/worker/test/email.int.test.ts` (the deletion notice and the course-end warning, with the hold and without); it failed before the change. The email, retention and removal tests pass (35).
+
+Open for Kishan: whether the extra year should also apply after a course ends, where the records have already been kept a year.
+
+| Review round | Result | Findings and what was done |
+|---|---|---|
+| 1 | FAIL | Documents only then. Four places still called the hold open; section 7 of PRIVACY.md gave the wrong end date (it is 365 days from the night of the erasure) and overstated what the copy holds; the same hold after a course ends was written nowhere, and the emails did not mention the copy; the go-live list had dropped the signed agreement and publishing the notice and terms; the status lines left out the legal documents. All corrected, the emails with a test |
+
 ## Two colleges on live dev (10 Dec 2026)
 
 The exit criterion of Phase 0B that had no evidence: one college cannot reach another's data on the real dev hosts. Read-only, with synthetic accounts, through Cloudflare Access, on the image dev and prod both ran (v0.1.3).

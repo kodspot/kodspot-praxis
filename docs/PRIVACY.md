@@ -25,7 +25,7 @@ Rule text marked ✔ was checked on 3 Dec 2026 against a published copy of the D
 | Tell affected people of a breach without delay | Rule 7(1) ✔ | In-app and email notice with the five required points. See `docs/INCIDENT_RUNBOOK.md`. |
 | Tell the Board without delay, and in detail within 72 hours | Rule 7(2) ✔ | Incident runbook timeline and templates. The college, as fiduciary, files. KodSpot supplies the facts. |
 | Warn 48 hours before erasure at the end of retention | Rule 8(2) ✔ | The retention engine notifies each person at 30 days and again at least 48 hours before erasing. |
-| Keep personal data and logs at least one year from processing | Rule 8(3) ✔ | **Open point.** See section 7. |
+| Keep personal data and logs at least one year from processing | Rule 8(3) ✔ | A locked archive for 365 days after an erasure (Kishan, 10 Dec 2026): section 7. What it holds is question 16 in section 11 |
 | Publish a privacy contact | Rules (not re-checked) | The grievance and contact page, linked from every screen's footer. |
 | Rights: access, correction, erasure, grievance | Act ss.11 to 13 | Rights requests, section 6. |
 | Answer grievances within 90 days | Rule 14(3) ✔ | Each request gets a due date 90 days out and alerts before it. |
@@ -104,16 +104,18 @@ The retention engine is a nightly job. Every rule below is a tenant setting with
 | Rights requests | A year after the answer; one never answered for a person since erased, 90 days and a year after it was raised | Deleted |
 | Mail sent to `support@` or `privacy@kodspot.app` (forwarded to KodSpot's mailbox) | Like rights requests: a year after the matter is closed | Deleted from the mailbox by the operator |
 
-**What "erased" means.** The person's identity fields are wiped and the account becomes an empty tombstone with status `erased`. Their records, lines, photos, assessments, attendance, consent entries, devices, push subscriptions and profile (gender, phone, a guardian's contact, blood group) are deleted. The profile is deleted at once even with the hold (`erasure.statutory_hold_days`), not kept in the locked archive: nothing a hold is for needs it. That is a lighter reading of Rule 8(3) than the cautious one below, for the lawyer to confirm. Audit rows stay but point at the tombstone, which holds no personal data. Showcase picks built on their records are removed. Their rights requests stay, as the record that they asked and were answered (the kind, the dates, the status), with what was written in them and in the answer replaced by "Erased with the person.", until their time in the table above.
+**What "erased" means.** The person's identity fields are wiped and the account becomes an empty tombstone with status `erased`. Their records, lines, photos, assessments, attendance, consent entries, devices, push subscriptions and profile (gender, phone, a guardian's contact, blood group) are deleted. The profile is deleted at once even with the hold (`erasure.statutory_hold_days`), not kept in the locked archive: nothing a hold is for needs it. What the hold keeps, and what goes on the first night, is listed below. Audit rows stay but point at the tombstone, which holds no personal data. Showcase picks built on their records are removed. Their rights requests stay, as the record that they asked and were answered (the kind, the dates, the status), with what was written in them and in the answer replaced by "Erased with the person.", until their time in the table above.
 
 **Account deletion.** A delete starts a 15-day grace period with undo. After it, the person cannot sign in and nothing about them appears anywhere in the app, apart from the bare record of their rights requests above, shown to the principal under "Erased person".
 
 **One year after a deletion (Kishan, 10 Dec 2026): Rule 8(3).** The rule says a fiduciary must keep personal data, traffic data and processing logs for at least one year from the date of processing. The kickoff asks for real erasure after the 15-day grace. These can conflict when someone is deleted within a year of their last activity. The engine therefore has one setting, `erasure.statutory_hold_days` (built in Phase 12, ADR-0021):
 
-- `365`, the value in use (the cautious reading): after the grace period the data moves to a locked archive that no app screen or role can read, and is physically erased one year after the last processing.
+- `365`, the value in use: on the night the grace ends, a copy moves to a locked archive that no app screen or role can read, and is physically erased 365 days after that night. **Held:** name, email, URN, date of birth, lab records with their ingredient lines, assessments, attendance, consent entries, dish photos and parent-letter scans. **Gone on the first night, hold or not:** sign-in sessions, devices, earlier versions of texts, shares, showcase picks, the inbox, email rows, batch places, roles, selfies, journal files and the profile.
 - `0` (the kickoff as written): physical erasure right after the grace period.
 
-Kishan chose 365 for this college on 10 Dec 2026. Both are tested, and another college could be given another value. Retention at course end + 1 year satisfies the rule either way.
+Kishan chose 365 for this college on 10 Dec 2026. Both are tested, and another college could be given another value. The deletion notice and the warnings before an erasure say that the locked copy stays, and for how long.
+
+**The same hold applies at course end.** A student's records leave the app a year after the course ends, through the same erasure, so the locked copy goes about two years after it. Rule 8(3) is met there without the hold. **Open for Kishan:** keep the extra year at course end too, or erase at once then.
 
 ## 8. Where data lives
 
@@ -176,3 +178,4 @@ The college's principal told Kishan that the college looks after the legal side:
 13. A professor's or the principal's own access request returns what Praxis keeps about them as a person (their profile, sign-ins, inbox and so on). It does not list what they did as staff: the reviews they signed (their name stays on each), the sessions they planned, the announcements they wrote. Should a staff member's bundle include those?
 14. Blood group is health information. A college may make it required of students, for an emergency in the kitchen. Is education (safety) a sound basis, including for students under 18 under the educational exemption, or must it be consent?
 15. A student gives a parent's or guardian's name and phone number: the personal data of someone who is not a user. Is the college's education basis enough, and must the privacy notice say so?
+16. The locked archive (section 7) holds the academic and consent data of an erased person, but not their sign-in sessions, devices, inbox or profile. Is that enough for Rule 8(3), which speaks of personal data, traffic data and processing logs? The server's logs are kept 400 days either way.

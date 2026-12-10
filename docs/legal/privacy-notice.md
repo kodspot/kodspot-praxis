@@ -67,7 +67,9 @@ We do not use advertising trackers. We do not do face matching.
 | Security logs | About 13 months |
 | Backups | 35 days |
 
-[Lawyer to confirm the wording on retention after an account is deleted.]
+When your records are erased, after your course or because your account was deleted, a locked copy that no one at your college can open is kept for one more year and then erased. It holds your name, email, URN, date of birth if we still had it, lab records, marks, attendance, consents and dish photos.
+
+[Lawyer to confirm this wording.]
 
 ## Your choices and rights
 

@@ -383,6 +383,63 @@ describe('retention warnings (review, 6 Dec 2026)', () => {
     expect(sent[0]?.text).toContain(`https://${a.host}/privacy`);
   });
 
+  it('says that a locked copy stays for a time, only while the college holds one (PRIVACY.md section 7)', async () => {
+    const { mailer, sent } = capture();
+    const warning = await graduate(1);
+    const deletion = await runWithTenant(a.id, async () => {
+      const person = await db
+        .insertInto('users')
+        .values({
+          email: `${randomUUID()}@example.com`,
+          name: 'Meera Synthetic',
+          status: 'deletion_pending',
+          deletion_scheduled_for: new Date(Date.now() + 15 * 86_400_000),
+        })
+        .returning('id')
+        .executeTakeFirstOrThrow();
+      return db
+        .insertInto('email_messages')
+        .values({ user_id: person.id, template: 'deletion_notice' })
+        .returning('id')
+        .executeTakeFirstOrThrow();
+    });
+    const hold = (days: number) =>
+      runWithTenant(a.id, () =>
+        db
+          .insertInto('tenant_settings')
+          .values({ key: 'erasure.statutory_hold_days', value: JSON.stringify(days) })
+          .onConflict((oc) =>
+            oc.columns(['tenant_id', 'key']).doUpdateSet({ value: JSON.stringify(days) }),
+          )
+          .execute(),
+      );
+    const textsWith = async (days: number) => {
+      await hold(days);
+      sent.length = 0;
+      for (const id of [warning, deletion.id]) {
+        await runWithTenant(a.id, async () => {
+          await db
+            .updateTable('email_messages')
+            .set({ status: 'queued' })
+            .where('id', '=', id)
+            .execute();
+          await sendEmail(mailer, id);
+        });
+      }
+      return sent.map((m) => m.text);
+    };
+    const held =
+      'A locked copy that no one at your college can open is kept for 365 days after that, then erased.';
+    expect(await textsWith(365)).toEqual([
+      expect.stringContaining(held),
+      expect.stringContaining(held),
+    ]);
+    expect(await textsWith(0)).toEqual([
+      expect.not.stringContaining('locked copy'),
+      expect.not.stringContaining('locked copy'),
+    ]);
+  });
+
   it('is called off when no erasure is planned any more', async () => {
     const { mailer, sent } = capture();
     const id = await graduate(0);
