@@ -27,10 +27,18 @@ Tests: `apps/api/test/auth.int.test.ts` ("counts a college's shared address by f
 Found by CI on this branch: the offline record test lost the ingredient it had just added when the page was closed and opened again.
 
 - Cause: without a connection the editor writes changes to the phone 250 ms after the last one, but said "No connection: saved on this phone" as soon as it would have sent them. Once a student had been editing offline for more than 1.5 seconds, that was at once, up to 250 ms before the write. Closing the app right after the words lost the last change.
-- Fix: the words appear only once the write has finished; until then it says "Not saved yet". If the phone refuses the write (its storage is full), it says "Not saved" with the button to try again, where it used to claim the work was kept.
+- Fix: the words appear only once the newest change is committed to the phone's storage; until then it says "Not saved yet". If the phone refuses the write (a full one does so as it commits, after the write itself seemed to work), it says "Not saved" with the button to try again, where it used to claim the work was kept. The storage code now counts every write, photos included, as done only at that commit.
+- Also: someone typing offline without a pause is written at least every 1.5 seconds (it waited for a pause before), and a value held back because it cannot be saved is named offline too, as it was online.
 
-Tests: `e2e/offline-records.spec.ts` keeps editing past 1.5 seconds offline and, as soon as the words show, reads the phone's own storage for the last change. Failed before the fix (the quantity was missing), passes after.
+Tests: `e2e/offline-records.spec.ts` keeps editing past 1.5 seconds offline and, as soon as the words show, reads the phone's own storage for the last change; then makes the storage refuse a write at its commit and expects "Not saved". Each failed before its fix. The performance test (60 lines on a slowed phone, under 200 ms), records, two phones and catalogue pass.
 
 ### Not checked
 
-- A phone whose storage is really full: the "Not saved" path is read from the code, not seen.
+- A real phone with no space left: the refusal is simulated in the browser.
+- Typing without any pause for more than 1.5 seconds offline has no test of its own.
+
+### Review (0C-b and 0C-c together)
+
+| Round | Result | Findings and what was done |
+|---|---|---|
+| 2 | FAIL | 0C-b's wording is right. 0C-c: 1. The storage code called a write done before its commit, where a full phone refuses it, so "saved on this phone" could still be false: done only at the commit now, tested. 2. A save that lost its connection while the student typed could say "saved" over the newer change: the newer change wins. Also done: an older, slow write no longer speaks for a newer one; a submit offline settles the words too; a longest wait for someone who never pauses; a held-back value is named offline |

@@ -133,6 +133,8 @@ type FieldErrors = Partial<Record<keyof Header, string>>;
 
 const SAVE_AFTER_MS = 800;
 const SAVE_WITHIN_MS = 1500;
+/** On the device: this long after the last change, and within SAVE_WITHIN_MS of the first. */
+const KEEP_AFTER_MS = 250;
 const LEAVE_WAIT_MS = 4000;
 // The most a college can allow per dish; the server holds each college to its own limit.
 const MAX_PHOTOS = 10;
@@ -527,8 +529,10 @@ function Editor({
   const submitQueued = useRef(pending?.submit === true);
   // What a save under way is sending: kept on the device until the server has it.
   const inFlight = useRef<{ patch?: Record<string, unknown>; lines?: Pending['lines'] }>({});
+  // Set while a change is not yet written to the device, with when the first such change came.
   const persistTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
-  /** Whether the last write to the device worked (a full one refuses it). */
+  const unkeptSince = useRef<number | null>(null);
+  /** The newest write to the device, and whether it worked (a full one refuses it). */
   const persisted = useRef<Promise<boolean>>(Promise.resolve(true));
   const running = useRef<Promise<boolean> | null>(null);
   const firstChange = useRef<number | null>(null);
@@ -537,6 +541,8 @@ function Editor({
   const heldBack = Object.keys(fieldErrors).length > 0 || Object.keys(lineErrors).length > 0;
   const heldBackNow = useRef(heldBack);
   heldBackNow.current = heldBack;
+  // "Saved", here or on this phone, leaves out a value held back: the screen says that instead.
+  const settled = state === 'saved' || state === 'offline';
   const unsaved = () =>
     Object.keys(dirtyHeader.current).length > 0 ||
     dirtyLines.current ||
@@ -609,13 +615,14 @@ function Editor({
   function persistNow() {
     clearTimeout(persistTimer.current);
     persistTimer.current = undefined;
+    unkeptSince.current = null;
     const dirty = dirtyHeader.current;
     const patch =
       Object.keys(dirty).length > 0 || inFlight.current.patch
         ? { ...inFlight.current.patch, ...patchBody(dirty) }
         : undefined;
     const table = dirtyLines.current ? linesBody(latest.current) : inFlight.current.lines;
-    persisted.current = savePending({
+    const writing = savePending({
       recordId: record.id,
       ...(patch ? { patch } : {}),
       ...(table ? { lines: table } : {}),
@@ -624,20 +631,22 @@ function Editor({
       () => true,
       () => false,
     );
+    persisted.current = writing;
+    void sayKept(writing);
+  }
+  /** Offline: says the work is on this phone once its newest change is (found 10 Dec 2026). */
+  async function sayKept(writing: Promise<boolean>) {
+    const kept = await writing;
+    const newest = persistTimer.current === undefined && persisted.current === writing;
+    if (!navigator.onLine && newest) setState(kept ? 'offline' : 'failed');
   }
   const persist = () => {
     clearTimeout(persistTimer.current);
-    persistTimer.current = setTimeout(() => {
-      persistNow();
-      void sayKept();
-    }, 250);
+    const now = Date.now();
+    unkeptSince.current ??= now;
+    const wait = Math.min(KEEP_AFTER_MS, SAVE_WITHIN_MS - (now - unkeptSince.current));
+    persistTimer.current = setTimeout(persistNow, Math.max(0, wait));
   };
-  /** Offline: says the work is on this phone only once the last change is (found 10 Dec 2026). */
-  async function sayKept() {
-    const kept = await persisted.current;
-    if (!navigator.onLine && persistTimer.current === undefined)
-      setState(kept ? 'offline' : 'failed');
-  }
 
   /**
    * One save: the header patch and the ingredient table, each on its own, as they are now. The
@@ -713,13 +722,14 @@ function Editor({
         }
       }
     }
-    const waiting = Object.keys(dirtyHeader.current).length > 0 || dirtyLines.current;
     if (ok) inFlight.current = {};
     persistNow();
     const kept = await persisted.current;
-    setState(
-      ok ? (waiting ? 'waiting' : 'saved') : navigator.onLine || !kept ? 'failed' : 'offline',
-    );
+    // Read after that write: something typed meanwhile is neither saved nor on the device yet.
+    const typed = Object.keys(dirtyHeader.current).length > 0 || dirtyLines.current;
+    if (persistTimer.current !== undefined || (ok && typed)) setState('waiting');
+    else if (ok) setState('saved');
+    else setState(navigator.onLine || !kept ? 'failed' : 'offline');
     return ok;
   }
 
@@ -750,8 +760,8 @@ function Editor({
       return Promise.resolve(true);
     }
     if (!navigator.onLine) {
+      // Written a moment after the last change, which says so (persist); else now (a retry).
       if (persistTimer.current === undefined) persistNow();
-      void sayKept();
       return Promise.resolve(false);
     }
     const work = saveOnce().finally(() => {
@@ -1015,8 +1025,8 @@ function Editor({
       {/* J11.2: earlier batches' best of this dish, while the student cooks it. */}
       <ShowcaseStrip dishId={record.dishId} />
       <SaveStatus
-        state={heldBack && state === 'saved' ? 'failed' : state}
-        problem={heldBack && state === 'saved' ? r.save.held : problem}
+        state={heldBack && settled ? 'failed' : state}
+        problem={heldBack && settled ? r.save.held : problem}
         onRetry={() => void flush()}
       />
       <HeaderCard

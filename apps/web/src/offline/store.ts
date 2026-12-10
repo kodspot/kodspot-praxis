@@ -32,10 +32,13 @@ async function run<T>(
 ): Promise<T> {
   const db = await database();
   return new Promise((resolve, reject) => {
-    const request = work(db.transaction(store, mode).objectStore(store));
-    request.addEventListener('success', () => resolve(request.result));
-    request.addEventListener('error', () =>
-      reject(request.error ?? new Error('IndexedDB request failed')),
+    const transaction = db.transaction(store, mode);
+    const request = work(transaction.objectStore(store));
+    // Done only at "complete": a full device takes the write and refuses it as it commits, after
+    // the request has said "success".
+    transaction.addEventListener('complete', () => resolve(request.result));
+    transaction.addEventListener('abort', () =>
+      reject(transaction.error ?? request.error ?? new Error('IndexedDB request failed')),
     );
   });
 }

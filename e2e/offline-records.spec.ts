@@ -148,6 +148,19 @@ test('a record is edited, photographed and submitted offline, then syncs once', 
   await expect(pupil.getByText('You are offline.')).toBeVisible();
   await expect(pupil.getByText('1 change, 1 photo')).toBeVisible();
 
+  // A phone that refuses the write as it commits, as a full one does, is never called saved.
+  await pupil.evaluate(() => {
+    // oxlint-disable-next-line typescript/unbound-method -- called with its own store just below
+    const put = IDBObjectStore.prototype.put;
+    IDBObjectStore.prototype.put = function (value: unknown, key?: IDBValidKey) {
+      const writing = put.call(this, value, key);
+      writing.addEventListener('success', () => this.transaction.abort());
+      return writing;
+    };
+  });
+  await pupil.getByLabel('Method').fill('Never reaches this phone.');
+  await expect(pupil.getByRole('status').filter({ hasText: 'Not saved.' })).toBeVisible();
+
   // Still there after another offline reload: nothing lives only in memory.
   await pupil.reload();
   await expect(pupil.getByLabel('Quantity').first()).toHaveValue('260');
