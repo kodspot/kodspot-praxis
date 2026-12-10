@@ -1,12 +1,12 @@
-// /dev/ui: the three visual directions on real screens (DESIGN_SYSTEM.md section 3).
-// Kishan picks one on his own phone; "Use this look" keeps it on that device.
+// /dev/ui: every theme on sample screens, phone and laptop (DESIGN_SYSTEM.md section 3). On dev, and
+// on a demo college. "Use this look" keeps it on this device, as Appearance does.
 import { Button, cn } from '@praxis/ui';
 import { Check, Laptop, Moon, Smartphone, Sun } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import type { Bootstrap } from '../api.ts';
 import { BackLink } from '../back-link.tsx';
 import { t } from '../messages.ts';
-import { DIRECTIONS, type DirectionKey } from './sample.ts';
+import { chooseLook, isTheme, THEMES, type ThemeKey } from '../themes.ts';
 import { Attendance, Components, RecordEditor, Review, States, StudentHome } from './screens.tsx';
 
 const SCREENS = [
@@ -62,13 +62,10 @@ const SCREEN_VIEWS: Record<ScreenKey, (props: { college: string; laptop: boolean
     components: () => <Components />,
   };
 
-const isDirection = (value: string | undefined): value is DirectionKey =>
-  DIRECTIONS.some((d) => d.key === value);
-
 export default function DevUi({ college }: { college: Bootstrap['tenant'] }) {
   const saved = document.documentElement.dataset;
-  const [direction, setDirection] = useState<DirectionKey>(
-    isDirection(saved.direction) ? saved.direction : 'mise',
+  const [direction, setDirection] = useState<ThemeKey>(
+    isTheme(saved.direction) ? saved.direction : 'mise',
   );
   const [mode, setMode] = useState<'light' | 'dark'>(saved.mode === 'dark' ? 'dark' : 'light');
   const [screen, setScreen] = useState<ScreenKey>('home');
@@ -76,19 +73,17 @@ export default function DevUi({ college }: { college: Bootstrap['tenant'] }) {
     window.innerWidth >= 1100 ? 'phone' : 'laptop',
   );
   const [kept, setKept] = useState(false);
-  const current = DIRECTIONS.find((d) => d.key === direction) ?? DIRECTIONS[0];
+  const current = THEMES.find((d) => d.key === direction) ?? THEMES[0];
 
-  function choose(next: DirectionKey) {
+  function choose(next: string) {
+    if (!isTheme(next)) return;
     setDirection(next);
-    setMode(DIRECTIONS.find((d) => d.key === next)?.defaultMode ?? 'light');
+    setMode(THEMES.find((d) => d.key === next)?.defaultMode ?? 'light');
     setKept(false);
   }
 
   function keep() {
-    localStorage.setItem('praxis.direction', direction);
-    localStorage.setItem('praxis.mode', mode);
-    document.documentElement.dataset.direction = direction;
-    document.documentElement.dataset.mode = mode;
+    chooseLook(direction, mode);
     setKept(true);
   }
 
@@ -110,12 +105,20 @@ export default function DevUi({ college }: { college: Bootstrap['tenant'] }) {
               </span>
             </h1>
           </div>
-          <Segmented
-            label="Direction"
-            value={direction}
-            onChange={choose}
-            options={DIRECTIONS.map((d) => ({ value: d.key, label: d.name }))}
-          />
+          <label className="inline-flex items-center gap-2 text-sm font-semibold">
+            Theme
+            <select
+              value={direction}
+              onChange={(event) => choose(event.target.value)}
+              className="min-h-11 rounded-pill border border-border bg-surface-raised px-3 text-sm font-semibold text-text"
+            >
+              {THEMES.map((d) => (
+                <option key={d.key} value={d.key}>
+                  {d.name}
+                </option>
+              ))}
+            </select>
+          </label>
           <Segmented
             label="Mode"
             value={mode}

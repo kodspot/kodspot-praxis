@@ -24,6 +24,8 @@ export interface Bootstrap {
   tenant: { name: string; shortName: string; appName: string; accentColor: string | null };
   user: Me | null;
   devTools: boolean;
+  /** The design preview at /dev/ui: on dev, and on a demo college. */
+  designPreview: boolean;
   /** Absent from a copy saved before it existed. */
   captchaSiteKey?: string | null;
 }

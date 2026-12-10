@@ -1,30 +1,4 @@
 // Synthetic sample content for the design preview only. No real people.
-export const DIRECTIONS = [
-  {
-    key: 'mise',
-    name: 'Mise',
-    feel: 'A calm chef’s journal. Warm paper, ink and paprika, serif headlines, photo-first cards and soft springs.',
-    fonts: 'Fraunces and Instrument Sans',
-    defaultMode: 'light',
-  },
-  {
-    key: 'pass',
-    name: 'Pass',
-    feel: 'The kitchen pass at full service. Dark first, one electric accent, oversized type, pills and snappy motion.',
-    fonts: 'Bricolage Grotesque and Instrument Sans',
-    defaultMode: 'dark',
-  },
-  {
-    key: 'glass',
-    name: 'Glasshouse',
-    feel: 'Depth and light. Translucent sheets over food colour — tomato, turmeric, basil — and a floating tab bar.',
-    fonts: 'Manrope',
-    defaultMode: 'light',
-  },
-] as const;
-
-export type DirectionKey = (typeof DIRECTIONS)[number]['key'];
-
 export const STUDENT = { name: 'Diya Kulkarni', role: 'Student · BHM Year 1' };
 export const PROFESSOR = { name: 'Prof. Anand Rao', role: 'Professor · Food Production' };
 

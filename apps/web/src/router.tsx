@@ -49,6 +49,7 @@ const AuditScreen = lazy(() => import('./screens/audit.tsx'));
 // Phase 7: the printed journal.
 const JournalScreen = lazy(() => import('./screens/journal.tsx'));
 const MyRecordsScreen = lazy(() => import('./screens/my-records.tsx'));
+const AppearanceScreen = lazy(() => import('./screens/appearance.tsx'));
 // Phase 8: attendance.
 const AttendanceScreen = lazy(() => import('./screens/attendance.tsx'));
 const AttendanceWindowScreen = lazy(() => import('./screens/attendance-window.tsx'));
@@ -99,7 +100,7 @@ function idIn(path: string): string | undefined {
 function Gate({ data, path }: { data: Bootstrap; path: string }) {
   const college = data.tenant.appName;
   const me: Me | null = data.user;
-  if (path.startsWith('/dev/ui') && data.devTools) {
+  if (path.startsWith('/dev/ui') && data.designPreview) {
     return (
       <Suspense
         fallback={
@@ -199,6 +200,8 @@ function Gate({ data, path }: { data: Bootstrap; path: string }) {
       <JournalScreen data={data} me={me} />
     ) : path.startsWith('/privacy') ? (
       <PrivacyScreen data={data} me={me} />
+    ) : path === '/appearance' ? (
+      <AppearanceScreen data={data} me={me} />
     ) : path === '/profile' ? (
       <ProfileScreen data={data} me={me} />
     ) : null;
@@ -253,6 +256,7 @@ const routeTree = rootRoute.addChildren(
     '/records/$id/share',
     '/academic',
     '/privacy',
+    '/appearance',
     '/reviews',
     '/reviews/$id',
     '/inbox',
@@ -270,7 +274,9 @@ const routeTree = rootRoute.addChildren(
   ].map((path) => createRoute({ getParentRoute: () => rootRoute, path })),
 );
 
-export const router = createRouter({ routeTree });
+// Screens change through the browser's view transitions: each theme animates them its own way
+// (styles.css); the default look and reduced motion change at once.
+export const router = createRouter({ routeTree, defaultViewTransition: true });
 
 declare module '@tanstack/react-router' {
   interface Register {

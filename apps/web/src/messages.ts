@@ -84,6 +84,7 @@ export const t = {
     profile: 'Profile',
     security: 'Security',
     design: 'Design',
+    appearance: 'Appearance',
     reviews: 'Reviews',
     inbox: (unread: number) => (unread > 0 ? `Inbox (${unread})` : 'Inbox'),
     settings: 'Settings',

@@ -1,6 +1,8 @@
 /* KodSpot Praxis design tokens (DESIGN_SYSTEM.md section 2).
- * Components read these variables only. Three directions are on trial at /dev/ui; after Kishan
- * picks one, the other two blocks below are deleted.
+ * Components read these variables only. Mise is the default look; the others are themes a person
+ * can switch to on their own device (Appearance), and all of them show side by side at /dev/ui.
+ * Each theme sets its colours for light and dark, its fonts and corners, and its motion: --ease
+ * (a spring where the theme has one), --tempo (how quick) and --backdrop.
  * A direction and mode apply to the element that carries the attributes and everything inside it:
  *   <html data-direction="mise" data-mode="light">
  * Both attributes go on the same element: a direction nested in another must carry its own mode. */
@@ -8,6 +10,8 @@
 @source './';
 
 @custom-variant dark (&:where([data-mode='dark'], [data-mode='dark'] *));
+/* Themes whose tab bar floats above the page, as a glass sheet. */
+@custom-variant floating (&:where([data-direction='glass'] *, [data-direction='liquid'] *, [data-direction='aurora'] *));
 
 @theme inline {
   --color-surface: var(--surface);
@@ -36,11 +40,11 @@
   --radius-pill: 999px;
   --shadow-raised: var(--shadow-raised);
   --shadow-overlay: var(--shadow-overlay);
-  --ease-standard: cubic-bezier(0.2, 0.8, 0.2, 1);
-  --duration-1: 80ms;
-  --duration-2: 150ms;
-  --duration-3: 220ms;
-  --duration-4: 320ms;
+  --ease-standard: var(--ease, cubic-bezier(0.2, 0.8, 0.2, 1));
+  --duration-1: calc(80ms * var(--tempo, 1));
+  --duration-2: calc(150ms * var(--tempo, 1));
+  --duration-3: calc(220ms * var(--tempo, 1));
+  --duration-4: calc(320ms * var(--tempo, 1));
 }
 
 /* 1. Mise — a calm chef's journal: warm paper, ink, paprika, serif headlines. */
@@ -188,6 +192,8 @@
     radial-gradient(60% 50% at 10% 0%, #ffb59f 0%, transparent 60%),
     radial-gradient(50% 45% at 95% 15%, #ffe09a 0%, transparent 60%),
     radial-gradient(70% 60% at 50% 100%, #b6e6c4 0%, transparent 65%), #f1f4ef;
+  /* What the translucent sheets sit on, for the contrast checks. */
+  --base: #f1f4ef;
 }
 [data-direction='glass'][data-mode='dark'] {
   --surface: rgb(18 28 24 / 0.6);
@@ -213,6 +219,576 @@
     radial-gradient(60% 50% at 10% 0%, #5a2318 0%, transparent 60%),
     radial-gradient(50% 45% at 95% 15%, #4d3b0d 0%, transparent 60%),
     radial-gradient(70% 60% at 50% 100%, #123b27 0%, transparent 65%), #0a110e;
+  --base: #0a110e;
+}
+/* 4. Liquid — after Apple's Liquid Glass (iOS 26): translucent layered sheets with a bright edge,
+ * the system typeface, large soft corners and a gentle spring. Glass stays on the control layer
+ * (bars and sheets); content sits on calm, nearly solid cards. */
+[data-direction='liquid'] {
+  --font-display:
+    -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Manrope Variable', system-ui, sans-serif;
+  --font-body:
+    -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Manrope Variable', system-ui, sans-serif;
+  --radius-sm: 12px;
+  --radius-md: 20px;
+  --radius-lg: 30px;
+  --surface: rgb(255 255 255 / 0.66);
+  --surface-raised: rgb(255 255 255 / 0.86);
+  --surface-sunken: rgb(240 243 250 / 0.7);
+  --text: #0b0d12;
+  --text-muted: #474e5c;
+  --border: rgb(15 23 42 / 0.1);
+  --accent: #0a62d8;
+  --on-accent: #ffffff;
+  --accent-soft: rgb(10 98 216 / 0.12);
+  --accent-ink: #084fb0;
+  --success: #17733a;
+  --success-soft: rgb(23 115 58 / 0.12);
+  --warning: #855600;
+  --warning-soft: rgb(200 140 0 / 0.16);
+  --danger: #b8281d;
+  --on-danger: #ffffff;
+  --danger-soft: rgb(184 40 29 / 0.11);
+  --focus-ring: #084fb0;
+  --shadow-raised:
+    inset 0 1px 0 rgb(255 255 255 / 0.9), 0 1px 2px rgb(15 23 42 / 0.06),
+    0 12px 32px -16px rgb(30 50 90 / 0.28);
+  --shadow-overlay: inset 0 1px 0 rgb(255 255 255 / 0.9), 0 30px 80px -24px rgb(20 30 60 / 0.45);
+  --backdrop:
+    radial-gradient(55% 45% at 12% 8%, #c9dcff 0%, transparent 62%),
+    radial-gradient(45% 40% at 92% 18%, #ffd6ec 0%, transparent 60%),
+    radial-gradient(60% 50% at 60% 100%, #d4f5e8 0%, transparent 65%), #eef1f7;
+  --base: #eef1f7;
+  --tempo: 1.05;
+  --glass-blur: 26px;
+  --glass-saturate: 1.8;
+  --sheen: linear-gradient(90deg, transparent, #0a62d855, #ff9ccd55, transparent);
+}
+[data-direction='liquid'][data-mode='dark'] {
+  --surface: rgb(24 26 32 / 0.66);
+  --surface-raised: rgb(36 38 46 / 0.84);
+  --surface-sunken: rgb(0 0 0 / 0.4);
+  --text: #f4f6fb;
+  --text-muted: #aab2c0;
+  --border: rgb(255 255 255 / 0.13);
+  --accent: #5aa9ff;
+  --on-accent: #04111f;
+  --accent-soft: rgb(90 169 255 / 0.16);
+  --accent-ink: #94c8ff;
+  --success: #5ee08f;
+  --success-soft: rgb(94 224 143 / 0.15);
+  --warning: #f7c24d;
+  --warning-soft: rgb(247 194 77 / 0.15);
+  --danger: #ff8b80;
+  --on-danger: #1d0f0e;
+  --danger-soft: rgb(255 139 128 / 0.15);
+  --focus-ring: #94c8ff;
+  --shadow-raised: inset 0 1px 0 rgb(255 255 255 / 0.08), 0 14px 36px -18px rgb(0 0 0 / 0.85);
+  --shadow-overlay: inset 0 1px 0 rgb(255 255 255 / 0.08), 0 30px 80px -24px rgb(0 0 0 / 0.9);
+  --backdrop:
+    radial-gradient(55% 45% at 12% 8%, #16305f 0%, transparent 62%),
+    radial-gradient(45% 40% at 92% 18%, #45163a 0%, transparent 60%),
+    radial-gradient(60% 50% at 60% 100%, #0f3b2f 0%, transparent 65%), #05070b;
+  --base: #05070b;
+  --sheen: linear-gradient(90deg, transparent, #5aa9ff66, #ff8bd466, transparent);
+}
+
+/* 5. Expressive — after Google's Material 3 Expressive: vivid tonal colour, big contrasting shapes,
+ * a lively spring, and bold variable type. */
+[data-direction='expressive'] {
+  --font-display: 'Bricolage Grotesque Variable', system-ui, sans-serif;
+  --font-body: 'Manrope Variable', system-ui, sans-serif;
+  --radius-sm: 14px;
+  --radius-md: 24px;
+  --radius-lg: 34px;
+  --surface: #fdf7ff;
+  --surface-raised: #ffffff;
+  --surface-sunken: #f1e7f8;
+  --text: #1d1b20;
+  --text-muted: #4f4659;
+  --border: #e3d6ee;
+  --accent: #6a3dcf;
+  --on-accent: #ffffff;
+  --accent-soft: #eaddff;
+  --accent-ink: #4b1fae;
+  --success: #146c2e;
+  --success-soft: #d6f5dc;
+  --warning: #7a5900;
+  --warning-soft: #ffeec2;
+  --danger: #b3261e;
+  --on-danger: #ffffff;
+  --danger-soft: #ffdad6;
+  --focus-ring: #4b1fae;
+  --shadow-raised: 0 1px 2px rgb(60 20 110 / 0.08), 0 14px 30px -18px rgb(60 20 110 / 0.35);
+  --shadow-overlay: 0 30px 70px -22px rgb(50 15 95 / 0.45);
+  --backdrop:
+    radial-gradient(50% 40% at 0% 0%, #ecdcff 0%, transparent 65%),
+    radial-gradient(45% 35% at 100% 10%, #ffd9c7 0%, transparent 62%),
+    radial-gradient(55% 45% at 50% 100%, #cdf3e1 0%, transparent 65%), #fdf7ff;
+  --tempo: 1.1;
+  --sheen: linear-gradient(90deg, transparent, #6a3dcf66, #ff8a5c66, transparent);
+}
+[data-direction='expressive'][data-mode='dark'] {
+  --surface: #141218;
+  --surface-raised: #211f26;
+  --surface-sunken: #0f0d13;
+  --text: #e9e2ee;
+  --text-muted: #cac2d3;
+  --border: #3b3542;
+  --accent: #d0bcff;
+  --on-accent: #2f1a64;
+  --accent-soft: #3a2b5e;
+  --accent-ink: #e9ddff;
+  --success: #82dd98;
+  --success-soft: #153a20;
+  --warning: #f2c14e;
+  --warning-soft: #3d2f08;
+  --danger: #ffb4ab;
+  --on-danger: #690005;
+  --danger-soft: #4a1512;
+  --focus-ring: #e9ddff;
+  --shadow-raised: 0 1px 0 rgb(0 0 0 / 0.4), 0 14px 32px -18px rgb(0 0 0 / 0.9);
+  --shadow-overlay: 0 30px 70px -22px rgb(0 0 0 / 0.9);
+  --backdrop:
+    radial-gradient(50% 40% at 0% 0%, #2e1d52 0%, transparent 65%),
+    radial-gradient(45% 35% at 100% 10%, #3d1f14 0%, transparent 62%),
+    radial-gradient(55% 45% at 50% 100%, #0f3326 0%, transparent 65%), #141218;
+  --sheen: linear-gradient(90deg, transparent, #d0bcff66, #ffb59a55, transparent);
+}
+
+/* 6. Midnight — after Linear and Raycast: near-black, crisp type, hairline borders, one indigo
+ * accent with a soft glow, and quick, restrained motion. */
+[data-direction='midnight'] {
+  --font-display: 'Instrument Sans Variable', system-ui, sans-serif;
+  --font-body: 'Instrument Sans Variable', system-ui, sans-serif;
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+  --surface: #08090c;
+  --surface-raised: #111318;
+  --surface-sunken: #050608;
+  --text: #f2f3f5;
+  --text-muted: #9ca2ad;
+  --border: #23262e;
+  --accent: #8e8fff;
+  --on-accent: #0b0b1f;
+  --accent-soft: #1d1e3d;
+  --accent-ink: #b6b7ff;
+  --success: #4fd68d;
+  --success-soft: #10291c;
+  --warning: #f5bb4c;
+  --warning-soft: #2e230b;
+  --danger: #ff7474;
+  --on-danger: #1d0b0b;
+  --danger-soft: #331414;
+  --focus-ring: #b6b7ff;
+  --shadow-raised: 0 0 0 1px #23262e, 0 18px 40px -24px rgb(0 0 0 / 0.95);
+  --shadow-overlay: 0 0 0 1px #2c2f38, 0 30px 80px -20px rgb(0 0 0 / 0.95);
+  --backdrop:
+    radial-gradient(60% 40% at 50% -10%, rgb(110 111 255 / 0.22) 0%, transparent 70%), #08090c;
+  --tempo: 0.85;
+  --sheen: linear-gradient(90deg, transparent, #8e8fff88, transparent);
+}
+[data-direction='midnight'][data-mode='light'] {
+  --surface: #f7f7f8;
+  --surface-raised: #ffffff;
+  --surface-sunken: #eeeef1;
+  --text: #0f1014;
+  --text-muted: #565b66;
+  --border: #e2e3e8;
+  --accent: #4f46e5;
+  --on-accent: #ffffff;
+  --accent-soft: #e8e7fd;
+  --accent-ink: #3a32b8;
+  --success: #12703a;
+  --success-soft: #dcf3e5;
+  --warning: #855600;
+  --warning-soft: #f8ebcb;
+  --danger: #c0262d;
+  --on-danger: #ffffff;
+  --danger-soft: #fbe0e0;
+  --focus-ring: #3a32b8;
+  --shadow-raised: 0 0 0 1px #e2e3e8, 0 12px 28px -20px rgb(15 16 20 / 0.3);
+  --shadow-overlay: 0 0 0 1px #e2e3e8, 0 30px 70px -24px rgb(15 16 20 / 0.35);
+  --backdrop:
+    radial-gradient(60% 40% at 50% -10%, rgb(79 70 229 / 0.1) 0%, transparent 70%), #f7f7f8;
+  --sheen: linear-gradient(90deg, transparent, #4f46e566, transparent);
+}
+
+/* 7. Mono — after Vercel's Geist: black and white, sharp small corners, hairlines instead of
+ * shadows, nothing that is not information. Motion is short and plain. */
+[data-direction='mono'] {
+  --font-display: 'Instrument Sans Variable', system-ui, sans-serif;
+  --font-body: 'Instrument Sans Variable', system-ui, sans-serif;
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 10px;
+  --surface: #ffffff;
+  --surface-raised: #ffffff;
+  --surface-sunken: #f4f4f5;
+  --text: #0a0a0a;
+  --text-muted: #52525b;
+  --border: #e4e4e7;
+  --accent: #0a0a0a;
+  --on-accent: #ffffff;
+  --accent-soft: #f0f0f1;
+  --accent-ink: #0a0a0a;
+  --success: #136c33;
+  --success-soft: #e3f6e8;
+  --warning: #8a5300;
+  --warning-soft: #fbf0d8;
+  --danger: #c81e1e;
+  --on-danger: #ffffff;
+  --danger-soft: #fde6e6;
+  --focus-ring: #0a0a0a;
+  --shadow-raised: 0 0 0 1px #e4e4e7;
+  --shadow-overlay: 0 0 0 1px #e4e4e7, 0 24px 60px -24px rgb(0 0 0 / 0.25);
+  --backdrop: #ffffff;
+  --tempo: 0.7;
+  --ease: cubic-bezier(0.2, 0, 0, 1);
+}
+[data-direction='mono'][data-mode='dark'] {
+  --surface: #000000;
+  --surface-raised: #0a0a0a;
+  --surface-sunken: #141414;
+  --text: #ededed;
+  --text-muted: #a1a1aa;
+  --border: #27272a;
+  --accent: #fafafa;
+  --on-accent: #0a0a0a;
+  --accent-soft: #1c1c1f;
+  --accent-ink: #fafafa;
+  --success: #4ade80;
+  --success-soft: #0f2a19;
+  --warning: #facc15;
+  --warning-soft: #2c2408;
+  --danger: #f87171;
+  --on-danger: #0a0a0a;
+  --danger-soft: #2f1111;
+  --focus-ring: #fafafa;
+  --shadow-raised: 0 0 0 1px #27272a;
+  --shadow-overlay: 0 0 0 1px #27272a, 0 24px 60px -24px rgb(0 0 0 / 0.9);
+  --backdrop: #000000;
+}
+
+/* 8. Aurora — after Stripe: a slowly drifting gradient mesh behind clear, frosted cards, deep
+ * navy type and a violet accent. The colour moves; the content does not. */
+[data-direction='aurora'] {
+  --font-display: 'Manrope Variable', system-ui, sans-serif;
+  --font-body: 'Instrument Sans Variable', system-ui, sans-serif;
+  --radius-sm: 10px;
+  --radius-md: 16px;
+  --radius-lg: 24px;
+  --surface: rgb(255 255 255 / 0.72);
+  --surface-raised: rgb(255 255 255 / 0.88);
+  --surface-sunken: rgb(246 245 255 / 0.66);
+  --text: #0a2540;
+  --text-muted: #3d5266;
+  --border: rgb(10 37 64 / 0.1);
+  --accent: #5145e5;
+  --on-accent: #ffffff;
+  --accent-soft: rgb(81 69 229 / 0.12);
+  --accent-ink: #3f33c9;
+  --success: #12703a;
+  --success-soft: rgb(18 112 58 / 0.12);
+  --warning: #855600;
+  --warning-soft: rgb(200 140 0 / 0.16);
+  --danger: #b9261c;
+  --on-danger: #ffffff;
+  --danger-soft: rgb(185 38 28 / 0.11);
+  --focus-ring: #3f33c9;
+  --shadow-raised: inset 0 1px 0 rgb(255 255 255 / 0.8), 0 14px 34px -18px rgb(10 37 64 / 0.3);
+  --shadow-overlay: 0 30px 80px -24px rgb(10 37 64 / 0.45);
+  --backdrop:
+    radial-gradient(40% 35% at 15% 10%, #ffb3d1 0%, transparent 70%),
+    radial-gradient(40% 35% at 85% 15%, #a9a4ff 0%, transparent 70%),
+    radial-gradient(45% 40% at 70% 90%, #9be7ff 0%, transparent 70%),
+    radial-gradient(40% 35% at 20% 85%, #ffe3a3 0%, transparent 70%), #f6f5ff;
+  --base: #f6f5ff;
+  --backdrop-size: 160% 160%;
+  --backdrop-motion: aurora-drift 26s ease-in-out infinite alternate;
+  --sheen: linear-gradient(90deg, transparent, #ff80b588, #9089fc88, #7dd3fc88, transparent);
+}
+[data-direction='aurora'][data-mode='dark'] {
+  --surface: rgb(14 19 44 / 0.68);
+  --surface-raised: rgb(22 28 60 / 0.84);
+  --surface-sunken: rgb(5 8 22 / 0.5);
+  --text: #f6f9fc;
+  --text-muted: #adbbd0;
+  --border: rgb(255 255 255 / 0.12);
+  --accent: #a8a3ff;
+  --on-accent: #120f3d;
+  --accent-soft: rgb(168 163 255 / 0.16);
+  --accent-ink: #c9c6ff;
+  --success: #5fe0a0;
+  --success-soft: rgb(95 224 160 / 0.14);
+  --warning: #f7c95a;
+  --warning-soft: rgb(247 201 90 / 0.14);
+  --danger: #ff8f88;
+  --on-danger: #1d0b0b;
+  --danger-soft: rgb(255 143 136 / 0.14);
+  --focus-ring: #c9c6ff;
+  --shadow-raised: inset 0 1px 0 rgb(255 255 255 / 0.07), 0 16px 40px -20px rgb(0 0 0 / 0.85);
+  --shadow-overlay: 0 30px 80px -24px rgb(0 0 0 / 0.9);
+  --backdrop:
+    radial-gradient(40% 35% at 15% 10%, #5a1a46 0%, transparent 70%),
+    radial-gradient(40% 35% at 85% 15%, #2c2780 0%, transparent 70%),
+    radial-gradient(45% 40% at 70% 90%, #0c4a63 0%, transparent 70%),
+    radial-gradient(40% 35% at 20% 85%, #5a3d0c 0%, transparent 70%), #070b1f;
+  --base: #070b1f;
+}
+
+/* 9. Bento — playful and bold: cream paper, black outlines, hard offset shadows, a hot orange
+ * accent and a bouncy spring, like a well-made bento box of cards. */
+[data-direction='bento'] {
+  --font-display: 'Bricolage Grotesque Variable', system-ui, sans-serif;
+  --font-body: 'Instrument Sans Variable', system-ui, sans-serif;
+  --radius-sm: 10px;
+  --radius-md: 14px;
+  --radius-lg: 20px;
+  --surface: #fff6e3;
+  --surface-raised: #ffffff;
+  --surface-sunken: #ffeabb;
+  --text: #111111;
+  --text-muted: #3d3a34;
+  --border: #111111;
+  --accent: #ff6b2c;
+  --on-accent: #111111;
+  --accent-soft: #ffd9c4;
+  --accent-ink: #9c3300;
+  --success: #15693a;
+  --success-soft: #cdf0d9;
+  --warning: #7a4f00;
+  --warning-soft: #ffe7a6;
+  --danger: #b8241a;
+  --on-danger: #ffffff;
+  --danger-soft: #ffd8d3;
+  --focus-ring: #111111;
+  --shadow-raised: 4px 4px 0 #111111;
+  --shadow-overlay: 8px 8px 0 #111111;
+  --backdrop:
+    radial-gradient(circle at 1px 1px, rgb(17 17 17 / 0.12) 1px, transparent 0) 0 0 / 22px 22px,
+    #fff6e3;
+  --tempo: 0.95;
+  --sheen: linear-gradient(90deg, #ff6b2c, #ffc53d, #2ec27e, #3b82f6);
+}
+[data-direction='bento'][data-mode='dark'] {
+  --surface: #141414;
+  --surface-raised: #1f1f1f;
+  --surface-sunken: #0b0b0b;
+  --text: #fafafa;
+  --text-muted: #c9c6bf;
+  --border: #fafafa;
+  --accent: #ffb02e;
+  --on-accent: #111111;
+  --accent-soft: #3d2a08;
+  --accent-ink: #ffc96b;
+  --success: #64dd96;
+  --success-soft: #12301f;
+  --warning: #ffd257;
+  --warning-soft: #352a07;
+  --danger: #ff8a80;
+  --on-danger: #111111;
+  --danger-soft: #3d1613;
+  --focus-ring: #ffc96b;
+  --shadow-raised: 4px 4px 0 #fafafa;
+  --shadow-overlay: 8px 8px 0 #fafafa;
+  --backdrop:
+    radial-gradient(circle at 1px 1px, rgb(250 250 250 / 0.1) 1px, transparent 0) 0 0 / 22px 22px,
+    #141414;
+}
+
+/* 10. Saffron — our own, for an Indian kitchen school: saffron, marigold and curry leaf on warm
+ * cream, serif headlines, a festive glow from above, and an unhurried spring. */
+[data-direction='saffron'] {
+  --font-display: 'Fraunces Variable', Georgia, serif;
+  --font-body: 'Manrope Variable', system-ui, sans-serif;
+  --radius-sm: 10px;
+  --radius-md: 16px;
+  --radius-lg: 24px;
+  --surface: #fff7ec;
+  --surface-raised: #fffdf8;
+  --surface-sunken: #fde8cb;
+  --text: #2a1608;
+  --text-muted: #694528;
+  --border: #f0d2a6;
+  --accent: #b93c0a;
+  --on-accent: #ffffff;
+  --accent-soft: #fddcbf;
+  --accent-ink: #8f2f08;
+  --success: #2e6a1d;
+  --success-soft: #dcefd2;
+  --warning: #855600;
+  --warning-soft: #fbe6b8;
+  --danger: #b42318;
+  --on-danger: #ffffff;
+  --danger-soft: #fbdad5;
+  --focus-ring: #8f2f08;
+  --shadow-raised: 0 1px 0 rgb(120 60 10 / 0.08), 0 14px 30px -18px rgb(140 60 0 / 0.4);
+  --shadow-overlay: 0 30px 70px -22px rgb(90 40 5 / 0.45);
+  --backdrop:
+    radial-gradient(90% 45% at 50% -10%, #ffd59a 0%, transparent 62%),
+    radial-gradient(50% 35% at 100% 100%, #d9ecc2 0%, transparent 70%),
+    radial-gradient(40% 30% at 0% 100%, #ffc9a8 0%, transparent 70%), #fff7ec;
+  --tempo: 1.1;
+  --sheen: linear-gradient(90deg, #ff9933, #f9c74f, #ffffff, #4caf50);
+}
+[data-direction='saffron'][data-mode='dark'] {
+  --surface: #190e06;
+  --surface-raised: #26170c;
+  --surface-sunken: #110903;
+  --text: #fdeedb;
+  --text-muted: #d4b598;
+  --border: #40291a;
+  --accent: #fb9a4b;
+  --on-accent: #1a0e05;
+  --accent-soft: #3f2410;
+  --accent-ink: #ffc28a;
+  --success: #8bd47f;
+  --success-soft: #1a3315;
+  --warning: #f6c453;
+  --warning-soft: #3a2a0b;
+  --danger: #ff8d7d;
+  --on-danger: #1d0b08;
+  --danger-soft: #3d1813;
+  --focus-ring: #ffc28a;
+  --shadow-raised: 0 1px 0 rgb(0 0 0 / 0.4), 0 14px 32px -18px rgb(0 0 0 / 0.85);
+  --shadow-overlay: 0 30px 70px -22px rgb(0 0 0 / 0.9);
+  --backdrop:
+    radial-gradient(90% 45% at 50% -10%, #4a2509 0%, transparent 62%),
+    radial-gradient(50% 35% at 100% 100%, #1d3312 0%, transparent 70%), #190e06;
+  --sheen: linear-gradient(90deg, #ff9933, #f9c74f, #ffffff99, #4caf50);
+}
+
+/* 11. Nordic — calm and airy: sage and sand, soft rounded cards, quiet shadows and a slow,
+ * easy motion that never bounces. */
+[data-direction='nordic'] {
+  --font-display: 'Manrope Variable', system-ui, sans-serif;
+  --font-body: 'Manrope Variable', system-ui, sans-serif;
+  --radius-sm: 8px;
+  --radius-md: 14px;
+  --radius-lg: 22px;
+  --surface: #f3f5f1;
+  --surface-raised: #fcfdfb;
+  --surface-sunken: #e7ebe4;
+  --text: #1c2421;
+  --text-muted: #4c5853;
+  --border: #d6ddd7;
+  --accent: #2c6b5a;
+  --on-accent: #ffffff;
+  --accent-soft: #d9ebe4;
+  --accent-ink: #20554a;
+  --success: #2b683b;
+  --success-soft: #d9ecdc;
+  --warning: #7a5a10;
+  --warning-soft: #f2e7c9;
+  --danger: #a3372f;
+  --on-danger: #ffffff;
+  --danger-soft: #f5dcd8;
+  --focus-ring: #20554a;
+  --shadow-raised: 0 1px 2px rgb(28 36 33 / 0.05), 0 10px 26px -18px rgb(28 36 33 / 0.25);
+  --shadow-overlay: 0 26px 60px -24px rgb(28 36 33 / 0.3);
+  --backdrop:
+    radial-gradient(80% 50% at 80% -10%, #e2ece4 0%, transparent 65%),
+    radial-gradient(60% 40% at 0% 100%, #efe6d6 0%, transparent 70%), #f3f5f1;
+  --tempo: 1.3;
+  --ease: cubic-bezier(0.25, 0.1, 0.25, 1);
+  --sheen: linear-gradient(90deg, transparent, #2c6b5a55, #cbb38a55, transparent);
+}
+[data-direction='nordic'][data-mode='dark'] {
+  --surface: #121816;
+  --surface-raised: #1a2220;
+  --surface-sunken: #0d1210;
+  --text: #e8eeeb;
+  --text-muted: #a5b2ac;
+  --border: #2a3532;
+  --accent: #7cc4ae;
+  --on-accent: #0b1a15;
+  --accent-soft: #1d332d;
+  --accent-ink: #a6dccb;
+  --success: #82cf95;
+  --success-soft: #17301f;
+  --warning: #e6c26a;
+  --warning-soft: #33290e;
+  --danger: #f39a90;
+  --on-danger: #1d0f0d;
+  --danger-soft: #3a1d1a;
+  --focus-ring: #a6dccb;
+  --shadow-raised: 0 1px 0 rgb(0 0 0 / 0.35), 0 12px 28px -18px rgb(0 0 0 / 0.8);
+  --shadow-overlay: 0 26px 60px -24px rgb(0 0 0 / 0.85);
+  --backdrop: radial-gradient(80% 50% at 80% -10%, #1c2b26 0%, transparent 65%), #121816;
+}
+
+/* Springs where a theme has one. linear() needs a duration (the theme's --tempo gives it) and is
+ * left out where a browser cannot read it, so the plain curve above stays. */
+@supports (transition-timing-function: linear(0, 1)) {
+  [data-direction='liquid'] {
+    --ease: linear(
+      0,
+      0.006,
+      0.025 2.8%,
+      0.101 6.1%,
+      0.539 18.9%,
+      0.721 25.3%,
+      0.849 31.5%,
+      0.937 38.1%,
+      0.968 41.8%,
+      0.991 45.7%,
+      1.006 50.1%,
+      1.015 55%,
+      1.017 63.9%,
+      1.001 85.2%,
+      1
+    );
+  }
+  [data-direction='expressive'],
+  [data-direction='bento'] {
+    --ease: linear(
+      0,
+      0.009,
+      0.035 2.1%,
+      0.141,
+      0.281 6.7%,
+      0.723 12.9%,
+      0.938 16.7%,
+      1.017,
+      1.077,
+      1.121,
+      1.149 24.3%,
+      1.159,
+      1.163,
+      1.161,
+      1.154 29.9%,
+      1.129 32.8%,
+      1.051 39.6%,
+      1.017 43.1%,
+      0.991,
+      0.977 51%,
+      0.975 57.1%,
+      0.997 69.8%,
+      1.003 76.9%,
+      1
+    );
+  }
+  [data-direction='saffron'] {
+    --ease: linear(
+      0,
+      0.006,
+      0.025 2.8%,
+      0.101 6.1%,
+      0.539 18.9%,
+      0.721 25.3%,
+      0.849 31.5%,
+      0.937 38.1%,
+      0.968 41.8%,
+      0.991 45.7%,
+      1.006 50.1%,
+      1.015 55%,
+      1.017 63.9%,
+      1.001 85.2%,
+      1
+    );
+  }
 }
 
 @layer base {
@@ -232,11 +808,14 @@
   .bg-backdrop {
     background: var(--backdrop);
     background-attachment: fixed;
+    background-size: var(--backdrop-size, auto);
+    /* Aurora's colour drifts slowly; every other theme stands still. */
+    animation: var(--backdrop-motion, none);
   }
   /* Glass panels blur what is behind them; without blur support they turn solid. */
   .glass {
-    backdrop-filter: blur(18px) saturate(1.4);
-    -webkit-backdrop-filter: blur(18px) saturate(1.4);
+    backdrop-filter: blur(var(--glass-blur, 18px)) saturate(var(--glass-saturate, 1.4));
+    -webkit-backdrop-filter: blur(var(--glass-blur, 18px)) saturate(var(--glass-saturate, 1.4));
   }
   @supports not (backdrop-filter: blur(1px)) {
     .glass {
@@ -285,6 +864,48 @@
   }
 }
 
+@keyframes aurora-drift {
+  from {
+    background-position: 0% 0%;
+  }
+  to {
+    background-position: 100% 100%;
+  }
+}
+
+/* Moving between screens (the router's view transitions). The default look keeps its instant
+ * change; the other themes cross-fade, rise or come into focus, each at its own tempo. */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-duration: var(--duration-3);
+  animation-timing-function: var(--ease-standard);
+}
+:root[data-direction='mise']::view-transition-old(root),
+:root[data-direction='mise']::view-transition-new(root) {
+  animation: none;
+}
+:root[data-direction='expressive']::view-transition-new(root),
+:root[data-direction='bento']::view-transition-new(root) {
+  animation-name: vt-rise;
+}
+:root[data-direction='liquid']::view-transition-new(root),
+:root[data-direction='aurora']::view-transition-new(root) {
+  animation-name: vt-focus;
+}
+@keyframes vt-rise {
+  from {
+    opacity: 0;
+    transform: translateY(14px) scale(0.985);
+  }
+}
+@keyframes vt-focus {
+  from {
+    opacity: 0;
+    filter: blur(6px);
+    transform: scale(1.01);
+  }
+}
+
 @keyframes qr-countdown {
   from {
     stroke-dashoffset: 0;
@@ -303,5 +924,10 @@
     animation-iteration-count: 1 !important;
     transition-duration: 1ms !important;
     scroll-behavior: auto !important;
+  }
+  ::view-transition-group(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) {
+    animation: none !important;
   }
 }

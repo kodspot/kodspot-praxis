@@ -12,6 +12,11 @@ import { ApiError, SIGNED_OUT } from './api.ts';
 import { auth } from './auth-client.ts';
 import { router } from './router.tsx';
 import { listenForInstallOffer } from './install.ts';
+import { applyLook, savedLook } from './themes.ts';
+
+// The look chosen on this device (Appearance), before anything is drawn.
+const look = savedLook();
+applyLook(look.theme, look.mode);
 
 // Set by Vite at build time (vite.config.ts), so each release gets a new service-worker cache.
 declare const PRAXIS_BUILD_ID: string;
