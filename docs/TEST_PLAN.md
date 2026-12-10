@@ -11,7 +11,7 @@ All the commands below exist (Phase 0A). Browser tests run on phone and laptop p
 | Static | tsc 7 (strict), Oxlint type-aware, Prettier | Stop hook, every PR | No errors |
 | Unit | Vitest 5.1 | Every PR | All green |
 | Integration | Vitest against a real local PostgreSQL 18 | Every PR | Migrations go up and down; the RLS catalog test passes; the tenant pool keeps tenants apart under concurrency |
-| Authorisation matrix | Generated from the route registry | Every PR | Every route refuses every role on another tenant's and another student's resource |
+| Authorisation matrix | Generated from the route registry | Every PR | Every guarded route refuses a signed-out caller and another college's session. Another college's or student's ids are asked for in each module's integration tests |
 | End to end | Playwright 1.65 | After each dev deploy | Every journey passes for every role, on phone and desktop projects, in Chromium and WebKit |
 | Offline | Playwright with the network off | After each dev deploy | Drafts, photos and submit sync once on reconnect |
 | Accessibility | @axe-core/playwright 4.14 | After each dev deploy | No violations on any screen state: `e2e/accessibility.spec.ts` visits every address for each role as it opens (phone and laptop), while it loads and when the server fails (phone; the same components on both layouts), and signed out; `e2e/offline-states.spec.ts` does every address offline on the build with the service worker |
