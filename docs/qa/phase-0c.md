@@ -29,6 +29,21 @@ The whole browser suite ran on the PC before the last fixes: 145 passed, 12 skip
 | 3 | FAIL | The code passes. CLAUDE.md called Phase 0B done without evidence of its isolation check on live dev: the check was made the same day (below) and the status says what is still open |
 | 4 | FAIL | Documents only. The status left out two more open items of Phase 0B, the seed-inbox test of invite emails and a real bounce seen end to end: named now, and both are on the go-live checklist (PLAN Phase 14). The rest, the isolation check included, matches the code |
 
+## v0.1.4 on prod (10 Dec 2026)
+
+Approved by Kishan, who tried the themes on dev first, the glass ones included, and reported no problem. Prod runs the same image digest as dev; the workflow took its backup first.
+
+| Check, right after | Result |
+|---|---|
+| API, worker, database, tunnel | Up; `/readyz` 200 on both prod hosts; no error line in the API's or the worker's log |
+| Memory and disk on the VM | 2.4 GB of memory free; disk 74% full, of which 15 GB is old image-build cache from the first days, when images were built on the VM |
+| Signed out on the demo college, phone size | The design preview opens; a chosen theme holds after a reload and with the network off, where the app says it is offline within 3 seconds |
+| `praxis-kle` | No college there yet, and no design preview |
+
+Decisions Kishan made with it are in `docs/PRIVACY.md` sections 7 and 11 and `docs/SPEC.md` section 10: a deleted person's data is held for a year; the college takes the legal documents; Praxis stays for this one college for now.
+
+Not checked: which lines of the real-phone checklist Kishan went through (above all a push on a real phone), and where the invite emails landed.
+
 ## Two colleges on live dev (10 Dec 2026)
 
 The exit criterion of Phase 0B that had no evidence: one college cannot reach another's data on the real dev hosts. Read-only, with synthetic accounts, through Cloudflare Access, on the image dev and prod both ran (v0.1.3).

@@ -1,6 +1,6 @@
 # ADR-0021: Erasure, the tombstone and the locked archive
 
-Status: Accepted (Claude, 5 Dec 2026, under Kishan's standing delegation of routine decisions). Builds PRIVACY.md section 7; the hold's value stays open for the lawyer.
+Status: Accepted (Claude, 5 Dec 2026, under Kishan's standing delegation of routine decisions). Builds PRIVACY.md section 7. The hold is 365 days (Kishan, 10 Dec 2026).
 
 ## Context
 

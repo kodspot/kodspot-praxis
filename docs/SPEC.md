@@ -183,7 +183,7 @@ Criteria are numbered `J<journey>.<n>` and referenced from tests.
 
 - J12.1 The principal blocks an account. Every session of that person ends at once and sign-in is refused. Unblocking restores access. Data is untouched.
 - J12.2 Deleting an account starts a 15-day grace period. The person is told. The principal can undo it at any time in that period.
-- J12.3 After the grace period the person cannot sign in and none of their personal data appears anywhere in the app. Physical erasure follows the retention policy in `docs/PRIVACY.md` (one point there is open for the lawyer).
+- J12.3 After the grace period the person cannot sign in and none of their personal data appears anywhere in the app. Physical erasure follows the retention policy in `docs/PRIVACY.md`: a year later (Kishan, 10 Dec 2026).
 - J12.4 Blocking or deleting more than 5 accounts in one action needs a passkey re-check and a typed confirmation.
 - J12.5 Every action in this journey writes an audit entry.
 
@@ -246,4 +246,5 @@ Do not build these, and do not block them: payments and subscriptions, self-serv
 - Marks maximum of 10, and ratings and marks hidden from students by default, are my assumptions.
 - "Return for correction" (J7.7) and the one-time on-screen password (J1.2) are my additions. Remove them if the college does not want them.
 - By default the principal can read reviews but not write them. Roles are data, so this can change.
-- Whether deleted data is held for a year before physical erasure is open for the lawyer (`docs/PRIVACY.md` section 7).
+- Deleted data is held for a year in a locked archive before physical erasure (Kishan, 10 Dec 2026; `docs/PRIVACY.md` section 7).
+- Praxis is for this one college for now (Kishan, 10 Dec 2026). It stays multi-tenant, so another can be added, but nothing more is built for selling it until Kishan decides to.
