@@ -145,7 +145,7 @@ Default permissions by role:
 
 **Rate limits (starting values, tuned in hardening)**
 
-A whole class shares the college's one public IP, so per-IP limits stay high and the per-account limits do the protecting. (Changed 4 Dec 2026: the first draft had 20 sign-ins per 15 minutes per IP, which would lock out a class signing in together.)
+A whole class shares the college's one public IP, so per-IP limits stay high and the per-account limits do the protecting. (Changed 4 Dec 2026: the first draft had 20 sign-ins per 15 minutes per IP, which would lock out a class signing in together.) Every window starts at its first request and ends on time, whatever comes in between: the auth library's own store starts it again at each request, so a college in steady use would never have cleared its count (fixed 10 Dec 2026, `packages/auth/src/rate-window.ts`).
 
 | What | Limit |
 |---|---|

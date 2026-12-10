@@ -12,6 +12,7 @@ import { captcha, haveIBeenPwned, twoFactor } from 'better-auth/plugins';
 import { signedSessionToken } from './http.ts';
 import { hashPassword, PASSWORD_MAX, PASSWORD_MIN, verifyPassword } from './password.ts';
 import { resetIdentifier } from './people.ts';
+import { consume } from './rate-window.ts';
 import {
   clearAttempts,
   clearCodeChecks,
@@ -310,7 +311,7 @@ function buildAuth(o: AuthOptions, origin: string, appName: string) {
     },
     rateLimit: {
       enabled: true,
-      storage: 'memory',
+      customStorage: { consume },
       window: 60,
       max: 100,
       // Per IP. A whole class shares the college's one public IP, so these stay high; the
