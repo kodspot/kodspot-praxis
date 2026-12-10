@@ -26,6 +26,6 @@ J12 asks that a deleted person, after 15 days of grace, cannot sign in and appea
 
 ## Consequences
 
-- The platform role (super-admin CLI) can still read the archive; that is the point of keeping it.
+- ~~The platform role (super-admin CLI) can still read the archive; that is the point of keeping it.~~ Amended: since 6 Dec 2026 (migration `platform_ledgers`) no app or super-admin role can read what the archive holds, only the database's owner.
 - Free text that staff typed about a person (a reason, a caption, feedback) stays where it was typed unless it was part of the person's own records. The screens ask staff not to name students in captions; reasons stay in the audit log.
-- Erasure at course end + 1 year, with its two warnings, is not built yet (Phase 13).
+- Erasure at course end + 1 year, with its two warnings, was built in Phase 13 and goes through the same erasure, hold included (PRIVACY.md section 7).

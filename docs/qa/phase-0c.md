@@ -55,6 +55,7 @@ Open for Kishan: whether the extra year should also apply after a course ends, w
 | Review round | Result | Findings and what was done |
 |---|---|---|
 | 1 | FAIL | Documents only then. Four places still called the hold open; section 7 of PRIVACY.md gave the wrong end date (it is 365 days from the night of the erasure) and overstated what the copy holds; the same hold after a course ends was written nowhere, and the emails did not mention the copy; the go-live list had dropped the signed agreement and publishing the notice and terms; the status lines left out the legal documents. All corrected, the emails with a test |
+| 2 | FAIL | The code is right: no one at the college can open the copy, and it goes when the notice says. Three lines of the documents: the notice's list was checked against what the app can hold; the reason given for dropping the year after a course was too strong (sign-ins and consents of that last year); ADR-0021 still said the super-admin tool reads the archive. Corrected; the inbox warning's sentence is tested too |
 
 ## Two colleges on live dev (10 Dec 2026)
 

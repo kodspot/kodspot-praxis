@@ -110,12 +110,12 @@ The retention engine is a nightly job. Every rule below is a tenant setting with
 
 **One year after a deletion (Kishan, 10 Dec 2026): Rule 8(3).** The rule says a fiduciary must keep personal data, traffic data and processing logs for at least one year from the date of processing. The kickoff asks for real erasure after the 15-day grace. These can conflict when someone is deleted within a year of their last activity. The engine therefore has one setting, `erasure.statutory_hold_days` (built in Phase 12, ADR-0021):
 
-- `365`, the value in use: on the night the grace ends, a copy moves to a locked archive that no app screen or role can read, and is physically erased 365 days after that night. **Held:** name, email, URN, date of birth, lab records with their ingredient lines, assessments, attendance, consent entries, dish photos and parent-letter scans. **Gone on the first night, hold or not:** sign-in sessions, devices, earlier versions of texts, shares, showcase picks, the inbox, email rows, batch places, roles, selfies, journal files and the profile.
+- `365`, the value in use: on the night the grace ends, a copy moves to a locked archive that no app screen or role can read, and is physically erased 365 days after that night. **Held:** name, email, URN, date of birth, lab records with their ingredient lines, assessments, attendance, consent entries and dish photos (and parent-letter scans, should the app ever take them: today it has no way to add one). **Gone on the first night, hold or not:** among others, passwords, passkeys and second factors, sign-in sessions, devices, earlier versions of texts, shares, showcase picks, the inbox, email rows, batch places, roles, selfies, journal files and the profile.
 - `0` (the kickoff as written): physical erasure right after the grace period.
 
 Kishan chose 365 for this college on 10 Dec 2026. Both are tested, and another college could be given another value. The deletion notice and the warnings before an erasure say that the locked copy stays, and for how long.
 
-**The same hold applies at course end.** A student's records leave the app a year after the course ends, through the same erasure, so the locked copy goes about two years after it. Rule 8(3) is met there without the hold. **Open for Kishan:** keep the extra year at course end too, or erase at once then.
+**The same hold applies at course end.** A student's records leave the app a year after the course ends, through the same erasure, so the locked copy goes about two years after it. For the lab records themselves the rule's year has already passed by then; a sign-in or a consent changed during that last year would be kept for less than a year without the hold. **Open for Kishan:** keep the extra year at course end too, or erase at once then.
 
 ## 8. Where data lives
 
