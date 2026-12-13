@@ -35,3 +35,19 @@ Approved by Kishan on 14 Dec 2026 (`docs/phases/PLAN.md`, Phase 15). Evidence pe
 2. A row moved during a save took the answer's newer version while keeping its own older values, so the next save could overwrite another phone's edit: a row moved or rescaled here but not edited keeps the version it was sent with, so the server keeps the other edit and takes only the order (unit tests in `record-lines.test.ts`).
 
 **Tests run after round 2.** Unit (record lines) 14 passed; browser records, offline-records, two-phones, performance: 11 passed.
+
+**Merge note.** CI's integration job failed twice before any test ran: GitHub's runner image carries a Microsoft apt source that began answering 403 on 13 Dec 2026, which stopped `apt-get update` while installing PostgreSQL. The workflow now drops that source first (nothing is installed from it).
+
+## 15b: Costing (ADR-0025)
+
+**What changed.**
+- `ingredient_rates` (the college's rate, history kept), rate copies and amounts on sheet lines, and `costing_version` on records (migration `20261214100000_costing`, down step tried locally).
+- One costing function in `packages/shared` (exact integers, half-up per line), used by the phone, the server, the professor's review and the PDF.
+- Catalogue: each ingredient shows its college rate; a catalogue editor sets a new one (in a unit of the ingredient's kind) and sees the earlier ones.
+- Sheet: each row shows its amount; the editor has the rate (price for a pack, pack unit, where it came from), "Use the college rate", "No price needed", and the amount with its working; under the table, the ingredient cost, the cost per portion at the sheet's pax, and which lines are missing. Submit warns about missing rates and goes ahead.
+- Read-only (professor, submitted sheet) and the printed journal show the amounts as saved; sheets from before costing show none.
+
+**Tests run.**
+- Unit, costing: 8 passed (packs, g/kg, ml/l, pc/dozen, tsp, half-up rounding, exact decimals, missing and mismatched units, rupees in and out).
+- Integration: records 24 passed (rates copied at creation, a later rate changes no sheet, pax rescales amounts, the student's own rate, no price needed, an older app's save keeps the rate, mismatched units not costed, a line over ₹1 crore refused, a rate in an unknown unit refused, only editors set college rates, in a unit of the ingredient's kind); journal 12 passed (rates, amounts, total and per portion printed; older sheets print no cost).
+- Browser, local, Chromium: `costing.spec.ts` (laptop and phone) from the catalogue rate to the submitted sheet; records, two-phones, offline-records and performance still pass.

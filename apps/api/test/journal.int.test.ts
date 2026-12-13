@@ -34,6 +34,8 @@ let classmate: string;
 let dish = '';
 let batchId = '';
 let rice = '';
+let riceId = '';
+let grams = '';
 const typst = join('.local', 'typst', process.platform === 'win32' ? 'typst.exe' : 'typst');
 
 type Method = 'GET' | 'POST' | 'PATCH' | 'PUT';
@@ -107,8 +109,8 @@ async function written(cookie: string, method: string): Promise<string> {
 }
 
 /** Exports, renders as the worker does, and returns the file's text. */
-async function exported(recordIds: string[], template = 'mise') {
-  const created = await call('POST', '/api/journal/exports', pupil, { template, recordIds });
+async function exported(recordIds: string[], template = 'mise', cookie = pupil) {
+  const created = await call('POST', '/api/journal/exports', cookie, { template, recordIds });
   expect(created.statusCode).toBe(200);
   const exportId = created.json<{ id: string }>().id;
   const started = performance.now();
@@ -116,7 +118,7 @@ async function exported(recordIds: string[], template = 'mise') {
     renderExport({ db, storage: app.storage, typst, tenantId: a.id }, exportId),
   );
   const seconds = (performance.now() - started) / 1000;
-  const file = await call('GET', `/api/journal/exports/${exportId}/file`, pupil);
+  const file = await call('GET', `/api/journal/exports/${exportId}/file`, cookie);
   expect(file.statusCode).toBe(200);
   expect(file.headers['content-type']).toBe('application/pdf');
   const pdf = await getDocumentProxy(new Uint8Array(file.rawPayload));
@@ -163,9 +165,9 @@ beforeAll(async () => {
   const units = (await call('GET', '/api/catalogue/units', boss)).json<
     { id: string; code: string }[]
   >();
-  const grams = units.find((u) => u.code === 'g')?.id;
+  grams = units.find((u) => u.code === 'g')?.id ?? '';
   rice = `Basmati ${tag()}`;
-  const riceId = (
+  riceId = (
     await call('POST', '/api/catalogue/ingredients', boss, { name: rice, defaultUnitId: grams })
   ).json<{ id: string }>().id;
   dish = (
@@ -270,6 +272,8 @@ describe('J8: the printed journal', () => {
     ])
       // Field labels print in capitals.
       expect(text.toLowerCase()).toContain(expected.toLowerCase());
+    // Sheets from before any rate was set print no cost at all (Phase 15b).
+    expect(text.toLowerCase()).not.toContain('ingredient cost');
     expect(pages).toBeGreaterThanOrEqual(4);
     // ADR-0006: well inside 10 s for two dishes.
     expect(seconds).toBeLessThan(10);
@@ -311,6 +315,28 @@ describe('J8: the printed journal', () => {
         db.deleteFrom('tenant_settings').where('key', '=', 'marking.show_marks').execute(),
       );
     }
+  });
+
+  it('prints each line’s rate and amount and the sheet’s cost, as saved (Phase 15b)', async () => {
+    // ₹95 for 200 g of rice: the dish's 200 g cost ₹95.00, ₹23.75 a portion at 4 pax.
+    const rated = await call('POST', `/api/catalogue/ingredients/${riceId}/rates`, boss, {
+      pricePaise: 9500,
+      quantity: 200,
+      unitId: grams,
+    });
+    expect(rated.statusCode).toBe(200);
+    // The classmate's own sheet and export: a student's exports are limited per hour.
+    const costed = await written(classmate, 'Cook with the rate known.');
+    const { text } = await exported([costed], 'mise', classmate);
+    for (const expected of [
+      'Rate',
+      'Amount',
+      '₹95.00 / 200 g',
+      'Ingredient cost',
+      'Per portion',
+      '₹23.75',
+    ])
+      expect(text.toLowerCase()).toContain(expected.toLowerCase());
   });
 
   it('renders each of the three designs', async () => {

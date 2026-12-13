@@ -40,7 +40,7 @@ async function fill(dialog: Locator, change: LineChange) {
     await dialog.getByLabel('Ingredient', { exact: true }).fill(change.name);
   if (change.quantity !== undefined) await dialog.getByLabel('Quantity').fill(change.quantity);
   if (change.unit !== undefined)
-    await dialog.getByLabel('Unit').selectOption({ label: change.unit });
+    await dialog.getByLabel('Unit', { exact: true }).selectOption({ label: change.unit });
   if (change.mise !== undefined) await dialog.getByLabel('Mise en place').fill(change.mise);
 }
 

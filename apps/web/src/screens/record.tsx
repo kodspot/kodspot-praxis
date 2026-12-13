@@ -1,7 +1,7 @@
 // The record editor (J4): one student's sheet for one dish. The header and ingredient lines start
 // from the catalogue; every change saves itself within two seconds, and the screen says whether
 // it reached the server. The screen stays awake while it is open. Loaded when opened.
-import { formatQuantity, normalizeName, scaleQuantity, uuidv7 } from '@praxis/shared';
+import { formatQuantity, formatRupees, normalizeName, scaleQuantity, uuidv7 } from '@praxis/shared';
 import {
   Badge,
   Button,
@@ -49,8 +49,20 @@ import { wordDiff } from '../word-diff.ts';
 import { ShowcaseCard, ShowcaseStrip } from '../showcase.tsx';
 import { BackLink } from '../back-link.tsx';
 import { Shell } from '../shell.tsx';
-import { fromServer, mergeAnswer, type Line, type ServerLine } from './record-lines.ts';
-import { IngredientTable, type SaveState, type TableActions } from './record-table.tsx';
+import {
+  fromServer,
+  mergeAnswer,
+  type Line,
+  type LineRate,
+  type ServerLine,
+} from './record-lines.ts';
+import {
+  CostSummary,
+  costItems,
+  IngredientTable,
+  type SaveState,
+  type TableActions,
+} from './record-table.tsx';
 import { dateLabel } from '../dates.ts';
 
 export interface RecordData {
@@ -100,12 +112,17 @@ export interface Unit {
   id: string;
   code: string;
   name: string;
+  dimension: string;
+  /** To the dimension's base unit (g, ml or piece). */
+  toBaseFactor: number;
 }
 interface Ingredient {
   id: string;
   name: string;
   aliases: string[];
   defaultUnitId: string;
+  /** The college's current rate (Phase 15b), or null. */
+  rate: { pricePaise: number; quantity: number; unitId: string } | null;
 }
 type Header = Pick<
   RecordData,
@@ -198,6 +215,24 @@ function numberOr(value: unknown, key: string, fallback: number): number {
   return typeof found === 'number' ? found : fallback;
 }
 
+/** A rate kept on the device, if it is one. */
+function rateFrom(raw: unknown): LineRate | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const get = (name: string): unknown => Reflect.get(raw, name);
+  const [pricePaise, quantity, unitId, source] = [
+    get('pricePaise'),
+    get('quantity'),
+    get('unitId'),
+    get('source'),
+  ];
+  return typeof pricePaise === 'number' &&
+    typeof quantity === 'number' &&
+    typeof unitId === 'string' &&
+    typeof source === 'string'
+    ? { pricePaise, quantity, unitId, source }
+    : null;
+}
+
 /** The ingredient table waiting on the device, matched to the server's lines by id. */
 function linesFrom(sent: unknown[], server: ServerLine[]): Line[] {
   return sent.map((raw, key) => {
@@ -224,6 +259,9 @@ function linesFrom(sent: unknown[], server: ServerLine[]): Line[] {
       isManual: get('isManual') === true,
       requestIt: get('requestIt') === true,
       followPax: get('followPax') === true,
+      rate: rateFrom(get('rate')),
+      unpriced: get('unpriced') === true,
+      amountPaise: base?.amountPaise ?? null,
       ...(typeof get('version') === 'number' ? { version: Number(get('version')) } : {}),
       edited: get('edited') !== false,
     };
@@ -596,6 +634,8 @@ function Editor({
           isManual: l.isManual,
           requestIt: l.requestIt === true,
           followPax: l.followPax === true,
+          rate: l.rate,
+          unpriced: l.unpriced,
           ...(l.version === undefined ? {} : { version: l.version }),
           edited: l.edited !== false,
         };
@@ -960,6 +1000,9 @@ function Editor({
             unitId: d.unitId ?? (quantity === null ? null : (match?.defaultUnitId ?? null)),
             miseEnPlace: d.mise ?? null,
             isManual: true,
+            rate: d.rate ?? null,
+            unpriced: d.unpriced ?? false,
+            amountPaise: null,
             edited: true,
             // A name not in the catalogue is asked for (J2.6).
             requestIt: !match,
@@ -990,6 +1033,8 @@ function Editor({
             if (d.quantity !== undefined) next.quantity = d.quantity;
             if (d.unitId !== undefined) next.unitId = d.unitId;
             if (d.mise !== undefined) next.miseEnPlace = d.mise;
+            if (d.rate !== undefined) next.rate = d.rate;
+            if (d.unpriced !== undefined) next.unpriced = d.unpriced;
             if (d.manual !== undefined) {
               next.isManual = d.manual;
               // Taking the suggestion back is said to the server once; typing again cancels it.
@@ -1019,6 +1064,11 @@ function Editor({
     };
   }, [byName]);
   const lookup = useMemo(() => (name: string) => byName.get(normalizeName(name)), [byName]);
+  const costUnits = useMemo(() => new Map(units.map((u) => [u.id, u])), [units]);
+  // Lines that should have a price and cannot be costed: the submit says so, and still submits.
+  const missingRates = confirming
+    ? costItems(lines, costUnits).filter((i) => i.paise === null && !i.unpriced).length
+    : 0;
 
   return (
     <div className="flex flex-col gap-5">
@@ -1102,6 +1152,11 @@ function Editor({
         description={r.submit.lead(studentName)}
       >
         <div className="flex flex-col gap-3">
+          {missingRates > 0 ? (
+            <p className="text-sm font-semibold text-warning">
+              {r.costing.submitWarning(missingRates)}
+            </p>
+          ) : null}
           {Object.entries(submitting.issues).length > 0 ? (
             <ul className="list-disc pl-5 text-sm text-danger">
               {Object.entries(submitting.issues).map(([path, message]) => (
@@ -1583,6 +1638,8 @@ export function ReadOnly({
   showReview?: boolean;
 }) {
   const unitCode = (id: string | null) => units.find((u) => u.id === id)?.code ?? '';
+  // A sheet from before costing, with no rate anywhere, shows no cost at all.
+  const costed = record.lines.some((l) => l.rate !== null || l.unpriced);
   return (
     <div className="flex flex-col gap-5">
       <p className="text-text-muted">{record.status === 'draft' ? r.readOnly : r.submitted}</p>
@@ -1619,9 +1676,37 @@ export function ReadOnly({
               prep={l.miseEnPlace ?? undefined}
               manual={l.isManual && l.baseQuantity !== null}
               manualLabel={r.manual}
+              {...(costed
+                ? {
+                    amount:
+                      l.amountPaise !== null
+                        ? formatRupees(l.amountPaise)
+                        : l.unpriced
+                          ? r.costing.noPrice
+                          : r.costing.noRate,
+                    ...(l.rate
+                      ? {
+                          rate: `${formatRupees(l.rate.pricePaise)} ${r.costing.per} ${formatQuantity(l.rate.quantity)} ${unitCode(l.rate.unitId)} · ${r.costing.sources[l.rate.source] ?? ''}`,
+                        }
+                      : {}),
+                  }
+                : {})}
             />
           ))}
         </ul>
+        {/* The amounts as saved: what was submitted is what shows, whatever changes later. */}
+        {costed ? (
+          <div className="pb-4">
+            <CostSummary
+              items={record.lines.map((l) => ({
+                name: l.ingredientName,
+                paise: l.amountPaise,
+                unpriced: l.unpriced,
+              }))}
+              pax={record.pax}
+            />
+          </div>
+        ) : null}
       </Card>
       {record.photos.length > 0 ? (
         <Card className="p-5">

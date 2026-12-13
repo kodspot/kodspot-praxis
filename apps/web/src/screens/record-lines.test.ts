@@ -13,6 +13,9 @@ const server = (id: string, ingredientName: string, quantity: number, version = 
   miseEnPlace: null,
   isManual: true,
   version,
+  rate: null,
+  unpriced: false,
+  amountPaise: null,
 });
 
 describe('mergeAnswer', () => {

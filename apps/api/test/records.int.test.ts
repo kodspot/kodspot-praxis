@@ -1,6 +1,6 @@
 // Journey J4, a student's record (SPEC.md section 5): made from the catalogue, scaled, edited line
 // by line, missing ingredients requested and approved, and closed to everyone but its student.
-import { randomBytes } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { runWithTenant } from '@praxis/db';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { todayIn } from '../src/modules/sessions.ts';
@@ -53,6 +53,9 @@ interface Line {
   unitId: string | null;
   miseEnPlace: string | null;
   isManual: boolean;
+  rate: { pricePaise: number; quantity: number; unitId: string; source: string } | null;
+  unpriced: boolean;
+  amountPaise: number | null;
 }
 interface RecordView {
   id: string;
@@ -822,5 +825,105 @@ describe('review fixes: sign-off', () => {
     const done = await call('POST', `/api/records/${id}/submit`, classmate);
     expect(done.statusCode).toBe(200);
     expect(done.json<{ signoffName: string }>().signoffName).toHaveLength(120);
+  });
+});
+
+const setRate = (ingredientId: string, body: object, cookie = boss) =>
+  call('POST', `/api/catalogue/ingredients/${ingredientId}/rates`, cookie, body);
+
+describe('Phase 15b: costing', () => {
+  it('copies the college rate onto a new sheet and costs it; a later rate changes no sheet', async () => {
+    // ₹95 for 200 g of rice, ₹650 a litre of ghee; salt has no rate.
+    expect(
+      (await setRate(rice, { pricePaise: 9500, quantity: 200, unitId: units.g })).statusCode,
+    ).toBe(200);
+    expect(
+      (await setRate(ghee, { pricePaise: 65_000, quantity: 1, unitId: units.l })).statusCode,
+    ).toBe(200);
+    const id = await freshRecord(pupil);
+    expect(
+      (await read(pupil, id)).lines.map((l) => [l.rate?.source ?? null, l.amountPaise]),
+    ).toEqual([
+      ['college', 11_875],
+      ['college', 1950],
+      [null, null],
+    ]);
+    // The college changes the rice rate: this sheet keeps its copy, a new sheet takes the new one.
+    expect(
+      (await setRate(rice, { pricePaise: 12_000, quantity: 1, unitId: units.kg })).statusCode,
+    ).toBe(200);
+    expect((await read(pupil, id)).lines[0]).toMatchObject({
+      rate: { pricePaise: 9500, quantity: 200, unitId: units.g, source: 'college' },
+      amountPaise: 11_875,
+    });
+    const next = await freshRecord(classmate);
+    expect((await read(classmate, next)).lines[0]?.amountPaise).toBe(3000);
+    // Pax rescales the amount with the quantity: 8 people, 500 g.
+    expect((await call('PATCH', `/api/records/${id}`, pupil, { pax: 8 })).statusCode).toBe(200);
+    expect((await read(pupil, id)).lines[0]?.amountPaise).toBe(23_750);
+    // The history, newest first, with who set each rate.
+    const history = (await call('GET', `/api/catalogue/ingredients/${rice}/rates`, boss)).json<
+      { pricePaise: number; setBy: string }[]
+    >();
+    expect(history.slice(0, 2).map((h) => h.pricePaise)).toEqual([12_000, 9500]);
+    expect(history[0]?.setBy).toBeTruthy();
+  });
+
+  it("takes the student's own rate and a line needing no price; an older app's save keeps the rate", async () => {
+    const id = await freshRecord(pupil);
+    const lines = (await read(pupil, id)).lines;
+    const [r0, r1, r2] = payload(lines);
+    if (!r0 || !r1 || !r2) throw new Error('lines missing');
+    const mine = { pricePaise: 9500, quantity: 200, unitId: units.g, source: 'blinkit' };
+    expect(
+      (
+        await put(pupil, id, [
+          { ...r0, rate: mine },
+          { ...r1, rate: null },
+          { ...r2, unpriced: true },
+        ])
+      ).statusCode,
+    ).toBe(200);
+    expect(
+      (await read(pupil, id)).lines.map((l) => [l.rate?.source ?? null, l.unpriced, l.amountPaise]),
+    ).toEqual([
+      ['blinkit', false, 11_875],
+      [null, false, null],
+      [null, true, null],
+    ]);
+    // An app from before costing sends lines with no rate at all: nothing is lost.
+    expect((await put(pupil, id, payload(lines))).statusCode).toBe(200);
+    expect((await read(pupil, id)).lines[0]).toMatchObject({ rate: mine, amountPaise: 11_875 });
+    expect((await read(pupil, id)).lines[2]?.unpriced).toBe(true);
+  });
+
+  it('costs nothing it cannot: units that do not meet, and refuses what is wrong', async () => {
+    const id = await freshRecord(pupil);
+    const [r0, ...rest] = payload((await read(pupil, id)).lines);
+    if (!r0) throw new Error('lines missing');
+    // Rice in grams at a price per piece: not costed, not zero.
+    const perPiece = { pricePaise: 500, quantity: 1, unitId: units.pc, source: 'market' };
+    expect((await put(pupil, id, [{ ...r0, rate: perPiece }, ...rest])).statusCode).toBe(200);
+    expect((await read(pupil, id)).lines[0]?.amountPaise).toBeNull();
+    // A slip that would cost more than ₹1 crore is refused against its line.
+    const huge = { ...r0, quantity: 999_999, unitId: units.kg ?? null, isManual: true };
+    const slip = await put(pupil, id, [
+      {
+        ...huge,
+        rate: { pricePaise: 100_000_000, quantity: 0.001, unitId: units.kg, source: 'other' },
+      },
+      ...rest,
+    ]);
+    expect(slip.statusCode).toBe(400);
+    // A rate in a unit that does not exist.
+    const missingUnit = { pricePaise: 100, quantity: 1, unitId: randomUUID(), source: 'market' };
+    expect((await put(pupil, id, [{ ...r0, rate: missingUnit }, ...rest])).statusCode).toBe(400);
+    // Only catalogue editors set the college's rate, and in a unit of the ingredient's kind.
+    expect(
+      (await setRate(rice, { pricePaise: 100, quantity: 1, unitId: units.g }, pupil)).statusCode,
+    ).toBe(403);
+    expect(
+      (await setRate(rice, { pricePaise: 100, quantity: 1, unitId: units.pc })).statusCode,
+    ).toBe(400);
   });
 });

@@ -28,6 +28,7 @@ One file per significant decision. A decision is changed by adding a new ADR tha
 | [0022](0022-performance-budgets-in-playwright.md) | The performance budgets are Playwright tests, and the server sends compressed files |
 | [0023](0023-product-domain-kodspot-app.md) | The product domain is kodspot.app, with its own SES identity and email forwarding |
 | [0024](0024-themes-per-device.md) | Themes a person chooses for their own device |
+| [0025](0025-costing.md) | Costing a practical sheet: paise, one shared function, rates copied onto each line, no formula |
 
 ## Template
 

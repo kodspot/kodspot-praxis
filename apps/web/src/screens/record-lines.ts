@@ -1,6 +1,14 @@
 // The ingredient table on the phone and the server's answer to a save (ADR-0004 rule 5). Kept apart
 // from the editor so the merge has its own tests.
 
+/** A line's own rate (Phase 15b): a price for a pack, and where the student found it. */
+export interface LineRate {
+  pricePaise: number;
+  quantity: number;
+  unitId: string;
+  source: string;
+}
+
 export interface ServerLine {
   id: string;
   ingredientId: string | null;
@@ -14,6 +22,11 @@ export interface ServerLine {
   miseEnPlace: string | null;
   isManual: boolean;
   version: number;
+  rate: LineRate | null;
+  /** To taste, or needs no price of its own. */
+  unpriced: boolean;
+  /** As the server last worked it out. */
+  amountPaise: number | null;
 }
 export interface Line extends Omit<ServerLine, 'version'> {
   key: number;
@@ -39,6 +52,16 @@ export const fromServer = (l: ServerLine, key: number): Line => ({
   edited: false,
 });
 
+export function sameRate(a: LineRate | null, b: LineRate | null): boolean {
+  if (a === null || b === null) return a === b;
+  return (
+    a.pricePaise === b.pricePaise &&
+    a.quantity === b.quantity &&
+    a.unitId === b.unitId &&
+    a.source === b.source
+  );
+}
+
 /** Whether a save left a line as it was on the screen. */
 export function sameLine(a: Line, b: Line): boolean {
   return (
@@ -50,6 +73,9 @@ export function sameLine(a: Line, b: Line): boolean {
     a.unitId === b.unitId &&
     a.miseEnPlace === b.miseEnPlace &&
     a.isManual === b.isManual &&
+    sameRate(a.rate, b.rate) &&
+    a.unpriced === b.unpriced &&
+    a.amountPaise === b.amountPaise &&
     a.ingredientId === b.ingredientId &&
     a.ingredientName === b.ingredientName &&
     a.request?.id === b.request?.id &&
@@ -95,9 +121,16 @@ export function mergeAnswer(all: Line[], sent: Line[], answer: ServerLine[]): Li
       followPax: mine ? l.followPax : false,
       touched: mine ? l.touched : false,
       edited: mine ? l.edited : false,
+      amountPaise: server.amountPaise,
       ...(mine
         ? {}
-        : { quantity: server.quantity, unitId: server.unitId, miseEnPlace: server.miseEnPlace }),
+        : {
+            quantity: server.quantity,
+            unitId: server.unitId,
+            miseEnPlace: server.miseEnPlace,
+            rate: server.rate,
+            unpriced: server.unpriced,
+          }),
       ...(nameKept
         ? {
             ingredientId: server.ingredientId,

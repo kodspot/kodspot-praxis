@@ -1246,6 +1246,26 @@ ALTER TABLE ONLY public.import_runs FORCE ROW LEVEL SECURITY;
 
 
 --
+-- Name: ingredient_rates; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.ingredient_rates (
+    id uuid DEFAULT uuidv7() NOT NULL,
+    tenant_id uuid DEFAULT public.current_tenant_id() NOT NULL,
+    ingredient_id uuid NOT NULL,
+    price_paise integer NOT NULL,
+    pack_quantity numeric(12,3) NOT NULL,
+    pack_unit_id uuid NOT NULL,
+    set_by uuid NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT ingredient_rates_pack_quantity_check CHECK (((pack_quantity > (0)::numeric) AND (pack_quantity <= (999999)::numeric))),
+    CONSTRAINT ingredient_rates_price_paise_check CHECK (((price_paise >= 0) AND (price_paise <= 100000000)))
+);
+
+ALTER TABLE ONLY public.ingredient_rates FORCE ROW LEVEL SECURITY;
+
+
+--
 -- Name: ingredient_requests; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -1498,13 +1518,24 @@ CREATE TABLE public.record_ingredient_lines (
     version integer DEFAULT 1 NOT NULL,
     removed_at timestamp with time zone,
     base_unit_id uuid,
+    rate_price_paise integer,
+    rate_quantity numeric(12,3),
+    rate_unit_id uuid,
+    rate_source text,
+    is_unpriced boolean DEFAULT false NOT NULL,
+    amount_paise integer,
+    CONSTRAINT record_ingredient_lines_amount_paise_check CHECK (((amount_paise >= 0) AND (amount_paise <= 1000000000))),
     CONSTRAINT record_ingredient_lines_base_quantity_check CHECK ((base_quantity > (0)::numeric)),
     CONSTRAINT record_ingredient_lines_base_unit_check CHECK (((base_unit_id IS NULL) OR (base_quantity IS NOT NULL))),
     CONSTRAINT record_ingredient_lines_check CHECK (((quantity IS NULL) OR (unit_id IS NOT NULL))),
     CONSTRAINT record_ingredient_lines_ingredient_name_check CHECK (((length(ingredient_name) >= 1) AND (length(ingredient_name) <= 120))),
     CONSTRAINT record_ingredient_lines_mise_en_place_check CHECK ((length(mise_en_place) <= 200)),
     CONSTRAINT record_ingredient_lines_position_check CHECK (("position" >= 0)),
-    CONSTRAINT record_ingredient_lines_quantity_check CHECK ((quantity > (0)::numeric))
+    CONSTRAINT record_ingredient_lines_quantity_check CHECK ((quantity > (0)::numeric)),
+    CONSTRAINT record_ingredient_lines_rate_price_paise_check CHECK (((rate_price_paise >= 0) AND (rate_price_paise <= 100000000))),
+    CONSTRAINT record_ingredient_lines_rate_quantity_check CHECK (((rate_quantity > (0)::numeric) AND (rate_quantity <= (999999)::numeric))),
+    CONSTRAINT record_ingredient_lines_rate_source_check CHECK ((rate_source = ANY (ARRAY['college'::text, 'blinkit'::text, 'market'::text, 'shop'::text, 'other'::text]))),
+    CONSTRAINT record_ingredient_lines_rate_whole CHECK ((((rate_price_paise IS NULL) = (rate_quantity IS NULL)) AND ((rate_price_paise IS NULL) = (rate_unit_id IS NULL)) AND ((rate_price_paise IS NULL) = (rate_source IS NULL))))
 );
 
 ALTER TABLE ONLY public.record_ingredient_lines FORCE ROW LEVEL SECURITY;
@@ -1997,6 +2028,7 @@ CREATE TABLE public.work_records (
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
     return_note text,
     returned_at timestamp with time zone,
+    costing_version smallint DEFAULT 1 NOT NULL,
     CONSTRAINT work_records_base_pax_check CHECK (((base_pax >= 1) AND (base_pax <= 500))),
     CONSTRAINT work_records_check CHECK (((portion_size IS NULL) = (portion_unit_id IS NULL))),
     CONSTRAINT work_records_cooking_time_min_check CHECK (((cooking_time_min >= 0) AND (cooking_time_min <= 1440))),
@@ -2551,6 +2583,22 @@ ALTER TABLE ONLY public.import_runs
 
 ALTER TABLE ONLY public.import_runs
     ADD CONSTRAINT import_runs_tenant_id_id_key UNIQUE (tenant_id, id);
+
+
+--
+-- Name: ingredient_rates ingredient_rates_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ingredient_rates
+    ADD CONSTRAINT ingredient_rates_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: ingredient_rates ingredient_rates_tenant_id_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ingredient_rates
+    ADD CONSTRAINT ingredient_rates_tenant_id_id_key UNIQUE (tenant_id, id);
 
 
 --
@@ -3459,6 +3507,13 @@ CREATE INDEX erasure_archive_due ON public.erasure_archive USING btree (tenant_i
 
 
 --
+-- Name: ingredient_rates_newest; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ingredient_rates_newest ON public.ingredient_rates USING btree (tenant_id, ingredient_id, created_at DESC);
+
+
+--
 -- Name: ingredient_requests_one_open; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -4341,6 +4396,38 @@ ALTER TABLE ONLY public.import_runs
 
 
 --
+-- Name: ingredient_rates ingredient_rates_tenant_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ingredient_rates
+    ADD CONSTRAINT ingredient_rates_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES public.tenants(id);
+
+
+--
+-- Name: ingredient_rates ingredient_rates_tenant_id_ingredient_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ingredient_rates
+    ADD CONSTRAINT ingredient_rates_tenant_id_ingredient_id_fkey FOREIGN KEY (tenant_id, ingredient_id) REFERENCES public.ingredients(tenant_id, id) ON DELETE CASCADE;
+
+
+--
+-- Name: ingredient_rates ingredient_rates_tenant_id_pack_unit_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ingredient_rates
+    ADD CONSTRAINT ingredient_rates_tenant_id_pack_unit_id_fkey FOREIGN KEY (tenant_id, pack_unit_id) REFERENCES public.units(tenant_id, id);
+
+
+--
+-- Name: ingredient_rates ingredient_rates_tenant_id_set_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ingredient_rates
+    ADD CONSTRAINT ingredient_rates_tenant_id_set_by_fkey FOREIGN KEY (tenant_id, set_by) REFERENCES public.users(tenant_id, id);
+
+
+--
 -- Name: ingredient_requests ingredient_requests_tenant_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -4554,6 +4641,14 @@ ALTER TABLE ONLY public.record_ingredient_lines
 
 ALTER TABLE ONLY public.record_ingredient_lines
     ADD CONSTRAINT record_ingredient_lines_tenant_id_ingredient_id_fkey FOREIGN KEY (tenant_id, ingredient_id) REFERENCES public.ingredients(tenant_id, id);
+
+
+--
+-- Name: record_ingredient_lines record_ingredient_lines_tenant_id_rate_unit_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.record_ingredient_lines
+    ADD CONSTRAINT record_ingredient_lines_tenant_id_rate_unit_id_fkey FOREIGN KEY (tenant_id, rate_unit_id) REFERENCES public.units(tenant_id, id);
 
 
 --
@@ -5173,6 +5268,12 @@ ALTER TABLE public.erasure_archive ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.import_runs ENABLE ROW LEVEL SECURITY;
 
 --
+-- Name: ingredient_rates; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.ingredient_rates ENABLE ROW LEVEL SECURITY;
+
+--
 -- Name: ingredient_requests; Type: ROW SECURITY; Schema: public; Owner: -
 --
 
@@ -5470,6 +5571,13 @@ CREATE POLICY tenant_isolation ON public.erasure_archive TO praxis_app USING ((t
 --
 
 CREATE POLICY tenant_isolation ON public.import_runs TO praxis_app USING ((tenant_id = public.current_tenant_id())) WITH CHECK ((tenant_id = public.current_tenant_id()));
+
+
+--
+-- Name: ingredient_rates tenant_isolation; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY tenant_isolation ON public.ingredient_rates TO praxis_app USING ((tenant_id = public.current_tenant_id())) WITH CHECK ((tenant_id = public.current_tenant_id()));
 
 
 --
@@ -5800,4 +5908,5 @@ INSERT INTO public.schema_migrations (version) VALUES
     ('20261206100000'),
     ('20261209090017'),
     ('20261209100327'),
-    ('20261214090000');
+    ('20261214090000'),
+    ('20261214100000');
