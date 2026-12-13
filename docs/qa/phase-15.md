@@ -148,3 +148,16 @@ Approved by Kishan on 14 Dec 2026 (`docs/phases/PLAN.md`, Phase 15). Evidence pe
 **Tests run.**
 - Integration: sessions and records 55 passed (places and the last place raced by two students; a full dish; more than one dish each; picking closed on yesterday's practical and open with 0; the professor putting students on a dish past the places, audited; only a student of the batch and a dish on the menu; the setting is the principal's, 0 to 1440).
 - Browser, local: `picking.spec.ts` passed (laptop). Rendered and inspected: the student's board on a laptop (Chromium) and an iPhone 13 (WebKit).
+
+## 15f: The professor's live view, clickable dashboard, phone layout
+
+**What changed.**
+- A live view of a practical for the professors of its batch and the principal (`GET /api/sessions/:id/live`, `/sessions/:id/live`): each dish with its places and students, each sheet's status (writing, handed in, reviewed), its lines without a price (costing not complete) and its photos; the students with no dish yet, each with a dish to choose and "Put on the dish" (15e's assign). It refreshes every 15 seconds. Reached from a professor's Today card ("Live view") and from the practical's page once published. Students' names are their professors' to see already (reviews, attendance).
+- The principal's dashboard numbers open their lists: students and professors (People), records this week, waiting and turnaround (the review queue, for reviewers), attendance. `StatTile` in `packages/ui` takes `onOpen` and is then a button.
+- Phone layout: a temporary check opened 23 main screens as a student, a professor and the principal on an iPhone 13 (WebKit) and listed anything wider than the screen: nothing was. The planner, the student's menu board and the live view were also looked at with data, on a laptop and the iPhone.
+
+**Tests run.**
+- Integration: sessions 29 passed (the live view: who is on which dish, the unplaced, students refused).
+- Browser, local: `live.spec.ts` passed (laptop). Rendered and inspected: the live view on a laptop and an iPhone 13.
+
+**Not checked.** The phone check used test accounts with little data: a screen with long real data (a long review list, a long journal) may still be wider than a phone; the record editor was checked in 15a.
