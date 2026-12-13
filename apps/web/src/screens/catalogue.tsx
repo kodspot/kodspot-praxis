@@ -843,12 +843,14 @@ function DishSheet({
     enabled: !!id,
   });
   const units = useQuery(unitsQuery);
+  // The form waits for the courses too: opened before them, it would save a dish with none.
+  const courses = useQuery(coursesQuery);
   const ingredients = useQuery({
     queryKey: ['catalogue', 'ingredients', '', false],
     queryFn: () => apiJson<Ingredient[]>(listUrl('ingredients', '', false)),
   });
-  const ready = (!id || dish.data) && units.data && ingredients.data;
-  const failed = dish.error ?? units.error ?? ingredients.error;
+  const ready = (!id || dish.data) && units.data && ingredients.data && courses.data;
+  const failed = dish.error ?? units.error ?? ingredients.error ?? courses.error;
   return (
     <Sheet
       open
@@ -867,7 +869,14 @@ function DishSheet({
       ) : failed ? (
         <ErrorState
           title={navigator.onLine ? c.unreachable : t.app.offlineAction}
-          onRetry={() => void Promise.all([dish.refetch(), units.refetch(), ingredients.refetch()])}
+          onRetry={() =>
+            void Promise.all([
+              dish.refetch(),
+              units.refetch(),
+              ingredients.refetch(),
+              courses.refetch(),
+            ])
+          }
           retryLabel={t.app.retry}
         />
       ) : (
