@@ -48,6 +48,19 @@ interface Summary {
   copiedFromSessionId: string | null;
   dishes: { id: string; archived: boolean }[];
   canManage: boolean;
+  labId: string | null;
+  labName: string | null;
+  endTime: string | null;
+  pax: number | null;
+  publishState: 'draft' | 'scheduled' | 'published';
+  labClashAccepted: boolean;
+  items: {
+    dishId: string;
+    courseId: string | null;
+    pax: number | null;
+    teamSize: number;
+    note: string | null;
+  }[];
 }
 
 const lab = (overrides: object = {}) => ({
@@ -214,7 +227,8 @@ describe('J3.1: planning a session', () => {
       expect(response.statusCode).toBe(400);
       expect(response.json<{ issues: { path: string }[] }>().issues[0]?.path).toBe(path);
     };
-    await refused({ dishIds: dishes.slice(0, 7) }, 'dishIds');
+    // At most 40 dishes (Kishan, 14 Dec 2026; it was 6).
+    await refused({ dishIds: Array.from({ length: 41 }, () => randomUUID()) }, 'dishIds');
     await refused({ dishIds: [] }, 'dishIds');
     await refused({ dishIds: [dishes[0], dishes[0]] }, 'dishIds');
     await refused({ allowAlternateDish: true }, 'subjectId');
@@ -517,5 +531,356 @@ describe('review fixes', () => {
       subjectId: kept,
       startTime: '11:00',
     });
+  });
+});
+
+const newLab = async (name: string) =>
+  (await call('POST', '/api/labs', boss, { name })).json<{ id: string }>().id;
+const courses = async () =>
+  (await call('GET', '/api/catalogue/courses', boss)).json<{ id: string; key: string | null }[]>();
+const course = async (key: string) => (await courses()).find((c) => c.key === key)?.id ?? '';
+const read = async (cookie: string, id: string) => {
+  const response = await call('GET', `/api/sessions/${id}`, cookie);
+  return { status: response.statusCode, body: response.json<Summary>() };
+};
+
+describe('Phase 15d: the planner', () => {
+  it('keeps labs: the principal adds and archives them, a name is used once, others only read', async () => {
+    const name = `Training kitchen ${tag()}`;
+    const id = await newLab(name);
+    expect((await call('POST', '/api/labs', boss, { name: name.toUpperCase() })).statusCode).toBe(
+      409,
+    );
+    expect((await call('POST', '/api/labs', teacher, { name: `Bakery ${tag()}` })).statusCode).toBe(
+      403,
+    );
+    const seen = (await call('GET', '/api/labs', pupil)).json<{ id: string }[]>();
+    expect(seen.map((l) => l.id)).toContain(id);
+    expect((await call('PATCH', `/api/labs/${id}`, boss, { status: 'archived' })).statusCode).toBe(
+      200,
+    );
+    expect(
+      (await call('GET', '/api/labs', teacher)).json<{ id: string }[]>().map((l) => l.id),
+    ).not.toContain(id);
+    expect(await auditActions(id)).toEqual(['lab.created', 'lab.updated']);
+  });
+
+  it('plans a practical by course: up to 40 dishes, each with its pax, team size and note', async () => {
+    const soup = await course('soup');
+    const many = await Promise.all(Array.from({ length: 41 }, () => makeDish(boss, a)));
+    const items = (n: number) => many.slice(0, n).map((dishId) => ({ dishId }));
+    const over = await plan(teacher, { dishIds: undefined, items: items(41) });
+    expect(over.response.statusCode).toBe(400);
+    const { response, id } = await plan(teacher, {
+      dishIds: undefined,
+      items: [
+        { dishId: many[0], courseId: soup, pax: 20, teamSize: 2, note: 'Strain twice.' },
+        ...items(40).slice(1),
+      ],
+      pax: 40,
+      startTime: '10:15',
+      endTime: '13:45',
+    });
+    expect(response.statusCode).toBe(200);
+    const { body } = await read(teacher, id);
+    expect(body).toMatchObject({
+      pax: 40,
+      startTime: '10:15',
+      endTime: '13:45',
+      publishState: 'published',
+    });
+    expect(body.items).toHaveLength(40);
+    expect(body.items[0]).toEqual({
+      dishId: many[0],
+      courseId: soup,
+      pax: 20,
+      teamSize: 2,
+      note: 'Strain twice.',
+    });
+    expect(body.items[1]).toMatchObject({ pax: null, teamSize: 3 });
+    // A menu sent as dishes only, as every menu was before Phase 15d, has no team limit.
+    const legacy = await plan(teacher, {});
+    expect((await read(teacher, legacy.id)).body.items[0]).toMatchObject({ teamSize: null });
+    // The end comes after the start.
+    expect(
+      (await plan(teacher, { startTime: '13:00', endTime: '12:00' })).response.statusCode,
+    ).toBe(400);
+  });
+
+  it('keeps a draft or a practical scheduled for later from students, and their sheets', async () => {
+    const draft = await plan(teacher, { publish: 'draft', dishIds: [] });
+    expect(draft.response.statusCode).toBe(200);
+    const later = await plan(teacher, {
+      publish: 'at',
+      publishAt: new Date(Date.now() + 86_400_000).toISOString(),
+    });
+    expect((await read(teacher, draft.id)).body.publishState).toBe('draft');
+    expect((await read(teacher, later.id)).body.publishState).toBe('scheduled');
+    for (const id of [draft.id, later.id]) {
+      expect((await read(pupil, id)).status).toBe(404);
+      expect((await list(pupil)).sessions.map((x) => x.id)).not.toContain(id);
+    }
+    expect(
+      (await call('POST', '/api/records', pupil, { sessionId: later.id, dishId: dishes[0] }))
+        .statusCode,
+    ).toBe(404);
+    // A practical students see needs a menu.
+    expect((await plan(teacher, { dishIds: [] })).response.statusCode).toBe(400);
+    // Published, it is theirs.
+    const now = await plan(teacher, {});
+    expect((await read(pupil, now.id)).status).toBe(200);
+  });
+
+  it('warns of a clash in a lab and books anyway only when told, and says so', async () => {
+    const kitchen = await newLab(`Kitchen ${tag()}`);
+    const other = await newLab(`Kitchen ${tag()}`);
+    const at = { labId: kitchen, scheduledOn: day(3), startTime: '11:00', endTime: '13:00' };
+    expect((await plan(teacher, at)).response.statusCode).toBe(200);
+    const clash = await plan(teacher, { ...at, startTime: '10:00', endTime: '12:00' });
+    expect(clash.response.statusCode).toBe(409);
+    expect(clash.response.json<{ message: string }>().message).toContain('11:00 to 13:00');
+    expect((await plan(teacher, { ...at, labId: other })).response.statusCode).toBe(200);
+    expect(
+      (await plan(teacher, { ...at, startTime: '13:00', endTime: '15:00' })).response.statusCode,
+    ).toBe(200);
+    const booked = await plan(teacher, { ...at, bookAnyway: true });
+    expect(booked.response.statusCode).toBe(200);
+    expect((await read(teacher, booked.id)).body.labClashAccepted).toBe(true);
+  });
+
+  it('refuses a dish from a course the college does not offer, on every menu', async () => {
+    const alcoholic = await course('beverages_alcoholic');
+    const cocktail = (
+      await call('POST', '/api/catalogue/dishes', boss, {
+        code: `CK-${tag()}`,
+        name: `Cocktail ${tag()}`,
+        basePax: 4,
+        courseId: alcoholic,
+        lines: [],
+      })
+    ).json<{ id: string }>().id;
+    const refused = await plan(teacher, { dishIds: [cocktail] });
+    expect(refused.response.statusCode).toBe(400);
+    expect(refused.response.json<{ message: string }>().message).toContain('does not offer');
+    // Put in an offered course on this menu still does not make it offered here.
+    const viaItem = await plan(teacher, {
+      dishIds: undefined,
+      items: [{ dishId: dishes[0], courseId: alcoholic }],
+    });
+    expect(viaItem.response.statusCode).toBe(400);
+    // Nor does putting a not-offered dish in an offered course, or in none (review, 14 Dec 2026).
+    for (const courseId of [await course('soup'), null]) {
+      const moved = await plan(teacher, {
+        dishIds: undefined,
+        items: [{ dishId: cocktail, courseId }],
+      });
+      expect(moved.response.statusCode).toBe(400);
+    }
+  });
+
+  it('keeps a dish students have started on the menu, and gives a sheet its dish’s pax', async () => {
+    const units = (await call('GET', '/api/catalogue/units', boss)).json<
+      { id: string; code: string }[]
+    >();
+    const grams = units.find((u) => u.code === 'g')?.id;
+    const rice = (
+      await call('POST', '/api/catalogue/ingredients', boss, {
+        name: `Rice ${tag()}`,
+        defaultUnitId: grams,
+      })
+    ).json<{ id: string }>().id;
+    const pulao = (
+      await call('POST', '/api/catalogue/dishes', boss, {
+        code: `PU-${tag()}`,
+        name: `Pulao ${tag()}`,
+        basePax: 4,
+        lines: [{ ingredientId: rice, quantity: 250, unitId: grams }],
+      })
+    ).json<{ id: string }>().id;
+    const { id } = await plan(teacher, {
+      dishIds: undefined,
+      items: [{ dishId: pulao, pax: 20 }, { dishId: dishes[1] }],
+      pax: 40,
+    });
+    const made = await call('POST', '/api/records', pupil, { sessionId: id, dishId: pulao });
+    expect(made.statusCode).toBe(200);
+    const record = (
+      await call('GET', `/api/records/${made.json<{ id: string }>().id}`, pupil)
+    ).json<{ pax: number; lines: { quantity: number }[] }>();
+    // 250 g for 4 is 1250 g for this menu's 20.
+    expect(record).toMatchObject({ pax: 20, lines: [{ quantity: 1250 }] });
+    const changes = { scheduledOn: day(0), startTime: '09:30' };
+    const dropped = await call('PATCH', `/api/sessions/${id}`, teacher, {
+      ...changes,
+      items: [{ dishId: dishes[1] }],
+    });
+    expect(dropped.statusCode).toBe(400);
+    expect(dropped.json<{ message: string }>().message).toContain('stays on the menu');
+    // Beside it, another dish may go.
+    expect(
+      (
+        await call('PATCH', `/api/sessions/${id}`, teacher, {
+          ...changes,
+          items: [{ dishId: pulao }],
+        })
+      ).statusCode,
+    ).toBe(200);
+  });
+
+  // Review round 1 (14 Dec 2026).
+  it('J3.6: a published practical stays published', async () => {
+    const { id } = await plan(teacher, {});
+    const changes = { scheduledOn: day(0), startTime: '09:30', dishIds: [dishes[0], dishes[1]] };
+    for (const publish of [
+      { publish: 'draft' },
+      { publish: 'at', publishAt: new Date(Date.now() + DAY).toISOString() },
+    ]) {
+      const back = await call('PATCH', `/api/sessions/${id}`, teacher, { ...changes, ...publish });
+      expect(back.statusCode).toBe(400);
+    }
+    expect((await read(pupil, id)).body.publishState).toBe('published');
+  });
+
+  it('keeps what a change leaves out: lab, end, pax, each dish’s settings and the draft', async () => {
+    const kitchen = await newLab(`Kitchen ${tag()}`);
+    const { id } = await plan(teacher, {
+      scheduledOn: day(4),
+      labId: kitchen,
+      endTime: '12:00',
+      pax: 30,
+      publish: 'draft',
+      dishIds: undefined,
+      items: [{ dishId: dishes[0], pax: 12, teamSize: 4, note: 'Bake in batches.' }],
+    });
+    // A screen from before Phase 15d sends the menu as dishes only.
+    const old = await call('PATCH', `/api/sessions/${id}`, teacher, {
+      scheduledOn: day(4),
+      startTime: '10:00',
+      dishIds: [dishes[0], dishes[1]],
+    });
+    expect(old.statusCode).toBe(200);
+    const { body } = await read(teacher, id);
+    expect(body).toMatchObject({
+      labId: kitchen,
+      endTime: '12:00',
+      pax: 30,
+      publishState: 'draft',
+      startTime: '10:00',
+    });
+    expect(body.items[0]).toEqual({
+      dishId: dishes[0],
+      courseId: null,
+      pax: 12,
+      teamSize: 4,
+      note: 'Bake in batches.',
+    });
+    // Added as a dish only, as before Phase 15d: no team limit.
+    expect(body.items[1]).toMatchObject({ dishId: dishes[1], teamSize: null });
+    // An end left as it was must still come after a new start.
+    const late = await call('PATCH', `/api/sessions/${id}`, teacher, {
+      scheduledOn: day(4),
+      startTime: '12:30',
+    });
+    expect(late.statusCode).toBe(400);
+  });
+
+  it('keeps a draft as a draft in its status, and its publishing in the status history', async () => {
+    const { id } = await plan(teacher, { publish: 'draft', dishIds: [] });
+    const status = () =>
+      runWithTenant(a.id, () =>
+        db
+          .selectFrom('activity_sessions')
+          .select('status')
+          .where('id', '=', id)
+          .executeTakeFirstOrThrow()
+          .then((r) => r.status),
+      );
+    expect(await status()).toBe('draft');
+    const published = await call('PATCH', `/api/sessions/${id}`, teacher, {
+      scheduledOn: day(0),
+      startTime: '09:30',
+      dishIds: [dishes[0]],
+      publish: 'now',
+    });
+    expect(published.statusCode).toBe(200);
+    expect(await status()).toBe('open');
+    const history = await runWithTenant(a.id, () =>
+      db
+        .selectFrom('status_events')
+        .select(['from_status', 'to_status', 'reason'])
+        .where('entity_id', '=', id)
+        .execute(),
+    );
+    expect(history).toEqual([{ from_status: 'draft', to_status: 'open', reason: 'published' }]);
+    const audit = await runWithTenant(a.id, () =>
+      db
+        .selectFrom('audit_log')
+        .select('before')
+        .where('entity_id', '=', id)
+        .where('action', '=', 'session.updated')
+        .executeTakeFirstOrThrow(),
+    );
+    expect(audit.before).toMatchObject({
+      labId: null,
+      endTime: null,
+      pax: null,
+      publishState: 'draft',
+    });
+  });
+
+  it('records a clash booked anyway by ids, never names; and books one lab once at a time', async () => {
+    const kitchen = await newLab(`Kitchen ${tag()}`);
+    const at = { labId: kitchen, scheduledOn: day(6), startTime: '11:00', endTime: '13:00' };
+    const first = await plan(teacher, at);
+    const booked = await plan(boss, { ...at, bookAnyway: true });
+    expect(booked.response.statusCode).toBe(200);
+    const audit = await runWithTenant(a.id, () =>
+      db
+        .selectFrom('audit_log')
+        .select('after')
+        .where('entity_id', '=', booked.id)
+        .executeTakeFirstOrThrow(),
+    );
+    expect(audit.after).toMatchObject({ bookedOver: [first.id] });
+    expect(JSON.stringify(audit.after)).not.toContain(' is booked ');
+    // Two planners at the same moment: one books it, the other is told of the clash.
+    const other = await newLab(`Kitchen ${tag()}`);
+    const same = { ...at, labId: other };
+    const both = await Promise.all([plan(teacher, same), plan(boss, same)]);
+    expect(both.map((x) => x.response.statusCode).toSorted((m, n) => m - n)).toEqual([200, 409]);
+  });
+
+  it('keeps a practical changeable when a course on its menu is no longer offered', async () => {
+    const extra = await runWithTenant(a.id, () =>
+      db
+        .insertInto('courses')
+        .values({ name: `Course ${tag()}`, position: 900, is_offered: true })
+        .returning('id')
+        .executeTakeFirstOrThrow()
+        .then((r) => r.id),
+    );
+    const dish = (
+      await call('POST', '/api/catalogue/dishes', boss, {
+        code: `X-${tag()}`,
+        name: `Dish ${tag()}`,
+        basePax: 4,
+        courseId: extra,
+        lines: [],
+      })
+    ).json<{ id: string }>().id;
+    const { id } = await plan(teacher, { dishIds: [dish] });
+    expect(
+      (await call('POST', '/api/records', pupil, { sessionId: id, dishId: dish })).statusCode,
+    ).toBe(200);
+    await runWithTenant(a.id, () =>
+      db.updateTable('courses').set({ is_offered: false }).where('id', '=', extra).execute(),
+    );
+    const moved = await call('PATCH', `/api/sessions/${id}`, teacher, {
+      scheduledOn: day(0),
+      startTime: '10:30',
+    });
+    expect(moved.statusCode).toBe(200);
+    // A new practical still cannot take it.
+    expect((await plan(teacher, { dishIds: [dish] })).response.statusCode).toBe(400);
   });
 });

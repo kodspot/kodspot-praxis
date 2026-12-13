@@ -95,9 +95,11 @@ Criteria are numbered `J<journey>.<n>` and referenced from tests.
 
 ### J3. Lab sessions
 
-- J3.1 A professor or the principal creates a session for a batch: kind (kitchen lab or outside activity), date, 1 to 6 dishes, upload window, and whether students may pick another syllabus dish.
+- J3.1 A professor or the principal plans a session for a batch: kind (kitchen lab or outside activity), date, start time and an optional end time, the lab it is held in (optional), the practical's pax, up to 40 dishes arranged by course in the college's serving order (each with its own pax if it differs, a team size, and a note for this practical), upload window, whether students may pick another syllabus dish, and when students see it: now, from a set time, or not yet (a draft only staff see). A dish of a course the college does not offer is refused. A practical with no dish can only be a draft (Phase 15d).
 - J3.2 Students of that batch see it on their home screen on that day. Other batches do not.
-- J3.3 A past session can be copied to another batch and date with its menu.
+- J3.3 A past session can be copied to another batch and date with its menu, pax, team sizes, notes and lab; never its students, sheets, attendance or photos.
+- J3.6 Two sessions in one lab at overlapping times are a clash: the planner says so and books it only when told to ("Book anyway"), which is recorded. A published session stays published, and a dish students have started stays on its menu (Phase 15d).
+- J3.7 The planner reads a pasted menu as a professor writes it ("Course: dish, dish", one course a line, with optional Date and Pax lines) on the device, fixes common misspellings, matches dishes by name and makes the missing ones with no recipe yet; nothing is sent until the professor adds it. Each dish's recipe can be completed from the planner (Phase 15d).
 - J3.4 A professor sees only their own batches' sessions. The principal sees all.
 - J3.5 An outside-activity session needs no dishes. At launch it supports attendance only.
 

@@ -24,6 +24,7 @@ const ImportScreen = lazy(() => import('./screens/import.tsx'));
 const AcademicScreen = lazy(() => import('./screens/academic.tsx'));
 const CatalogueScreen = lazy(() => import('./screens/catalogue.tsx'));
 const SessionsScreen = lazy(() => import('./screens/sessions.tsx'));
+const PlannerScreen = lazy(() => import('./screens/planner.tsx'));
 const RecordScreen = lazy(() => import('./screens/record.tsx'));
 const PrivacyScreen = lazy(() => import('./screens/privacy.tsx'));
 // Profiles (Kishan, 9 Dec 2026).
@@ -172,6 +173,12 @@ function Gate({ data, path }: { data: Bootstrap; path: string }) {
       <AcademicScreen data={data} me={me} />
     ) : path.startsWith('/catalogue') ? (
       <CatalogueScreen data={data} me={me} />
+    ) : path === '/sessions/new' ? (
+      <PlannerScreen key={path} data={data} me={me} mode="new" />
+    ) : path.startsWith('/sessions/') && path.endsWith('/plan') ? (
+      <PlannerScreen key={path} data={data} me={me} mode="edit" id={idIn(path) ?? ''} />
+    ) : path.startsWith('/sessions/') && path.endsWith('/copy') ? (
+      <PlannerScreen key={path} data={data} me={me} mode="copy" id={idIn(path) ?? ''} />
     ) : path.startsWith('/sessions/') && path.endsWith('/attendance') ? (
       <AttendanceWindowScreen key={path} data={data} me={me} sessionId={idIn(path) ?? ''} />
     ) : path.startsWith('/attendance') ? (
@@ -264,6 +271,9 @@ const routeTree = rootRoute.addChildren(
     '/journal',
     '/attendance',
     '/sessions/$id/attendance',
+    '/sessions/new',
+    '/sessions/$id/plan',
+    '/sessions/$id/copy',
     '/announcements',
     '/rights',
     '/audit',

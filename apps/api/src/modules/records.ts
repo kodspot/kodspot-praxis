@@ -592,10 +592,13 @@ export function registerRecords(router: Router, db: Db): void {
           's.subject_id',
           's.scheduled_on',
           's.allow_alternate_dish',
+          's.pax',
           't.semester_no',
         ])
         .where('s.id', '=', body.sessionId)
         .where('s.status', '!=', SESSION_STATUS.archived)
+        // A draft, or one scheduled for later, is not the students' yet (Phase 15d).
+        .where('s.published_at', '<=', sql<Date>`now()`)
         .executeTakeFirst();
       // Only a student currently in the session's batch makes records for it, on any day of a
       // session that is not cancelled: catching up on a missed lab, or preparing the next.
@@ -614,7 +617,7 @@ export function registerRecords(router: Router, db: Db): void {
         throw invalid('sessionId', 'An outside activity has no records.');
       const onMenu = await db
         .selectFrom('session_items')
-        .select('id')
+        .select(['id', 'pax'])
         .where('session_id', '=', session.id)
         .where('dish_id', '=', body.dishId)
         .executeTakeFirst();
@@ -648,6 +651,17 @@ export function registerRecords(router: Router, db: Db): void {
       return db.transaction().execute(async (trx) => {
         // Sheet numbers count up per student: one at a time.
         await sql`select pg_advisory_xact_lock(hashtext(${`sheet:${user.id}`}))`.execute(trx);
+        // Not while the menu is being replaced; and the dish must still be on it once it is.
+        await sql`select 1 from activity_sessions where id = ${session.id} for share`.execute(trx);
+        const still =
+          !onMenu ||
+          (await trx
+            .selectFrom('session_items')
+            .select('id')
+            .where('session_id', '=', session.id)
+            .where('dish_id', '=', body.dishId)
+            .executeTakeFirst());
+        if (!still) throw invalid('dishId', 'This dish is no longer on the menu.');
         const again = await trx
           .selectFrom('work_records')
           .select('id')
@@ -666,6 +680,8 @@ export function registerRecords(router: Router, db: Db): void {
           .select(sql<number>`coalesce(max(sheet_no), 0) + 1`.as('next'))
           .where('student_id', '=', user.id)
           .executeTakeFirstOrThrow();
+        // The dish's pax on this menu, else the practical's, else the recipe's own (Phase 15d).
+        const pax = onMenu?.pax ?? session.pax ?? dish.base_pax;
         const { id } = await trx
           .insertInto('work_records')
           .values({
@@ -676,7 +692,7 @@ export function registerRecords(router: Router, db: Db): void {
             record_on: session.scheduled_on,
             semester_no: session.semester_no,
             base_pax: dish.base_pax,
-            pax: dish.base_pax,
+            pax,
             cooking_time_min: dish.cooking_time_min,
             temperature_c: dish.temperature_c,
             dish_name: dish.name,
@@ -708,6 +724,20 @@ export function registerRecords(router: Router, db: Db): void {
           ) r on true
           where di.dish_id = ${dish.id}
           order by di.position`.execute(trx);
+        if (pax !== dish.base_pax) {
+          const lines = await trx
+            .selectFrom('record_ingredient_lines')
+            .select(['id', 'base_quantity'])
+            .where('record_id', '=', id)
+            .execute();
+          for (const l of lines)
+            if (l.base_quantity !== null)
+              await trx
+                .updateTable('record_ingredient_lines')
+                .set({ quantity: scaleQuantity(Number(l.base_quantity), dish.base_pax, pax) })
+                .where('id', '=', l.id)
+                .execute();
+        }
         await recost(trx, id);
         await writeAudit(trx, {
           actorId: user.id,

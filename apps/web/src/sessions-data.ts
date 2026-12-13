@@ -19,6 +19,23 @@ export interface Session {
   status: string;
   dishes: { id: string; code: string; name: string; archived: boolean }[];
   canManage: boolean;
+  /** Phase 15d: the lab, the end, the pax, when students see it, and the menu's settings. */
+  labId: string | null;
+  labName: string | null;
+  endTime: string | null;
+  endsAt: string | null;
+  pax: number | null;
+  publishState: 'draft' | 'scheduled' | 'published';
+  publishedAt: string | null;
+  labClashAccepted: boolean;
+  items: {
+    dishId: string;
+    courseId: string | null;
+    pax: number | null;
+    /** null: no limit. */
+    teamSize: number | null;
+    note: string | null;
+  }[];
 }
 
 export type Range = 'today' | 'upcoming' | 'past';

@@ -33,8 +33,13 @@ export interface ActivitySessions {
   copied_from_session_id: string | null;
   created_at: Generated<Timestamp>;
   created_by: string;
+  ends_at: Timestamp | null;
   id: Generated<string>;
   kind: string;
+  lab_clash_accepted: Generated<boolean>;
+  lab_id: string | null;
+  pax: number | null;
+  published_at: Generated<Timestamp | null>;
   scheduled_on: string;
   starts_at: Timestamp;
   status: Generated<string>;
@@ -418,6 +423,15 @@ export interface Invites {
   user_id: string;
 }
 
+export interface Labs {
+  created_at: Generated<Timestamp>;
+  id: Generated<string>;
+  name: string;
+  status: Generated<string>;
+  tenant_id: Generated<string>;
+  updated_at: Generated<Timestamp>;
+}
+
 export interface Media {
   byte_size: Int8;
   captured_at: Timestamp | null;
@@ -578,10 +592,14 @@ export interface Roles {
 }
 
 export interface SessionItems {
+  course_id: string | null;
   dish_id: string;
   id: Generated<string>;
+  note: string | null;
+  pax: number | null;
   position: number;
   session_id: string;
+  team_size: number | null;
   tenant_id: Generated<string>;
 }
 
@@ -834,6 +852,7 @@ export interface DB {
   ingredient_requests: IngredientRequests;
   ingredients: Ingredients;
   invites: Invites;
+  labs: Labs;
   media: Media;
   notifications: Notifications;
   pdf_export_items: PdfExportItems;

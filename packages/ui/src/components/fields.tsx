@@ -27,7 +27,10 @@ export function TextField({
   error,
   className,
   ...input
-}: FieldProps & InputHTMLAttributes<HTMLInputElement>) {
+}: Omit<FieldProps, 'label'> & {
+  /** Text, or text with a part only screen readers hear (which keeps a short label unique). */
+  label: ReactNode;
+} & InputHTMLAttributes<HTMLInputElement>) {
   return (
     <Field.Root invalid={!!error} className={cn('flex min-w-0 flex-col gap-1.5', className)}>
       <Field.Label className="text-sm font-semibold text-text">{label}</Field.Label>
