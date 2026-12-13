@@ -131,6 +131,8 @@ Approved by Kishan on 14 Dec 2026 (`docs/phases/PLAN.md`, Phase 15). Evidence pe
 
 **After round 2, before merging.** Every dish already on a menu would have got a team of 3, which slice 15e turns into places: an old practical, where a whole batch could cook any dish, would have been capped at 3 a dish. The team size is now empty (no limit) on those, and on a menu sent as a list of dishes; the planner sets 3 unless told otherwise, and shows "Any" for a dish with no limit. The 15d migration still has not run on dev or prod, so it was corrected in place. Integration (sessions, records) 52 passed, unit 193, browser sessions and planner passed.
 
+**Found on CI, fixed before merging.** A new practical's day started as the device's date, not the college's: on a phone whose clock is still on the day before (CI runs in UTC; at 04:14 in India it was the 13th), "today" planned yesterday's practical. The planner now starts from the college's day as the server gives it. The browser test's professor now uses a phone set to a zone 11 hours behind UTC, so it catches this at most hours; it failed without the fix and passes with it.
+
 ## 15e: Picking dishes with places
 
 **What changed.**

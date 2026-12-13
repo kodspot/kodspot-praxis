@@ -28,7 +28,7 @@ import { readMenu } from '../menu-paste.ts';
 import { p } from '../messages-planner.ts';
 import { sessionTitle } from '../messages-sessions.ts';
 import { t } from '../messages.ts';
-import { dayLabel, type Session } from '../sessions-data.ts';
+import { dayLabel, sessionsQuery, type Session } from '../sessions-data.ts';
 import { Shell } from '../shell.tsx';
 import { DishSheet } from './catalogue.tsx';
 import { academicQuery } from './people.tsx';
@@ -68,7 +68,6 @@ const WINDOW_HOURS = [1, 2, 3, 4, 6, 8, 12, 24];
 const MAX_DISHES = 40;
 
 /** Today on this device, as YYYY-MM-DD. The server keeps the college's day. */
-const localToday = () => new Date().toLocaleDateString('en-CA');
 
 /** A code for a dish made by name: its initials and a short random tail, as the catalogue takes. */
 const codeFor = (name: string) =>
@@ -108,6 +107,8 @@ export default function PlannerScreen({
     queryFn: () => apiJson<Session>(`/api/sessions/${id ?? ''}`),
     enabled: id !== undefined,
   });
+  // The college's day by the server's clock, not this device's: a new practical starts on it.
+  const today = useQuery({ ...sessionsQuery('today'), enabled: mode === 'new' });
   const title = mode === 'new' ? p.newTitle : mode === 'copy' ? p.copyTitle : p.editTitle;
   if (!can(me, 'sessions.manage'))
     return (
@@ -116,7 +117,14 @@ export default function PlannerScreen({
         <NoPermissionState title={p.noPermission} />
       </Shell>
     );
-  const all = [academic, dishes, courses, labs, ...(id ? [session] : [])];
+  const all = [
+    academic,
+    dishes,
+    courses,
+    labs,
+    ...(id ? [session] : []),
+    ...(mode === 'new' ? [today] : []),
+  ];
   const failed = all.find((q) => q.error);
   const ready = all.every((q) => q.data);
   return (
@@ -130,6 +138,7 @@ export default function PlannerScreen({
           dishes={dishes.data}
           courses={courses.data}
           labs={labs.data}
+          today={today.data?.today ?? ''}
         />
       ) : failed ? (
         <>
@@ -158,9 +167,12 @@ function Planner({
   dishes,
   courses,
   labs,
+  today,
 }: {
   me: Me;
   mode: 'new' | 'edit' | 'copy';
+  /** The college's day, for a new practical. */
+  today: string;
   session: Session | undefined;
   structure: Awaited<ReturnType<typeof academicQuery.queryFn>>;
   dishes: DishRow[];
@@ -182,7 +194,7 @@ function Planner({
   const [batchId, setBatchId] = useState(session?.batchId ?? batches[0]?.id ?? '');
   const [subjectId, setSubjectId] = useState(session?.subjectId ?? '');
   const [labId, setLabId] = useState(session?.labId ?? '');
-  const [day, setDay] = useState(editing?.scheduledOn ?? (mode === 'new' ? localToday() : ''));
+  const [day, setDay] = useState(editing?.scheduledOn ?? (mode === 'new' ? today : ''));
   const [start, setStart] = useState(session?.startTime ?? '09:30');
   const [end, setEnd] = useState(session?.endTime ?? '');
   const [pax, setPax] = useState<number | null>(session?.pax ?? null);
