@@ -741,7 +741,7 @@ CREATE TABLE public.activity_sessions (
     lab_id uuid,
     ends_at timestamp with time zone,
     pax smallint,
-    published_at timestamp with time zone,
+    published_at timestamp with time zone DEFAULT now(),
     lab_clash_accepted boolean DEFAULT false NOT NULL,
     CONSTRAINT activity_sessions_check CHECK (((NOT allow_alternate_dish) OR (subject_id IS NOT NULL))),
     CONSTRAINT activity_sessions_ends_after_start CHECK (((ends_at IS NULL) OR (ends_at > starts_at))),

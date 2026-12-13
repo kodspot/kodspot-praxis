@@ -69,39 +69,47 @@ const Items = z
 export const LabDay = z.iso
   .date()
   .refine((day) => day >= '2000-01-01' && day <= '2100-12-31', 'A day between 2000 and 2100');
+const Fields = {
+  subjectId: z.uuid().nullable().default(null),
+  scheduledOn: LabDay,
+  startTime: Time,
+  uploadWindowMinutes: z.number().int().min(30).max(1440).default(180),
+  allowAlternateDish: z.boolean().default(false),
+  /** The menu as dishes only (before Phase 15d), or as items. */
+  dishIds: DishIds.optional(),
+  items: Items.optional(),
+  publishAt: z.iso.datetime().optional(),
+  /** The planner was told of a clash in the lab, and books anyway. */
+  bookAnyway: z.boolean().default(false),
+};
+// Phase 15d. A new practical takes the defaults; a change keeps what it leaves out.
+const EndTime = Time.nullable();
+const LabId = z.uuid().nullable();
+/** Pax for the whole practical; a dish may have its own. */
+const Pax = z.number().int().min(1).max(500).nullable();
+/** now: students see it at once; at: from publishAt; draft: only staff see it. */
+const Publish = z.enum(['now', 'at', 'draft']);
+const menuOnce = (c: { dishIds?: unknown; items?: unknown }) =>
+  c.dishIds === undefined || c.items === undefined;
+const once = { path: ['items'], message: 'Send the menu once.' };
 const Changes = z
   .object({
-    subjectId: z.uuid().nullable().default(null),
-    scheduledOn: LabDay,
-    startTime: Time,
-    /** Phase 15d; left out, the practical has no set end. */
-    endTime: Time.nullable().default(null),
-    uploadWindowMinutes: z.number().int().min(30).max(1440).default(180),
-    allowAlternateDish: z.boolean().default(false),
-    /** The menu as dishes only (before Phase 15d), or as items. */
-    dishIds: DishIds.optional(),
-    items: Items.optional(),
-    labId: z.uuid().nullable().default(null),
-    /** Pax for the whole practical; a dish may have its own. */
-    pax: z.number().int().min(1).max(500).nullable().default(null),
-    /** now: students see it at once; at: from publishAt; draft: only staff see it. */
-    publish: z.enum(['now', 'at', 'draft']).default('now'),
-    publishAt: z.iso.datetime().optional(),
-    /** The planner was told of a clash in the lab or for the batch, and books anyway. */
-    bookAnyway: z.boolean().default(false),
+    ...Fields,
+    endTime: EndTime.default(null),
+    labId: LabId.default(null),
+    pax: Pax.default(null),
+    publish: Publish.default('now'),
   })
-  .refine((c) => c.endTime === null || c.endTime > c.startTime, {
-    path: ['endTime'],
-    message: 'The end comes after the start.',
+  .refine(menuOnce, once);
+const Change = z
+  .object({
+    ...Fields,
+    endTime: EndTime.optional(),
+    labId: LabId.optional(),
+    pax: Pax.optional(),
+    publish: Publish.optional(),
   })
-  .refine((c) => c.publish !== 'at' || c.publishAt !== undefined, {
-    path: ['publishAt'],
-    message: 'Choose when students see it.',
-  })
-  .refine((c) => c.dishIds === undefined || c.items === undefined, {
-    path: ['items'],
-    message: 'Send the menu once.',
-  });
+  .refine(menuOnce, once);
 const NewSession = Changes.and(
   z.object({
     kind: z.enum(KINDS),
@@ -425,17 +433,27 @@ async function checkChanges(
       .select(['id', 'name', 'parent_id', 'is_offered'])
       .execute();
     const byId = new Map(all.map((c) => [c.id, c]));
+    const notOffered = (id: string | null | undefined) => {
+      const course = id ? byId.get(id) : undefined;
+      const parent = course?.parent_id ? byId.get(course.parent_id) : undefined;
+      return course && (!course.is_offered || parent?.is_offered === false)
+        ? `${parent ? `${parent.name} · ` : ''}${course.name}`
+        : null;
+    };
     for (const [i, item] of menu.entries()) {
       const dish = dishes.find((d) => d.id === item.dishId);
       const courseId = item.courseId === undefined ? (dish?.course_id ?? null) : item.courseId;
-      const course = courseId ? byId.get(courseId) : undefined;
-      if (courseId && !course) throw invalid(`items.${i}.courseId`, 'There is no such course.');
-      const parent = course?.parent_id ? byId.get(course.parent_id) : undefined;
-      // Shown as the syllabus has it, never on a menu here: on every way in (Kishan, 13 Dec 2026).
-      if (course && (!course.is_offered || parent?.is_offered === false))
+      if (courseId && !byId.has(courseId))
+        throw invalid(`items.${i}.courseId`, 'There is no such course.');
+      // Shown as the syllabus has it, never on a menu here, whichever course the menu gives it
+      // (Kishan, 13 Dec 2026). A dish already on this session stays, as an archived one does.
+      const refused = keep.has(item.dishId)
+        ? null
+        : (notOffered(courseId) ?? notOffered(dish?.course_id));
+      if (refused)
         throw invalid(
           `items.${i}.dishId`,
-          `“${dish?.name ?? ''}” is in ${parent ? `${parent.name} · ` : ''}${course.name}, which this college does not offer.`,
+          `“${dish?.name ?? ''}” is in ${refused}, which this college does not offer.`,
         );
       courses.set(item.dishId, courseId);
     }
@@ -499,8 +517,11 @@ async function clashesWith(
   input: ChangesInput,
   batchId: string,
   exceptId: string | null,
-): Promise<string[]> {
+): Promise<{ id: string; message: string }[]> {
   if (!input.labId) return [];
+  // One lab is booked by one planner at a time, so two at the same moment cannot both miss each
+  // other (review, 14 Dec 2026).
+  await sql`select pg_advisory_xact_lock(hashtext(${`lab:${input.labId}`}))`.execute(trx);
   const start = startsAt(input, zone);
   const end =
     endsAt(input, zone) ??
@@ -511,6 +532,7 @@ async function clashesWith(
     .leftJoin('labs as l', 'l.id', 's.lab_id')
     .leftJoin('users as u', 'u.id', 's.created_by')
     .select([
+      's.id',
       'l.name as lab',
       'b.name as batch',
       'u.name as by',
@@ -530,11 +552,23 @@ async function clashesWith(
     .orderBy('s.starts_at')
     .limit(5)
     .execute();
-  return rows.map((r) =>
-    r.same_batch
+  return rows.map((r) => ({
+    id: r.id,
+    message: r.same_batch
       ? `${r.batch} already has a practical from ${r.from} to ${r.to}${r.lab ? ` in ${r.lab}` : ''}.`
       : `${r.lab ?? 'The lab'} is booked from ${r.from} to ${r.to} for ${r.batch}${r.by ? ` (${r.by})` : ''}.`,
-  );
+  }));
+}
+
+/** Told of a clash and not booking anyway: the planner's answer, the clashes in words. */
+function refuseClash(clashes: { message: string }[], bookAnyway: boolean): void {
+  if (clashes.length > 0 && !bookAnyway)
+    throw new HttpError(
+      409,
+      'clash',
+      clashes.map((c) => c.message).join(' '),
+      clashes.map(({ message }) => ({ path: 'labId', message })),
+    );
 }
 
 export function registerSessions(router: Router, db: Db): void {
@@ -728,14 +762,12 @@ export function registerSessions(router: Router, db: Db): void {
           batch.id,
           body,
         );
+        if (body.publish === 'at' && !body.publishAt)
+          throw invalid('publishAt', 'Choose when students see it.');
+        if (body.endTime !== null && body.endTime <= body.startTime)
+          throw invalid('endTime', 'The end comes after the start.');
         const clashes = await clashesWith(trx, zone, body, batch.id, null);
-        if (clashes.length > 0 && !body.bookAnyway)
-          throw new HttpError(
-            409,
-            'clash',
-            clashes.join(' '),
-            clashes.map((message) => ({ path: 'labId', message })),
-          );
+        refuseClash(clashes, body.bookAnyway);
         const { id } = await trx
           .insertInto('activity_sessions')
           .values({
@@ -753,6 +785,8 @@ export function registerSessions(router: Router, db: Db): void {
             lab_id: body.labId,
             pax: body.pax,
             published_at: publishedAt(body),
+            // A draft is a draft in the session's status too; publishing it is in its history.
+            status: body.publish === 'draft' ? SESSION_STATUS.draft : SESSION_STATUS.open,
             lab_clash_accepted: clashes.length > 0,
           })
           .returning('id')
@@ -771,7 +805,8 @@ export function registerSessions(router: Router, db: Db): void {
             copiedFromSessionId: body.copiedFromSessionId ?? null,
             labId: body.labId,
             publish: body.publish,
-            bookedAnyway: clashes,
+            // Ids only: the clash sentences name people, and the audit log keeps for good.
+            bookedOver: clashes.map((c) => c.id),
           },
           requestId: req.id,
         });
@@ -786,18 +821,50 @@ export function registerSessions(router: Router, db: Db): void {
     url: '/api/sessions/:id',
     permission: 'sessions.manage',
     params: IdParams,
-    body: Changes,
+    body: Change,
     response: Ok,
-    handler: async ({ user, params, body, req }) => {
+    handler: async ({ user, params, body: change, req }) => {
       const zone = zoneOf(req);
       const session = await visibleSession(db, user, zone, params.id);
       if (!session.canManage) throw notFound();
+      // Students already see it, and may have started: it stays published (J3.6).
+      if (session.publishState === 'published' && change.publish && change.publish !== 'now')
+        throw invalid('publish', 'Students already see this practical: it stays published.');
+      // What the change leaves out stays as it is, each dish's settings included (review, 14 Dec
+      // 2026): a screen from before Phase 15d sends none of them.
+      const stored = new Map(session.items.map((i) => [i.dishId, i]));
+      const body: ChangesInput = {
+        ...change,
+        endTime: change.endTime === undefined ? session.endTime : change.endTime,
+        labId: change.labId === undefined ? session.labId : change.labId,
+        pax: change.pax === undefined ? session.pax : change.pax,
+        publish:
+          change.publish ??
+          (session.publishState === 'draft'
+            ? 'draft'
+            : session.publishState === 'scheduled'
+              ? 'at'
+              : 'now'),
+        publishAt: change.publishAt ?? session.publishedAt ?? undefined,
+        dishIds: undefined,
+        items:
+          change.items ??
+          (change.dishIds ?? session.items.map((i) => i.dishId)).map(
+            (dishId) => stored.get(dishId) ?? { dishId, pax: null, teamSize: 3, note: null },
+          ),
+      };
+      if (body.endTime !== null && body.endTime <= body.startTime)
+        throw invalid('endTime', 'The end comes after the start.');
+      if (body.publish === 'at' && !body.publishAt)
+        throw invalid('publishAt', 'Choose when students see it.');
       const batch = await db
         .selectFrom('batches')
         .select('programme_id')
         .where('id', '=', session.batchId)
         .executeTakeFirstOrThrow();
       await db.transaction().execute(async (trx) => {
+        // One change at a time, and no sheet is started on a dish while the menu is replaced.
+        await sql`select 1 from activity_sessions where id = ${session.id} for update`.execute(trx);
         const { termId, courses } = await checkChanges(
           trx,
           session.kind,
@@ -830,13 +897,9 @@ export function registerSessions(router: Router, db: Db): void {
             );
         }
         const clashes = await clashesWith(trx, zone, body, session.batchId, session.id);
-        if (clashes.length > 0 && !body.bookAnyway)
-          throw new HttpError(
-            409,
-            'clash',
-            clashes.join(' '),
-            clashes.map((message) => ({ path: 'labId', message })),
-          );
+        refuseClash(clashes, body.bookAnyway);
+        const published = session.publishState === 'published';
+        const status = body.publish === 'draft' ? SESSION_STATUS.draft : SESSION_STATUS.open;
         const { term_id: termBefore } = await trx
           .selectFrom('activity_sessions')
           .select('term_id')
@@ -856,9 +919,7 @@ export function registerSessions(router: Router, db: Db): void {
             lab_id: body.labId,
             pax: body.pax,
             // Published stays published; a draft or a scheduled one takes the planner's choice.
-            ...(session.publishState === 'published' && body.publish !== 'draft'
-              ? {}
-              : { published_at: publishedAt(body) }),
+            ...(published ? {} : { published_at: publishedAt(body), status }),
             lab_clash_accepted: clashes.length > 0,
           })
           .where('id', '=', session.id)
@@ -867,6 +928,20 @@ export function registerSessions(router: Router, db: Db): void {
           .executeTakeFirst();
         if (!changed) throw notFound();
         await saveMenu(trx, session.id, menuOf(body), courses);
+        if (!published && session.status !== status)
+          await recordStatus(trx, {
+            entityType: 'activity_session',
+            entityId: session.id,
+            from: session.status,
+            to: status,
+            actorId: user.id,
+            reason:
+              status === SESSION_STATUS.draft
+                ? 'draft'
+                : body.publish === 'at'
+                  ? 'scheduled'
+                  : 'published',
+          });
         await writeAudit(trx, {
           actorId: user.id,
           action: 'session.updated',
@@ -880,6 +955,10 @@ export function registerSessions(router: Router, db: Db): void {
             uploadWindowMinutes: session.uploadWindowMinutes,
             allowAlternateDish: session.allowAlternateDish,
             dishIds: session.dishes.map((d) => d.id),
+            labId: session.labId,
+            endTime: session.endTime,
+            pax: session.pax,
+            publishState: session.publishState,
           },
           after: {
             subjectId: body.subjectId,
@@ -893,7 +972,7 @@ export function registerSessions(router: Router, db: Db): void {
             endTime: body.endTime,
             pax: body.pax,
             publish: body.publish,
-            bookedAnyway: clashes,
+            bookedOver: clashes.map((c) => c.id),
           },
           requestId: req.id,
         });

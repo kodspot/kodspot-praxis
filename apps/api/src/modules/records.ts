@@ -651,6 +651,17 @@ export function registerRecords(router: Router, db: Db): void {
       return db.transaction().execute(async (trx) => {
         // Sheet numbers count up per student: one at a time.
         await sql`select pg_advisory_xact_lock(hashtext(${`sheet:${user.id}`}))`.execute(trx);
+        // Not while the menu is being replaced; and the dish must still be on it once it is.
+        await sql`select 1 from activity_sessions where id = ${session.id} for share`.execute(trx);
+        const still =
+          !onMenu ||
+          (await trx
+            .selectFrom('session_items')
+            .select('id')
+            .where('session_id', '=', session.id)
+            .where('dish_id', '=', body.dishId)
+            .executeTakeFirst());
+        if (!still) throw invalid('dishId', 'This dish is no longer on the menu.');
         const again = await trx
           .selectFrom('work_records')
           .select('id')

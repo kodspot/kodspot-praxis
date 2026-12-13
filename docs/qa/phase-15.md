@@ -110,6 +110,19 @@ Approved by Kishan on 14 Dec 2026 (`docs/phases/PLAN.md`, Phase 15). Evidence pe
 
 **Tests run.**
 - Unit: the menu reader, 3 (on Kishan's example menu).
-- Integration: sessions 20 passed (labs, 40 dishes with their fields, draft and scheduled hidden from students, the lab clash and booking anyway, a course not offered refused, a started dish kept, the dish's pax on a new sheet). The full integration suite passed (396) before the screen work.
+- Integration: sessions 20 passed before the review (labs, 40 dishes with their fields, draft and scheduled hidden from students, the lab clash and booking anyway, a course not offered refused, a started dish kept, the dish's pax on a new sheet). The full integration suite passed (396) before the screen work.
 - Browser, local, phone and laptop: `sessions.spec.ts` and `planner.spec.ts` (above in TEST_PLAN). The accessibility sweep on the phone, with the planner's two addresses added: 15 passed. Offline states: 3 passed.
 - Rendered screens inspected: the planner on a laptop (Chromium) and an iPhone 13 (WebKit). Fixed from what they showed: the practical's pax label and each dish's pax label wrapped over three lines, and the "Note for ..." button was long; two buttons' spoken names did not contain their visible words (found by the accessibility check); the dish panel let more dishes be ticked than the menu had room for.
+
+**Review round 1 (FAIL, 9 findings), all fixed, each with a test seen failing first.**
+1. A dish from a course the college does not offer got onto a menu when the menu put it in another course, or none (the pasted line "Soup: Beer" did it). Now the dish's own course counts too, on the server and in the paste reader.
+2. A published practical could be turned back into a draft. Now it stays published: a change to draft or to a later time is refused (J3.6).
+3. Sessions made by the demo fill would have been drafts. `published_at` now defaults to the moment a session is made, and only the planner's draft leaves it empty (the 15d migration has not run on dev or prod, so it was corrected in place and re-run locally).
+4. Lab clashes booked anyway went into the audit log as sentences naming the other planner. Now only the other practicals' ids are kept.
+5. A draft was a second "draft" beside the session status that already had one. Now a draft's status is `draft`, publishing it writes a `status_events` row, and the change audit keeps the lab, end, pax and publish state from before.
+6. Two planners booking one lab at the same moment could both miss the clash, and a sheet could be started on a dish being taken off the menu. The clash check now holds a lock per lab, a change holds the session row, and a new sheet checks the menu again under that lock.
+7. A practical with a started dish whose course was later switched off could not be changed at all. A dish already on the practical now stays, as an archived one does.
+8. A change that left out the new fields (a screen still on the old code) wiped the lab, end, pax and each dish's settings, and published a draft. Now what a change leaves out stays.
+9. J3.6 and J3.7 are named by tests.
+
+**Tests run after round 1.** Unit 193 passed. Integration 401 passed (sessions and records 52). Browser, local: `sessions.spec.ts` and `planner.spec.ts` passed; the planner test now plans as a professor of the batch (the principal's list of the shared local test college had grown past one page).

@@ -39,7 +39,7 @@ export interface ActivitySessions {
   lab_clash_accepted: Generated<boolean>;
   lab_id: string | null;
   pax: number | null;
-  published_at: Timestamp | null;
+  published_at: Generated<Timestamp | null>;
   scheduled_on: string;
   starts_at: Timestamp;
   status: Generated<string>;

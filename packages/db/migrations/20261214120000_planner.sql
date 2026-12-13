@@ -18,14 +18,15 @@ call apply_tenant_policy('labs');
 create trigger set_updated_at before update on labs
   for each row execute function set_updated_at();
 
--- A practical's lab, its end, its pax, and when students see it: null is a draft only staff see,
--- a time to come is scheduled, a time gone is published. A clash in the lab that the planner was
--- told to book anyway is recorded.
+-- A practical's lab, its end, its pax, and when students see it: null is a draft only staff see
+-- (its status is draft too), a time to come is scheduled, a time gone is published. A session made
+-- by anything that does not choose (the demo fill, older code) is published at once. A clash in
+-- the lab that the planner was told to book anyway is recorded.
 alter table activity_sessions
   add column lab_id uuid,
   add column ends_at timestamptz,
   add column pax smallint check (pax between 1 and 500),
-  add column published_at timestamptz,
+  add column published_at timestamptz default now(),
   add column lab_clash_accepted boolean not null default false,
   add constraint activity_sessions_tenant_id_lab_id_fkey
     foreign key (tenant_id, lab_id) references labs (tenant_id, id),
@@ -50,7 +51,9 @@ update session_items i set course_id = d.course_id from dishes d where d.id = i.
 
 -- migrate:down
 -- Rollback note: a menu longer than six dishes keeps its rows; the six-dish check is put back
--- without checking them (NOT VALID), so nothing is deleted.
+-- without checking them (NOT VALID), so nothing is deleted. Drafts and practicals scheduled for
+-- later become visible to their students at once (their status is put back to open).
+update activity_sessions set status = 'open' where status = 'draft';
 alter table session_items
   drop constraint session_items_tenant_id_course_id_fkey,
   drop column note,

@@ -61,7 +61,7 @@ Dal: Dal Tadka
 Sweet: Beatroot halwa
 Green salad, Papad, Pickle, Curd`;
 
-describe('readMenu', () => {
+describe('J3.7: readMenu, a pasted menu read on the device', () => {
   it("reads Kishan's menu: the day, the pax, every dish in its course", () => {
     const menu = readMenu(PASTED, courses, dishes);
     expect(menu.date).toBe('2026-11-30');
@@ -93,6 +93,15 @@ describe('readMenu', () => {
       ['Something odd', 'no_course'],
     ]);
     expect(menu.items[1]?.courseId).toBe('c-beverages_hot');
+  });
+
+  it('flags a catalogue dish whose own course is not offered, whatever line it is on (review, 14 Dec 2026)', () => {
+    const withBeer = [...dishes, dish('beer', 'Beer', 'beverages_alcoholic')];
+    const menu = readMenu('Soup: Beer, Cream of tomato', courses, withBeer);
+    expect(menu.items.map((i) => [i.name, i.status])).toEqual([
+      ['Beer', 'not_offered'],
+      ['Cream of tomato', 'ready'],
+    ]);
   });
 
   it('reads a dish once, a word only at its start, and no impossible day', () => {

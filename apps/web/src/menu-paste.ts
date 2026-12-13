@@ -145,8 +145,10 @@ export function readMenu(
       // The line's course word first, then the dish's own course, then a word in its name.
       const byKey = (k: string | null) => (k ? (courseByKey.get(k)?.id ?? null) : null);
       const courseId = labelKey ? byKey(labelKey) : (known?.courseId ?? byKey(courseKeyOf(name)));
+      // The dish's own course counts too: a cocktail is not offered on the soup line.
       const status: PasteStatus =
-        courseId && offered.get(courseId) === false
+        (courseId && offered.get(courseId) === false) ||
+        (known?.courseId && offered.get(known.courseId) === false)
           ? 'not_offered'
           : !courseId
             ? 'no_course'

@@ -1,6 +1,6 @@
-// The practical planner (Phase 15d) in the browser: a dish made from the dish panel lands in its
-// course, its recipe opens from its badge, the dish's own pax, team size and note are kept, and a
-// practical published at a later time is saved as scheduled.
+// The practical planner (Phase 15d) in the browser: a dish a professor makes from the dish panel
+// lands in its course, its recipe opens from its badge, the dish's own pax, team size and note are
+// kept, and a practical published at a later time is saved as scheduled.
 import {
   expect,
   test,
@@ -19,30 +19,40 @@ const dayIn = (offset: number) =>
     new Date(Date.now() + offset * 86_400_000),
   );
 
-test('the principal builds a menu course by course and publishes it later', async ({
+test('a professor builds a menu course by course and publishes it later', async ({
   browser,
   request,
   baseURL,
 }) => {
   test.slow();
   const t = tag();
-  const principal = await makePerson(request, String(baseURL), 'principal');
-  const boss = await (await browser.newContext()).newPage();
-  await staff(boss, principal);
+  const [principal, professor] = await Promise.all([
+    makePerson(request, String(baseURL), 'principal'),
+    makePerson(request, String(baseURL), 'professor'),
+  ]);
+  const head = await (await browser.newContext()).newPage();
+  await staff(head, principal);
   const programmeId = idOf(
-    await api(boss, 'POST', '/api/academic/programmes', {
+    await api(head, 'POST', '/api/academic/programmes', {
       name: `Programme ${t}`,
       code: `P-${t}`,
       durationSemesters: 6,
     }),
   );
-  await api(boss, 'POST', '/api/academic/batches', {
-    programmeId,
-    name: `Pastry ${t}`,
-    startYear: 2026,
-    courseEndsOn: '2029-05-31',
-  });
-  await api(boss, 'POST', '/api/labs', { name: `Pastry lab ${t}` });
+  const batchId = idOf(
+    await api(head, 'POST', '/api/academic/batches', {
+      programmeId,
+      name: `Pastry ${t}`,
+      startYear: 2026,
+      courseEndsOn: '2029-05-31',
+    }),
+  );
+  await api(head, 'POST', `/api/academic/batches/${batchId}/faculty`, { userId: professor.id });
+  await api(head, 'POST', '/api/labs', { name: `Pastry lab ${t}` });
+
+  // The professor plans it: they see only their own batches' practicals.
+  const boss = await (await browser.newContext()).newPage();
+  await staff(boss, professor);
 
   await boss.goto('/sessions/new');
   await expect(boss.getByRole('heading', { name: 'When and where' })).toBeVisible();
