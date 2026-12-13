@@ -738,8 +738,15 @@ CREATE TABLE public.activity_sessions (
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
     upload_extended_until timestamp with time zone,
+    lab_id uuid,
+    ends_at timestamp with time zone,
+    pax smallint,
+    published_at timestamp with time zone,
+    lab_clash_accepted boolean DEFAULT false NOT NULL,
     CONSTRAINT activity_sessions_check CHECK (((NOT allow_alternate_dish) OR (subject_id IS NOT NULL))),
+    CONSTRAINT activity_sessions_ends_after_start CHECK (((ends_at IS NULL) OR (ends_at > starts_at))),
     CONSTRAINT activity_sessions_kind_check CHECK ((kind = ANY (ARRAY['kitchen_lab'::text, 'outside_activity'::text]))),
+    CONSTRAINT activity_sessions_pax_check CHECK (((pax >= 1) AND (pax <= 500))),
     CONSTRAINT activity_sessions_status_check CHECK ((status = ANY (ARRAY['draft'::text, 'open'::text, 'closed'::text, 'archived'::text]))),
     CONSTRAINT activity_sessions_upload_window_minutes_check CHECK (((upload_window_minutes >= 30) AND (upload_window_minutes <= 1440)))
 );
@@ -1380,6 +1387,24 @@ ALTER TABLE ONLY public.invites FORCE ROW LEVEL SECURITY;
 
 
 --
+-- Name: labs; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.labs (
+    id uuid DEFAULT uuidv7() NOT NULL,
+    tenant_id uuid DEFAULT public.current_tenant_id() NOT NULL,
+    name text NOT NULL,
+    status text DEFAULT 'active'::text NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT labs_name_check CHECK (((length(name) >= 1) AND (length(name) <= 80))),
+    CONSTRAINT labs_status_check CHECK ((status = ANY (ARRAY['active'::text, 'archived'::text])))
+);
+
+ALTER TABLE ONLY public.labs FORCE ROW LEVEL SECURITY;
+
+
+--
 -- Name: media; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -1692,7 +1717,14 @@ CREATE TABLE public.session_items (
     session_id uuid NOT NULL,
     dish_id uuid NOT NULL,
     "position" smallint NOT NULL,
-    CONSTRAINT session_items_position_check CHECK ((("position" >= 0) AND ("position" <= 5)))
+    course_id uuid,
+    pax smallint,
+    team_size smallint DEFAULT 3 NOT NULL,
+    note text,
+    CONSTRAINT session_items_note_check CHECK ((length(note) <= 2000)),
+    CONSTRAINT session_items_pax_check CHECK (((pax >= 1) AND (pax <= 500))),
+    CONSTRAINT session_items_position_check CHECK ((("position" >= 0) AND ("position" <= 39))),
+    CONSTRAINT session_items_team_size_check CHECK (((team_size >= 1) AND (team_size <= 40)))
 );
 
 ALTER TABLE ONLY public.session_items FORCE ROW LEVEL SECURITY;
@@ -2752,6 +2784,22 @@ ALTER TABLE ONLY public.invites
 
 
 --
+-- Name: labs labs_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.labs
+    ADD CONSTRAINT labs_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: labs labs_tenant_id_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.labs
+    ADD CONSTRAINT labs_tenant_id_id_key UNIQUE (tenant_id, id);
+
+
+--
 -- Name: media media_object_key_key; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -3467,6 +3515,13 @@ CREATE INDEX activity_sessions_day ON public.activity_sessions USING btree (tena
 
 
 --
+-- Name: activity_sessions_lab_time; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX activity_sessions_lab_time ON public.activity_sessions USING btree (tenant_id, lab_id, starts_at) WHERE ((lab_id IS NOT NULL) AND (status <> 'archived'::text));
+
+
+--
 -- Name: ai_usage_month; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -3625,6 +3680,13 @@ CREATE INDEX ingredients_aliases ON public.ingredients USING gin (aliases);
 --
 
 CREATE INDEX invites_user ON public.invites USING btree (tenant_id, user_id);
+
+
+--
+-- Name: labs_name; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX labs_name ON public.labs USING btree (tenant_id, lower(name));
 
 
 --
@@ -3852,6 +3914,13 @@ CREATE TRIGGER set_updated_at BEFORE UPDATE ON public.ingredients FOR EACH ROW E
 
 
 --
+-- Name: labs set_updated_at; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER set_updated_at BEFORE UPDATE ON public.labs FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
+
+
+--
 -- Name: media set_updated_at; Type: TRIGGER; Schema: public; Owner: -
 --
 
@@ -4005,6 +4074,14 @@ ALTER TABLE ONLY public.activity_sessions
 
 ALTER TABLE ONLY public.activity_sessions
     ADD CONSTRAINT activity_sessions_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES public.tenants(id);
+
+
+--
+-- Name: activity_sessions activity_sessions_tenant_id_lab_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.activity_sessions
+    ADD CONSTRAINT activity_sessions_tenant_id_lab_id_fkey FOREIGN KEY (tenant_id, lab_id) REFERENCES public.labs(tenant_id, id);
 
 
 --
@@ -4648,6 +4725,14 @@ ALTER TABLE ONLY public.invites
 
 
 --
+-- Name: labs labs_tenant_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.labs
+    ADD CONSTRAINT labs_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES public.tenants(id);
+
+
+--
 -- Name: media media_tenant_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -4909,6 +4994,14 @@ ALTER TABLE ONLY public.role_permissions
 
 ALTER TABLE ONLY public.roles
     ADD CONSTRAINT roles_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES public.tenants(id);
+
+
+--
+-- Name: session_items session_items_tenant_id_course_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.session_items
+    ADD CONSTRAINT session_items_tenant_id_course_id_fkey FOREIGN KEY (tenant_id, course_id) REFERENCES public.courses(tenant_id, id);
 
 
 --
@@ -5452,6 +5545,12 @@ ALTER TABLE public.ingredients ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.invites ENABLE ROW LEVEL SECURITY;
 
 --
+-- Name: labs; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.labs ENABLE ROW LEVEL SECURITY;
+
+--
 -- Name: media; Type: ROW SECURITY; Schema: public; Owner: -
 --
 
@@ -5776,6 +5875,13 @@ CREATE POLICY tenant_isolation ON public.invites TO praxis_app USING ((tenant_id
 
 
 --
+-- Name: labs tenant_isolation; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY tenant_isolation ON public.labs TO praxis_app USING ((tenant_id = public.current_tenant_id())) WITH CHECK ((tenant_id = public.current_tenant_id()));
+
+
+--
 -- Name: media tenant_isolation; Type: POLICY; Schema: public; Owner: -
 --
 
@@ -6084,4 +6190,5 @@ INSERT INTO public.schema_migrations (version) VALUES
     ('20261209100327'),
     ('20261214090000'),
     ('20261214100000'),
-    ('20261214110000');
+    ('20261214110000'),
+    ('20261214120000');
