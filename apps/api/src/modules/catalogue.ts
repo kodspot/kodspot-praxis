@@ -2,7 +2,7 @@
 // reads it; the principal, or a professor with the grant, edits it (catalogue.edit). Nothing is
 // deleted: an item is archived (J2.5). Every change is audited (J2.7).
 import { recordStatus, writeAudit, type Db } from '@praxis/db';
-import { ITEM_STATUS, normalizeName } from '@praxis/shared';
+import { ITEM_STATUS, MAX_PRICE_PAISE, normalizeName, roundPack } from '@praxis/shared';
 import { z } from 'zod';
 import {
   createIngredient,
@@ -40,8 +40,8 @@ const RateView = z.object({
   setAt: z.string(),
 });
 const RateInput = z.object({
-  pricePaise: z.number().int().min(0).max(100_000_000),
-  quantity: z.number().min(0.001).max(999_999),
+  pricePaise: z.number().int().min(0).max(MAX_PRICE_PAISE),
+  quantity: z.number().min(0.001).max(999_999).transform(roundPack),
   unitId: z.uuid(),
 });
 const IngredientView = z.object({

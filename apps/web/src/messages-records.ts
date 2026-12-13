@@ -102,7 +102,8 @@ export const r = {
       no_quantity: 'Give a quantity to cost this ingredient.',
       unit_mismatch: 'The rate is in a unit of another kind (say, per piece for grams).',
     },
-    priceNeeded: 'An amount in rupees, like 95 or 95.50.',
+    priceNeeded: 'An amount in rupees, like 95 or 95.50, up to ₹10,00,000.',
+    tooMuch: 'This line would cost more than ₹1 crore: check the quantity and the rate.',
     submitWarning: (n: number) =>
       `${n === 1 ? 'One ingredient has' : `${n} ingredients have`} no usable rate, so the cost is not complete. You can still submit.`,
   },

@@ -3,6 +3,7 @@ import {
   formatRupees,
   lineCost,
   perPortionPaise,
+  roundPack,
   rupeesToPaise,
   sheetCost,
   type CostLine,
@@ -64,6 +65,15 @@ describe('lineCost', () => {
     expect(paise(line(null, null, null, 1, 'g', true))).toBe('unpriced');
     expect(paise(line(5, 'g', 100, 1, 'g', true))).toBe('unpriced');
   });
+  it('copes with what an app from before costing kept: no rate field, units with no factor', () => {
+    const old = line(5, 'g', 100);
+    Reflect.deleteProperty(old, 'rate');
+    expect(lineCost(old, units).kind).toBe('no_rate');
+    const bare = new Map<string, CostUnit>([
+      ['g', { dimension: 'mass', toBaseFactor: Number.NaN }],
+    ]);
+    expect(lineCost(line(5, 'g', 100, 1, 'g'), bare).kind).toBe('unit_mismatch');
+  });
 });
 
 describe('sheetCost', () => {
@@ -96,5 +106,12 @@ describe('money', () => {
     expect(rupeesToPaise('-3')).toBeNull();
     expect(rupeesToPaise('1.234')).toBeNull();
     expect(rupeesToPaise('')).toBeNull();
+    // Up to ₹10 lakh a pack, as the server takes.
+    expect(rupeesToPaise('1000000')).toBe(100_000_000);
+    expect(rupeesToPaise('1000000.01')).toBeNull();
+  });
+  it('rounds a pack to its column', () => {
+    expect(roundPack(1.23456)).toBe(1.235);
+    expect(roundPack(200)).toBe(200);
   });
 });

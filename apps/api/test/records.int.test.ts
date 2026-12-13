@@ -897,6 +897,40 @@ describe('Phase 15b: costing', () => {
     expect((await read(pupil, id)).lines[2]?.unpriced).toBe(true);
   });
 
+  it('lets a sheet be made and its pax change though a college rate is a slip; only a typed one is refused', async () => {
+    // ₹10 lakh for 1 g of rice: the dish's 250 g line costs far over ₹1 crore.
+    expect(
+      (await setRate(rice, { pricePaise: 100_000_000, quantity: 1, unitId: units.g })).statusCode,
+    ).toBe(200);
+    const id = await freshRecord(pupil);
+    expect((await read(pupil, id)).lines[0]).toMatchObject({
+      rate: { source: 'college' },
+      amountPaise: null,
+    });
+    expect(
+      (await call('PATCH', `/api/records/${id}`, pupil, { pax: 9, notes: 'kept' })).statusCode,
+    ).toBe(200);
+    expect((await read(pupil, id)).lines[0]?.amountPaise).toBeNull();
+    // Back to the rice rate the tests after this one expect.
+    await setRate(rice, { pricePaise: 12_000, quantity: 1, unitId: units.kg });
+  });
+
+  it('keeps "college" only for one of the college\'s rates; anything else is the student\'s own', async () => {
+    const id = await freshRecord(pupil);
+    const [r0, ...rest] = payload((await read(pupil, id)).lines);
+    if (!r0) throw new Error('lines missing');
+    const claimed = { pricePaise: 1, quantity: 1, unitId: units.kg, source: 'college' };
+    expect((await put(pupil, id, [{ ...r0, rate: claimed }, ...rest])).statusCode).toBe(200);
+    expect((await read(pupil, id)).lines[0]?.rate).toMatchObject({
+      pricePaise: 1,
+      source: 'other',
+    });
+    // An earlier college rate still counts as the college's.
+    const earlier = { pricePaise: 9500, quantity: 200, unitId: units.g, source: 'college' };
+    expect((await put(pupil, id, [{ ...r0, rate: earlier }, ...rest])).statusCode).toBe(200);
+    expect((await read(pupil, id)).lines[0]?.rate?.source).toBe('college');
+  });
+
   it('costs nothing it cannot: units that do not meet, and refuses what is wrong', async () => {
     const id = await freshRecord(pupil);
     const [r0, ...rest] = payload((await read(pupil, id)).lines);
