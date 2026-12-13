@@ -49,6 +49,7 @@ export const p = {
     paxOf: (dish: string) => ` for ${dish}`,
     paxPlaceholder: (pax: number | null) => (pax === null ? 'Its own' : String(pax)),
     team: 'Team',
+    anyTeam: 'Any',
     teamFewer: (dish: string) => `Smaller team for ${dish}`,
     teamMore: (dish: string) => `Bigger team for ${dish}`,
     note: (dish: string) => `Note for ${dish} (this practical only)`,
@@ -104,7 +105,7 @@ export const p = {
   publish: {
     title: 'Publish',
     places: (places: number, students: number) =>
-      `Places for ${places} · ${students === 1 ? '1 student' : `${students} students`} in the batch`,
+      `${Number.isFinite(places) ? `Places for ${places}` : 'Places for everyone'} · ${students === 1 ? '1 student' : `${students} students`} in the batch`,
     short: (places: number, students: number) =>
       `Places for ${places}, ${students} in the batch: raise team sizes or add dishes, so nobody is left without a dish.`,
     enough: 'Every student in the batch can get a dish.',

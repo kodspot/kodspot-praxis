@@ -37,13 +37,14 @@ create index activity_sessions_lab_time on activity_sessions (tenant_id, lab_id,
   where lab_id is not null and status <> 'archived';
 
 -- A menu of up to 40 dishes, each in a course, with its own pax if it differs from the
--- practical's, the most students who may cook it together, and a note for this practical only.
+-- practical's, the most students who may cook it together (null: no limit, as every menu had
+-- before; the planner sets one), and a note for this practical only.
 alter table session_items
   drop constraint session_items_position_check,
   add constraint session_items_position_check check (position between 0 and 39),
   add column course_id uuid,
   add column pax smallint check (pax between 1 and 500),
-  add column team_size smallint not null default 3 check (team_size between 1 and 40),
+  add column team_size smallint check (team_size between 1 and 40),
   add column note text check (length(note) <= 2000),
   add constraint session_items_tenant_id_course_id_fkey
     foreign key (tenant_id, course_id) references courses (tenant_id, id);

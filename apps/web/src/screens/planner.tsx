@@ -58,7 +58,8 @@ interface Item {
   dishId: string;
   courseId: string | null;
   pax: number | null;
-  teamSize: number;
+  /** null: no limit (a practical planned before team sizes). */
+  teamSize: number | null;
   note: string;
 }
 type Publish = 'now' | 'at' | 'draft';
@@ -206,7 +207,7 @@ function Planner({
         dishId: d.id,
         courseId: null,
         pax: null,
-        teamSize: 3,
+        teamSize: null,
         note: null,
       }))
     ).map((i, key) => ({
@@ -241,7 +242,8 @@ function Planner({
   const batch = batches.find((b) => b.id === batchId);
   const subjects = batch?.subjects ?? [];
   const lab = kind === 'kitchen_lab';
-  const places = items.reduce((n, i) => n + i.teamSize, 0);
+  // A dish with no team limit takes anyone.
+  const places = items.reduce((n, i) => n + (i.teamSize ?? Number.POSITIVE_INFINITY), 0);
   const unready = items.filter((i) => dishById.get(i.dishId)?.recipe !== 'complete');
   // The menu in the college's serving order; dishes with no course last.
   const groups = [
@@ -800,20 +802,20 @@ function MenuRow({
           <Button
             variant="secondary"
             aria-label={p.menu.teamFewer(name)}
-            disabled={item.teamSize <= 1}
-            onClick={() => onChange({ teamSize: item.teamSize - 1 })}
+            disabled={item.teamSize !== null && item.teamSize <= 1}
+            onClick={() => onChange({ teamSize: item.teamSize === null ? 3 : item.teamSize - 1 })}
           >
             <Minus aria-hidden className="size-4" />
           </Button>
           <span className="flex min-h-11 min-w-16 flex-col items-center justify-center text-sm">
             <span className="text-xs text-text-muted">{p.menu.team}</span>
-            <span className="tabular font-semibold">{item.teamSize}</span>
+            <span className="tabular font-semibold">{item.teamSize ?? p.menu.anyTeam}</span>
           </span>
           <Button
             variant="secondary"
             aria-label={p.menu.teamMore(name)}
-            disabled={item.teamSize >= 40}
-            onClick={() => onChange({ teamSize: item.teamSize + 1 })}
+            disabled={item.teamSize !== null && item.teamSize >= 40}
+            onClick={() => onChange({ teamSize: item.teamSize === null ? 3 : item.teamSize + 1 })}
           >
             <Plus aria-hidden className="size-4" />
           </Button>

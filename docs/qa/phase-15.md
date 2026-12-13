@@ -126,3 +126,7 @@ Approved by Kishan on 14 Dec 2026 (`docs/phases/PLAN.md`, Phase 15). Evidence pe
 9. J3.6 and J3.7 are named by tests.
 
 **Tests run after round 1.** Unit 193 passed. Integration 401 passed (sessions and records 52). Browser, local: `sessions.spec.ts` and `planner.spec.ts` passed; the planner test now plans as a professor of the batch (the principal's list of the shared local test college had grown past one page).
+
+**Review round 2: PASS.** Two notes, not blocking: a hand-made request (not the screen) could file a dish already on the menu under a course not offered; the started-dish check reads the menu just before taking the lock, a gap of milliseconds.
+
+**After round 2, before merging.** Every dish already on a menu would have got a team of 3, which slice 15e turns into places: an old practical, where a whole batch could cook any dish, would have been capped at 3 a dish. The team size is now empty (no limit) on those, and on a menu sent as a list of dishes; the planner sets 3 unless told otherwise, and shows "Any" for a dish with no limit. The 15d migration still has not run on dev or prod, so it was corrected in place. Integration (sessions, records) 52 passed, unit 193, browser sessions and planner passed.

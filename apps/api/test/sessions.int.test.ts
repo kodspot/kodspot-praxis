@@ -598,6 +598,9 @@ describe('Phase 15d: the planner', () => {
       note: 'Strain twice.',
     });
     expect(body.items[1]).toMatchObject({ pax: null, teamSize: 3 });
+    // A menu sent as dishes only, as every menu was before Phase 15d, has no team limit.
+    const legacy = await plan(teacher, {});
+    expect((await read(teacher, legacy.id)).body.items[0]).toMatchObject({ teamSize: null });
     // The end comes after the start.
     expect(
       (await plan(teacher, { startTime: '13:00', endTime: '12:00' })).response.statusCode,
@@ -771,7 +774,8 @@ describe('Phase 15d: the planner', () => {
       teamSize: 4,
       note: 'Bake in batches.',
     });
-    expect(body.items[1]).toMatchObject({ dishId: dishes[1], teamSize: 3 });
+    // Added as a dish only, as before Phase 15d: no team limit.
+    expect(body.items[1]).toMatchObject({ dishId: dishes[1], teamSize: null });
     // An end left as it was must still come after a new start.
     const late = await call('PATCH', `/api/sessions/${id}`, teacher, {
       scheduledOn: day(4),

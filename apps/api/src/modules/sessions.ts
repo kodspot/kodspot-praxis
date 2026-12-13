@@ -56,7 +56,8 @@ const Item = z.object({
   /** Left out, the dish's own course. */
   courseId: z.uuid().nullable().optional(),
   pax: z.number().int().min(1).max(500).nullable().default(null),
-  teamSize: z.number().int().min(1).max(40).default(3),
+  /** The most students who cook it together; null, no limit (a menu sent as dishes only). */
+  teamSize: z.number().int().min(1).max(40).nullable().default(3),
   note: z.string().trim().max(2000).nullable().default(null),
 });
 const Items = z
@@ -160,7 +161,7 @@ const Summary = z.object({
       dishId: z.string(),
       courseId: z.string().nullable(),
       pax: z.number().nullable(),
-      teamSize: z.number(),
+      teamSize: z.number().nullable(),
       note: z.string().nullable(),
     }),
   ),
@@ -367,7 +368,7 @@ type MenuItem = z.output<typeof Item>;
 /** The menu as items, whichever way it was sent. */
 const menuOf = (input: ChangesInput): MenuItem[] =>
   input.items ??
-  (input.dishIds ?? []).map((dishId) => ({ dishId, pax: null, teamSize: 3, note: null }));
+  (input.dishIds ?? []).map((dishId) => ({ dishId, pax: null, teamSize: null, note: null }));
 
 /**
  * Checks the subject, the lab and the menu against the batch and the kind, and finds the term that
@@ -850,7 +851,7 @@ export function registerSessions(router: Router, db: Db): void {
         items:
           change.items ??
           (change.dishIds ?? session.items.map((i) => i.dishId)).map(
-            (dishId) => stored.get(dishId) ?? { dishId, pax: null, teamSize: 3, note: null },
+            (dishId) => stored.get(dishId) ?? { dishId, pax: null, teamSize: null, note: null },
           ),
       };
       if (body.endTime !== null && body.endTime <= body.startTime)

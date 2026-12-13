@@ -599,7 +599,7 @@ export interface SessionItems {
   pax: number | null;
   position: number;
   session_id: string;
-  team_size: Generated<number>;
+  team_size: number | null;
   tenant_id: Generated<string>;
 }
 

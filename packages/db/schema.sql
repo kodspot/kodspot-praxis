@@ -1719,7 +1719,7 @@ CREATE TABLE public.session_items (
     "position" smallint NOT NULL,
     course_id uuid,
     pax smallint,
-    team_size smallint DEFAULT 3 NOT NULL,
+    team_size smallint,
     note text,
     CONSTRAINT session_items_note_check CHECK ((length(note) <= 2000)),
     CONSTRAINT session_items_pax_check CHECK (((pax >= 1) AND (pax <= 500))),

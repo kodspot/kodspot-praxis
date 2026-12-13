@@ -32,7 +32,8 @@ export interface Session {
     dishId: string;
     courseId: string | null;
     pax: number | null;
-    teamSize: number;
+    /** null: no limit. */
+    teamSize: number | null;
     note: string | null;
   }[];
 }
