@@ -91,3 +91,5 @@ Approved by Kishan on 14 Dec 2026 (`docs/phases/PLAN.md`, Phase 15). Evidence pe
 **Tests run after round 1.** Integration: people, catalogue, records 82 passed. Browser: catalogue and recipes 10 passed.
 
 **For Kishan.** On the Professor role, `catalogue.edit` covers more than recipes and rates: the Excel catalogue import, archiving and restoring items, and deciding students' ingredient requests. Every save of a recipe keeps a full copy (method included), with no limit.
+
+**CI note.** The 60-line speed check on CI measured 200 ms against its limit of under 200: each line was costed twice on every redraw (its row and the summary). The table now costs each line once per change of the lines and reuses it for both.

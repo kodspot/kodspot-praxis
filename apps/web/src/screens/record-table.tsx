@@ -174,6 +174,25 @@ export function IngredientTable({
   const [editing, setEditing] = useState<number | 'new' | null>(null);
   const codeOf = (id: string | null) => units.find((u) => u.id === id)?.code ?? '';
   const costUnits = useMemo(() => new Map<string, CostUnit>(units.map((u) => [u.id, u])), [units]);
+  // Each line costed once per change of the lines, for its row and the summary: a save or a pax
+  // tap redraws sixty rows on a slow phone (found 14 Dec 2026, CI's 200 ms check).
+  const lineCosts = useMemo(
+    () => lines.map((l) => lineCost(costLine(l), costUnits)),
+    [lines, costUnits],
+  );
+  const amounts = useMemo(() => lineCosts.map(amountOf), [lineCosts]);
+  const costs = useMemo(
+    () =>
+      lines.map((l, i) => {
+        const c = lineCosts[i];
+        return {
+          name: l.ingredientName,
+          paise: c?.kind === 'costed' ? c.paise : null,
+          unpriced: l.unpriced,
+        };
+      }),
+    [lines, lineCosts],
+  );
   const index = typeof editing === 'number' ? lines.findIndex((l) => l.key === editing) : -1;
   const line = index >= 0 ? lines[index] : undefined;
 
@@ -196,7 +215,7 @@ export function IngredientTable({
           </div>
           <ol className="flex flex-col divide-y divide-border border-y border-border">
             {lines.map((l, i) => {
-              const amount = amountOf(lineCost(costLine(l), costUnits));
+              const amount = amounts[i] ?? { text: '', tone: '' };
               return (
                 <Row
                   key={l.key}
@@ -216,7 +235,7 @@ export function IngredientTable({
           </ol>
         </div>
       ) : null}
-      {lines.length > 0 ? <CostSummary items={costItems(lines, costUnits)} pax={pax} /> : null}
+      {lines.length > 0 ? <CostSummary items={costs} pax={pax} /> : null}
       <Button variant="secondary" onClick={() => setEditing('new')} disabled={lines.length >= max}>
         <Plus aria-hidden className="size-4" />
         {r.add}
