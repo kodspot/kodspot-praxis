@@ -17,6 +17,32 @@ export const DEFAULT_UNITS = [
 ] as const;
 
 /**
+ * Every college starts with these courses, in the order an Indian menu is served (Kishan, 13 Dec
+ * 2026). Beverages has three below it; the alcoholic one is shown, as the syllabus has it, and not
+ * offered until a college says so. A college may rename, reorder or add; the sync never undoes it.
+ */
+export const DEFAULT_COURSES = [
+  { key: 'appetiser', name: 'Appetiser' },
+  { key: 'soup', name: 'Soup' },
+  { key: 'salad', name: 'Salad' },
+  { key: 'pickle', name: 'Pickle' },
+  { key: 'papad', name: 'Papad' },
+  { key: 'raitha', name: 'Raitha' },
+  { key: 'starter', name: 'Starter' },
+  { key: 'indian_breads', name: 'Indian breads' },
+  { key: 'main_veg', name: 'Main course · Veg' },
+  { key: 'main_nonveg', name: 'Main course · Non-veg' },
+  { key: 'rice', name: 'Rice and biryani' },
+  { key: 'dal', name: 'Dal' },
+  { key: 'curds', name: 'Curds' },
+  { key: 'dessert', name: 'Dessert' },
+  { key: 'beverages', name: 'Beverages' },
+  { key: 'beverages_hot', name: 'Hot', parent: 'beverages' },
+  { key: 'beverages_cold', name: 'Cold, non-alcoholic', parent: 'beverages' },
+  { key: 'beverages_alcoholic', name: 'Cold, alcoholic', parent: 'beverages', offered: false },
+] as const satisfies readonly { key: string; name: string; parent?: string; offered?: boolean }[];
+
+/**
  * The form names are compared in: Unicode-normalised, trimmed, lower case, single spaces. So
  * "Jeera", " jeera " and "JEERA" are the same ingredient name.
  */

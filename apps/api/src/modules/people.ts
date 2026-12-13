@@ -489,6 +489,8 @@ export function registerPeople(
 const GrantView = z.object({
   id: z.string(),
   permission: z.string(),
+  /** allow adds the permission; deny takes away one the person's role gives. */
+  effect: z.enum(['allow', 'deny']),
   validUntil: z.string().nullable(),
   revokedAt: z.string().nullable(),
   createdAt: z.string(),
@@ -505,13 +507,14 @@ function registerGrants(router: Router, db: Db): void {
       await findPerson(db, user, params.id);
       const rows = await db
         .selectFrom('user_permission_grants')
-        .select(['id', 'permission_key', 'valid_until', 'revoked_at', 'created_at'])
+        .select(['id', 'permission_key', 'effect', 'valid_until', 'revoked_at', 'created_at'])
         .where('user_id', '=', params.id)
         .orderBy('created_at', 'desc')
         .execute();
       return rows.map((r) => ({
         id: r.id,
         permission: r.permission_key,
+        effect: r.effect === 'deny' ? ('deny' as const) : ('allow' as const),
         validUntil: r.valid_until?.toISOString() ?? null,
         revokedAt: r.revoked_at?.toISOString() ?? null,
         createdAt: r.created_at.toISOString(),
@@ -528,6 +531,8 @@ function registerGrants(router: Router, db: Db): void {
     body: z.object({
       permission: z.string().refine((p) => GRANTABLE.some((g) => g === p), 'Not grantable'),
       validUntil: z.iso.datetime().optional(),
+      /** deny takes the permission away from this person though their role gives it. */
+      effect: z.enum(['allow', 'deny']).default('allow'),
     }),
     response: z.object({ id: z.string() }),
     handler: async ({ user, params, body, req }) => {
@@ -537,19 +542,31 @@ function registerGrants(router: Router, db: Db): void {
       return db.transaction().execute(async (trx) => {
         const active = await trx
           .selectFrom('user_permission_grants')
-          .select('id')
+          .select(['id', 'effect'])
           .where('user_id', '=', params.id)
           .where('permission_key', '=', body.permission)
           .where('revoked_at', 'is', null)
           .where((eb) => eb.or([eb('valid_until', 'is', null), eb('valid_until', '>', new Date())]))
-          .executeTakeFirst();
-        if (active) throw new HttpError(409, 'already_granted', 'This person already has it.');
+          .execute();
+        if (active.some((g) => g.effect === body.effect))
+          throw new HttpError(409, 'already_granted', 'This person already has it.');
+        // One answer per person and permission: the opposite one, if any, ends now.
+        if (active.length > 0)
+          await trx
+            .updateTable('user_permission_grants')
+            .set({ revoked_at: new Date() })
+            .where(
+              'id',
+              'in',
+              active.map((g) => g.id),
+            )
+            .execute();
         const grant = await trx
           .insertInto('user_permission_grants')
           .values({
             user_id: params.id,
             permission_key: body.permission,
-            effect: 'allow',
+            effect: body.effect,
             granted_by: user.id,
             valid_until: body.validUntil ? new Date(body.validUntil) : null,
           })
@@ -560,7 +577,11 @@ function registerGrants(router: Router, db: Db): void {
           action: 'grant.added',
           entityType: 'user',
           entityId: params.id,
-          after: { permission: body.permission, validUntil: body.validUntil ?? null },
+          after: {
+            permission: body.permission,
+            effect: body.effect,
+            validUntil: body.validUntil ?? null,
+          },
           requestId: req.id,
         });
         return { id: grant.id };

@@ -282,15 +282,30 @@ export interface ConsentEntries {
   user_id: string;
 }
 
+export interface Courses {
+  created_at: Generated<Timestamp>;
+  id: Generated<string>;
+  is_offered: Generated<boolean>;
+  key: string | null;
+  name: string;
+  parent_id: string | null;
+  position: number;
+  tenant_id: Generated<string>;
+  updated_at: Generated<Timestamp>;
+}
+
 export interface Dishes {
   base_pax: number;
   code: string;
   cooking_time_min: number | null;
+  course_id: string | null;
   created_at: Generated<Timestamp>;
   id: Generated<string>;
+  method: Generated<string>;
   name: string;
   portion_size: Numeric | null;
   portion_unit_id: string | null;
+  prep_time_min: number | null;
   status: Generated<string>;
   temperature_c: number | null;
   tenant_id: Generated<string>;
@@ -306,6 +321,15 @@ export interface DishIngredients {
   quantity: Numeric;
   tenant_id: Generated<string>;
   unit_id: string;
+}
+
+export interface DishRevisions {
+  changed_by: string | null;
+  created_at: Generated<Timestamp>;
+  dish_id: string;
+  id: Generated<string>;
+  snapshot: Json;
+  tenant_id: Generated<string>;
 }
 
 export interface EmailMessages {
@@ -763,6 +787,7 @@ export interface WorkRecords {
   portion_size: Numeric | null;
   portion_unit_id: string | null;
   record_on: string;
+  reference_method: Generated<string>;
   return_note: string | null;
   returned_at: Timestamp | null;
   semester_no: number | null;
@@ -798,7 +823,9 @@ export interface DB {
   batch_members: BatchMembers;
   batches: Batches;
   consent_entries: ConsentEntries;
+  courses: Courses;
   dish_ingredients: DishIngredients;
+  dish_revisions: DishRevisions;
   dishes: Dishes;
   email_messages: EmailMessages;
   erasure_archive: ErasureArchive;

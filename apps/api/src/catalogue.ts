@@ -44,6 +44,11 @@ export const DishInput = z
     portionSize: z.number().min(0.01).max(99_999).nullable().optional(),
     portionUnitId: z.uuid().nullable().optional(),
     lines: z.array(Line).max(200),
+    /** Phase 15c. Left out (as the Excel import does), what the dish has stays. */
+    courseId: z.uuid().nullable().optional(),
+    /** The college's standard method: the reference a sheet copies when made. */
+    method: z.string().max(20_000).optional(),
+    prepTimeMin: z.number().int().min(0).max(1440).nullable().optional(),
   })
   .refine((d) => (d.portionSize == null) === (d.portionUnitId == null), {
     path: ['portionUnitId'],
@@ -205,6 +210,17 @@ async function checkLines(trx: Db, input: DishInput, dishId?: string): Promise<v
     ]),
   ];
   const ingredientIds = [...new Set(input.lines.map((l) => l.ingredientId))];
+  if (input.courseId) {
+    const course = await trx
+      .selectFrom('courses')
+      .select('id')
+      .where('id', '=', input.courseId)
+      .executeTakeFirst();
+    if (!course)
+      throw new HttpError(400, 'invalid_request', 'There is no such course.', [
+        { path: 'courseId', message: 'There is no such course.' },
+      ]);
+  }
   const [units, ingredients, kept] = await Promise.all([
     unitIds.length > 0
       ? trx.selectFrom('units').select('id').where('id', 'in', unitIds).execute()
@@ -262,6 +278,9 @@ export async function saveDish(
     temperature_c: input.temperatureC ?? null,
     portion_size: input.portionSize ?? null,
     portion_unit_id: input.portionUnitId ?? null,
+    ...(input.courseId === undefined ? {} : { course_id: input.courseId }),
+    ...(input.method === undefined ? {} : { method: input.method.trim() }),
+    ...(input.prepTimeMin === undefined ? {} : { prep_time_min: input.prepTimeMin }),
   };
   const saved = await uniqueOr409(
     dishId
@@ -292,6 +311,16 @@ export async function saveDish(
       )
       .execute();
   }
+  // The recipe as saved, kept: who changed a shared recipe, and what it was (Phase 15c).
+  await trx
+    .insertInto('dish_revisions')
+    .values({
+      dish_id: saved.id,
+      changed_by:
+        actor.actorKind === 'platform' || actor.actorKind === 'system' ? null : actor.actorId,
+      snapshot: JSON.stringify(await dishView(trx, saved.id)),
+    })
+    .execute();
   await audit(trx, actor, {
     action: dishId ? 'dish.updated' : 'dish.created',
     entityType: 'dish',
@@ -338,6 +367,9 @@ export async function dishView(db: Db, id: string) {
     portionSize: dish.portion_size === null ? null : Number(dish.portion_size),
     portionUnitId: dish.portion_unit_id,
     status: dish.status,
+    courseId: dish.course_id,
+    method: dish.method,
+    prepTimeMin: dish.prep_time_min,
     lines: lines.map((l) => ({
       ingredientId: l.ingredient_id,
       ingredientName: l.name,

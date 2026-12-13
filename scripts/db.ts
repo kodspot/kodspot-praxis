@@ -5,8 +5,14 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
-import { createDb, syncDefaultUnits, syncPermissions, syncSystemRoles } from '@praxis/db';
-import { DEFAULT_ROLES, PERMISSIONS, DEFAULT_UNITS } from '@praxis/shared';
+import {
+  createDb,
+  syncDefaultCourses,
+  syncDefaultUnits,
+  syncPermissions,
+  syncSystemRoles,
+} from '@praxis/db';
+import { DEFAULT_COURSES, DEFAULT_ROLES, PERMISSIONS, DEFAULT_UNITS } from '@praxis/shared';
 import { resolveBinary } from 'dbmate';
 import { addPgToPath, loadLocalEnv, need, repo, run } from './local.ts';
 import { withoutDatedPartitions } from './schema-dump.ts';
@@ -66,6 +72,7 @@ if (import.meta.main) {
     await syncPermissions(ownerDb, PERMISSIONS)
       .then(() => syncSystemRoles(ownerDb, DEFAULT_ROLES))
       .then(() => syncDefaultUnits(ownerDb, DEFAULT_UNITS))
+      .then(() => syncDefaultCourses(ownerDb, DEFAULT_COURSES))
       .finally(() => ownerDb.destroy());
     generateTypes(url);
   } else if (command === 'rollback') {

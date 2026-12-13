@@ -447,6 +447,7 @@ function AddPersonSheet({
 interface Grant {
   id: string;
   permission: string;
+  effect: 'allow' | 'deny';
   validUntil: string | null;
   revokedAt: string | null;
 }
@@ -626,17 +627,24 @@ function Grants({ person, recheck }: { person: Person; recheck: ReturnType<typeo
     queryFn: () => apiJson<Grant[]>(`/api/people/${person.id}/grants`),
   });
   const action = useAction(recheck);
-  const active = grants.data?.find(
+  // Professors edit the catalogue by default (Kishan, 14 Dec 2026): the switch shows that, and
+  // turning it off takes it away from this person only (a deny grant); on again revokes the deny.
+  const denied = grants.data?.find(
     (g) =>
       g.permission === 'catalogue.edit' &&
+      g.effect === 'deny' &&
       !g.revokedAt &&
       (!g.validUntil || new Date(g.validUntil) > new Date()),
   );
   const toggle = (on: boolean) =>
     void action.run(async () => {
-      if (on)
-        await apiJson(`/api/people/${person.id}/grants`, 'POST', { permission: 'catalogue.edit' });
-      else if (active) await apiJson(`/api/people/${person.id}/grants/${active.id}/revoke`, 'POST');
+      if (on && denied)
+        await apiJson(`/api/people/${person.id}/grants/${denied.id}/revoke`, 'POST');
+      else if (!on)
+        await apiJson(`/api/people/${person.id}/grants`, 'POST', {
+          permission: 'catalogue.edit',
+          effect: 'deny',
+        });
       await queryClient.invalidateQueries({ queryKey: key });
     });
   return (
@@ -651,7 +659,10 @@ function Grants({ person, recheck }: { person: Person; recheck: ReturnType<typeo
           retryLabel={t.app.retry}
         />
       ) : (
-        <Switch label={p.person.catalogue} checked={!!active} onCheckedChange={toggle} />
+        <>
+          <Switch label={p.person.catalogue} checked={!denied} onCheckedChange={toggle} />
+          <p className="text-sm text-text-muted">{p.person.catalogueHint}</p>
+        </>
       )}
       <Problem>{action.error}</Problem>
     </section>

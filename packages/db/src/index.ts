@@ -239,6 +239,31 @@ export async function syncDefaultUnits(
 }
 
 /**
+ * Adds any default course a college is missing (by key), in every college: the top ones first,
+ * then those below them. Never changes or removes one, so a college's own names, order and
+ * "offered" choices stay.
+ */
+export async function syncDefaultCourses(
+  db: Db,
+  courses: readonly { key: string; name: string; parent?: string; offered?: boolean }[],
+): Promise<void> {
+  const rows = courses.map((c, i) => ({ ...c, position: (i + 1) * 10 }));
+  for (const level of [rows.filter((c) => !c.parent), rows.filter((c) => c.parent)]) {
+    if (level.length === 0) continue;
+    await sql`
+      insert into courses (tenant_id, key, name, position, is_offered, parent_id)
+      select t.id, c.key, c.name, c.position, c.offered,
+             (select p.id from courses p where p.tenant_id = t.id and p.key = c.parent)
+      from tenants t cross join unnest(
+        ${level.map((c) => c.key)}::text[], ${level.map((c) => c.name)}::text[],
+        ${level.map((c) => c.position)}::int[], ${level.map((c) => c.offered !== false)}::boolean[],
+        ${level.map((c) => c.parent ?? null)}::text[]
+      ) as c(key, name, position, offered, parent)
+      on conflict (tenant_id, key) do nothing`.execute(db);
+  }
+}
+
+/**
  * Adds any default permission a built-in role is missing, in every college. Never removes one, so a
  * principal's own changes stay. Runs as the owner after migrations, with syncPermissions().
  */

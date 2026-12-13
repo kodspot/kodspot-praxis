@@ -1,7 +1,7 @@
 // Setting up a college and giving people roles. Used by the super-admin CLI, the local seed and
 // the dev-only test API.
 import { sql, writeAudit, type Db } from '@praxis/db';
-import { DEFAULT_ROLES, DEFAULT_UNITS, type RoleKey } from '@praxis/shared';
+import { DEFAULT_COURSES, DEFAULT_ROLES, DEFAULT_UNITS, type RoleKey } from '@praxis/shared';
 
 export interface NewCollege {
   name: string;
@@ -56,6 +56,24 @@ export function createCollege(platformDb: Db, college: NewCollege): Promise<stri
         })),
       )
       .execute();
+    // The default courses, top ones first so those below can point at them.
+    const courseIds = new Map<string, string>();
+    for (const [i, course] of DEFAULT_COURSES.entries()) {
+      const parent = 'parent' in course ? courseIds.get(course.parent) : undefined;
+      const { id: courseId } = await trx
+        .insertInto('courses')
+        .values({
+          tenant_id: id,
+          key: course.key,
+          name: course.name,
+          position: (i + 1) * 10,
+          is_offered: !('offered' in course) || course.offered,
+          parent_id: parent ?? null,
+        })
+        .returning('id')
+        .executeTakeFirstOrThrow();
+      courseIds.set(course.key, courseId);
+    }
     await writeAudit(trx, {
       tenantId: id,
       actorKind: 'platform',

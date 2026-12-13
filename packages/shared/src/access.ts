@@ -135,6 +135,9 @@ export const DEFAULT_ROLES: Record<RoleKey, { name: string; permissions: Permiss
       'people.read',
       'academic.read',
       'catalogue.read',
+      // Recipes, ingredients and college rates by default (Kishan, 14 Dec 2026); the principal
+      // can take it away from one professor with a deny grant.
+      'catalogue.edit',
       'sessions.read',
       'sessions.manage',
       'records.read',

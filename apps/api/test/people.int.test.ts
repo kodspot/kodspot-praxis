@@ -446,20 +446,30 @@ describe('J1.4: batch changes', () => {
 });
 
 describe('J1.5 and J1.6: professors', () => {
-  it('a grant takes effect on the next request and its revocation too', async () => {
+  it('a professor edits the catalogue by default; taking it away and giving it back take effect at once', async () => {
     const professor = await newPerson(a, 'professor');
     const session = await strongSession(app, a, professor);
     const permissions = async () =>
       (await call('GET', '/api/me', session)).json<{ permissions: string[] }>().permissions;
-    expect(await permissions()).not.toContain('catalogue.edit');
-    const granted = await call('POST', `/api/people/${professor.id}/grants`, boss, {
-      permission: 'catalogue.edit',
-    });
-    expect(granted.statusCode).toBe(200);
     expect(await permissions()).toContain('catalogue.edit');
-    const { id: grantId } = granted.json<{ id: string }>();
-    await call('POST', `/api/people/${professor.id}/grants/${grantId}/revoke`, boss);
+    const denied = await call('POST', `/api/people/${professor.id}/grants`, boss, {
+      permission: 'catalogue.edit',
+      effect: 'deny',
+    });
+    expect(denied.statusCode).toBe(200);
     expect(await permissions()).not.toContain('catalogue.edit');
+    // The same answer twice is refused; it is already so.
+    expect(
+      (
+        await call('POST', `/api/people/${professor.id}/grants`, boss, {
+          permission: 'catalogue.edit',
+          effect: 'deny',
+        })
+      ).statusCode,
+    ).toBe(409);
+    const { id: grantId } = denied.json<{ id: string }>();
+    await call('POST', `/api/people/${professor.id}/grants/${grantId}/revoke`, boss);
+    expect(await permissions()).toContain('catalogue.edit');
     expect(await auditActions(professor.id)).toEqual(['grant.added', 'grant.revoked']);
   });
 

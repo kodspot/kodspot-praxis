@@ -1131,6 +1131,29 @@ ALTER TABLE ONLY public.consent_entries FORCE ROW LEVEL SECURITY;
 
 
 --
+-- Name: courses; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.courses (
+    id uuid DEFAULT uuidv7() NOT NULL,
+    tenant_id uuid DEFAULT public.current_tenant_id() NOT NULL,
+    key text,
+    name text NOT NULL,
+    parent_id uuid,
+    "position" smallint NOT NULL,
+    is_offered boolean DEFAULT true NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT courses_check CHECK (((parent_id IS NULL) OR (parent_id <> id))),
+    CONSTRAINT courses_key_check CHECK ((key ~ '^[a-z][a-z0-9_]{0,40}$'::text)),
+    CONSTRAINT courses_name_check CHECK (((length(name) >= 1) AND (length(name) <= 60))),
+    CONSTRAINT courses_position_check CHECK ((("position" >= 0) AND ("position" <= 10000)))
+);
+
+ALTER TABLE ONLY public.courses FORCE ROW LEVEL SECURITY;
+
+
+--
 -- Name: dish_ingredients; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -1152,6 +1175,22 @@ ALTER TABLE ONLY public.dish_ingredients FORCE ROW LEVEL SECURITY;
 
 
 --
+-- Name: dish_revisions; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.dish_revisions (
+    id uuid DEFAULT uuidv7() NOT NULL,
+    tenant_id uuid DEFAULT public.current_tenant_id() NOT NULL,
+    dish_id uuid NOT NULL,
+    changed_by uuid,
+    snapshot jsonb NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+ALTER TABLE ONLY public.dish_revisions FORCE ROW LEVEL SECURITY;
+
+
+--
 -- Name: dishes; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -1168,12 +1207,17 @@ CREATE TABLE public.dishes (
     status text DEFAULT 'active'::text NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    course_id uuid,
+    method text DEFAULT ''::text NOT NULL,
+    prep_time_min smallint,
     CONSTRAINT dishes_base_pax_check CHECK (((base_pax >= 1) AND (base_pax <= 500))),
     CONSTRAINT dishes_check CHECK (((portion_size IS NULL) = (portion_unit_id IS NULL))),
     CONSTRAINT dishes_code_check CHECK ((code ~ '^[A-Za-z0-9-]{1,20}$'::text)),
     CONSTRAINT dishes_cooking_time_min_check CHECK (((cooking_time_min >= 0) AND (cooking_time_min <= 1440))),
+    CONSTRAINT dishes_method_check CHECK ((length(method) <= 20000)),
     CONSTRAINT dishes_name_check CHECK (((length(name) >= 1) AND (length(name) <= 120))),
     CONSTRAINT dishes_portion_size_check CHECK ((portion_size > (0)::numeric)),
+    CONSTRAINT dishes_prep_time_min_check CHECK (((prep_time_min >= 0) AND (prep_time_min <= 1440))),
     CONSTRAINT dishes_status_check CHECK ((status = ANY (ARRAY['active'::text, 'archived'::text]))),
     CONSTRAINT dishes_temperature_c_check CHECK (((temperature_c >= '-40'::integer) AND (temperature_c <= 400)))
 );
@@ -2029,6 +2073,7 @@ CREATE TABLE public.work_records (
     return_note text,
     returned_at timestamp with time zone,
     costing_version smallint DEFAULT 1 NOT NULL,
+    reference_method text DEFAULT ''::text NOT NULL,
     CONSTRAINT work_records_base_pax_check CHECK (((base_pax >= 1) AND (base_pax <= 500))),
     CONSTRAINT work_records_check CHECK (((portion_size IS NULL) = (portion_unit_id IS NULL))),
     CONSTRAINT work_records_cooking_time_min_check CHECK (((cooking_time_min >= 0) AND (cooking_time_min <= 1440))),
@@ -2038,6 +2083,7 @@ CREATE TABLE public.work_records (
     CONSTRAINT work_records_notes_check CHECK ((length(notes) <= 4000)),
     CONSTRAINT work_records_pax_check CHECK (((pax >= 1) AND (pax <= 500))),
     CONSTRAINT work_records_portion_size_check CHECK ((portion_size > (0)::numeric)),
+    CONSTRAINT work_records_reference_method_check CHECK ((length(reference_method) <= 20000)),
     CONSTRAINT work_records_return_note_check CHECK (((length(return_note) >= 1) AND (length(return_note) <= 2000))),
     CONSTRAINT work_records_semester_no_check CHECK (((semester_no >= 1) AND (semester_no <= 12))),
     CONSTRAINT work_records_sheet_no_check CHECK ((sheet_no > 0)),
@@ -2490,6 +2536,30 @@ ALTER TABLE ONLY public.consent_entries
 
 
 --
+-- Name: courses courses_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.courses
+    ADD CONSTRAINT courses_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: courses courses_tenant_id_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.courses
+    ADD CONSTRAINT courses_tenant_id_id_key UNIQUE (tenant_id, id);
+
+
+--
+-- Name: courses courses_tenant_id_key_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.courses
+    ADD CONSTRAINT courses_tenant_id_key_key UNIQUE (tenant_id, key);
+
+
+--
 -- Name: dish_ingredients dish_ingredients_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -2511,6 +2581,22 @@ ALTER TABLE ONLY public.dish_ingredients
 
 ALTER TABLE ONLY public.dish_ingredients
     ADD CONSTRAINT dish_ingredients_tenant_id_id_key UNIQUE (tenant_id, id);
+
+
+--
+-- Name: dish_revisions dish_revisions_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.dish_revisions
+    ADD CONSTRAINT dish_revisions_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: dish_revisions dish_revisions_tenant_id_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.dish_revisions
+    ADD CONSTRAINT dish_revisions_tenant_id_id_key UNIQUE (tenant_id, id);
 
 
 --
@@ -3493,6 +3579,13 @@ CREATE INDEX dish_ingredients_ingredient ON public.dish_ingredients USING btree 
 
 
 --
+-- Name: dish_revisions_dish; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX dish_revisions_dish ON public.dish_revisions USING btree (tenant_id, dish_id, created_at DESC);
+
+
+--
 -- Name: email_messages_user; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -3728,6 +3821,13 @@ CREATE TRIGGER set_updated_at BEFORE UPDATE ON public.attendance_entries FOR EAC
 --
 
 CREATE TRIGGER set_updated_at BEFORE UPDATE ON public.batches FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
+
+
+--
+-- Name: courses set_updated_at; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER set_updated_at BEFORE UPDATE ON public.courses FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
 
 
 --
@@ -4292,6 +4392,22 @@ ALTER TABLE ONLY public.consent_entries
 
 
 --
+-- Name: courses courses_tenant_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.courses
+    ADD CONSTRAINT courses_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES public.tenants(id);
+
+
+--
+-- Name: courses courses_tenant_id_parent_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.courses
+    ADD CONSTRAINT courses_tenant_id_parent_id_fkey FOREIGN KEY (tenant_id, parent_id) REFERENCES public.courses(tenant_id, id);
+
+
+--
 -- Name: dish_ingredients dish_ingredients_tenant_id_dish_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -4321,6 +4437,38 @@ ALTER TABLE ONLY public.dish_ingredients
 
 ALTER TABLE ONLY public.dish_ingredients
     ADD CONSTRAINT dish_ingredients_tenant_id_unit_id_fkey FOREIGN KEY (tenant_id, unit_id) REFERENCES public.units(tenant_id, id);
+
+
+--
+-- Name: dish_revisions dish_revisions_tenant_id_changed_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.dish_revisions
+    ADD CONSTRAINT dish_revisions_tenant_id_changed_by_fkey FOREIGN KEY (tenant_id, changed_by) REFERENCES public.users(tenant_id, id);
+
+
+--
+-- Name: dish_revisions dish_revisions_tenant_id_dish_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.dish_revisions
+    ADD CONSTRAINT dish_revisions_tenant_id_dish_id_fkey FOREIGN KEY (tenant_id, dish_id) REFERENCES public.dishes(tenant_id, id) ON DELETE CASCADE;
+
+
+--
+-- Name: dish_revisions dish_revisions_tenant_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.dish_revisions
+    ADD CONSTRAINT dish_revisions_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES public.tenants(id);
+
+
+--
+-- Name: dishes dishes_tenant_id_course_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.dishes
+    ADD CONSTRAINT dishes_tenant_id_course_id_fkey FOREIGN KEY (tenant_id, course_id) REFERENCES public.courses(tenant_id, id);
 
 
 --
@@ -5238,10 +5386,22 @@ ALTER TABLE public.batches ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.consent_entries ENABLE ROW LEVEL SECURITY;
 
 --
+-- Name: courses; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.courses ENABLE ROW LEVEL SECURITY;
+
+--
 -- Name: dish_ingredients; Type: ROW SECURITY; Schema: public; Owner: -
 --
 
 ALTER TABLE public.dish_ingredients ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: dish_revisions; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.dish_revisions ENABLE ROW LEVEL SECURITY;
 
 --
 -- Name: dishes; Type: ROW SECURITY; Schema: public; Owner: -
@@ -5539,10 +5699,24 @@ CREATE POLICY tenant_isolation ON public.consent_entries TO praxis_app USING ((t
 
 
 --
+-- Name: courses tenant_isolation; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY tenant_isolation ON public.courses TO praxis_app USING ((tenant_id = public.current_tenant_id())) WITH CHECK ((tenant_id = public.current_tenant_id()));
+
+
+--
 -- Name: dish_ingredients tenant_isolation; Type: POLICY; Schema: public; Owner: -
 --
 
 CREATE POLICY tenant_isolation ON public.dish_ingredients TO praxis_app USING ((tenant_id = public.current_tenant_id())) WITH CHECK ((tenant_id = public.current_tenant_id()));
+
+
+--
+-- Name: dish_revisions tenant_isolation; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY tenant_isolation ON public.dish_revisions TO praxis_app USING ((tenant_id = public.current_tenant_id())) WITH CHECK ((tenant_id = public.current_tenant_id()));
 
 
 --
@@ -5909,4 +6083,5 @@ INSERT INTO public.schema_migrations (version) VALUES
     ('20261209090017'),
     ('20261209100327'),
     ('20261214090000'),
-    ('20261214100000');
+    ('20261214100000'),
+    ('20261214110000');
