@@ -599,7 +599,10 @@ describe('J6: attendance', () => {
       expect(
         rows.map((r) => r.location_result ?? '').toSorted((x, y) => x.localeCompare(y)),
       ).toEqual(['inside', 'outside', 'unknown']);
-      expect(JSON.stringify(rows)).not.toMatch(/15\.84|74\.49|15\.86/);
+      // A time such as "…:15.862Z" is not a place (it failed CI once, 14 Dec 2026): leave the
+      // times out, then no coordinate may be anywhere.
+      const kept = JSON.stringify(rows).replaceAll(/"\d{4}-\d{2}-\d{2}T[\d:.]+Z"/g, '""');
+      expect(kept).not.toMatch(/15\.84|74\.49|15\.86/);
     } finally {
       await clear(
         'attendance.location',
