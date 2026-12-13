@@ -2,17 +2,24 @@
 // editor that opens on a tap and changes nothing until Save.
 import { expect, type Locator, type Page } from '@playwright/test';
 
+const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/** "Ingredient n: " at the start of a row's name, then the ingredient's name if given. */
+function rowName(n: number, name?: string): RegExp {
+  const tail = name === undefined ? '' : `${escape(name)}(\\s|$)`;
+  // Not a ReDoS risk: the pattern is anchored, its only parts are a whole number and an escaped
+  // literal, and both come from the test itself.
+  // nosemgrep: javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp
+  return new RegExp(`^Ingredient ${Math.trunc(n)}: ${tail}`);
+}
+
 /** Row n (from 1): its name is its text, "Ingredient n: name, mise en place, quantity, state". */
 export const ingredientRow = (page: Page, n: number): Locator =>
-  page.getByRole('button', { name: new RegExp(`^Ingredient ${n}: `) });
-
-const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  page.getByRole('button', { name: rowName(n) });
 
 /** Row n is this ingredient. */
 export async function expectLineName(page: Page, n: number, name: string) {
-  await expect(ingredientRow(page, n)).toHaveAccessibleName(
-    new RegExp(`^Ingredient ${n}: ${escape(name)}(\\s|$)`),
-  );
+  await expect(ingredientRow(page, n)).toHaveAccessibleName(rowName(n, name));
 }
 
 /** Row n is this ingredient, with exactly this quantity ("250 g", or "No quantity"). */
