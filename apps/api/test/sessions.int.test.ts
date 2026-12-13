@@ -1007,3 +1007,41 @@ describe('Phase 15e: picking dishes with places', () => {
     });
   });
 });
+
+describe('Phase 15f: the professor’s live view', () => {
+  interface Live {
+    dishes: {
+      dishId: string;
+      teamSize: number | null;
+      onMenu: boolean;
+      students: { studentId: string; status: string; unpriced: number; photos: number }[];
+    }[];
+    unplaced: { studentId: string }[];
+    students: number;
+  }
+  it('shows who is on which dish, how far each sheet is, and who has no dish yet', async () => {
+    const [cook, idle] = await classmates(2);
+    const { id } = await plan(teacher, {
+      dishIds: undefined,
+      items: [
+        { dishId: dishes[0], teamSize: 2 },
+        { dishId: dishes[1], teamSize: 2 },
+      ],
+    });
+    expect((await join(cook?.cookie ?? '', id, dishes[0] ?? '')).statusCode).toBe(200);
+    const live = await call('GET', `/api/sessions/${id}/live`, teacher);
+    expect(live.statusCode).toBe(200);
+    const body = live.json<Live>();
+    expect(body.dishes.map((d) => [d.dishId, d.teamSize, d.onMenu])).toEqual([
+      [dishes[0], 2, true],
+      [dishes[1], 2, true],
+    ]);
+    expect(body.dishes[0]?.students).toEqual([
+      expect.objectContaining({ studentId: cook?.id, status: 'draft', photos: 0 }),
+    ]);
+    expect(body.unplaced.map((x) => x.studentId)).toContain(idle?.id);
+    expect(body.unplaced.map((x) => x.studentId)).not.toContain(cook?.id);
+    // Only the staff who manage it: not a student, not another college.
+    expect((await call('GET', `/api/sessions/${id}/live`, pupil)).statusCode).toBe(403);
+  });
+});

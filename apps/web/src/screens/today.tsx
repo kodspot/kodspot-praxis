@@ -1,6 +1,7 @@
 // Today's sessions on the home screen (J3.2). Its own chunk, so the first load stays small.
 import { Button, Card, EmptyState, ErrorState, LoadingList, SessionTicket } from '@praxis/ui';
 import { useQuery } from '@tanstack/react-query';
+import { useNavigate } from '@tanstack/react-router';
 import { CalendarDays } from 'lucide-react';
 import { can, type Me } from '../api.ts';
 import { s, sessionTitle } from '../messages-sessions.ts';
@@ -10,6 +11,7 @@ import { OpenDish } from './open-dish.tsx';
 
 /** Today's sessions (J3.2): a student's batch, or the batches a professor teaches. */
 export default function Today({ me, onOpen }: { me: Me; onOpen: () => void }) {
+  const navigate = useNavigate();
   const query = useQuery({ ...sessionsQuery('today'), enabled: can(me, 'sessions.read') });
   const staff = can(me, 'sessions.manage');
   if (query.isPending && can(me, 'sessions.read'))
@@ -56,8 +58,17 @@ export default function Today({ me, onOpen }: { me: Me; onOpen: () => void }) {
           status="open"
           statusLabel={x.kind === 'outside_activity' ? s.kinds.outside_activity : s.today}
           action={
-            x.kind === 'kitchen_lab' && can(me, 'records.write') ? (
+            x.kind !== 'kitchen_lab' ? undefined : can(me, 'records.write') ? (
               <OpenDish session={x} />
+            ) : x.canManage ? (
+              // The professor's way to today's practical as it happens (Phase 15f).
+              <Button
+                variant="secondary"
+                wide
+                onClick={() => void navigate({ to: `/sessions/${x.id}/live` })}
+              >
+                {s.home.live}
+              </Button>
             ) : undefined
           }
         />

@@ -64,6 +64,8 @@ export function DashboardSection({ me }: { me: Me }) {
     );
   if (!query.data) return <LoadingList rows={3} label={d.loading} />;
   const v = query.data;
+  // Each number opens the list behind it (Phase 15f); the review queue only for reviewers.
+  const reviews = can(me, 'records.review') ? () => void navigate({ to: '/reviews' }) : undefined;
   const mostCooked = Math.max(...v.dishes.map((x) => x.records), 1);
   // The batches that most need a look first; a large college's long tail stays one line.
   const batches = v.attendance.byBatch.toSorted(
@@ -88,6 +90,7 @@ export function DashboardSection({ me }: { me: Me }) {
         <StatTile
           label={d.students}
           value={count(v.people.students.active)}
+          onOpen={() => void navigate({ to: '/people' })}
           note={
             v.people.students.invited ? d.invited(v.people.students.invited) : d.batches(v.batches)
           }
@@ -95,16 +98,22 @@ export function DashboardSection({ me }: { me: Me }) {
         <StatTile
           label={d.professors}
           value={count(v.people.professors.active)}
+          onOpen={() => void navigate({ to: '/people' })}
           note={
             v.people.professors.invited
               ? d.invited(v.people.professors.invited)
               : d.sessionsToday(v.sessionsToday)
           }
         />
-        <StatTile label={d.recordsWeek} value={count(v.records.submittedThisWeek)} />
+        <StatTile
+          label={d.recordsWeek}
+          value={count(v.records.submittedThisWeek)}
+          onOpen={reviews}
+        />
         <StatTile
           label={d.waiting}
           value={count(v.records.waiting)}
+          onOpen={reviews}
           note={
             v.records.oldestWaitDays === null ? d.noneWaiting : d.oldest(v.records.oldestWaitDays)
           }
@@ -112,11 +121,13 @@ export function DashboardSection({ me }: { me: Me }) {
         <StatTile
           label={d.attendance}
           value={v.attendance.rate === null ? '—' : percent(v.attendance.rate)}
+          onOpen={() => void navigate({ to: '/attendance' })}
           note={v.attendance.rate === null ? d.noAttendance : undefined}
         />
         <StatTile
           label={d.turnaround}
           value={v.records.reviewDaysMedian === null ? '—' : String(v.records.reviewDaysMedian)}
+          onOpen={reviews}
           note={v.records.reviewDaysMedian === null ? d.noReviews : d.turnaroundNote}
         />
       </div>

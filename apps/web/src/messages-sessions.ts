@@ -57,6 +57,7 @@ export const s = {
     staffEmptyTitle: 'No session today',
     staffEmpty: 'Sessions you plan for your batches appear here on their day.',
     openSessions: 'Open sessions',
+    live: 'Live view',
     noMenu: 'No menu',
   },
 } as const;

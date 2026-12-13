@@ -1038,6 +1038,124 @@ export function registerSessions(router: Router, db: Db): void {
     },
   });
 
+  // The professor's live view of a practical (Phase 15f): who is on which dish, how far each sheet
+  // has got, and who has no dish yet. For the staff who manage it; names are their own students'.
+  const LiveStudent = z.object({
+    studentId: z.string(),
+    name: z.string(),
+    recordId: z.string(),
+    status: z.string(),
+    /** Lines with no amount that need a price: costing is not complete. */
+    unpriced: z.number(),
+    photos: z.number(),
+    updatedAt: z.string(),
+  });
+  router.guarded({
+    method: 'GET',
+    url: '/api/sessions/:id/live',
+    permission: 'sessions.manage',
+    params: IdParams,
+    response: z.object({
+      dishes: z.array(
+        z.object({
+          dishId: z.string(),
+          name: z.string(),
+          teamSize: z.number().nullable(),
+          onMenu: z.boolean(),
+          students: z.array(LiveStudent),
+        }),
+      ),
+      unplaced: z.array(z.object({ studentId: z.string(), name: z.string() })),
+      students: z.number(),
+    }),
+    handler: async ({ user, params, req }) => {
+      const session = await visibleSession(db, user, zoneOf(req), params.id);
+      if (!session.canManage) throw notFound();
+      const [students, records] = await Promise.all([
+        db
+          .selectFrom('batch_members as m')
+          .innerJoin('users as u', 'u.id', 'm.user_id')
+          .select(['u.id', 'u.name'])
+          .where('m.batch_id', '=', session.batchId)
+          .where('m.member_kind', '=', 'student')
+          .where('m.left_on', 'is', null)
+          .orderBy('u.name')
+          .execute(),
+        db
+          .selectFrom('work_records as r')
+          .innerJoin('users as u', 'u.id', 'r.student_id')
+          .select([
+            'r.id',
+            'r.student_id',
+            'u.name',
+            'r.dish_id',
+            'r.dish_name',
+            'r.status',
+            'r.updated_at',
+            (eb) =>
+              eb
+                .selectFrom('record_ingredient_lines as l')
+                .select(sql<number>`count(*)::int`.as('n'))
+                .whereRef('l.record_id', '=', 'r.id')
+                .where('l.removed_at', 'is', null)
+                .where('l.amount_paise', 'is', null)
+                .where('l.is_unpriced', '=', false)
+                .as('unpriced'),
+            (eb) =>
+              eb
+                .selectFrom('media as p')
+                .select(sql<number>`count(*)::int`.as('n'))
+                .where('p.entity_type', '=', 'work_record')
+                .whereRef('p.entity_id', '=', 'r.id')
+                .where('p.kind', '=', 'dish_photo')
+                .where('p.status', '=', 'ready')
+                .as('photos'),
+          ])
+          .where('r.session_id', '=', session.id)
+          .orderBy('u.name')
+          .execute(),
+      ]);
+      const view = (r: (typeof records)[number]) => ({
+        studentId: r.student_id,
+        name: r.name,
+        recordId: r.id,
+        status: r.status,
+        unpriced: r.unpriced ?? 0,
+        photos: r.photos ?? 0,
+        updatedAt: r.updated_at.toISOString(),
+      });
+      const menu = new Map(session.items.map((i) => [i.dishId, i]));
+      const names = new Map(session.dishes.map((d) => [d.id, d.name]));
+      // The menu in order, then any dish picked from the syllabus instead.
+      const others = [
+        ...new Set(records.map((r) => r.dish_id).filter((id) => id !== null && !menu.has(id))),
+      ];
+      const placed = new Set(records.map((r) => r.student_id));
+      return {
+        dishes: [
+          ...session.items.map((i) => ({
+            dishId: i.dishId,
+            name: names.get(i.dishId) ?? '',
+            teamSize: i.teamSize,
+            onMenu: true,
+            students: records.filter((r) => r.dish_id === i.dishId).map(view),
+          })),
+          ...others.map((id) => ({
+            dishId: id ?? '',
+            name: records.find((r) => r.dish_id === id)?.dish_name ?? '',
+            teamSize: null,
+            onMenu: false,
+            students: records.filter((r) => r.dish_id === id).map(view),
+          })),
+        ],
+        unplaced: students
+          .filter((x) => !placed.has(x.id))
+          .map((x) => ({ studentId: x.id, name: x.name })),
+        students: students.length,
+      };
+    },
+  });
+
   // Extends or reopens the photo upload window (J5.4): open for this many minutes from now.
   router.guarded({
     method: 'POST',

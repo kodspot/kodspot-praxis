@@ -684,6 +684,14 @@ function Planner({
           {editing ? (
             <Card className="flex flex-col gap-3 p-5">
               <UploadWindow session={editing} />
+              {editing.kind === 'kitchen_lab' && editing.publishState === 'published' ? (
+                <Button
+                  variant="secondary"
+                  onClick={() => void navigate({ to: `/sessions/${editing.id}/live` })}
+                >
+                  {p.live.open}
+                </Button>
+              ) : null}
               <Button
                 variant="secondary"
                 onClick={() => void navigate({ to: `/sessions/${editing.id}/attendance` })}
