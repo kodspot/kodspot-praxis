@@ -37,7 +37,9 @@ export type LineCost =
   | { kind: 'no_quantity' }
   | { kind: 'no_rate' }
   /** The rate is per kg and the line is in pieces, or the like. */
-  | { kind: 'unit_mismatch' };
+  | { kind: 'unit_mismatch' }
+  /** More than ₹1 crore on one line: a slip in the quantity or the rate, never costed. */
+  | { kind: 'too_much' };
 
 export interface CostLine {
   quantity: number | null;
@@ -73,7 +75,8 @@ export function lineCost(line: CostLine, units: ReadonlyMap<string, CostUnit>): 
     milli(line.quantity) * micro(used.toBaseFactor) * BigInt(Math.round(line.rate.pricePaise));
   const denominator = milli(line.rate.quantity) * micro(per.toBaseFactor);
   if (denominator <= 0n) return { kind: 'no_rate' };
-  return { kind: 'costed', paise: roundDiv(numerator, denominator) };
+  const paise = roundDiv(numerator, denominator);
+  return paise > MAX_LINE_PAISE ? { kind: 'too_much' } : { kind: 'costed', paise };
 }
 
 export interface SheetCost {

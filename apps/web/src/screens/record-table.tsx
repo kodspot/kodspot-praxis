@@ -7,7 +7,6 @@ import {
   lineCost,
   perPortionPaise,
   RATE_SOURCES,
-  MAX_LINE_PAISE,
   roundPack,
   rupeesToPaise,
   scaleQuantity,
@@ -99,6 +98,8 @@ export function amountOf(cost: LineCost): { text: string; tone: string } {
       return { text: r.costing.noRate, tone: 'text-warning' };
     case 'unit_mismatch':
       return { text: r.costing.mismatch, tone: 'text-warning' };
+    case 'too_much':
+      return { text: r.costing.tooMuchShort, tone: 'text-danger' };
     default:
       return { text: r.costing.noQuantity, tone: 'text-text-muted' };
   }
@@ -512,7 +513,7 @@ function LineEditor({
       { quantity, unitId: draft.unitId || null, rate, unpriced: draft.unpriced },
       costUnits,
     );
-    if (cost.kind === 'costed' && cost.paise > MAX_LINE_PAISE) found.price = r.costing.tooMuch;
+    if (cost.kind === 'too_much') found.price = r.costing.tooMuch;
     setErrors(found);
     if (Object.keys(found).length > 0) return;
     const full = {

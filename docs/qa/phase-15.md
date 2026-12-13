@@ -62,3 +62,9 @@ Approved by Kishan on 14 Dec 2026 (`docs/phases/PLAN.md`, Phase 15). Evidence pe
 7. The person's data bundle left out the rates they researched: it now carries every costing field (bundle test).
 
 **Tests run after round 1.** Unit 188 passed; integration 386 passed; browser costing, records, two-phones, offline-records, performance: 13 passed.
+
+**Review round 2 (FAIL, 2 findings), both fixed.**
+1. The round-1 check of "college rate" also relabelled stored rates as "other" when a save left the rate out (an older app, or a table replayed from a phone): a rate left out now stays as stored; only a rate sent as "college" is checked, against the ingredient the server resolved (integration test asserts the lines sent without a rate keep theirs).
+2. A line over ₹1 crore that the server left uncosted still showed its figure on screen: the shared costing now calls it `too_much`, so every screen, the summary and the server treat it alike (unit test).
+
+**Tests run after round 2.** Unit (costing, record lines) 27 passed; integration 386 passed; browser costing and records 6 passed.
