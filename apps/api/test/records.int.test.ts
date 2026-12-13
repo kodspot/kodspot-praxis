@@ -935,6 +935,8 @@ describe('Phase 15b: costing', () => {
       pricePaise: 1,
       source: 'other',
     });
+    // The lines sent with no rate (as an older app or a replay sends them) keep theirs, untouched.
+    expect((await read(pupil, id)).lines[1]?.rate?.source).toBe('college');
     // An earlier college rate still counts as the college's.
     const earlier = { pricePaise: 9500, quantity: 200, unitId: units.g, source: 'college' };
     expect((await put(pupil, id, [{ ...r0, rate: earlier }, ...rest])).statusCode).toBe(200);

@@ -9,7 +9,6 @@ import {
   can,
   ITEM_STATUS,
   lineCost,
-  MAX_LINE_PAISE,
   MAX_PRICE_PAISE,
   normalizeName,
   RATE_SOURCES,
@@ -310,15 +309,14 @@ async function recost(trx: Db, recordId: string, refuseSlips = false): Promise<v
       },
       byId,
     );
-    const over = cost.kind === 'costed' && cost.paise > MAX_LINE_PAISE;
     // Refused only where the student typed it (a table save); a record being made or a pax change
     // leaves such a line not costed rather than refusing the whole change.
-    if (over && refuseSlips)
+    if (cost.kind === 'too_much' && refuseSlips)
       throw invalid(
         `lines.${l.position}.rate`,
         'This line would cost more than ₹1 crore: check the quantity and the rate.',
       );
-    const amount = cost.kind === 'costed' && !over ? cost.paise : null;
+    const amount = cost.kind === 'costed' ? cost.paise : null;
     if (amount !== l.amount_paise)
       await trx
         .updateTable('record_ingredient_lines')
@@ -1068,21 +1066,46 @@ export function registerRecords(router: Router, db: Db): void {
         const ids = lines.flatMap((l) => (l.id ? [l.id] : []));
         if (new Set(ids).size !== ids.length) throw invalid('lines', 'A line is listed twice.');
         const names = await checkRefs(trx, lines, existing);
-        // Every rate the college has set for the ingredients sent as "college".
-        const collegeIds = lines.flatMap((l) =>
-          l.rate?.source === 'college' && l.ingredientId ? [l.ingredientId] : [],
-        );
-        const collegeRates = new Map<
-          string,
-          { price_paise: number; pack_quantity: string; pack_unit_id: string }[]
-        >();
-        if (collegeIds.length > 0)
+        // The college's rates for an ingredient, looked up once each: those of ingredients the
+        // phone names now, the rest (a name the server resolves) when first needed.
+        type CollegeRate = { price_paise: number; pack_quantity: string; pack_unit_id: string };
+        const collegeRates = new Map<string, CollegeRate[]>();
+        const asCollege = [
+          ...new Set(
+            lines.flatMap((l) =>
+              l.rate?.source === 'college' && l.ingredientId ? [l.ingredientId] : [],
+            ),
+          ),
+        ];
+        for (const id of asCollege) collegeRates.set(id, []);
+        if (asCollege.length > 0)
           for (const r of await trx
             .selectFrom('ingredient_rates')
             .select(['ingredient_id', 'price_paise', 'pack_quantity', 'pack_unit_id'])
-            .where('ingredient_id', 'in', collegeIds)
+            .where('ingredient_id', 'in', asCollege)
             .execute())
-            collegeRates.set(r.ingredient_id, [...(collegeRates.get(r.ingredient_id) ?? []), r]);
+            collegeRates.get(r.ingredient_id)?.push(r);
+        const isCollegeRate = async (
+          id: string | null,
+          r: { pricePaise: number; quantity: number; unitId: string },
+        ) => {
+          if (!id) return false;
+          let known = collegeRates.get(id);
+          if (!known) {
+            known = await trx
+              .selectFrom('ingredient_rates')
+              .select(['price_paise', 'pack_quantity', 'pack_unit_id'])
+              .where('ingredient_id', '=', id)
+              .execute();
+            collegeRates.set(id, known);
+          }
+          return known.some(
+            (c) =>
+              c.price_paise === r.pricePaise &&
+              Number(c.pack_quantity) === r.quantity &&
+              c.pack_unit_id === r.unitId,
+          );
+        };
         let changed = false;
         for (const [position, l] of lines.entries()) {
           const old = l.id ? existing.get(l.id) : undefined;
@@ -1110,19 +1133,17 @@ export function registerRecords(router: Router, db: Db): void {
               : await resolveName(trx, user, l.ingredientName, l.requestIt);
           if ('capped' in named && named.capped) capped = true;
           const follows = old !== undefined && l.followPax && old.base_quantity !== null;
-          // Left out by an app from before costing: the stored rate stays. "College" only when it
-          // is one of the college's rates for this ingredient; else it is the student's own.
-          const sent = l.rate === undefined ? (old ? rateOf(old) : null) : l.rate;
+          // Left out (an app from before costing, a replay of a table kept on a phone): the stored
+          // rate stays as it is, checked when it was written. A rate sent as "college" stays so
+          // only if it is one of the college's rates for this ingredient; else it is the student's.
           const rate =
-            sent?.source === 'college' &&
-            !(collegeRates.get(named.ingredientId ?? '') ?? []).some(
-              (c) =>
-                c.price_paise === sent.pricePaise &&
-                Number(c.pack_quantity) === sent.quantity &&
-                c.pack_unit_id === sent.unitId,
-            )
-              ? { ...sent, source: 'other' as const }
-              : sent;
+            l.rate === undefined
+              ? old
+                ? rateOf(old)
+                : null
+              : l.rate?.source === 'college' && !(await isCollegeRate(named.ingredientId, l.rate))
+                ? { ...l.rate, source: 'other' as const }
+                : l.rate;
           const manual = follows ? false : old ? old.is_manual || l.isManual : true;
           // A line not changed by hand follows the record's pax, whatever the screen sent: the
           // screen may not have rescaled yet when it saved.

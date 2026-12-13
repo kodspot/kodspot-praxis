@@ -64,6 +64,9 @@ describe('lineCost', () => {
     expect(paise(line(5, 'g', null))).toBe('no_rate');
     expect(paise(line(null, null, null, 1, 'g', true))).toBe('unpriced');
     expect(paise(line(5, 'g', 100, 1, 'g', true))).toBe('unpriced');
+    // ₹10 lakh a gram for 2 kg: a slip, never an amount.
+    expect(paise(line(2, 'kg', 100_000_000, 1, 'g'))).toBe('too_much');
+    expect(paise(line(1, 'g', 100_000_000, 0.1, 'g'))).toBe(1_000_000_000);
   });
   it('copes with what an app from before costing kept: no rate field, units with no factor', () => {
     const old = line(5, 'g', 100);
