@@ -93,3 +93,23 @@ Approved by Kishan on 14 Dec 2026 (`docs/phases/PLAN.md`, Phase 15). Evidence pe
 **For Kishan.** On the Professor role, `catalogue.edit` covers more than recipes and rates: the Excel catalogue import, archiving and restoring items, and deciding students' ingredient requests. Every save of a recipe keeps a full copy (method included), with no limit.
 
 **CI note.** The 60-line speed check on CI measured 200 ms against its limit of under 200: each line was costed twice on every redraw (its row and the summary). The table now costs each line once per change of the lines and reuses it for both.
+
+## 15d: The practical planner
+
+**What changed.**
+- Labs per college (`labs`, migration `20261214120000_planner`; up, down and up again tried locally). The principal adds and renames them (`/api/labs`, audited); staff read them.
+- A practical has a lab (optional), an end time, its own pax, and a time students see it from: now, a set time (scheduled), or none yet (a draft only staff see). Every session made before this migration counts as published when it was made.
+- A menu holds up to 40 dishes (was 6), grouped by course in the college's serving order. Each dish keeps its course on this menu, its own pax (or the practical's), a team size (3 by default) and a note for this practical. A sheet starts at the dish's pax, else the practical's, else the recipe's base pax, with the recipe's quantities scaled to it.
+- The planner is a page (`/sessions/new`, `/sessions/:id/plan`, `/sessions/:id/copy`) in place of the old session sheet: when and where; the menu by course with a dish panel (search this course or all, tick several up to the room left, make a missing dish by name with no recipe yet); a recipe badge on each dish that opens the catalogue's dish form in place; "Paste a menu", read on the device (course words, common misspellings fixed, Date and Pax lines), which adds the dishes and makes the missing ones; "Copy a past practical"; places against the batch's students and the dishes whose recipe is incomplete, shown before publishing.
+- Rules on the server: a dish of a course the college does not offer is refused; a practical with no dish can only be a draft; a dish students have started stays on the menu; a published practical stays published; two practicals in one lab at overlapping times are refused as a clash unless the planner books anyway, which is recorded. Students see neither drafts nor practicals before their time, and cannot start a sheet for one.
+- `packages/ui` TextField takes a label with a part only screen readers hear, so each dish's short "Pax" label is still unique when heard.
+
+**Decisions taken, reversible.**
+- The clash check covers the lab only. Two practicals of one batch at the same time are not warned about.
+- Replacing a dish is remove, then add. A dish students have started cannot be removed.
+
+**Tests run.**
+- Unit: the menu reader, 3 (on Kishan's example menu).
+- Integration: sessions 20 passed (labs, 40 dishes with their fields, draft and scheduled hidden from students, the lab clash and booking anyway, a course not offered refused, a started dish kept, the dish's pax on a new sheet). The full integration suite passed (396) before the screen work.
+- Browser, local, phone and laptop: `sessions.spec.ts` and `planner.spec.ts` (above in TEST_PLAN). The accessibility sweep on the phone, with the planner's two addresses added: 15 passed. Offline states: 3 passed.
+- Rendered screens inspected: the planner on a laptop (Chromium) and an iPhone 13 (WebKit). Fixed from what they showed: the practical's pax label and each dish's pax label wrapped over three lines, and the "Note for ..." button was long; two buttons' spoken names did not contain their visible words (found by the accessibility check); the dish panel let more dishes be ticked than the menu had room for.

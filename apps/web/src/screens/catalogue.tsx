@@ -828,7 +828,8 @@ function Dishes({ edit }: { edit: boolean }) {
   );
 }
 
-function DishSheet({
+/** The recipe editor, also opened from the planner to complete a recipe in place (Phase 15d). */
+export function DishSheet({
   id,
   edit,
   onClose,

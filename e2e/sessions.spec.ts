@@ -1,6 +1,7 @@
-// Journey J3 in the browser: a professor plans a lab for the batch they teach, with at most six
-// dishes, and copies it to another day; that batch's students see it on their home screen today,
-// and another batch's students do not.
+// Journey J3 in the browser: a professor plans a practical in a lab for the batch they teach, pastes
+// a menu of the most dishes a practical takes (40), and copies it to another day; that batch's
+// students see it on their home screen today, and another batch's students do not. A draft stays
+// with staff.
 import { randomBytes } from 'node:crypto';
 import { type Page } from '@playwright/test';
 import {
@@ -64,7 +65,7 @@ test('a professor plans and copies a lab; only that batch sees it today', async 
     makePerson(request, base, 'student'),
   ]);
 
-  // The principal sets up two batches, six dishes, who teaches and who studies where.
+  // The principal sets up two batches, a lab, 40 dishes, who teaches and who studies where.
   const boss = await newPage();
   await staff(boss, principal);
   const programmeId = await post(boss, '/api/academic/programmes', {
@@ -81,9 +82,10 @@ test('a professor plans and copies a lab; only that batch sees it today', async 
     });
   const taught = await batch(`Lab ${t} A`);
   const other = await batch(`Lab ${t} B`);
-  const dishNames = Array.from({ length: 6 }, (_, i) => `Dal ${t} ${i + 1}`);
+  const dishNames = Array.from({ length: 40 }, (_, i) => `Dal ${t} ${i + 1}`);
   for (const [i, name] of dishNames.entries())
     await post(boss, '/api/catalogue/dishes', { code: `D${i}-${t}`, name, basePax: 4, lines: [] });
+  await post(boss, '/api/labs', { name: `Kitchen ${t}` });
   await post(boss, `/api/academic/batches/${taught}/faculty`, { userId: professor.id });
   await post(boss, `/api/people/${mine.id}/batch`, { batchId: taught });
   await post(boss, `/api/people/${theirs.id}/batch`, { batchId: other });
@@ -115,34 +117,43 @@ test('a professor plans and copies a lab; only that batch sees it today', async 
   await teacher.getByRole('button', { name: 'Open sessions' }).click();
   await expect(teacher.getByRole('heading', { name: 'Sessions', exact: true })).toBeVisible();
   await teacher.getByRole('button', { name: 'Plan a session' }).first().click();
-  let sheet = teacher.getByRole('dialog');
+  await expect(teacher.getByRole('heading', { name: 'When and where' })).toBeVisible();
   // Only the batch they teach is offered.
-  await expect(sheet.getByLabel('Batch').locator('option')).toHaveText([`P-${t} · Lab ${t} A`]);
-  await sheet.getByLabel('Day', { exact: true }).fill(dayIn(0));
-  await sheet.getByLabel('Starts at').fill('09:30');
-  const add = sheet.getByRole('button', { name: 'Add a dish' });
-  for (const [i, name] of dishNames.entries()) {
-    await add.click();
-    await sheet.getByLabel(`Dish ${i + 1}`).selectOption({ label: `${name} · D${i}-${t}` });
-  }
-  // A seventh dish cannot be added.
-  await expect(add).toBeDisabled();
+  await expect(teacher.getByLabel('Batch').locator('option')).toHaveText([`P-${t} · Lab ${t} A`]);
+  await teacher.getByLabel('Day', { exact: true }).fill(dayIn(0));
+  await teacher.getByLabel('Starts at').fill('09:30');
+  await teacher.getByRole('radio', { name: `Kitchen ${t}` }).click();
+  // The menu as the professor writes it, one course a line.
+  await teacher.getByLabel('Menu text').fill(`Main course: ${dishNames.join(', ')}`);
+  await teacher.getByRole('button', { name: 'Add 40 dishes to the menu' }).click();
+  await expect(teacher.getByText('40 dishes in 1 course').first()).toBeVisible();
+  // A 41st dish cannot be added.
+  await expect(
+    teacher.getByRole('button', { name: 'Add dishes to Main course · Veg' }),
+  ).toBeDisabled();
+  await expect(teacher.getByRole('button', { name: 'Soup', exact: true })).toBeDisabled();
   await expectAccessible(teacher);
-  await sheet.getByRole('button', { name: 'Plan session' }).click();
-  await expect(sheet).toBeHidden();
+  await teacher.getByRole('button', { name: 'Publish now', exact: true }).click();
+  await expect(teacher.getByRole('heading', { name: 'Sessions', exact: true })).toBeVisible();
 
   // Copied to tomorrow with its menu (J3.3).
   const row = teacher.getByRole('button', { name: new RegExp(`Lab ${t} A`) });
   await expect(row).toHaveCount(1);
   await row.click();
-  sheet = teacher.getByRole('dialog');
-  await sheet.getByRole('button', { name: 'Copy to another batch or day' }).click();
-  await expect(sheet.getByRole('heading', { name: 'Copy a session' })).toBeVisible();
-  await expect(sheet.getByLabel('Dish 6')).toHaveValue(/.+/);
-  await sheet.getByLabel('Day', { exact: true }).fill(dayIn(1));
-  await sheet.getByRole('button', { name: 'Plan session' }).click();
-  await expect(sheet).toBeHidden();
+  await teacher.getByRole('button', { name: 'Copy to another batch or day' }).click();
+  await expect(teacher.getByRole('heading', { name: 'Copy a practical' })).toBeVisible();
+  await expect(teacher.getByText('40 dishes in 1 course').first()).toBeVisible();
+  await teacher.getByLabel('Day', { exact: true }).fill(dayIn(1));
+  await teacher.getByRole('button', { name: 'Publish now', exact: true }).click();
   await expect(row).toHaveCount(2);
+
+  // A draft for later today, with no lab and no menu yet, is for staff only.
+  await teacher.getByRole('button', { name: 'Plan a session' }).first().click();
+  await expect(teacher.getByRole('heading', { name: 'When and where' })).toBeVisible();
+  await teacher.getByLabel('Starts at').fill('15:00');
+  await teacher.getByRole('radio', { name: /Keep as a draft/ }).click();
+  await teacher.getByRole('button', { name: 'Save draft' }).click();
+  await expect(row).toHaveCount(3);
 
   // That batch's student sees today's lab; the other batch's student does not (J3.2).
   const pupil = await newPage();
