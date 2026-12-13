@@ -13,6 +13,7 @@ import {
   tag,
   todayInCollege as today,
 } from './support.ts';
+import { addLine, editLine, expectLine, ingredientRow } from './ingredient-table.ts';
 
 test.skip(({ browserName }) => browserName !== 'chromium', 'Staff sign in with a virtual passkey');
 
@@ -94,25 +95,34 @@ test('a student fills a sheet from the catalogue, rescales it and requests an in
   await signIn(pupil, student);
   await pupil.getByRole('button', { name: `Open ${dishName}` }).click();
   await expect(pupil.getByRole('heading', { name: dishName })).toBeVisible();
-  await expect(pupil.getByLabel('Ingredient 1', { exact: true })).toHaveValue(`Rice ${t}`);
-  await expect(pupil.getByLabel('Quantity').first()).toHaveValue('250');
+  await expectLine(pupil, 1, `Rice ${t}`, '250 g');
 
   // Ghee by hand, then pax several times: rice scales, ghee keeps its value and is marked.
-  await pupil.getByLabel('Quantity').nth(1).fill('45');
+  await editLine(pupil, 2, { quantity: '45' });
   for (let i = 0; i < 4; i++) await pupil.getByRole('button', { name: 'More people' }).click();
   await expect(pupil.getByLabel('Pax')).toHaveValue('8');
-  await expect(pupil.getByLabel('Quantity').first()).toHaveValue('500');
-  await expect(pupil.getByLabel('Quantity').nth(1)).toHaveValue('45');
-  await expect(pupil.getByText('Changed by you: pax changes leave it alone')).toHaveCount(1);
+  // Once the pax is saved, so are the rows that follow it.
+  await expect(pupil.getByRole('status').filter({ hasText: /^Saved$/ })).toBeVisible();
+  await expect(ingredientRow(pupil, 1)).toContainText('Saved');
+  await expect(ingredientRow(pupil, 1)).not.toContainText('Not saved');
+  await expectLine(pupil, 1, `Rice ${t}`, '500 g');
+  await expectLine(pupil, 2, `Ghee ${t}`, '45 ml');
+  await expect(pupil.getByText(/^Changed by you/)).toHaveCount(1);
 
   // A missing ingredient becomes a request.
   const missing = `Kasuri methi ${t}`;
   await pupil.getByRole('button', { name: 'Add an ingredient' }).click();
-  await pupil.getByLabel('Ingredient 4', { exact: true }).fill(missing);
-  await pupil.getByLabel('Quantity').nth(3).fill('2');
-  // A quantity needs its unit before the table saves.
-  await expect(pupil.getByText('Choose the unit for this quantity.')).toBeVisible();
-  await pupil.getByLabel('Unit').nth(3).selectOption({ label: 'g' });
+  const editor = pupil.getByRole('dialog');
+  await editor.getByLabel('Ingredient', { exact: true }).fill(missing);
+  await editor.getByLabel('Quantity').fill('2');
+  // A quantity needs its unit before the line saves.
+  await editor.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(editor.getByText('Choose the unit for this quantity.')).toBeVisible();
+  await expectAccessible(pupil);
+  await editor.getByLabel('Unit').selectOption({ label: 'g' });
+  await editor.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(editor).toBeHidden();
+  await expectLine(pupil, 4, missing, '2 g');
   await expect(pupil.getByText('Requested: waiting for the catalogue')).toBeVisible();
   await expect(pupil.getByRole('status').filter({ hasText: 'Saved' })).toBeVisible();
   await expectAccessible(pupil);
@@ -120,21 +130,19 @@ test('a student fills a sheet from the catalogue, rescales it and requests an in
   // Retyping a requested name asks again under the new name; the old request leaves the queue.
   const first = `Ajwain ${t}`;
   const second = `Carom seeds ${t}`;
-  await pupil.getByRole('button', { name: 'Add an ingredient' }).click();
-  const name5 = pupil.getByLabel('Ingredient 5', { exact: true });
-  await name5.fill(first);
-  // Leaving the name field (here, for the quantity) asks the catalogue.
-  await pupil.getByLabel('Quantity').nth(4).fill('1');
-  await pupil.getByLabel('Unit').nth(4).selectOption({ label: 'g' });
+  // Saving a name not in the catalogue asks the catalogue for it.
+  await addLine(pupil, { name: first, quantity: '1', unit: 'g' });
   await expect(pupil.getByText('Requested: waiting for the catalogue')).toHaveCount(2);
-  await name5.fill(second);
-  await pupil.getByLabel('Quantity').nth(4).focus();
+  await editLine(pupil, 5, { name: second });
   await expect(pupil.getByText('Requested: waiting for the catalogue')).toHaveCount(2);
   await expect(pupil.getByRole('status').filter({ hasText: 'Saved' })).toBeVisible();
   const queued = JSON.stringify(await api(boss, 'GET', '/api/ingredient-requests'));
   expect(queued).toContain(second);
   expect(queued).not.toContain(first);
-  await pupil.getByRole('button', { name: 'Remove ingredient 5' }).click();
+  await ingredientRow(pupil, 5).click();
+  await pupil.getByRole('dialog').getByRole('button', { name: 'Remove ingredient 5' }).click();
+  await pupil.getByRole('dialog').getByRole('button', { name: 'Remove', exact: true }).click();
+  await expect(ingredientRow(pupil, 5)).toHaveCount(0);
   await expect(pupil.getByRole('status').filter({ hasText: 'Saved' })).toBeVisible();
 
   // A value the server would refuse is held back and named; everything else still saves.
@@ -161,29 +169,32 @@ test('a student fills a sheet from the catalogue, rescales it and requests an in
   expect(notesSoFar.length).toBeGreaterThan(0);
   await typing;
 
-  // Clearing a name to retype it keeps what is typed, even after a pause.
-  const name1 = pupil.getByLabel('Ingredient 1', { exact: true });
+  // Clearing a name to retype it keeps what is typed, even after a pause while saves run.
+  await ingredientRow(pupil, 1).click();
+  const name1 = pupil.getByRole('dialog').getByLabel('Ingredient', { exact: true });
   await name1.fill('');
   await pupil.waitForTimeout(1800);
   await name1.pressSequentially(`Rice ${t}`);
   await expect(name1).toHaveValue(`Rice ${t}`);
+  await pupil.getByRole('dialog').getByRole('button', { name: 'Save', exact: true }).click();
+  await expectLine(pupil, 1, `Rice ${t}`, '500 g');
 
   // Leaving inside the app straight after a change saves it first, and opening the record
   // again shows the saved sheet, not the one first loaded.
   const url = pupil.url();
-  await pupil.getByLabel('Quantity').nth(2).fill('9');
+  await editLine(pupil, 3, { quantity: '9' });
   await pupil.getByRole('link', { name: 'Today' }).first().click();
   await pupil.getByRole('button', { name: `Continue ${dishName}` }).click();
-  await expect(pupil.getByLabel('Quantity').nth(2)).toHaveValue('9');
+  await expectLine(pupil, 3, `Salt ${t}`, '9 g');
   await expect(pupil.getByLabel('Method')).toHaveValue('Rinse the rice twice.');
-  await expect(pupil.getByLabel('Ingredient 4', { exact: true })).toHaveValue(missing);
+  await expectLine(pupil, 4, missing, '2 g');
 
   // Saved on the server: a fresh load shows the same sheet.
   await pupil.reload();
   await expect(pupil.getByLabel('Pax')).toHaveValue('8');
-  await expect(pupil.getByLabel('Quantity').nth(1)).toHaveValue('45');
+  await expectLine(pupil, 2, `Ghee ${t}`, '45 ml');
   await expect(pupil.getByLabel('Temperature (°C)')).toHaveValue('180');
-  await expect(pupil.getByLabel('Ingredient 4', { exact: true })).toHaveValue(missing);
+  await expectLine(pupil, 4, missing, '2 g');
 
   // The principal adds it to the catalogue from the queue; the line links to it.
   await boss.goto('/catalogue');
@@ -194,9 +205,17 @@ test('a student fills a sheet from the catalogue, rescales it and requests an in
   await sheet.getByRole('button', { name: 'Add to the catalogue' }).click();
   await expect(sheet).toBeHidden();
   await pupil.reload();
-  await expect(pupil.getByLabel('Ingredient 4', { exact: true })).toHaveValue(
-    `Dried fenugreek ${t}`,
-  );
+  await expectLine(pupil, 4, `Dried fenugreek ${t}`, '2 g');
+
+  // "Use suggested" takes the recipe's quantity back, and the line follows the pax again.
+  await ingredientRow(pupil, 3).click();
+  await pupil.getByRole('dialog').getByRole('button', { name: 'Use suggested' }).click();
+  await pupil.getByRole('dialog').getByRole('button', { name: 'Save', exact: true }).click();
+  await expectLine(pupil, 3, `Salt ${t}`, '10 g');
+  await expect(pupil.getByRole('status').filter({ hasText: 'Saved' })).toBeVisible();
+  await pupil.getByRole('button', { name: 'More people' }).click();
+  await expectLine(pupil, 3, `Salt ${t}`, '11.25 g');
+  await expect(pupil.getByText(/^Changed by you/)).toHaveCount(1);
   await expect(pupil.getByText('Requested: waiting for the catalogue')).toHaveCount(0);
 
   // Another student of the same batch cannot open it.

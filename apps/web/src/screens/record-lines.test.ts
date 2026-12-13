@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { fromServer, mergeAnswer, type ServerLine } from './record-lines.ts';
+import { fromServer, mergeAnswer, rowStatus, type ServerLine } from './record-lines.ts';
 
 const server = (id: string, ingredientName: string, quantity: number, version = 1): ServerLine => ({
   id,
@@ -8,6 +8,7 @@ const server = (id: string, ingredientName: string, quantity: number, version = 
   request: null,
   quantity,
   baseQuantity: quantity,
+  baseUnitId: 'g',
   unitId: 'g',
   miseEnPlace: null,
   isManual: true,
@@ -69,5 +70,70 @@ describe('mergeAnswer', () => {
     const out = mergeAnswer(shown, shown, [server('a', 'Rice', 200), server('c', 'Salt', 5)]);
     expect(out[0]).toBe(rice);
     expect(out[1]).toBe(salt);
+  });
+});
+
+describe('mergeAnswer and a row moved during the save', () => {
+  it("keeps the version it was sent with, so the next save cannot undo another phone's edit", () => {
+    const sent = fromServer(server('a', 'Rice', 200, 1), 0);
+    const moved = { ...sent, touched: true };
+    const [line] = mergeAnswer([moved], [sent], [server('a', 'Rice', 260, 2)]);
+    expect(line?.version).toBe(1);
+    expect(line?.edited).toBe(false);
+  });
+  it('takes the new version for a row not touched here', () => {
+    const sent = fromServer(server('a', 'Rice', 200, 1), 0);
+    const [line] = mergeAnswer([sent], [sent], [server('a', 'Rice', 260, 2)]);
+    expect(line).toMatchObject({ version: 2, quantity: 260 });
+  });
+});
+
+describe('mergeAnswer and "Use suggested"', () => {
+  it("takes the server's word on whether a line was changed by hand, once it has the line", () => {
+    const taken = { ...fromServer(server('a', 'Rice', 260), 0), followPax: true, edited: true };
+    const followed = { ...server('a', 'Rice', 200, 2), isManual: false };
+    const [line] = mergeAnswer([taken], [taken], [followed]);
+    expect(line?.isManual).toBe(false);
+    expect(line?.followPax).toBe(false);
+    expect(line?.quantity).toBe(200);
+  });
+  it('keeps a change made here while the save was out', () => {
+    const sent = { ...fromServer(server('a', 'Rice', 260), 0), followPax: true, edited: true };
+    const typedAgain = { ...sent, quantity: 300, isManual: true, followPax: false };
+    const [line] = mergeAnswer(
+      [typedAgain],
+      [sent],
+      [{ ...server('a', 'Rice', 200, 2), isManual: false }],
+    );
+    expect(line?.isManual).toBe(true);
+    expect(line?.followPax).toBe(false);
+    expect(line?.quantity).toBe(300);
+  });
+});
+
+describe('rowStatus', () => {
+  it('says saved only once the server answered for the line', () => {
+    expect(rowStatus({ edited: false }, 'saving', false)).toBe('saved');
+    expect(rowStatus({ edited: true }, 'saved', false)).toBe('waiting');
+    expect(rowStatus({}, 'saved', false)).toBe('waiting');
+  });
+  it('follows the sheet while the line waits, and names a refused line', () => {
+    expect(rowStatus({ edited: true }, 'saving', false)).toBe('saving');
+    expect(rowStatus({ edited: true }, 'offline', false)).toBe('offline');
+    expect(rowStatus({ edited: true }, 'failed', false)).toBe('failed');
+    expect(rowStatus({ edited: false }, 'saved', true)).toBe('problem');
+  });
+  it('is not saved while a row moved here waits for the server', () => {
+    const row = { isManual: true, baseQuantity: null };
+    expect(rowStatus({ ...row, edited: false, touched: true }, 'offline', false)).toBe('offline');
+    expect(rowStatus({ ...row, edited: false, touched: true }, 'saved', false)).toBe('waiting');
+    expect(rowStatus({ ...row, edited: false, touched: false }, 'offline', false)).toBe('saved');
+  });
+  it('waits with a pax change only on the rows that follow the pax', () => {
+    const follows = { edited: false, isManual: false, baseQuantity: 250 };
+    const byHand = { edited: false, isManual: true, baseQuantity: 30 };
+    expect(rowStatus(follows, 'offline', false, true)).toBe('offline');
+    expect(rowStatus(byHand, 'offline', false, true)).toBe('saved');
+    expect(rowStatus(follows, 'saved', false, false)).toBe('saved');
   });
 });

@@ -53,6 +53,8 @@ const LineView = z.object({
   request: z.object({ id: z.string(), status: z.string() }).nullable(),
   quantity: z.number().nullable(),
   baseQuantity: z.number().nullable(),
+  /** The unit the recipe quantity is in: "Use suggested" puts the line back in it. */
+  baseUnitId: z.string().nullable(),
   version: z.number(),
   unitId: z.string().nullable(),
   miseEnPlace: z.string().nullable(),
@@ -152,6 +154,7 @@ async function linesOf(db: Db, recordId: string) {
       'q.resolved_ingredient_id as request_resolved_to',
       'l.quantity',
       'l.base_quantity',
+      'l.base_unit_id',
       'l.unit_id',
       'l.mise_en_place',
       'l.position',
@@ -207,6 +210,7 @@ async function view(db: Db, user: RequestUser, id: string): Promise<z.input<type
       request: l.request_id ? { id: l.request_id, status: l.request_status ?? '' } : null,
       quantity: l.quantity === null ? null : Number(l.quantity),
       baseQuantity: l.base_quantity === null ? null : Number(l.base_quantity),
+      baseUnitId: l.base_unit_id,
       version: l.version,
       unitId: l.unit_id,
       miseEnPlace: l.mise_en_place,
@@ -325,6 +329,10 @@ const Line = z
     /** The student typed this quantity: pax changes leave it alone. The client knows; the server
      * cannot tell a typed value from one scaled on the screen. */
     isManual: z.boolean().default(false),
+    /** The student took the recipe's quantity back ("Use suggested"): the line follows the pax
+     * again, in the recipe's unit. Without it a line once changed by hand stays so, since a
+     * device that never saw that change must not undo it. */
+    followPax: z.boolean().default(false),
     /** The version the device started from, and whether it changed the line since (rule 5). */
     version: z.number().int().min(1).optional(),
     edited: z.boolean().default(true),
@@ -561,10 +569,10 @@ export function registerRecords(router: Router, db: Db): void {
           .executeTakeFirstOrThrow();
         await sql`
           insert into record_ingredient_lines
-            (record_id, ingredient_id, ingredient_name, quantity, base_quantity, unit_id,
-             mise_en_place, position)
+            (record_id, ingredient_id, ingredient_name, quantity, base_quantity, base_unit_id,
+             unit_id, mise_en_place, position)
           select ${id}, di.ingredient_id, i.name, di.quantity, di.quantity, di.unit_id,
-                 di.mise_en_place, di.position
+                 di.unit_id, di.mise_en_place, di.position
           from dish_ingredients di
           join ingredients i on i.id = di.ingredient_id
           where di.dish_id = ${dish.id}
@@ -950,7 +958,8 @@ export function registerRecords(router: Router, db: Db): void {
               ? await keptLink(trx, user, old, l.ingredientName, l.requestIt)
               : await resolveName(trx, user, l.ingredientName, l.requestIt);
           if ('capped' in named && named.capped) capped = true;
-          const manual = old ? old.is_manual || l.isManual : true;
+          const follows = old !== undefined && l.followPax && old.base_quantity !== null;
+          const manual = follows ? false : old ? old.is_manual || l.isManual : true;
           // A line not changed by hand follows the record's pax, whatever the screen sent: the
           // screen may not have rescaled yet when it saved.
           const quantity =
@@ -962,7 +971,7 @@ export function registerRecords(router: Router, db: Db): void {
             ingredient_name: named.ingredientName,
             request_id: named.requestId,
             quantity,
-            unit_id: l.unitId,
+            unit_id: follows ? (old.base_unit_id ?? l.unitId) : l.unitId,
             mise_en_place: l.miseEnPlace || null,
             position,
           };

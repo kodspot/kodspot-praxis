@@ -491,6 +491,7 @@ export async function fillDemo(
                 ingredient_name: l.name,
                 quantity: l.quantity,
                 base_quantity: l.quantity,
+                base_unit_id: l.unitId,
                 unit_id: l.unitId,
                 mise_en_place: l.mise,
                 position,

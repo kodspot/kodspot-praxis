@@ -13,6 +13,13 @@ import {
   tag,
   todayInCollege as today,
 } from './support.ts';
+import {
+  addLine,
+  editLine,
+  expectLine,
+  expectLineName,
+  ingredientRow,
+} from './ingredient-table.ts';
 
 test.skip(({ browserName }) => browserName !== 'chromium', 'Staff sign in with a virtual passkey');
 
@@ -85,12 +92,12 @@ test('two phones edit one record and neither loses the other’s work', async ({
   const a = await newPage();
   await signIn(a, student);
   await a.getByRole('button', { name: `Open ${dishName}` }).click();
-  await expect(a.getByLabel('Ingredient 3', { exact: true })).toHaveValue(salt);
+  await expectLineName(a, 3, salt);
   const recordId = a.url().split('/').at(-1) ?? '';
   const b = await newPage();
   await signIn(b, student);
   await b.getByRole('button', { name: `Continue ${dishName}` }).click();
-  await expect(b.getByLabel('Ingredient 3', { exact: true })).toHaveValue(salt);
+  await expectLineName(b, 3, salt);
 
   const onServer = async (page: Page) => {
     const lines = Reflect.get(Object(await api(page, 'GET', `/api/records/${recordId}`)), 'lines');
@@ -101,27 +108,26 @@ test('two phones edit one record and neither loses the other’s work', async ({
   };
 
   // Phone A removes the dal.
-  await a.getByRole('button', { name: 'Remove ingredient 2' }).click();
+  await ingredientRow(a, 2).click();
+  await a.getByRole('dialog').getByRole('button', { name: 'Remove ingredient 2' }).click();
+  await a.getByRole('dialog').getByRole('button', { name: 'Remove', exact: true }).click();
   await expect.poll(() => onServer(a)).toEqual([`${rice} 200`, `${salt} 5`]);
 
   // Phone B still shows it and changes the salt: the salt saves, and the dal goes on B too.
-  await b.getByLabel('Quantity').nth(2).fill('7');
-  await expect(b.getByLabel('Ingredient 2', { exact: true })).toHaveValue(salt);
-  await expect(b.getByLabel('Ingredient 3', { exact: true })).toHaveCount(0);
-  await expect(b.getByLabel('Quantity').nth(1)).toHaveValue('7');
+  await editLine(b, 3, { quantity: '7' });
+  await expectLine(b, 2, salt, '7 g');
+  await expect(ingredientRow(b, 3)).toHaveCount(0);
   await expect.poll(() => onServer(b)).toEqual([`${rice} 200`, `${salt} 7`]);
 
   // Phone B adds ghee. Phone A, which has not seen it, changes the rice: both stay, and A shows
   // the ghee after its save.
-  await b.getByRole('button', { name: 'Add an ingredient' }).click();
-  await b.getByLabel('Ingredient 3', { exact: true }).fill(ghee);
-  await b.getByLabel('Quantity').nth(2).fill('10');
+  await addLine(b, { name: ghee, quantity: '10' });
   await expect.poll(() => onServer(b)).toEqual([`${rice} 200`, `${salt} 7`, `${ghee} 10`]);
-  await a.getByLabel('Quantity').first().fill('250');
-  await expect(a.getByLabel('Ingredient 3', { exact: true })).toHaveValue(ghee);
+  await editLine(a, 1, { quantity: '250' });
+  await expectLineName(a, 3, ghee);
   await expect.poll(() => onServer(a)).toEqual([`${rice} 250`, `${salt} 7`, `${ghee} 10`]);
 
   // Saving again from either phone changes nothing that the other did.
-  await b.getByLabel('Quantity').nth(2).fill('12');
+  await editLine(b, 3, { quantity: '12' });
   await expect.poll(() => onServer(b)).toEqual([`${rice} 250`, `${salt} 7`, `${ghee} 12`]);
 });

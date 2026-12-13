@@ -1497,7 +1497,9 @@ CREATE TABLE public.record_ingredient_lines (
     is_manual boolean DEFAULT false NOT NULL,
     version integer DEFAULT 1 NOT NULL,
     removed_at timestamp with time zone,
+    base_unit_id uuid,
     CONSTRAINT record_ingredient_lines_base_quantity_check CHECK ((base_quantity > (0)::numeric)),
+    CONSTRAINT record_ingredient_lines_base_unit_check CHECK (((base_unit_id IS NULL) OR (base_quantity IS NOT NULL))),
     CONSTRAINT record_ingredient_lines_check CHECK (((quantity IS NULL) OR (unit_id IS NOT NULL))),
     CONSTRAINT record_ingredient_lines_ingredient_name_check CHECK (((length(ingredient_name) >= 1) AND (length(ingredient_name) <= 120))),
     CONSTRAINT record_ingredient_lines_mise_en_place_check CHECK ((length(mise_en_place) <= 200)),
@@ -4531,6 +4533,14 @@ ALTER TABLE ONLY public.push_subscriptions
 
 
 --
+-- Name: record_ingredient_lines record_ingredient_lines_tenant_id_base_unit_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.record_ingredient_lines
+    ADD CONSTRAINT record_ingredient_lines_tenant_id_base_unit_id_fkey FOREIGN KEY (tenant_id, base_unit_id) REFERENCES public.units(tenant_id, id);
+
+
+--
 -- Name: record_ingredient_lines record_ingredient_lines_tenant_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -5789,4 +5799,5 @@ INSERT INTO public.schema_migrations (version) VALUES
     ('20261206090000'),
     ('20261206100000'),
     ('20261209090017'),
-    ('20261209100327');
+    ('20261209100327'),
+    ('20261214090000');

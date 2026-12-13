@@ -8,6 +8,8 @@ export interface ServerLine {
   request: { id: string; status: string } | null;
   quantity: number | null;
   baseQuantity: number | null;
+  /** The unit the recipe quantity is in. */
+  baseUnitId: string | null;
   unitId: string | null;
   miseEnPlace: string | null;
   isManual: boolean;
@@ -23,6 +25,10 @@ export interface Line extends Omit<ServerLine, 'version'> {
   savedIngredientId?: string | null;
   /** Ask the catalogue for this free-text name: set when the student leaves the field. */
   requestIt?: boolean;
+  /** The student took the suggested quantity back: the line follows the pax again (sent once). */
+  followPax?: boolean;
+  /** Moved here and not answered by the server yet: its row is not "Saved". */
+  touched?: boolean;
 }
 
 export const fromServer = (l: ServerLine, key: number): Line => ({
@@ -49,6 +55,9 @@ export function sameLine(a: Line, b: Line): boolean {
     a.request?.id === b.request?.id &&
     a.request?.status === b.request?.status &&
     a.requestIt === b.requestIt &&
+    (a.followPax ?? false) === (b.followPax ?? false) &&
+    (a.touched ?? false) === (b.touched ?? false) &&
+    a.baseUnitId === b.baseUnitId &&
     a.version === b.version &&
     a.edited === b.edited
   );
@@ -76,8 +85,15 @@ export function mergeAnswer(all: Line[], sent: Line[], answer: ServerLine[]): Li
       savedName: server.ingredientName,
       savedIngredientId: server.ingredientId,
       baseQuantity: server.baseQuantity,
-      isManual: l.isManual || server.isManual,
-      version: server.version,
+      baseUnitId: server.baseUnitId,
+      // Moved or rescaled here but not edited: the version it was sent with stays, so the next
+      // save takes only its order and another phone's edit carried by this answer is not
+      // overwritten by this phone's older copy (ADR-0004 rule 5).
+      version: mine && l.edited === false ? was.version : server.version,
+      // The server decides once it has the line: "Use suggested" may have made it follow the pax.
+      isManual: mine ? l.isManual : server.isManual,
+      followPax: mine ? l.followPax : false,
+      touched: mine ? l.touched : false,
       edited: mine ? l.edited : false,
       ...(mine
         ? {}
@@ -95,4 +111,25 @@ export function mergeAnswer(all: Line[], sent: Line[], answer: ServerLine[]): Li
     // The same object when nothing changed, so a save does not redraw every row.
     return [sameLine(l, next) ? l : next];
   });
+}
+
+export type SaveState = 'saved' | 'saving' | 'waiting' | 'offline' | 'failed';
+export type RowStatus = SaveState | 'problem';
+
+/** A row's own state: saved once the server has answered for it, else the sheet's save state. */
+export function rowStatus(
+  line: Pick<Line, 'edited' | 'touched'> & Partial<Pick<Line, 'isManual' | 'baseQuantity'>>,
+  sheet: SaveState,
+  problem: boolean,
+  /** A pax change waits for the server: the lines that follow the pax wait with it. */
+  paxWaiting = false,
+): RowStatus {
+  if (problem) return 'problem';
+  const follows =
+    paxWaiting &&
+    line.isManual === false &&
+    line.baseQuantity !== null &&
+    line.baseQuantity !== undefined;
+  if (line.edited === false && line.touched !== true && !follows) return 'saved';
+  return sheet === 'saved' ? 'waiting' : sheet;
 }

@@ -14,6 +14,7 @@ import {
   tag,
   todayInCollege as today,
 } from './support.ts';
+import { ingredientRow } from './ingredient-table.ts';
 
 test.skip(({ browserName }) => browserName !== 'chromium', 'Staff sign in with a virtual passkey');
 
@@ -180,7 +181,7 @@ test('the editor answers within 200 ms with 60 lines on a slowed phone', async (
   const pupil = await newPage();
   await signIn(pupil, student);
   await pupil.getByRole('button', { name: `Open ${dishName}` }).click();
-  await expect(pupil.getByLabel('Ingredient 60', { exact: true })).toBeVisible();
+  await expect(ingredientRow(pupil, 60)).toBeVisible();
   // A mid-range phone is about four times slower than this machine.
   const cdp = await pupil.context().newCDPSession(pupil);
   await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 });
@@ -197,8 +198,12 @@ test('the editor answers within 200 ms with 60 lines on a slowed phone', async (
   });
   // Rescaling rewrites every line; typing changes one.
   for (let i = 0; i < 3; i++) await pupil.getByRole('button', { name: 'More people' }).click();
-  await pupil.getByLabel('Quantity').nth(30).fill('');
-  await pupil.getByLabel('Quantity').nth(30).pressSequentially('123');
+  await ingredientRow(pupil, 31).click();
+  const editor = pupil.getByRole('dialog');
+  await editor.getByLabel('Quantity').fill('');
+  await editor.getByLabel('Quantity').pressSequentially('123');
+  await editor.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(editor).toBeHidden();
   await pupil.getByLabel('Method').pressSequentially('Rinse twice.');
   await expect(pupil.getByRole('status').filter({ hasText: 'Saved' })).toBeVisible({
     timeout: 15_000,
