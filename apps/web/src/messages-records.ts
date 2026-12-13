@@ -35,6 +35,14 @@ export const r = {
   add: 'Add an ingredient',
   method: 'Method',
   methodHint: 'The steps, in your own words.',
+  /** The college's standard method beside the student's own (Phase 15c). */
+  reference: {
+    title: 'Reference method',
+    start: 'Start from the reference method',
+    replaceAsk: 'Replace what you have written with the reference method?',
+    replace: 'Replace my text',
+    keep: 'Keep mine',
+  },
   notes: 'Additional note',
   save: {
     saved: 'Saved',

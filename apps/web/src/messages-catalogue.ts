@@ -16,8 +16,7 @@ export const c = {
   saved: 'Saved.',
   archive: 'Archive',
   restore: 'Restore',
-  readOnly:
-    'Only the principal, or a professor the principal has allowed, can change the catalogue.',
+  readOnly: 'You can read the catalogue but not change it. The principal and professors change it.',
   ingredient: {
     add: 'Add an ingredient',
     emptyTitle: 'No ingredients yet',

@@ -78,19 +78,25 @@ test('a principal adds an ingredient and a dish that uses it; a duplicate alias 
   await expect(page.getByRole('button', { name: new RegExp(code) })).toContainText('1 ingredient');
 });
 
-test('a professor without the grant reads the catalogue but cannot change it', async ({
+test('a professor changes the catalogue by default; a student reads it but cannot change it', async ({
   page,
+  browser,
   request,
   baseURL,
 }) => {
+  // Recipes, ingredients and rates are the professors' by default (Kishan, 14 Dec 2026).
   await staff(page, request, String(baseURL), 'professor');
   await page.goto('/catalogue');
-  await expect(
-    page.getByText('Only the principal, or a professor the principal has allowed'),
-  ).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Add a dish' })).toHaveCount(0);
-  await page.getByRole('tab', { name: 'Ingredients' }).click();
-  await expect(page.getByRole('button', { name: 'Add an ingredient' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Add a dish' }).first()).toBeVisible();
+  // Someone without the permission sees the catalogue, says so, and has no way to change it.
+  const pupil = await (await browser.newContext()).newPage();
+  await signIn(pupil, await makePerson(request, String(baseURL), 'student'));
+  await expect(pupil.getByRole('heading', { name: /Good to see you/ })).toBeVisible();
+  await pupil.goto('/catalogue');
+  await expect(pupil.getByText('You can read the catalogue but not change it.')).toBeVisible();
+  await expect(pupil.getByRole('button', { name: 'Add a dish' })).toHaveCount(0);
+  await pupil.getByRole('tab', { name: 'Ingredients' }).click();
+  await expect(pupil.getByRole('button', { name: 'Add an ingredient' })).toHaveCount(0);
 });
 
 test('a principal fills the Excel template, checks it, imports it, and exports the catalogue', async ({

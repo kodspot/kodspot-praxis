@@ -80,6 +80,8 @@ export interface RecordData {
   cookingTimeMin: number | null;
   temperatureC: number | null;
   dishName: string;
+  /** The college's standard method as it was when the sheet was made (Phase 15c). */
+  referenceMethod?: string;
   method: string;
   notes: string;
   yieldPortions: number | null;
@@ -1081,6 +1083,7 @@ function Editor({
 
       <DishCard
         recordId={record.id}
+        reference={record.referenceMethod ?? ''}
         method={waitingPatch.method ?? record.method}
         notes={waitingPatch.notes ?? record.notes}
         yieldPortions={header.yieldPortions}
@@ -1249,6 +1252,7 @@ const HeaderCard = memo(function HeaderCard({
 
 const DishCard = memo(function DishCard({
   recordId,
+  reference,
   method,
   notes,
   yieldPortions,
@@ -1259,6 +1263,7 @@ const DishCard = memo(function DishCard({
   actions,
 }: {
   recordId: string;
+  reference: string;
   method: string;
   notes: string;
   yieldPortions: number | null;
@@ -1273,6 +1278,7 @@ const DishCard = memo(function DishCard({
       <MethodField
         recordId={recordId}
         initial={method}
+        reference={reference}
         onType={(value) => actions.text('method', value)}
       />
       <div className="grid grid-cols-2 gap-3">
@@ -1326,13 +1332,20 @@ const DishCard = memo(function DishCard({
 function MethodField({
   recordId,
   initial,
+  reference,
   onType,
 }: {
   recordId: string;
   initial: string;
+  /** The college's standard method, as it was when the sheet was made (Phase 15c). */
+  reference: string;
   onType: (value: string) => void;
 }) {
   const [value, setValue] = useState(initial);
+  // Asking before the reference replaces text the student has written.
+  const [replacing, setReplacing] = useState(false);
+  // Open at first while nothing is written; then as the student leaves it (typing never shuts it).
+  const [referenceOpen, setReferenceOpen] = useState(!initial.trim());
   const [suggestions, setSuggestions] = useState<Suggestion[] | null>(null);
   const [checking, setChecking] = useState(false);
   const [grammarProblem, setGrammarProblem] = useState<string>();
@@ -1367,6 +1380,57 @@ function MethodField({
   };
   return (
     <div className="flex flex-col gap-3">
+      {reference.trim() ? (
+        // Open while the student has written nothing: it is where they start.
+        <details
+          className="rounded-md bg-surface-sunken px-4 py-1 text-sm"
+          open={referenceOpen}
+          onToggle={(e) => setReferenceOpen(e.currentTarget.open)}
+        >
+          <summary className="min-h-11 cursor-pointer py-3 font-semibold">
+            {r.reference.title}
+          </summary>
+          <p className="whitespace-pre-wrap pb-3">{reference}</p>
+          {replacing ? (
+            <div
+              role="group"
+              aria-label={r.reference.replaceAsk}
+              className="flex flex-col gap-2 pb-3"
+            >
+              <p className="font-semibold">{r.reference.replaceAsk}</p>
+              <div className="flex flex-wrap gap-2">
+                <Button variant="secondary" autoFocus onClick={() => setReplacing(false)}>
+                  {r.reference.keep}
+                </Button>
+                <Button
+                  onClick={() => {
+                    change(reference);
+                    setSuggestions(null);
+                    setReplacing(false);
+                  }}
+                >
+                  {r.reference.replace}
+                </Button>
+              </div>
+            </div>
+          ) : value.trim() === reference.trim() ? null : (
+            <div className="pb-3">
+              <Button
+                variant="secondary"
+                onClick={() => {
+                  if (value.trim()) setReplacing(true);
+                  else {
+                    change(reference);
+                    setSuggestions(null);
+                  }
+                }}
+              >
+                {r.reference.start}
+              </Button>
+            </div>
+          )}
+        </details>
+      ) : null}
       <TextAreaField
         label={r.method}
         description={r.methodHint}
