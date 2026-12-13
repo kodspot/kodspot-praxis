@@ -25,7 +25,8 @@ import { createIngredient, IngredientInput, lockNames, nameClash } from '../cata
 import { HttpError, type Router } from '../routes.ts';
 import { reviewOf, ReviewView, studentSees } from './marking.ts';
 import { photosOf, PhotoView } from './photos.ts';
-import { LabDay, uploadClosesAt } from './sessions.ts';
+import { setting } from '../settings.ts';
+import { batchMembers, LabDay, uploadClosesAt } from './sessions.ts';
 
 setResourceRule(
   'records.read',
@@ -573,6 +574,146 @@ async function checkRefs(
 /** A numeric column, which PostgreSQL hands over as text. */
 const number = (value: string | number | null) => (value === null ? null : Number(value));
 
+/**
+ * Makes a student's sheet for a dish of a practical, or finds the one already made (J4.1, J4.5).
+ * A student taking a place on a menu dish waits for the dish's last place like everyone else
+ * (Phase 15e); staff putting a student on a dish may go past the places.
+ */
+async function startSheet(
+  db: Db,
+  o: {
+    session: { id: string; scheduled_on: string; semester_no: number | null; pax: number | null };
+    dishId: string;
+    studentId: string;
+    onMenu: boolean;
+    takesPlace: boolean;
+    actorId: string;
+    action: 'record.created' | 'record.assigned';
+    requestId: string;
+  },
+): Promise<{ id: string }> {
+  const { session, studentId } = o;
+  return db.transaction().execute(async (trx) => {
+    // Sheet numbers count up per student: one at a time.
+    await sql`select pg_advisory_xact_lock(hashtext(${`sheet:${studentId}`}))`.execute(trx);
+    // Not while the menu is being replaced; and the dish must still be on it once it is.
+    await sql`select 1 from activity_sessions where id = ${session.id} for share`.execute(trx);
+    const item = o.onMenu
+      ? await trx
+          .selectFrom('session_items')
+          .select(['pax', 'team_size'])
+          .where('session_id', '=', session.id)
+          .where('dish_id', '=', o.dishId)
+          .executeTakeFirst()
+      : undefined;
+    if (o.onMenu && !item) throw invalid('dishId', 'This dish is no longer on the menu.');
+    const again = await trx
+      .selectFrom('work_records')
+      .select('id')
+      .where('student_id', '=', studentId)
+      .where('session_id', '=', session.id)
+      .where('dish_id', '=', o.dishId)
+      .executeTakeFirst();
+    if (again) return again;
+    const dish = await trx
+      .selectFrom('dishes')
+      .selectAll()
+      .where('id', '=', o.dishId)
+      .executeTakeFirstOrThrow();
+    if (o.takesPlace && item && item.team_size !== null) {
+      // One student at a time takes a place on this dish, so the last place goes to one only.
+      await sql`select pg_advisory_xact_lock(hashtext(${`places:${session.id}:${dish.id}`}))`.execute(
+        trx,
+      );
+      const { taken } = await trx
+        .selectFrom('work_records')
+        .select(sql<number>`count(*)::int`.as('taken'))
+        .where('session_id', '=', session.id)
+        .where('dish_id', '=', dish.id)
+        .executeTakeFirstOrThrow();
+      if (taken >= item.team_size)
+        throw new HttpError(
+          409,
+          'full',
+          `All ${item.team_size} places for “${dish.name}” are taken. Pick another dish.`,
+        );
+    }
+    const { next } = await trx
+      .selectFrom('work_records')
+      .select(sql<number>`coalesce(max(sheet_no), 0) + 1`.as('next'))
+      .where('student_id', '=', studentId)
+      .executeTakeFirstOrThrow();
+    // The dish's pax on this menu, else the practical's, else the recipe's own (Phase 15d).
+    const pax = item?.pax ?? session.pax ?? dish.base_pax;
+    const { id } = await trx
+      .insertInto('work_records')
+      .values({
+        session_id: session.id,
+        student_id: studentId,
+        dish_id: dish.id,
+        sheet_no: next,
+        record_on: session.scheduled_on,
+        semester_no: session.semester_no,
+        base_pax: dish.base_pax,
+        pax,
+        cooking_time_min: dish.cooking_time_min,
+        temperature_c: dish.temperature_c,
+        dish_name: dish.name,
+        // The college's method as it is now: the student's reference, kept with the sheet.
+        reference_method: dish.method,
+        portion_size: dish.portion_size,
+        portion_unit_id: dish.portion_unit_id,
+      })
+      .returning('id')
+      .executeTakeFirstOrThrow();
+    await sql`
+      insert into record_ingredient_lines
+        (record_id, ingredient_id, ingredient_name, quantity, base_quantity, base_unit_id,
+         unit_id, mise_en_place, position,
+         rate_price_paise, rate_quantity, rate_unit_id, rate_source)
+      select ${id}, di.ingredient_id, i.name, di.quantity, di.quantity, di.unit_id,
+             di.unit_id, di.mise_en_place, di.position,
+             r.price_paise, r.pack_quantity, r.pack_unit_id,
+             case when r.price_paise is null then null else 'college' end
+      from dish_ingredients di
+      join ingredients i on i.id = di.ingredient_id
+      -- The college's rate as it is now: the sheet keeps this copy (Phase 15b).
+      left join lateral (
+        select x.price_paise, x.pack_quantity, x.pack_unit_id
+        from ingredient_rates x
+        where x.ingredient_id = di.ingredient_id
+        order by x.created_at desc, x.id desc
+        limit 1
+      ) r on true
+      where di.dish_id = ${dish.id}
+      order by di.position`.execute(trx);
+    if (pax !== dish.base_pax) {
+      const lines = await trx
+        .selectFrom('record_ingredient_lines')
+        .select(['id', 'base_quantity'])
+        .where('record_id', '=', id)
+        .execute();
+      for (const l of lines)
+        if (l.base_quantity !== null)
+          await trx
+            .updateTable('record_ingredient_lines')
+            .set({ quantity: scaleQuantity(Number(l.base_quantity), dish.base_pax, pax) })
+            .where('id', '=', l.id)
+            .execute();
+    }
+    await recost(trx, id);
+    await writeAudit(trx, {
+      actorId: o.actorId,
+      action: o.action,
+      entityType: 'work_record',
+      entityId: id,
+      after: { sessionId: session.id, dishId: dish.id, studentId },
+      requestId: o.requestId,
+    });
+    return { id };
+  });
+}
+
 export function registerRecords(router: Router, db: Db): void {
   // Opening a dish of a session makes the record, or finds the one already made (J4.1, J4.5).
   router.guarded({
@@ -593,6 +734,7 @@ export function registerRecords(router: Router, db: Db): void {
           's.scheduled_on',
           's.allow_alternate_dish',
           's.pax',
+          's.starts_at',
           't.semester_no',
         ])
         .where('s.id', '=', body.sessionId)
@@ -600,8 +742,8 @@ export function registerRecords(router: Router, db: Db): void {
         // A draft, or one scheduled for later, is not the students' yet (Phase 15d).
         .where('s.published_at', '<=', sql<Date>`now()`)
         .executeTakeFirst();
-      // Only a student currently in the session's batch makes records for it, on any day of a
-      // session that is not cancelled: catching up on a missed lab, or preparing the next.
+      // Only a student currently in the session's batch makes records for it, for a session that
+      // is not cancelled, while picking is open (Phase 15e; before, on any day).
       const inBatch =
         session &&
         (await db
@@ -617,7 +759,7 @@ export function registerRecords(router: Router, db: Db): void {
         throw invalid('sessionId', 'An outside activity has no records.');
       const onMenu = await db
         .selectFrom('session_items')
-        .select(['id', 'pax'])
+        .select('id')
         .where('session_id', '=', session.id)
         .where('dish_id', '=', body.dishId)
         .executeTakeFirst();
@@ -640,114 +782,95 @@ export function registerRecords(router: Router, db: Db): void {
             ? 'Pick a dish from the menu or the subject’s syllabus.'
             : 'Pick a dish from the session’s menu.',
         );
-      const existing = await db
+      // Picking (Phase 15e): a student joins a dish until a while after the start; after that,
+      // their professor puts them on one. A sheet already made always opens.
+      const mine = await db
         .selectFrom('work_records')
         .select('id')
         .where('student_id', '=', user.id)
         .where('session_id', '=', session.id)
         .where('dish_id', '=', body.dishId)
         .executeTakeFirst();
-      if (existing) return existing;
-      return db.transaction().execute(async (trx) => {
-        // Sheet numbers count up per student: one at a time.
-        await sql`select pg_advisory_xact_lock(hashtext(${`sheet:${user.id}`}))`.execute(trx);
-        // Not while the menu is being replaced; and the dish must still be on it once it is.
-        await sql`select 1 from activity_sessions where id = ${session.id} for share`.execute(trx);
-        const still =
-          !onMenu ||
-          (await trx
-            .selectFrom('session_items')
-            .select('id')
-            .where('session_id', '=', session.id)
-            .where('dish_id', '=', body.dishId)
-            .executeTakeFirst());
-        if (!still) throw invalid('dishId', 'This dish is no longer on the menu.');
-        const again = await trx
-          .selectFrom('work_records')
-          .select('id')
-          .where('student_id', '=', user.id)
-          .where('session_id', '=', session.id)
-          .where('dish_id', '=', body.dishId)
-          .executeTakeFirst();
-        if (again) return again;
-        const dish = await trx
-          .selectFrom('dishes')
-          .selectAll()
-          .where('id', '=', body.dishId)
-          .executeTakeFirstOrThrow();
-        const { next } = await trx
-          .selectFrom('work_records')
-          .select(sql<number>`coalesce(max(sheet_no), 0) + 1`.as('next'))
-          .where('student_id', '=', user.id)
-          .executeTakeFirstOrThrow();
-        // The dish's pax on this menu, else the practical's, else the recipe's own (Phase 15d).
-        const pax = onMenu?.pax ?? session.pax ?? dish.base_pax;
-        const { id } = await trx
-          .insertInto('work_records')
-          .values({
-            session_id: session.id,
-            student_id: user.id,
-            dish_id: dish.id,
-            sheet_no: next,
-            record_on: session.scheduled_on,
-            semester_no: session.semester_no,
-            base_pax: dish.base_pax,
-            pax,
-            cooking_time_min: dish.cooking_time_min,
-            temperature_c: dish.temperature_c,
-            dish_name: dish.name,
-            // The college's method as it is now: the student's reference, kept with the sheet.
-            reference_method: dish.method,
-            portion_size: dish.portion_size,
-            portion_unit_id: dish.portion_unit_id,
-          })
-          .returning('id')
-          .executeTakeFirstOrThrow();
-        await sql`
-          insert into record_ingredient_lines
-            (record_id, ingredient_id, ingredient_name, quantity, base_quantity, base_unit_id,
-             unit_id, mise_en_place, position,
-             rate_price_paise, rate_quantity, rate_unit_id, rate_source)
-          select ${id}, di.ingredient_id, i.name, di.quantity, di.quantity, di.unit_id,
-                 di.unit_id, di.mise_en_place, di.position,
-                 r.price_paise, r.pack_quantity, r.pack_unit_id,
-                 case when r.price_paise is null then null else 'college' end
-          from dish_ingredients di
-          join ingredients i on i.id = di.ingredient_id
-          -- The college's rate as it is now: the sheet keeps this copy (Phase 15b).
-          left join lateral (
-            select x.price_paise, x.pack_quantity, x.pack_unit_id
-            from ingredient_rates x
-            where x.ingredient_id = di.ingredient_id
-            order by x.created_at desc, x.id desc
-            limit 1
-          ) r on true
-          where di.dish_id = ${dish.id}
-          order by di.position`.execute(trx);
-        if (pax !== dish.base_pax) {
-          const lines = await trx
-            .selectFrom('record_ingredient_lines')
-            .select(['id', 'base_quantity'])
-            .where('record_id', '=', id)
-            .execute();
-          for (const l of lines)
-            if (l.base_quantity !== null)
-              await trx
-                .updateTable('record_ingredient_lines')
-                .set({ quantity: scaleQuantity(Number(l.base_quantity), dish.base_pax, pax) })
-                .where('id', '=', l.id)
-                .execute();
-        }
-        await recost(trx, id);
-        await writeAudit(trx, {
-          actorId: user.id,
-          action: 'record.created',
-          entityType: 'work_record',
-          entityId: id,
-          after: { sessionId: session.id, dishId: dish.id },
-          requestId: req.id,
-        });
-        return { id };
+      if (mine) return mine;
+      const minutes = await setting(db, 'practical.picking_minutes');
+      if (minutes > 0 && Date.now() > session.starts_at.getTime() + minutes * 60_000)
+        throw new HttpError(
+          409,
+          'picking_closed',
+          'Picking dishes for this practical has closed. Ask your professor to put you on a dish.',
+        );
+      return startSheet(db, {
+        session,
+        dishId: body.dishId,
+        studentId: user.id,
+        onMenu: !!onMenu,
+        takesPlace: true,
+        actorId: user.id,
+        action: 'record.created',
+        requestId: req.id,
+      });
+    },
+  });
+
+  // A professor puts a student on a dish (Phase 15e): after picking has closed, or on a dish whose
+  // places are taken. Staff decide, so the places do not stop them.
+  router.guarded({
+    method: 'POST',
+    url: '/api/records/assign',
+    permission: 'sessions.manage',
+    body: z.object({ sessionId: z.uuid(), dishId: z.uuid(), studentId: z.uuid() }),
+    response: z.object({ id: z.string() }),
+    handler: async ({ user, body, req }) => {
+      const session = await db
+        .selectFrom('activity_sessions as s')
+        .leftJoin('terms as t', 't.id', 's.term_id')
+        .select([
+          's.id',
+          's.kind',
+          's.batch_id',
+          's.scheduled_on',
+          's.pax',
+          's.published_at',
+          't.semester_no',
+        ])
+        .where('s.id', '=', body.sessionId)
+        .where('s.status', '!=', SESSION_STATUS.archived)
+        .executeTakeFirst();
+      // A session of a batch they do not teach looks the same as one that does not exist.
+      if (
+        !session ||
+        !can(user, 'sessions.manage', { ...(await batchMembers(db, session.batch_id)) })
+      )
+        throw new HttpError(404, 'not_found', 'There is no such session.');
+      if (session.kind !== 'kitchen_lab')
+        throw invalid('sessionId', 'An outside activity has no records.');
+      if (session.published_at === null || session.published_at.getTime() > Date.now())
+        throw invalid('sessionId', 'Students do not see this practical yet: publish it first.');
+      const student = await db
+        .selectFrom('batch_members')
+        .select('id')
+        .where('batch_id', '=', session.batch_id)
+        .where('user_id', '=', body.studentId)
+        .where('member_kind', '=', 'student')
+        .where('left_on', 'is', null)
+        .executeTakeFirst();
+      if (!student) throw invalid('studentId', 'This student is not in the batch.');
+      const onMenu = await db
+        .selectFrom('session_items')
+        .select('id')
+        .where('session_id', '=', session.id)
+        .where('dish_id', '=', body.dishId)
+        .executeTakeFirst();
+      if (!onMenu) throw invalid('dishId', 'Pick a dish from the practical’s menu.');
+      return startSheet(db, {
+        session,
+        dishId: body.dishId,
+        studentId: body.studentId,
+        onMenu: true,
+        takesPlace: false,
+        actorId: user.id,
+        action: 'record.assigned',
+        requestId: req.id,
       });
     },
   });

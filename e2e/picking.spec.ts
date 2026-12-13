@@ -1,0 +1,101 @@
+// Picking dishes (Phase 15e) in the browser: today's menu by course with each dish's places; the
+// last place goes to one student, who may also cook another dish; a full dish cannot be opened.
+import {
+  expect,
+  test,
+  expectAccessible,
+  idOf,
+  makePerson,
+  pageApi as api,
+  signIn,
+  staffWithPasskey as staff,
+  tag,
+  todayInCollege,
+} from './support.ts';
+
+test.skip(({ browserName }) => browserName !== 'chromium', 'Staff sign in with a virtual passkey');
+
+test('students pick dishes with places; a full dish is closed to the rest', async ({
+  browser,
+  request,
+  baseURL,
+}) => {
+  test.slow();
+  const t = tag();
+  const base = String(baseURL);
+  const [principal, first, second] = await Promise.all([
+    makePerson(request, base, 'principal'),
+    makePerson(request, base, 'student'),
+    makePerson(request, base, 'student'),
+  ]);
+  const boss = await (await browser.newContext()).newPage();
+  await staff(boss, principal);
+  const courses = await api(boss, 'GET', '/api/catalogue/courses');
+  const course = (key: string) =>
+    idOf(
+      (Array.isArray(courses) ? courses : []).find((c) => Reflect.get(Object(c), 'key') === key),
+    );
+  const programmeId = idOf(
+    await api(boss, 'POST', '/api/academic/programmes', {
+      name: `Programme ${t}`,
+      code: `P-${t}`,
+      durationSemesters: 6,
+    }),
+  );
+  const batchId = idOf(
+    await api(boss, 'POST', '/api/academic/batches', {
+      programmeId,
+      name: `Pick ${t}`,
+      startYear: 2026,
+      courseEndsOn: '2029-05-31',
+    }),
+  );
+  for (const student of [first, second])
+    await api(boss, 'POST', `/api/people/${student.id}/batch`, { batchId });
+  const dish = async (name: string, key: string) =>
+    idOf(
+      await api(boss, 'POST', '/api/catalogue/dishes', {
+        code: `${name.slice(0, 3).toUpperCase()}-${t}`,
+        name: `${name} ${t}`,
+        basePax: 4,
+        courseId: course(key),
+        lines: [],
+      }),
+    );
+  const soup = await dish('Tomato soup', 'soup');
+  const kheer = await dish('Kheer', 'dessert');
+  await api(boss, 'POST', '/api/sessions', {
+    kind: 'kitchen_lab',
+    batchId,
+    scheduledOn: todayInCollege(),
+    startTime: '09:30',
+    items: [
+      { dishId: soup, teamSize: 1 },
+      { dishId: kheer, teamSize: 2 },
+    ],
+  });
+
+  // The first student takes the soup's one place.
+  const one = await (await browser.newContext()).newPage();
+  await signIn(one, first);
+  await expect(one.getByRole('region', { name: 'Soup' })).toContainText('0 of 1 place taken');
+  await expect(one.getByRole('region', { name: 'Dessert' })).toContainText('0 of 2 places taken');
+  await expectAccessible(one);
+  await one.getByRole('button', { name: `Open Tomato soup ${t}` }).click();
+  await expect(one).toHaveURL(/\/records\//);
+
+  // The second finds it full, and takes a place on the kheer.
+  const two = await (await browser.newContext()).newPage();
+  await signIn(two, second);
+  await expect(two.getByRole('button', { name: `Open Tomato soup ${t}` })).toBeDisabled();
+  await expect(two.getByText('Its one place is taken')).toBeVisible();
+  await two.getByRole('button', { name: `Open Kheer ${t}` }).click();
+  await expect(two).toHaveURL(/\/records\//);
+
+  // The first may cook the kheer too, in its last place.
+  await one.goto('/');
+  await expect(one.getByRole('button', { name: `Continue Tomato soup ${t}` })).toBeVisible();
+  await expect(one.getByRole('region', { name: 'Dessert' })).toContainText('1 of 2 places taken');
+  await one.getByRole('button', { name: `Open Kheer ${t}` }).click();
+  await expect(one).toHaveURL(/\/records\//);
+});

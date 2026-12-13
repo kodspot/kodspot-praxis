@@ -316,7 +316,10 @@ Field-level rules for the three default roles, as the API applies them (ASVS V8.
 | Fields | Principal | Professor | Student | Depends on |
 |---|---|---|---|---|
 | kind, batch, subject, day, start time, upload window, upload closes at, alternate dish allowed, copied from, status, menu | reads, all batches | reads, own batches | reads, own batch | A cancelled session is not found by anyone |
+| lab, end time, pax, publish state and time, clash booked anyway; each dish's course, pax, team size and note (Phase 15d) | reads, all batches | reads, own batches | reads, own batch, published only | A draft, or one scheduled for later, is not found by students |
+| places taken on each dish (a count), picking closes at (Phase 15e) | reads, all batches | reads, own batches | reads, own batch, published only | A count only, never who |
 | subject, day, start time, upload window minutes, alternate dish allowed, menu | writes, all batches | writes, own batches | — | Not on a cancelled session. Batch must be active when planning |
+| lab, end time, pax, publish (now, at a time, draft), book anyway; each dish's course, pax, team size and note | writes, all batches | writes, own batches | — | Up to 40 dishes, none from a course the college does not offer; a published practical stays published; a dish students have started stays; a lab clash needs book anyway, recorded |
 | kind, batch | writes, on create only | writes, on create only, own batches | — | Fixed afterwards |
 | upload window extension (minutes from now) | writes | writes, own batches | — | Not on a cancelled session |
 | status (cancel) | writes | writes, own batches | — | One way: a cancelled session is not reopened |
@@ -326,7 +329,8 @@ Field-level rules for the three default roles, as the API applies them (ASVS V8.
 | Fields | Principal | Professor | Student | Depends on |
 |---|---|---|---|---|
 | the whole record: header, ingredient lines, method, notes, status, sign-off, late flag, return note | reads, all | reads, own batches | reads, own only | Readable in every status, drafts too |
-| session, dish (on create) | — | — | writes | Student must be in the session's batch now; kitchen lab only; session not cancelled; dish on the menu, or in the subject's syllabus when the session allows another dish |
+| session, dish (on create) | — | — | writes | Student must be in the session's batch now; kitchen lab only; session not cancelled and published; dish on the menu, or in the subject's syllabus when the session allows another dish; while picking is open (`practical.picking_minutes` after the start), and a place is free on a menu dish with a team size (Phase 15e) |
+| a student's sheet for a menu dish (on create, "put on a dish") | writes, all batches | writes, own batches | — | Student in the batch now; published kitchen lab; after picking has closed or past the places too (Phase 15e). Audited as `record.assigned` |
 | pax, record date, cooking time, temperature, yield, portion size and unit | — | — | writes, own | Draft only |
 | method, notes | — | — | writes, own | Draft only |
 | ingredient lines: ingredient or free-text name, quantity, unit, mise en place, order | — | — | writes, own | Draft only; up to 200 lines |
@@ -420,6 +424,7 @@ Field-level rules for the three default roles, as the API applies them (ASVS V8.
 | `marking.enabled`, `marking.show_rating`, `marking.show_marks`, `marking.marks_max` | reads, writes | reads `enabled` and `marks_max` on the review screen | — | Changes are audited |
 | `sharing.reviewed_only` | reads, writes | — | — | Changes are audited |
 | `attendance.window_minutes`, `attendance.user_verification`, `attendance.location`, `attendance.latitude`, `attendance.longitude`, `attendance.radius_m`, `attendance.selfie` | reads, writes | reads the three options on an open window | reads the three options on the scan screen | The location check needs a place and at least 50 metres. Changes are audited |
+| `practical.picking_minutes` | reads, writes (0 to 1440; 0 never closes) | — | — | Changes are audited. Students see only its effect, the time picking closes |
 | `showcase.picks_per_dish` | reads, writes (1 to 12) | reads (on a record's showcase panel) | — | Changes are audited. A lower number removes nothing; it stops new picks |
 | `journal.per_hour`, `ai.*`, `erasure.statutory_hold_days`, `retention.after_course_days` | — | — | — | Used by the server only; no API route reads or writes them |
 | college name, short name, app name, accent colour | reads | reads | reads | Public on the college's host; no API route writes them |

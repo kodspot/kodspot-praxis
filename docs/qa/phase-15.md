@@ -130,3 +130,19 @@ Approved by Kishan on 14 Dec 2026 (`docs/phases/PLAN.md`, Phase 15). Evidence pe
 **Review round 2: PASS.** Two notes, not blocking: a hand-made request (not the screen) could file a dish already on the menu under a course not offered; the started-dish check reads the menu just before taking the lock, a gap of milliseconds.
 
 **After round 2, before merging.** Every dish already on a menu would have got a team of 3, which slice 15e turns into places: an old practical, where a whole batch could cook any dish, would have been capped at 3 a dish. The team size is now empty (no limit) on those, and on a menu sent as a list of dishes; the planner sets 3 unless told otherwise, and shows "Any" for a dish with no limit. The 15d migration still has not run on dev or prod, so it was corrected in place. Integration (sessions, records) 52 passed, unit 193, browser sessions and planner passed.
+
+## 15e: Picking dishes with places
+
+**What changed.**
+- Each dish's team size is its places. A student takes a place by opening the dish (making their sheet); under a lock per dish, so two students at the same moment cannot both take the last place. A student may cook more than one dish. A dish with no team size (menus from before 15d) takes anyone.
+- Picking is open from when a practical is published until 30 minutes after its start: the principal's new setting `practical.picking_minutes` (Settings, "Practicals"; 0 keeps it open), as Kishan decided on 14 Dec 2026, adjustable. A sheet already made always opens.
+- After picking has closed, or on a full dish, a professor puts a student on a dish (`POST /api/records/assign`, audited `record.assigned`); staff are not stopped by the places. Its screen comes with the professor's live view (15f).
+- Students see today's menu by course, each dish with its places taken ("1 of 2 places taken"), a full dish greyed with the reason, and the time picking closes. Sessions now carry the places taken per dish (a count, never who) and when picking closes.
+- Test colleges (the integration tests' and the local seed's, which CI uses) keep picking open (0), because the tests plan practicals at set times of any day; the tests of picking set 30 themselves.
+- The security field tables now list the planner's fields from 15d too.
+
+**For Kishan (a change of an existing rule).** Before, a student could open a sheet for any practical of their batch on any later day, to catch up on a missed lab. With picking closing 30 minutes in, a student who missed it is put on a dish by the professor. Set 0 in Settings to keep the old way.
+
+**Tests run.**
+- Integration: sessions and records 55 passed (places and the last place raced by two students; a full dish; more than one dish each; picking closed on yesterday's practical and open with 0; the professor putting students on a dish past the places, audited; only a student of the batch and a dish on the menu; the setting is the principal's, 0 to 1440).
+- Browser, local: `picking.spec.ts` passed (laptop). Rendered and inspected: the student's board on a laptop (Chromium) and an iPhone 13 (WebKit).

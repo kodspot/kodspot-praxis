@@ -1,7 +1,8 @@
-// A student's way into their records from today's session (J4.1, J4.5): one button per dish on the
-// menu, and, when the session allows it, a dish from the subject's syllabus. Part of the today chunk.
+// A student's way into their records from today's session (J4.1, J4.5): the menu by course, one
+// button per dish with its places (Phase 15e), and, when the session allows it, a dish from the
+// subject's syllabus. Part of the today chunk.
 import { Button, EmptyState, ErrorState, LoadingList, Sheet } from '@praxis/ui';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
 import { useState } from 'react';
 import { Problem, useAction } from '../action.tsx';
@@ -9,7 +10,7 @@ import { apiJson } from '../api.ts';
 import { offlineFirst } from '../offline/sync.ts';
 import { r } from '../messages-records.ts';
 import { t } from '../messages.ts';
-import type { Session } from '../sessions-data.ts';
+import { addMinutes, type Session } from '../sessions-data.ts';
 
 interface Started {
   id: string;
@@ -18,40 +19,118 @@ interface Started {
   status: string;
 }
 
+interface Course {
+  id: string;
+  name: string;
+  parentId: string | null;
+}
+
 export function OpenDish({ session }: { session: Session }) {
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
   const action = useAction();
   const [another, setAnother] = useState(false);
   const started = useQuery(
     offlineFirst<Started[]>(['records', session.id], `/api/records?sessionId=${session.id}`),
   );
+  const courses = useQuery({
+    queryKey: ['catalogue', 'courses'],
+    queryFn: () => apiJson<Course[]>('/api/catalogue/courses'),
+    staleTime: 600_000,
+  });
   const open = (dishId: string) =>
     void action.run(async () => {
-      const { id } = await apiJson<{ id: string }>('/api/records', 'POST', {
-        sessionId: session.id,
-        dishId,
-      });
-      await navigate({ to: '/records/$id', params: { id } });
+      try {
+        const { id } = await apiJson<{ id: string }>('/api/records', 'POST', {
+          sessionId: session.id,
+          dishId,
+        });
+        await navigate({ to: '/records/$id', params: { id } });
+      } finally {
+        // Places move as classmates pick: show them as they are now.
+        void queryClient.invalidateQueries({ queryKey: ['sessions'] });
+      }
     });
   const done = new Map((started.data ?? []).map((s) => [s.dishId, s]));
   // Records for dishes picked from the syllabus show up too.
   const extra = (started.data ?? []).filter((s) => !session.dishes.some((d) => d.id === s.dishId));
-  return (
-    <div className="flex flex-col gap-2">
-      {[
-        ...session.dishes.map((d) => ({ id: d.id, name: d.name })),
-        ...extra.map((s) => ({ id: s.dishId, name: s.dishName })),
-      ].map((d) => (
+  // The college's own clock decides; this only says so in time.
+  const closesAt = session.pickingClosesAt;
+  const closed = closesAt !== null && Date.now() > Date.parse(closesAt);
+  const closesTime =
+    closesAt === null
+      ? null
+      : addMinutes(
+          session.startTime,
+          Math.round((Date.parse(closesAt) - Date.parse(session.startsAt)) / 60_000),
+        );
+  const item = new Map(session.items.map((i) => [i.dishId, i]));
+  const nameOf = (id: string | null) => {
+    const course = courses.data?.find((c) => c.id === id);
+    const parent = courses.data?.find((c) => c.id === course?.parentId);
+    return course ? (parent ? `${parent.name} · ${course.name}` : course.name) : r.noCourse;
+  };
+  // The menu in the college's serving order, as the planner arranged it.
+  const order = courses.data?.map((c) => c.id) ?? [];
+  const groupOf = (dishId: string) => {
+    const courseId = item.get(dishId)?.courseId ?? null;
+    return courseId !== null && order.includes(courseId) ? courseId : null;
+  };
+  const groups = [...order, null]
+    .map((courseId) => ({
+      courseId,
+      dishes: session.dishes.filter((d) => groupOf(d.id) === courseId),
+    }))
+    .filter((g) => g.dishes.length > 0);
+  const button = (d: { id: string; name: string }) => {
+    const mine = done.has(d.id);
+    const it = item.get(d.id);
+    const places = it?.teamSize ?? null;
+    const full = places !== null && (it?.taken ?? 0) >= places;
+    return (
+      <li key={d.id} className="flex flex-col gap-1">
         <Button
-          key={d.id}
-          variant={done.has(d.id) ? 'secondary' : 'primary'}
+          variant={mine ? 'secondary' : 'primary'}
           wide
-          disabled={action.busy || started.isPending}
+          disabled={action.busy || started.isPending || (!mine && (full || closed))}
           onClick={() => open(d.id)}
         >
-          {done.has(d.id) ? r.continue(d.name) : r.start(d.name)}
+          {mine ? r.continue(d.name) : r.start(d.name)}
         </Button>
+        {places !== null && !mine ? (
+          <span className={`text-xs ${full ? 'text-warning' : 'text-text-muted'}`}>
+            {r.places(it?.taken ?? 0, places)}
+          </span>
+        ) : null}
+      </li>
+    );
+  };
+  return (
+    <div className="flex flex-col gap-3">
+      {closesTime ? (
+        <p className="text-sm text-text-muted">
+          {closed ? r.pickClosed(closesTime) : r.pickUntil(closesTime)}
+        </p>
+      ) : null}
+      {groups.map((g) => (
+        <section
+          key={g.courseId ?? 'none'}
+          aria-label={nameOf(g.courseId)}
+          className="flex flex-col gap-2"
+        >
+          {groups.length > 1 ? (
+            <h4 className="text-xs font-semibold uppercase tracking-wide text-accent-ink">
+              {nameOf(g.courseId)}
+            </h4>
+          ) : null}
+          <ul className="flex flex-col gap-2">{g.dishes.map(button)}</ul>
+        </section>
       ))}
+      {extra.length > 0 ? (
+        <ul className="flex flex-col gap-2">
+          {extra.map((s) => button({ id: s.dishId, name: s.dishName }))}
+        </ul>
+      ) : null}
       {session.allowAlternateDish && session.subjectId ? (
         <Button variant="ghost" wide disabled={action.busy} onClick={() => setAnother(true)}>
           {r.another}

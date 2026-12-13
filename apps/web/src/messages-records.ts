@@ -210,6 +210,18 @@ export const r = {
   },
   start: (dish: string) => `Open ${dish}`,
   continue: (dish: string) => `Continue ${dish}`,
+  // Picking dishes (Phase 15e).
+  places: (taken: number, places: number) =>
+    taken >= places
+      ? places === 1
+        ? 'Its one place is taken'
+        : `All ${places} places are taken`
+      : `${taken} of ${places} ${places === 1 ? 'place' : 'places'} taken`,
+  pickUntil: (time: string) =>
+    `Pick your dishes by ${time}. A dish takes as many students as it has places; you may cook more than one.`,
+  pickClosed: (time: string) =>
+    `Picking closed at ${time}. Your dishes are below; ask your professor to put you on another.`,
+  noCourse: 'Other dishes',
   another: 'Pick another dish',
   anotherTitle: 'Another dish from the syllabus',
   anotherLead: 'This session lets you cook a dish from the subject’s syllabus instead.',
