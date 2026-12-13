@@ -202,6 +202,16 @@ test('a student fills a sheet from the catalogue, rescales it and requests an in
   await expect(sheet).toBeHidden();
   await pupil.reload();
   await expectLine(pupil, 4, `Dried fenugreek ${t}`, '2 g');
+
+  // "Use suggested" takes the recipe's quantity back, and the line follows the pax again.
+  await ingredientRow(pupil, 3).click();
+  await pupil.getByRole('dialog').getByRole('button', { name: 'Use suggested' }).click();
+  await pupil.getByRole('dialog').getByRole('button', { name: 'Save', exact: true }).click();
+  await expectLine(pupil, 3, `Salt ${t}`, '10 g');
+  await expect(pupil.getByRole('status').filter({ hasText: 'Saved' })).toBeVisible();
+  await pupil.getByRole('button', { name: 'More people' }).click();
+  await expectLine(pupil, 3, `Salt ${t}`, '11.25 g');
+  await expect(pupil.getByText(/^Changed by you/)).toHaveCount(1);
   await expect(pupil.getByText('Requested: waiting for the catalogue')).toHaveCount(0);
 
   // Another student of the same batch cannot open it.

@@ -218,10 +218,12 @@ function linesFrom(sent: unknown[], server: ServerLine[]): Line[] {
       request: base?.request ?? null,
       quantity: typeof quantity === 'number' ? quantity : null,
       baseQuantity: base?.baseQuantity ?? null,
+      baseUnitId: base?.baseUnitId ?? null,
       unitId: text('unitId'),
       miseEnPlace: text('miseEnPlace'),
       isManual: get('isManual') === true,
       requestIt: get('requestIt') === true,
+      followPax: get('followPax') === true,
       ...(typeof get('version') === 'number' ? { version: Number(get('version')) } : {}),
       edited: get('edited') !== false,
     };
@@ -535,7 +537,16 @@ function Editor({
   // kept as typed, so only the sheet's own fields can be held back there.
   const leavesOut =
     (state === 'saved' && heldBack) || (state === 'offline' && Object.keys(fieldErrors).length > 0);
+  // The ingredient editor is open with changes not saved yet: they live only in it.
+  const editorDirty = useRef(false);
+  const onEditorDirty = useMemo(
+    () => (dirty: boolean) => {
+      editorDirty.current = dirty;
+    },
+    [],
+  );
   const unsaved = () =>
+    editorDirty.current ||
     Object.keys(dirtyHeader.current).length > 0 ||
     dirtyLines.current ||
     running.current !== null ||
@@ -582,6 +593,7 @@ function Editor({
           miseEnPlace: l.miseEnPlace?.trim() ? l.miseEnPlace.trim() : null,
           isManual: l.isManual,
           requestIt: l.requestIt === true,
+          followPax: l.followPax === true,
           ...(l.version === undefined ? {} : { version: l.version }),
           edited: l.edited !== false,
         };
@@ -813,9 +825,9 @@ function Editor({
       persistNow();
       // A save on a weak connection gets a few seconds, then the student decides.
       await Promise.race([flush(), new Promise((done) => setTimeout(done, LEAVE_WAIT_MS))]);
-      return heldBackNow.current;
+      return heldBackNow.current || editorDirty.current;
     },
-    enableBeforeUnload: () => heldBackNow.current,
+    enableBeforeUnload: () => heldBackNow.current || editorDirty.current,
     withResolver: true,
   });
 
@@ -908,7 +920,7 @@ function Editor({
               const quantity = scaleQuantity(l.baseQuantity, record.basePax, pax);
               // React may run this again after each keystroke: unchanged lines stay the same
               // object, so only rows whose quantity really changed are drawn again.
-              return quantity === l.quantity ? l : { ...l, quantity };
+              return quantity === l.quantity ? l : { ...l, quantity, touched: true };
             }),
           ),
         );
@@ -924,51 +936,79 @@ function Editor({
     };
     return {
       save: (key, d) => {
-        const match = byName.get(normalizeName(d.name));
-        const fields = {
-          ingredientName: d.name,
-          ingredientId: match?.id ?? null,
-          quantity: d.quantity,
-          unitId: d.unitId ?? (d.quantity === null ? null : (match?.defaultUnitId ?? null)),
-          miseEnPlace: d.mise,
-          isManual: d.manual,
-          edited: true,
-        };
         if (key === null) {
+          const name = d.name ?? '';
+          const match = byName.get(normalizeName(name));
+          const quantity = d.quantity ?? null;
           // Its id is made here, so a save sent twice (the first answer lost) adds it once (rule 1).
           const id = uuidv7();
           known.current.add(id);
           const added: Line = {
             key: nextKey.current++,
             id,
+            ingredientName: name,
+            ingredientId: match?.id ?? null,
             request: null,
+            quantity,
             baseQuantity: null,
-            ...fields,
+            baseUnitId: null,
+            unitId: d.unitId ?? (quantity === null ? null : (match?.defaultUnitId ?? null)),
+            miseEnPlace: d.mise ?? null,
+            isManual: true,
+            edited: true,
             // A name not in the catalogue is asked for (J2.6).
             requestIt: !match,
           };
           changeAll((all) => [...all, added]);
           return;
         }
+        // Only what the editor changed goes over the line as it is now (ADR-0004 rule 5).
         changeAll((all) =>
           all.map((l) => {
             if (l.key !== key) return l;
-            // A different word is a new question: its old request (turned down, or waiting) no
-            // longer applies, and a name still not in the catalogue is asked for.
-            const request =
-              !match && normalizeName(d.name) === normalizeName(l.savedName ?? '')
-                ? l.request
-                : null;
-            return { ...l, ...fields, request, requestIt: !match && request === null };
+            const next: Line = { ...l, edited: true };
+            if (d.name !== undefined) {
+              const match = byName.get(normalizeName(d.name));
+              // A different word is a new question: its old request (turned down, or waiting) no
+              // longer applies, and a name still not in the catalogue is asked for.
+              const request =
+                !match && normalizeName(d.name) === normalizeName(l.savedName ?? '')
+                  ? l.request
+                  : null;
+              Object.assign(next, {
+                ingredientName: d.name,
+                ingredientId: match?.id ?? null,
+                request,
+                requestIt: !match && request === null,
+              });
+            }
+            if (d.quantity !== undefined) next.quantity = d.quantity;
+            if (d.unitId !== undefined) next.unitId = d.unitId;
+            if (d.mise !== undefined) next.miseEnPlace = d.mise;
+            if (d.manual !== undefined) {
+              next.isManual = d.manual;
+              // Taking the suggestion back is said to the server once; typing again cancels it.
+              next.followPax = !d.manual && l.isManual && l.baseQuantity !== null;
+            }
+            return next;
           }),
         );
+        // Changed in the editor: what the server last refused about it is for the next save to say.
+        setLineErrors((errors) => {
+          const rest = { ...errors };
+          delete rest[key];
+          return rest;
+        });
       },
       move: (index, by) =>
         changeAll((all) => {
           const next = [...all];
           const [line] = next.splice(index, 1);
           if (line) next.splice(index + by, 0, line);
-          return next;
+          // The two rows that changed places are not saved until the server has the new order.
+          return next.map((l, i) =>
+            i === index || i === index + by ? { ...l, touched: true } : l,
+          );
         }),
       remove: (key) => changeAll((all) => all.filter((x) => x.key !== key)),
     };
@@ -1029,6 +1069,7 @@ function Editor({
           pax={header.pax}
           max={MAX_LINES}
           actions={actions}
+          onDirty={onEditorDirty}
         />
       </Card>
 

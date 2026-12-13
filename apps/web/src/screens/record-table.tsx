@@ -14,20 +14,24 @@ import {
   Plus,
   Trash2,
 } from 'lucide-react';
-import { memo, useState, type ReactNode } from 'react';
+import { memo, useEffect, useId, useState, type ReactNode } from 'react';
 import { r } from '../messages-records.ts';
 import { rowStatus, type Line, type RowStatus, type SaveState } from './record-lines.ts';
 
 export type { SaveState } from './record-lines.ts';
 
-/** What the editor hands back: the fields as typed, checked. */
+/**
+ * What the editor hands back, checked: for a new line every field; for a line already there only
+ * the fields changed against the line as the editor opened it, so a change another phone made
+ * meanwhile to another field is kept (ADR-0004 rule 5).
+ */
 export interface LineDraft {
-  name: string;
-  quantity: number | null;
-  unitId: string | null;
-  mise: string | null;
+  name?: string;
+  quantity?: number | null;
+  unitId?: string | null;
+  mise?: string | null;
   /** False when the student took the suggested quantity, which then follows the pax. */
-  manual: boolean;
+  manual?: boolean;
 }
 
 export interface TableActions {
@@ -87,6 +91,7 @@ export function IngredientTable({
   pax,
   max,
   actions,
+  onDirty,
 }: {
   lines: Line[];
   lineErrors: Record<number, Record<string, string>>;
@@ -100,6 +105,8 @@ export function IngredientTable({
   pax: number;
   max: number;
   actions: TableActions;
+  /** Whether the open editor holds changes not saved yet: leaving the record asks first. */
+  onDirty: (dirty: boolean) => void;
 }) {
   // The row being edited, by key; 'new' for a line not added yet.
   const [editing, setEditing] = useState<number | 'new' | null>(null);
@@ -130,6 +137,7 @@ export function IngredientTable({
                 line={l}
                 index={i}
                 unit={codeOf(l.unitId)}
+                baseUnit={codeOf(l.baseUnitId)}
                 suggested={suggestedFor(l, basePax, pax)}
                 status={rowStatus(l, sheet, lineErrors[l.key] !== undefined)}
                 problem={Object.values(lineErrors[l.key] ?? {})[0]}
@@ -158,6 +166,7 @@ export function IngredientTable({
           lookup={lookup}
           onClose={() => setEditing(null)}
           actions={actions}
+          onDirty={onDirty}
         />
       ) : null}
     </>
@@ -173,6 +182,7 @@ const Row = memo(function Row({
   line: l,
   index,
   unit,
+  baseUnit,
   suggested,
   status,
   problem,
@@ -181,6 +191,8 @@ const Row = memo(function Row({
   line: Line;
   index: number;
   unit: string;
+  /** The unit of the recipe quantity, which the suggestion is in. */
+  baseUnit: string;
   suggested: number | null;
   status: RowStatus;
   problem: string | undefined;
@@ -190,8 +202,8 @@ const Row = memo(function Row({
   const quantity =
     l.quantity === null ? r.table.noQuantity : `${formatQuantity(l.quantity)} ${unit}`.trim();
   const suggestion =
-    l.isManual && suggested !== null && suggested !== l.quantity
-      ? r.table.suggested(`${formatQuantity(suggested)} ${unit}`.trim())
+    l.isManual && suggested !== null && (suggested !== l.quantity || l.baseUnitId !== l.unitId)
+      ? r.table.suggested(`${formatQuantity(suggested)} ${baseUnit}`.trim())
       : null;
   return (
     // No content-visibility here: WebKit painted skipped rows blank after a scroll (14 Dec 2026).
@@ -267,6 +279,7 @@ function LineEditor({
   lookup,
   onClose,
   actions,
+  onDirty,
 }: {
   line: Line | undefined;
   index: number;
@@ -278,14 +291,16 @@ function LineEditor({
   lookup: (name: string) => { defaultUnitId: string } | undefined;
   onClose: () => void;
   actions: TableActions;
+  onDirty: (dirty: boolean) => void;
 }) {
-  const start: Draft = {
+  // The line as the editor opened it: a save answer arriving meanwhile does not move it.
+  const [start] = useState<Draft>(() => ({
     name: line?.ingredientName ?? '',
     quantity: toText(line?.quantity ?? null),
     unitId: line?.unitId ?? '',
     mise: line?.miseEnPlace ?? '',
     manual: line?.isManual ?? true,
-  };
+  }));
   const [draft, setDraft] = useState<Draft>(start);
   const [errors, setErrors] = useState<Record<string, string>>(problem ?? {});
   const [asking, setAsking] = useState<'discard' | 'remove' | null>(null);
@@ -295,13 +310,17 @@ function LineEditor({
     draft.unitId !== start.unitId ||
     draft.mise !== start.mise ||
     draft.manual !== start.manual;
+  useEffect(() => {
+    onDirty(changed);
+  }, [changed, onDirty]);
+  useEffect(() => () => onDirty(false), [onDirty]);
   const suggested = line ? suggestedFor(line, basePax, pax) : null;
   const usingSuggested = !draft.manual && suggested !== null;
   const set = (patch: Partial<Draft>) => {
     setDraft((d) => ({ ...d, ...patch }));
     setErrors((e) => {
       const next = { ...e };
-      for (const k of Object.keys(patch)) delete next[k === 'name' ? 'ingredientName' : k];
+      for (const k of Object.keys(patch)) delete next[ERROR_KEY[k] ?? k];
       return next;
     });
   };
@@ -317,13 +336,22 @@ function LineEditor({
     else if (quantity !== null && !draft.unitId) found.unitId = r.limits.unit;
     setErrors(found);
     if (Object.keys(found).length > 0) return;
-    actions.save(line?.key ?? null, {
+    const full = {
       name,
       quantity,
       unitId: draft.unitId || null,
       mise: draft.mise.trim() || null,
       manual: draft.manual,
-    });
+    };
+    if (!line) actions.save(null, full);
+    else if (changed)
+      actions.save(line.key, {
+        ...(draft.name !== start.name ? { name: full.name } : {}),
+        ...(draft.quantity !== start.quantity ? { quantity: full.quantity } : {}),
+        ...(draft.unitId !== start.unitId ? { unitId: full.unitId } : {}),
+        ...(draft.mise !== start.mise ? { mise: full.mise } : {}),
+        ...(draft.manual !== start.manual ? { manual: full.manual } : {}),
+      });
     onClose();
   }
 
@@ -362,6 +390,7 @@ function LineEditor({
             list="ingredient-names"
             autoComplete="off"
             autoFocus={!line}
+            maxLength={120}
             value={draft.name}
             onChange={(e) => {
               const unit = lookup(e.target.value)?.defaultUnitId;
@@ -396,7 +425,7 @@ function LineEditor({
                   ? r.table.usingSuggested(pax)
                   : r.table.suggestedFor(
                       pax,
-                      `${formatQuantity(suggested)} ${unitLabel(unitOptions, line?.unitId ?? null)}`.trim(),
+                      `${formatQuantity(suggested)} ${unitLabel(unitOptions, line?.baseUnitId ?? line?.unitId ?? null)}`.trim(),
                     )}
               </span>
               {usingSuggested ? null : (
@@ -405,7 +434,7 @@ function LineEditor({
                   onClick={() =>
                     set({
                       quantity: String(suggested),
-                      unitId: line?.unitId ?? draft.unitId,
+                      unitId: line?.baseUnitId ?? line?.unitId ?? draft.unitId,
                       manual: false,
                     })
                   }
@@ -417,8 +446,10 @@ function LineEditor({
           ) : null}
           <TextField
             label={r.mise}
+            maxLength={200}
             value={draft.mise}
             onChange={(e) => set({ mise: e.target.value })}
+            error={errors.miseEnPlace}
           />
           <div className="flex gap-2">
             <Button variant="secondary" wide onClick={close}>
@@ -434,7 +465,6 @@ function LineEditor({
                 variant="ghost"
                 disabled={index === 0}
                 onClick={() => actions.move(index, -1)}
-                aria-label={r.up(index + 1)}
               >
                 <ArrowUp aria-hidden className="size-4" />
                 {r.table.up}
@@ -443,7 +473,6 @@ function LineEditor({
                 variant="ghost"
                 disabled={index >= count - 1}
                 onClick={() => actions.move(index, 1)}
-                aria-label={r.down(index + 1)}
               >
                 <ArrowDown aria-hidden className="size-4" />
                 {r.table.down}
@@ -465,6 +494,9 @@ function LineEditor({
   );
 }
 
+/** The server's name for each field, which its refusals use. */
+const ERROR_KEY: Record<string, string> = { name: 'ingredientName', mise: 'miseEnPlace' };
+
 const unitLabel = (options: { value: string; label: string }[], id: string | null) =>
   options.find((o) => o.value === id)?.label ?? '';
 
@@ -481,11 +513,13 @@ function Confirm({
   onYes: () => void;
   onNo: () => void;
 }) {
+  const question = useId();
   return (
     <div className="flex flex-col gap-4">
-      <p>{text}</p>
+      <p id={question}>{text}</p>
       <div className="flex gap-2">
-        <Button variant="secondary" wide onClick={onNo}>
+        {/* Focus goes to the safe answer, which reads the question out. */}
+        <Button variant="secondary" wide onClick={onNo} autoFocus aria-describedby={question}>
           {no}
         </Button>
         <Button variant="danger" wide onClick={onYes}>

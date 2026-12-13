@@ -8,6 +8,7 @@ const server = (id: string, ingredientName: string, quantity: number, version = 
   request: null,
   quantity,
   baseQuantity: quantity,
+  baseUnitId: 'g',
   unitId: 'g',
   miseEnPlace: null,
   isManual: true,
@@ -72,6 +73,29 @@ describe('mergeAnswer', () => {
   });
 });
 
+describe('mergeAnswer and "Use suggested"', () => {
+  it("takes the server's word on whether a line was changed by hand, once it has the line", () => {
+    const taken = { ...fromServer(server('a', 'Rice', 260), 0), followPax: true, edited: true };
+    const followed = { ...server('a', 'Rice', 200, 2), isManual: false };
+    const [line] = mergeAnswer([taken], [taken], [followed]);
+    expect(line?.isManual).toBe(false);
+    expect(line?.followPax).toBe(false);
+    expect(line?.quantity).toBe(200);
+  });
+  it('keeps a change made here while the save was out', () => {
+    const sent = { ...fromServer(server('a', 'Rice', 260), 0), followPax: true, edited: true };
+    const typedAgain = { ...sent, quantity: 300, isManual: true, followPax: false };
+    const [line] = mergeAnswer(
+      [typedAgain],
+      [sent],
+      [{ ...server('a', 'Rice', 200, 2), isManual: false }],
+    );
+    expect(line?.isManual).toBe(true);
+    expect(line?.followPax).toBe(false);
+    expect(line?.quantity).toBe(300);
+  });
+});
+
 describe('rowStatus', () => {
   it('says saved only once the server answered for the line', () => {
     expect(rowStatus({ edited: false }, 'saving', false)).toBe('saved');
@@ -83,5 +107,10 @@ describe('rowStatus', () => {
     expect(rowStatus({ edited: true }, 'offline', false)).toBe('offline');
     expect(rowStatus({ edited: true }, 'failed', false)).toBe('failed');
     expect(rowStatus({ edited: false }, 'saved', true)).toBe('problem');
+  });
+  it('is not saved while a row moved or rescaled here waits for the server', () => {
+    expect(rowStatus({ edited: false, touched: true }, 'offline', false)).toBe('offline');
+    expect(rowStatus({ edited: false, touched: true }, 'saved', false)).toBe('waiting');
+    expect(rowStatus({ edited: false, touched: false }, 'offline', false)).toBe('saved');
   });
 });

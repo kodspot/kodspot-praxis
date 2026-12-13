@@ -474,6 +474,7 @@ export interface PushSubscriptions {
 
 export interface RecordIngredientLines {
   base_quantity: Numeric | null;
+  base_unit_id: string | null;
   id: Generated<string>;
   ingredient_id: string | null;
   ingredient_name: string;

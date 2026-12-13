@@ -49,6 +49,7 @@ interface Line {
   request: { id: string; status: string } | null;
   quantity: number | null;
   baseQuantity: number | null;
+  baseUnitId: string | null;
   unitId: string | null;
   miseEnPlace: string | null;
   isManual: boolean;
@@ -576,6 +577,31 @@ describe('review fixes', () => {
         .executeTakeFirst(),
     );
     expect(itemChange?.after).toEqual({ aliasAdded: word.toLowerCase() });
+  });
+
+  it('"Use suggested" puts a hand-changed line back on the recipe, in its unit; nothing else does', async () => {
+    const id = await freshRecord(pupil);
+    const [riceLine, ...rest] = (await read(pupil, id)).lines;
+    if (!riceLine) throw new Error('no lines');
+    expect(riceLine.baseUnitId).toBe(units.g);
+    // Changed by hand, into kilograms.
+    const typed = { ...riceLine, quantity: 0.3, unitId: units.kg ?? null, isManual: true };
+    expect((await put(pupil, id, payload([typed, ...rest]))).statusCode).toBe(200);
+    expect((await call('PATCH', `/api/records/${id}`, pupil, { pax: 8 })).statusCode).toBe(200);
+    // A screen that never saw the change, sending the line as not changed by hand, undoes nothing.
+    expect((await put(pupil, id, payload([riceLine, ...rest]))).statusCode).toBe(200);
+    expect((await read(pupil, id)).lines[0]).toMatchObject({ isManual: true });
+    // Taken back on purpose: the recipe's 250 g for 4, at 8 people, and in grams again.
+    const back = { ...payload([typed])[0], isManual: false, followPax: true };
+    expect((await put(pupil, id, [back, ...payload(rest)])).statusCode).toBe(200);
+    expect((await read(pupil, id)).lines[0]).toMatchObject({
+      quantity: 500,
+      unitId: units.g,
+      isManual: false,
+    });
+    // From then on it follows the pax.
+    expect((await call('PATCH', `/api/records/${id}`, pupil, { pax: 2 })).statusCode).toBe(200);
+    expect((await read(pupil, id)).lines[0]?.quantity).toBe(125);
   });
 
   it('marks a line as changed by hand only when the student says so', async () => {

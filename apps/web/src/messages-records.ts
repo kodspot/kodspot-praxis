@@ -31,8 +31,6 @@ export const r = {
   manual: 'Changed by you: pax changes leave it alone',
   requested: 'Requested: waiting for the catalogue',
   rejected: 'Not added to the catalogue: pick another ingredient',
-  up: (n: number) => `Move ingredient ${n} up`,
-  down: (n: number) => `Move ingredient ${n} down`,
   remove: (n: number) => `Remove ingredient ${n}`,
   add: 'Add an ingredient',
   method: 'Method',

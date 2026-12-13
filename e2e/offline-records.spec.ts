@@ -118,6 +118,8 @@ test('a record is edited, photographed and submitted offline, then syncs once', 
   await context.setOffline(true);
   await editLine(pupil, 1, { mise: 'rinsed twice' });
   await expect(keptHere).toBeVisible();
+  // The row says so too.
+  await expect(ingredientRow(pupil, 1)).toContainText('On this phone, not sent yet');
 
   // Offline, after a reload: the record opens from the phone and takes changes.
   await pupil.reload();
