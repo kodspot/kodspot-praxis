@@ -108,7 +108,7 @@ test('a record is edited, photographed and submitted offline, then syncs once', 
     .filter({ hasText: 'No connection: saved on this phone' });
   await ingredientRow(pupil, 1).click();
   const editor = pupil.getByRole('dialog');
-  await editor.getByLabel('Unit').selectOption({ label: 'No unit' });
+  await editor.getByLabel('Unit', { exact: true }).selectOption({ label: 'No unit' });
   await editor.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(editor.getByText('Choose the unit for this quantity.')).toBeVisible();
   await editor.getByRole('button', { name: 'Cancel' }).click();

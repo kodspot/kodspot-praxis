@@ -1,8 +1,21 @@
 // The ingredient table of a record (Kishan, 13 Dec 2026): one compact row per ingredient, and an
 // editor that opens on a tap with an explicit Save. Each row says whether its change is saved.
 // The editor only hands a finished line to the record's own save; nothing here talks to the server.
-import { formatQuantity, scaleQuantity } from '@praxis/shared';
-import { Badge, Button, Sheet, SelectField, TextField } from '@praxis/ui';
+import {
+  formatQuantity,
+  formatRupees,
+  lineCost,
+  perPortionPaise,
+  RATE_SOURCES,
+  roundPack,
+  rupeesToPaise,
+  scaleQuantity,
+  sheetCost,
+  type CostLine,
+  type CostUnit,
+  type LineCost,
+} from '@praxis/shared';
+import { Badge, Button, Sheet, SelectField, Switch, TextField } from '@praxis/ui';
 import {
   ArrowDown,
   ArrowUp,
@@ -14,9 +27,15 @@ import {
   Plus,
   Trash2,
 } from 'lucide-react';
-import { memo, useEffect, useId, useState, type ReactNode } from 'react';
+import { memo, useEffect, useId, useMemo, useState, type ReactNode } from 'react';
 import { r } from '../messages-records.ts';
-import { rowStatus, type Line, type RowStatus, type SaveState } from './record-lines.ts';
+import {
+  rowStatus,
+  type Line,
+  type LineRate,
+  type RowStatus,
+  type SaveState,
+} from './record-lines.ts';
 
 export type { SaveState } from './record-lines.ts';
 
@@ -32,6 +51,14 @@ export interface LineDraft {
   mise?: string | null;
   /** False when the student took the suggested quantity, which then follows the pax. */
   manual?: boolean;
+  rate?: LineRate | null;
+  unpriced?: boolean;
+}
+
+/** A catalogue ingredient as the editor needs it: its default unit and the college's rate. */
+export interface Known {
+  defaultUnitId: string;
+  rate: { pricePaise: number; quantity: number; unitId: string } | null;
 }
 
 export interface TableActions {
@@ -44,6 +71,38 @@ export interface TableActions {
 interface Unit {
   id: string;
   code: string;
+  dimension: string;
+  toBaseFactor: number;
+}
+
+/** A line as the costing reads it. */
+export const costLine = (l: Pick<Line, 'quantity' | 'unitId' | 'rate' | 'unpriced'>): CostLine => ({
+  quantity: l.quantity,
+  unitId: l.unitId,
+  rate: l.rate && {
+    pricePaise: l.rate.pricePaise,
+    quantity: l.rate.quantity,
+    unitId: l.rate.unitId,
+  },
+  unpriced: l.unpriced,
+});
+
+/** What a row shows for its cost, and how loudly. */
+export function amountOf(cost: LineCost): { text: string; tone: string } {
+  switch (cost.kind) {
+    case 'costed':
+      return { text: formatRupees(cost.paise), tone: 'text-text' };
+    case 'unpriced':
+      return { text: r.costing.noPrice, tone: 'text-text-muted' };
+    case 'no_rate':
+      return { text: r.costing.noRate, tone: 'text-warning' };
+    case 'unit_mismatch':
+      return { text: r.costing.mismatch, tone: 'text-warning' };
+    case 'too_much':
+      return { text: r.costing.tooMuchShort, tone: 'text-danger' };
+    default:
+      return { text: r.costing.noQuantity, tone: 'text-text-muted' };
+  }
 }
 
 const STATUS: Record<RowStatus, { label: string; tone: string; icon: ReactNode }> = {
@@ -102,8 +161,8 @@ export function IngredientTable({
   units: Unit[];
   unitOptions: { value: string; label: string }[];
   datalist: ReactNode;
-  /** The catalogue ingredient a typed name is, if any, with its default unit. */
-  lookup: (name: string) => { defaultUnitId: string } | undefined;
+  /** The catalogue ingredient a typed name is, if any. */
+  lookup: (name: string) => Known | undefined;
   basePax: number;
   pax: number;
   max: number;
@@ -114,6 +173,7 @@ export function IngredientTable({
   // The row being edited, by key; 'new' for a line not added yet.
   const [editing, setEditing] = useState<number | 'new' | null>(null);
   const codeOf = (id: string | null) => units.find((u) => u.id === id)?.code ?? '';
+  const costUnits = useMemo(() => new Map<string, CostUnit>(units.map((u) => [u.id, u])), [units]);
   const index = typeof editing === 'number' ? lines.findIndex((l) => l.key === editing) : -1;
   const line = index >= 0 ? lines[index] : undefined;
 
@@ -125,31 +185,38 @@ export function IngredientTable({
         <div className="-mx-2 flex flex-col">
           <div
             aria-hidden
-            className="hidden grid-cols-[2rem_minmax(0,1fr)_minmax(0,12rem)_8rem_9rem] gap-3 px-2 pb-2 text-xs font-semibold uppercase tracking-wide text-text-muted md:grid"
+            className="hidden grid-cols-[2rem_minmax(0,1fr)_minmax(0,11rem)_7rem_7rem_9rem] gap-3 px-2 pb-2 text-xs font-semibold uppercase tracking-wide text-text-muted md:grid"
           >
             <span>#</span>
             <span>{r.table.ingredient}</span>
             <span>{r.mise}</span>
             <span className="text-right">{r.quantity}</span>
+            <span className="text-right">{r.costing.amount}</span>
             <span>{r.table.state}</span>
           </div>
           <ol className="flex flex-col divide-y divide-border border-y border-border">
-            {lines.map((l, i) => (
-              <Row
-                key={l.key}
-                line={l}
-                index={i}
-                unit={codeOf(l.unitId)}
-                baseUnit={codeOf(l.baseUnitId)}
-                suggested={suggestedFor(l, basePax, pax)}
-                status={rowStatus(l, sheet, lineErrors[l.key] !== undefined, paxWaiting)}
-                problem={Object.values(lineErrors[l.key] ?? {})[0]}
-                onOpen={setEditing}
-              />
-            ))}
+            {lines.map((l, i) => {
+              const amount = amountOf(lineCost(costLine(l), costUnits));
+              return (
+                <Row
+                  key={l.key}
+                  line={l}
+                  index={i}
+                  amount={amount.text}
+                  amountTone={amount.tone}
+                  unit={codeOf(l.unitId)}
+                  baseUnit={codeOf(l.baseUnitId)}
+                  suggested={suggestedFor(l, basePax, pax)}
+                  status={rowStatus(l, sheet, lineErrors[l.key] !== undefined, paxWaiting)}
+                  problem={Object.values(lineErrors[l.key] ?? {})[0]}
+                  onOpen={setEditing}
+                />
+              );
+            })}
           </ol>
         </div>
       ) : null}
+      {lines.length > 0 ? <CostSummary items={costItems(lines, costUnits)} pax={pax} /> : null}
       <Button variant="secondary" onClick={() => setEditing('new')} disabled={lines.length >= max}>
         <Plus aria-hidden className="size-4" />
         {r.add}
@@ -165,6 +232,8 @@ export function IngredientTable({
           basePax={basePax}
           pax={pax}
           unitOptions={unitOptions}
+          units={units}
+          costUnits={costUnits}
           problem={line ? lineErrors[line.key] : undefined}
           lookup={lookup}
           onClose={() => setEditing(null)}
@@ -184,6 +253,8 @@ function suggestedFor(l: Line, basePax: number, pax: number): number | null {
 const Row = memo(function Row({
   line: l,
   index,
+  amount,
+  amountTone,
   unit,
   baseUnit,
   suggested,
@@ -193,6 +264,8 @@ const Row = memo(function Row({
 }: {
   line: Line;
   index: number;
+  amount: string;
+  amountTone: string;
   unit: string;
   /** The unit of the recipe quantity, which the suggestion is in. */
   baseUnit: string;
@@ -215,7 +288,7 @@ const Row = memo(function Row({
         type="button"
         aria-haspopup="dialog"
         onClick={() => onOpen(l.key)}
-        className="grid min-h-14 w-full grid-cols-[2rem_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-0.5 px-2 py-2 text-left transition-colors hover:bg-surface-sunken md:grid-cols-[2rem_minmax(0,1fr)_minmax(0,12rem)_8rem_9rem]"
+        className="grid min-h-14 w-full grid-cols-[2rem_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-0.5 px-2 py-2 text-left transition-colors hover:bg-surface-sunken md:grid-cols-[2rem_minmax(0,1fr)_minmax(0,11rem)_7rem_7rem_9rem]"
       >
         <span className="tabular row-span-2 self-start pt-0.5 text-sm text-text-muted md:row-span-1 md:self-center md:pt-0">
           {/* One hidden label, so the row reads "Ingredient 3: …" (spaces creep in between parts). */}
@@ -247,6 +320,11 @@ const Row = memo(function Row({
           {suggestion ? (
             <span className="hidden text-xs text-text-muted md:block">{suggestion}</span>
           ) : null}
+          {/* On a phone the amount sits under the quantity; on a laptop it has its own column. */}
+          <span className={`text-sm md:hidden ${amountTone}`}>{amount}</span>
+        </span>
+        <span className={`tabular hidden text-right text-sm font-semibold md:block ${amountTone}`}>
+          {amount}
         </span>
         <span className="col-start-2 col-end-4 flex flex-wrap items-center gap-x-1 text-xs md:col-auto">
           <span className={`inline-flex items-center gap-1 font-semibold ${s.tone}`}>
@@ -260,13 +338,93 @@ const Row = memo(function Row({
   );
 });
 
+/**
+ * The sheet's cost (Phase 15b): the sum of the lines' rounded amounts, the cost of one portion at
+ * the sheet's pax, and plainly whether anything is missing. No formula beyond that until the
+ * college gives one.
+ */
+export function CostSummary({
+  items,
+  pax,
+}: {
+  /** Each line's name, amount (null when it cannot be costed) and whether it needs no price. */
+  items: { name: string; paise: number | null; unpriced: boolean }[];
+  pax: number;
+}) {
+  let total = 0;
+  let unpriced = 0;
+  const missing: string[] = [];
+  for (const i of items) {
+    if (i.paise !== null) total += i.paise;
+    else if (i.unpriced) unpriced += 1;
+    else missing.push(i.name.trim() || r.table.unnamed);
+  }
+  const portion = perPortionPaise(total, pax);
+  return (
+    <section
+      aria-label={r.costing.title}
+      className="flex flex-col gap-2 rounded-md bg-surface-sunken px-4 py-3"
+    >
+      <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+        <span className="font-semibold">{r.costing.total}</span>
+        <span className="tabular font-display text-2xl font-semibold">{formatRupees(total)}</span>
+      </div>
+      <div className="flex flex-wrap items-baseline justify-between gap-x-4 text-sm text-text-muted">
+        <span>{r.costing.perPortion(pax)}</span>
+        <span className="tabular font-semibold text-text">
+          {portion === null ? '–' : formatRupees(portion)}
+        </span>
+      </div>
+      {missing.length > 0 ? (
+        <p className="flex items-start gap-1.5 text-sm font-semibold text-warning">
+          <CircleAlert aria-hidden className="mt-0.5 size-4 shrink-0" />
+          {r.costing.incomplete(missing)}
+        </p>
+      ) : (
+        <p className="flex items-center gap-1.5 text-sm font-semibold text-success">
+          <Check aria-hidden className="size-4" />
+          {r.costing.complete(unpriced)}
+        </p>
+      )}
+    </section>
+  );
+}
+
+/** The editor's lines as the summary reads them: costed here, with the shared function. */
+export function costItems(
+  lines: Pick<Line, 'ingredientName' | 'quantity' | 'unitId' | 'rate' | 'unpriced'>[],
+  units: ReadonlyMap<string, CostUnit>,
+) {
+  const cost = sheetCost(lines.map(costLine), units);
+  return lines.map((l, i) => {
+    const c = cost.lines[i];
+    return {
+      name: l.ingredientName,
+      paise: c?.kind === 'costed' ? c.paise : null,
+      unpriced: l.unpriced,
+    };
+  });
+}
+
 interface Draft {
   name: string;
   quantity: string;
   unitId: string;
   mise: string;
   manual: boolean;
+  /** The rate as typed: rupees, pack size and unit, and where it came from. */
+  price: string;
+  pack: string;
+  packUnitId: string;
+  source: string;
+  unpriced: boolean;
 }
+
+const rateDraft = (rate: { pricePaise: number; quantity: number; unitId: string } | null) => ({
+  price: rate ? String(rate.pricePaise / 100) : '',
+  pack: rate ? String(rate.quantity) : '',
+  packUnitId: rate?.unitId ?? '',
+});
 
 const toText = (n: number | null) => (n === null ? '' : String(n));
 
@@ -278,6 +436,8 @@ function LineEditor({
   basePax,
   pax,
   unitOptions,
+  units,
+  costUnits,
   problem,
   lookup,
   onClose,
@@ -290,8 +450,10 @@ function LineEditor({
   basePax: number;
   pax: number;
   unitOptions: { value: string; label: string }[];
+  units: Unit[];
+  costUnits: ReadonlyMap<string, CostUnit>;
   problem: Record<string, string> | undefined;
-  lookup: (name: string) => { defaultUnitId: string } | undefined;
+  lookup: (name: string) => Known | undefined;
   onClose: () => void;
   actions: TableActions;
   onDirty: (dirty: boolean) => void;
@@ -303,16 +465,24 @@ function LineEditor({
     unitId: line?.unitId ?? '',
     mise: line?.miseEnPlace ?? '',
     manual: line?.isManual ?? true,
+    ...rateDraft(line?.rate ?? null),
+    source: line?.rate?.source ?? '',
+    unpriced: line?.unpriced ?? false,
   }));
   const [draft, setDraft] = useState<Draft>(start);
-  const [errors, setErrors] = useState<Record<string, string>>(problem ?? {});
+  // The server names a refused rate `rate`: it shows against the price.
+  const [errors, setErrors] = useState<Record<string, string>>(() =>
+    problem ? { ...problem, ...(problem.rate ? { price: problem.rate } : {}) } : {},
+  );
   const [asking, setAsking] = useState<'discard' | 'remove' | null>(null);
   const changed =
     draft.name !== start.name ||
     draft.quantity !== start.quantity ||
     draft.unitId !== start.unitId ||
     draft.mise !== start.mise ||
-    draft.manual !== start.manual;
+    draft.manual !== start.manual ||
+    rateChanged(draft, start) ||
+    draft.unpriced !== start.unpriced;
   useEffect(() => {
     onDirty(changed);
   }, [changed, onDirty]);
@@ -337,6 +507,13 @@ function LineEditor({
     if (quantity !== null && !(quantity >= 0.001 && quantity <= 999_999))
       found.quantity = r.limits.quantity;
     else if (quantity !== null && !draft.unitId) found.unitId = r.limits.unit;
+    const rate = readRate(draft, found);
+    // The same limit the server keeps: more than ₹1 crore on one line is a slip.
+    const cost = lineCost(
+      { quantity, unitId: draft.unitId || null, rate, unpriced: draft.unpriced },
+      costUnits,
+    );
+    if (cost.kind === 'too_much') found.price = r.costing.tooMuch;
     setErrors(found);
     if (Object.keys(found).length > 0) return;
     const full = {
@@ -345,6 +522,8 @@ function LineEditor({
       unitId: draft.unitId || null,
       mise: draft.mise.trim() || null,
       manual: draft.manual,
+      rate,
+      unpriced: draft.unpriced,
     };
     if (!line) actions.save(null, full);
     else if (changed)
@@ -354,6 +533,8 @@ function LineEditor({
         ...(draft.unitId !== start.unitId ? { unitId: full.unitId } : {}),
         ...(draft.mise !== start.mise ? { mise: full.mise } : {}),
         ...(draft.manual !== start.manual ? { manual: full.manual } : {}),
+        ...(rateChanged(draft, start) ? { rate: full.rate } : {}),
+        ...(draft.unpriced !== start.unpriced ? { unpriced: full.unpriced } : {}),
       });
     onClose();
   }
@@ -396,8 +577,16 @@ function LineEditor({
             maxLength={120}
             value={draft.name}
             onChange={(e) => {
-              const unit = lookup(e.target.value)?.defaultUnitId;
-              set({ name: e.target.value, ...(unit && !draft.unitId ? { unitId: unit } : {}) });
+              const known = lookup(e.target.value);
+              set({
+                name: e.target.value,
+                ...(known && !draft.unitId ? { unitId: known.defaultUnitId } : {}),
+                ...(known?.rate && ((!draft.price && !draft.pack) || draft.source === 'college')
+                  ? { ...rateDraft(known.rate), source: 'college' }
+                  : draft.source === 'college'
+                    ? { ...rateDraft(null), source: '' }
+                    : {}),
+              });
             }}
             description={draft.name.trim() && !lookup(draft.name) ? r.ingredientHint : undefined}
             error={errors.ingredientName}
@@ -454,6 +643,14 @@ function LineEditor({
             onChange={(e) => set({ mise: e.target.value })}
             error={errors.miseEnPlace}
           />
+          <RateFields
+            draft={draft}
+            set={set}
+            errors={errors}
+            units={units}
+            costUnits={costUnits}
+            college={lookup(draft.name)?.rate ?? null}
+          />
           <div className="flex gap-2">
             <Button variant="secondary" wide onClick={close}>
               {r.table.cancel}
@@ -494,6 +691,163 @@ function LineEditor({
         </form>
       )}
     </Sheet>
+  );
+}
+
+/** Whether the typed rate differs from the one the editor opened with. */
+const rateChanged = (a: Draft, b: Draft) =>
+  a.price !== b.price ||
+  a.pack !== b.pack ||
+  a.packUnitId !== b.packUnitId ||
+  a.source !== b.source;
+
+/** The typed rate, checked: null when nothing is typed; problems go into `found`. */
+function readRate(d: Draft, found: Record<string, string>): LineRate | null {
+  if (!d.price.trim() && !d.pack.trim() && !d.packUnitId) return null;
+  const pricePaise = rupeesToPaise(d.price);
+  const quantity = roundPack(Number(d.pack));
+  if (pricePaise === null) found.price = r.costing.priceNeeded;
+  if (!(quantity >= 0.001 && quantity <= 999_999)) found.pack = r.limits.quantity;
+  if (!d.packUnitId) found.packUnitId = r.limits.unit;
+  if (pricePaise === null || found.pack || !d.packUnitId) return null;
+  return { pricePaise, quantity, unitId: d.packUnitId, source: d.source || 'market' };
+}
+
+/**
+ * The line's rate: rupees for a pack, where it came from, the college's rate one tap away, and
+ * the amount as it will be saved, with how it was worked out.
+ */
+function RateFields({
+  draft,
+  set,
+  errors,
+  units,
+  costUnits,
+  college,
+}: {
+  draft: Draft;
+  set: (patch: Partial<Draft>) => void;
+  errors: Record<string, string>;
+  units: Unit[];
+  costUnits: ReadonlyMap<string, CostUnit>;
+  college: { pricePaise: number; quantity: number; unitId: string } | null;
+}) {
+  const code = (id: string) => units.find((u) => u.id === id)?.code ?? '';
+  // A rate is given in a unit of the same kind as the line's: a price per kg for grams.
+  const kind = units.find((u) => u.id === draft.unitId)?.dimension;
+  const options = [
+    { value: '', label: r.noUnit },
+    ...units
+      .filter((u) => !kind || u.dimension === kind)
+      .map((u) => ({ value: u.id, label: u.code })),
+  ];
+  const quantity = draft.quantity.trim() === '' ? null : Number(draft.quantity);
+  const pricePaise = rupeesToPaise(draft.price);
+  const pack = roundPack(Number(draft.pack));
+  const rate =
+    pricePaise !== null && pack > 0 && draft.packUnitId
+      ? { pricePaise, quantity: pack, unitId: draft.packUnitId }
+      : null;
+  const cost = lineCost(
+    { quantity, unitId: draft.unitId || null, rate, unpriced: draft.unpriced },
+    costUnits,
+  );
+  const sameAsCollege =
+    college !== null &&
+    rate !== null &&
+    college.pricePaise === rate.pricePaise &&
+    college.quantity === rate.quantity &&
+    college.unitId === rate.unitId;
+  // Typing a rate makes it the student's own: a rate copied from the college stops being one.
+  const typed = (patch: Partial<Draft>) =>
+    set({ ...patch, ...(draft.source === 'college' || !draft.source ? { source: 'market' } : {}) });
+  return (
+    <fieldset className="flex flex-col gap-3 rounded-md border border-border p-3">
+      <legend className="px-1 text-sm font-semibold">{r.costing.rate}</legend>
+      <div className="grid grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_minmax(0,1fr)] gap-2">
+        <TextField
+          label={r.costing.price}
+          inputMode="decimal"
+          autoComplete="off"
+          value={draft.price}
+          onChange={(e) => typed({ price: e.target.value })}
+          error={errors.price}
+          disabled={draft.unpriced}
+        />
+        <TextField
+          label={r.costing.forPack}
+          type="number"
+          inputMode="decimal"
+          min={0}
+          step="any"
+          value={draft.pack}
+          onChange={(e) => typed({ pack: e.target.value })}
+          error={errors.pack}
+          disabled={draft.unpriced}
+        />
+        <SelectField
+          label={r.costing.packUnit}
+          value={draft.packUnitId}
+          onChange={(e) => typed({ packUnitId: e.target.value })}
+          options={options}
+          error={errors.packUnitId}
+          disabled={draft.unpriced}
+        />
+      </div>
+      <div role="radiogroup" aria-label={r.costing.source} className="flex flex-wrap gap-1.5">
+        {RATE_SOURCES.map((source) => (
+          <button
+            key={source}
+            type="button"
+            role="radio"
+            aria-checked={draft.source === source}
+            disabled={draft.unpriced || (source === 'college' && !sameAsCollege)}
+            onClick={() => set({ source })}
+            className={`min-h-9 rounded-pill border px-3 text-sm font-semibold transition-colors disabled:opacity-50 ${
+              draft.source === source
+                ? 'border-accent bg-accent-soft text-accent-ink'
+                : 'border-border bg-surface-raised text-text'
+            }`}
+          >
+            {r.costing.sources[source]}
+          </button>
+        ))}
+      </div>
+      {college && !sameAsCollege && !draft.unpriced ? (
+        <Button
+          variant="ghost"
+          className="self-start"
+          onClick={() => set({ ...rateDraft(college), source: 'college' })}
+        >
+          {r.costing.useCollege(
+            `${formatRupees(college.pricePaise)} ${r.costing.per} ${formatQuantity(college.quantity)} ${code(college.unitId)}`,
+          )}
+        </Button>
+      ) : null}
+      <Switch
+        label={r.costing.unpriced}
+        checked={draft.unpriced}
+        onCheckedChange={(unpriced) => set({ unpriced })}
+      />
+      <div aria-live="polite" className="rounded-md bg-surface-sunken px-3 py-2 text-sm">
+        {cost.kind === 'costed' && rate ? (
+          <>
+            <span className="tabular font-display text-lg font-semibold">
+              {formatRupees(cost.paise)}
+            </span>
+            <span className="block text-text-muted">
+              {r.costing.working(
+                `${formatQuantity(quantity ?? 0)} ${code(draft.unitId)}`,
+                `${formatQuantity(rate.quantity)} ${code(rate.unitId)}`,
+                formatRupees(rate.pricePaise),
+              )}
+            </span>
+          </>
+        ) : (
+          <span className="text-text-muted">{r.costing.why[cost.kind]}</span>
+        )}
+      </div>
+    </fieldset>
   );
 }
 

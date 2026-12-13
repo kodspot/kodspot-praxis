@@ -165,6 +165,8 @@ export function IngredientLine({
   prep,
   manual,
   manualLabel = 'Changed by you',
+  amount,
+  rate,
 }: {
   name: string;
   quantity: string;
@@ -172,20 +174,28 @@ export function IngredientLine({
   prep?: string;
   manual?: boolean;
   manualLabel?: string;
+  /** What the line costs, as text ("₹950.00", "No rate"). */
+  amount?: string;
+  /** The rate it was costed at, and where it came from. */
+  rate?: string;
 }) {
   return (
     <li className="flex min-h-14 items-center gap-3 border-b border-border px-1 py-2 last:border-b-0">
       <div className="min-w-0 flex-1">
         <p className="truncate font-semibold">{name}</p>
         {prep ? <p className="truncate text-sm text-text-muted">{prep}</p> : null}
+        {rate ? <p className="text-xs text-text-muted">{rate}</p> : null}
       </div>
       {manual ? (
         <span title={manualLabel} className="text-accent-ink">
           <PencilLine aria-label={manualLabel} className="size-4" />
         </span>
       ) : null}
-      <span className="tabular min-w-20 text-right font-display text-lg font-semibold">
-        {quantity} <span className="font-body text-sm font-semibold text-text-muted">{unit}</span>
+      <span className="tabular flex min-w-20 flex-col items-end text-right">
+        <span className="font-display text-lg font-semibold">
+          {quantity} <span className="font-body text-sm font-semibold text-text-muted">{unit}</span>
+        </span>
+        {amount ? <span className="text-sm font-semibold">{amount}</span> : null}
       </span>
     </li>
   );

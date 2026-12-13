@@ -73,12 +73,22 @@ async function collect(db: Db, personId: string, now: Date) {
           .leftJoin('units as u', (join) =>
             join.onRef('u.id', '=', 'l.unit_id').onRef('u.tenant_id', '=', 'l.tenant_id'),
           )
+          .leftJoin('units as ru', (join) =>
+            join.onRef('ru.id', '=', 'l.rate_unit_id').onRef('ru.tenant_id', '=', 'l.tenant_id'),
+          )
           .select([
             'l.record_id',
             'l.ingredient_name',
             'l.quantity',
             'u.code as unit',
             'l.mise_en_place',
+            // The prices the student found are theirs too (Phase 15b).
+            'l.rate_price_paise',
+            'l.rate_quantity',
+            'ru.code as rate_unit',
+            'l.rate_source',
+            'l.is_unpriced',
+            'l.amount_paise',
           ])
           .where('l.record_id', 'in', recordIds)
           .where('l.removed_at', 'is', null)

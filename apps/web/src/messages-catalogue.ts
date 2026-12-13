@@ -33,6 +33,23 @@ export const c = {
       n > 0
         ? `${n === 1 ? '1 dish uses' : `${n} dishes use`} this. They keep it; it is only no longer offered for new dishes.`
         : 'It will no longer be offered for new dishes.',
+    /** The college's rate (Phase 15b). */
+    rate: {
+      title: 'College rate',
+      none: 'No college rate yet. Students type the price they find.',
+      now: (rate: string, on: string) => `${rate}, set on ${on}`,
+      price: 'Price (₹)',
+      forPack: 'For',
+      unit: 'Unit',
+      set: 'Set the college rate',
+      saved: 'College rate saved. New sheets take it; sheets already made keep theirs.',
+      keepNote: 'Sheets already made keep the rate they had.',
+      history: 'Earlier rates',
+      historyRow: (rate: string, on: string, by: string) => `${rate} · ${on} · ${by}`,
+      priceNeeded: 'An amount in rupees, like 95 or 95.50, up to ₹10,00,000.',
+      packNeeded: 'From 0.001 to 999999.',
+      short: (rate: string) => `Rate ${rate}`,
+    },
   },
   dish: {
     add: 'Add a dish',

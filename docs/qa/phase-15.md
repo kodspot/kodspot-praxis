@@ -35,3 +35,36 @@ Approved by Kishan on 14 Dec 2026 (`docs/phases/PLAN.md`, Phase 15). Evidence pe
 2. A row moved during a save took the answer's newer version while keeping its own older values, so the next save could overwrite another phone's edit: a row moved or rescaled here but not edited keeps the version it was sent with, so the server keeps the other edit and takes only the order (unit tests in `record-lines.test.ts`).
 
 **Tests run after round 2.** Unit (record lines) 14 passed; browser records, offline-records, two-phones, performance: 11 passed.
+
+**Merge note.** CI's integration job failed twice before any test ran: GitHub's runner image carries a Microsoft apt source that began answering 403 on 13 Dec 2026, which stopped `apt-get update` while installing PostgreSQL. The workflow now drops that source first (nothing is installed from it).
+
+## 15b: Costing (ADR-0025)
+
+**What changed.**
+- `ingredient_rates` (the college's rate, history kept), rate copies and amounts on sheet lines, and `costing_version` on records (migration `20261214100000_costing`, down step tried locally).
+- One costing function in `packages/shared` (exact integers, half-up per line), used by the phone, the server, the professor's review and the PDF.
+- Catalogue: each ingredient shows its college rate; a catalogue editor sets a new one (in a unit of the ingredient's kind) and sees the earlier ones.
+- Sheet: each row shows its amount; the editor has the rate (price for a pack, pack unit, where it came from), "Use the college rate", "No price needed", and the amount with its working; under the table, the ingredient cost, the cost per portion at the sheet's pax, and which lines are missing. Submit warns about missing rates and goes ahead.
+- Read-only (professor, submitted sheet) and the printed journal show the amounts as saved; sheets from before costing show none.
+
+**Tests run.**
+- Unit, costing: 8 passed (packs, g/kg, ml/l, pc/dozen, tsp, half-up rounding, exact decimals, missing and mismatched units, rupees in and out).
+- Integration: records 24 passed (rates copied at creation, a later rate changes no sheet, pax rescales amounts, the student's own rate, no price needed, an older app's save keeps the rate, mismatched units not costed, a line over ₹1 crore refused, a rate in an unknown unit refused, only editors set college rates, in a unit of the ingredient's kind); journal 12 passed (rates, amounts, total and per portion printed; older sheets print no cost).
+- Browser, local, Chromium: `costing.spec.ts` (laptop and phone) from the catalogue rate to the submitted sheet; records, two-phones, offline-records and performance still pass.
+
+**Review round 1 (FAIL, 7 findings), all fixed.**
+1. A record kept on the phone by the app before costing could crash the table or show ₹NaN offline: lines and units without the new fields are filled in where they enter (`fromServer`, the read-only view), and the costing treats a missing rate or a unit without a factor as not costed (unit tests on lines and units in the old shape).
+2. A table kept on the phone by the older app could wipe the stored rates on its first sync: a missing rate or "no price" field now falls back to the server's (`linesFrom`, moved to `record-lines.ts` with unit tests).
+3. The ₹1 crore refusal also fired when a record was made or its pax changed: it now refuses only a table save, where the student typed the rate; elsewhere such a line is left not costed (integration test).
+4. "College rate" was taken from the phone: the server keeps it only when it is one of that ingredient's college rates, else stores it as the student's own; the editor offers "College rate" only through "Use the college rate", and changing the ingredient drops the old one's college rate (integration test).
+5. The phone's limits differed from the server's: rupees up to ₹10 lakh a pack, packs rounded to 3 decimals by one shared function on both sides, the ₹1 crore check in the editor, and a refused rate shows on the price.
+6. A submitted sheet said "No rate" beside a rate: it now says why a line is not costed (no quantity, a rate in another kind of unit).
+7. The person's data bundle left out the rates they researched: it now carries every costing field (bundle test).
+
+**Tests run after round 1.** Unit 188 passed; integration 386 passed; browser costing, records, two-phones, offline-records, performance: 13 passed.
+
+**Review round 2 (FAIL, 2 findings), both fixed.**
+1. The round-1 check of "college rate" also relabelled stored rates as "other" when a save left the rate out (an older app, or a table replayed from a phone): a rate left out now stays as stored; only a rate sent as "college" is checked, against the ingredient the server resolved (integration test asserts the lines sent without a rate keep theirs).
+2. A line over ₹1 crore that the server left uncosted still showed its figure on screen: the shared costing now calls it `too_much`, so every screen, the summary and the server treat it alike (unit test).
+
+**Tests run after round 2.** Unit (costing, record lines) 27 passed; integration 386 passed; browser costing and records 6 passed.

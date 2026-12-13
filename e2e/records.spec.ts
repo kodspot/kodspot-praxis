@@ -119,7 +119,7 @@ test('a student fills a sheet from the catalogue, rescales it and requests an in
   await editor.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(editor.getByText('Choose the unit for this quantity.')).toBeVisible();
   await expectAccessible(pupil);
-  await editor.getByLabel('Unit').selectOption({ label: 'g' });
+  await editor.getByLabel('Unit', { exact: true }).selectOption({ label: 'g' });
   await editor.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(editor).toBeHidden();
   await expectLine(pupil, 4, missing, '2 g');

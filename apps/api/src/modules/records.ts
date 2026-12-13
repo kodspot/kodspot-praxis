@@ -8,7 +8,11 @@ import {
   ASSESSMENT_STATUS,
   can,
   ITEM_STATUS,
+  lineCost,
+  MAX_PRICE_PAISE,
   normalizeName,
+  RATE_SOURCES,
+  roundPack,
   RECORD_STATUS,
   REQUEST_STATUS,
   scaleQuantity,
@@ -45,6 +49,14 @@ const Name = z
   .max(120)
   .refine((name) => normalizeName(name).length <= 120, 'Too long');
 const Quantity = z.number().min(0.001).max(999_999);
+/** A line's own rate (Phase 15b): a price for a pack, and where the student found it. */
+const LineRate = z.object({
+  pricePaise: z.number().int().min(0).max(MAX_PRICE_PAISE),
+  // Rounded as the column keeps it, so the phone and the stored amount agree.
+  quantity: Quantity.transform(roundPack),
+  unitId: z.uuid(),
+  source: z.enum(RATE_SOURCES),
+});
 
 const LineView = z.object({
   id: z.string(),
@@ -59,6 +71,11 @@ const LineView = z.object({
   unitId: z.string().nullable(),
   miseEnPlace: z.string().nullable(),
   isManual: z.boolean(),
+  rate: LineRate.extend({ unitId: z.string() }).nullable(),
+  /** To taste, or needs no price of its own. */
+  unpriced: z.boolean(),
+  /** What the line costs, as last saved; null when it cannot be costed (Phase 15b). */
+  amountPaise: z.number().nullable(),
 });
 const RecordView = z.object({
   /** Something the student should know about the save, such as a request not made. */
@@ -67,6 +84,8 @@ const RecordView = z.object({
   conflicts: z.array(z.enum(['method', 'notes'])).optional(),
   methodVersion: z.number(),
   notesVersion: z.number(),
+  /** How the sheet's amounts were worked out (COSTING_VERSION). */
+  costingVersion: z.number(),
   id: z.string(),
   sessionId: z.string(),
   dishId: z.string(),
@@ -160,6 +179,12 @@ async function linesOf(db: Db, recordId: string) {
       'l.position',
       'l.is_manual',
       'l.version',
+      'l.rate_price_paise',
+      'l.rate_quantity',
+      'l.rate_unit_id',
+      'l.rate_source',
+      'l.is_unpriced',
+      'l.amount_paise',
     ])
     .where('l.record_id', '=', recordId)
     .where('l.removed_at', 'is', null)
@@ -181,6 +206,7 @@ async function view(db: Db, user: RequestUser, id: string): Promise<z.input<type
     returnedAt: r.returned_at?.toISOString() ?? null,
     methodVersion: r.method_version,
     notesVersion: r.notes_version,
+    costingVersion: r.costing_version,
     id: r.id,
     sessionId: r.session_id,
     dishId: r.dish_id,
@@ -215,8 +241,86 @@ async function view(db: Db, user: RequestUser, id: string): Promise<z.input<type
       unitId: l.unit_id,
       miseEnPlace: l.mise_en_place,
       isManual: l.is_manual,
+      rate: rateOf(l),
+      unpriced: l.is_unpriced,
+      amountPaise: l.amount_paise,
     })),
   };
+}
+
+/** A stored line's rate, or null. */
+function rateOf(l: {
+  rate_price_paise: number | null;
+  rate_quantity: string | number | null;
+  rate_unit_id: string | null;
+  rate_source: string | null;
+}): z.infer<typeof LineRate> | null {
+  if (l.rate_price_paise === null || l.rate_quantity === null || l.rate_unit_id === null)
+    return null;
+  const source = RATE_SOURCES.find((s) => s === l.rate_source) ?? 'other';
+  return {
+    pricePaise: l.rate_price_paise,
+    quantity: Number(l.rate_quantity),
+    unitId: l.rate_unit_id,
+    source,
+  };
+}
+
+/**
+ * Works out each line's amount again with the shared costing (packages/shared costing.ts), after
+ * anything that can change one: making the record, a pax change, a save of the table. An amount
+ * is derived, so it changes no line's version.
+ */
+async function recost(trx: Db, recordId: string, refuseSlips = false): Promise<void> {
+  const [lines, units] = await Promise.all([
+    trx
+      .selectFrom('record_ingredient_lines')
+      .select([
+        'id',
+        'position',
+        'quantity',
+        'unit_id',
+        'rate_price_paise',
+        'rate_quantity',
+        'rate_unit_id',
+        'rate_source',
+        'is_unpriced',
+        'amount_paise',
+      ])
+      .where('record_id', '=', recordId)
+      .where('removed_at', 'is', null)
+      .execute(),
+    trx.selectFrom('units').select(['id', 'dimension', 'to_base_factor']).execute(),
+  ]);
+  const byId = new Map(
+    units.map((u) => [u.id, { dimension: u.dimension, toBaseFactor: Number(u.to_base_factor) }]),
+  );
+  for (const l of lines) {
+    const rate = rateOf(l);
+    const cost = lineCost(
+      {
+        quantity: l.quantity === null ? null : Number(l.quantity),
+        unitId: l.unit_id,
+        rate: rate && { pricePaise: rate.pricePaise, quantity: rate.quantity, unitId: rate.unitId },
+        unpriced: l.is_unpriced,
+      },
+      byId,
+    );
+    // Refused only where the student typed it (a table save); a record being made or a pax change
+    // leaves such a line not costed rather than refusing the whole change.
+    if (cost.kind === 'too_much' && refuseSlips)
+      throw invalid(
+        `lines.${l.position}.rate`,
+        'This line would cost more than ₹1 crore: check the quantity and the rate.',
+      );
+    const amount = cost.kind === 'costed' ? cost.paise : null;
+    if (amount !== l.amount_paise)
+      await trx
+        .updateTable('record_ingredient_lines')
+        .set({ amount_paise: amount })
+        .where('id', '=', l.id)
+        .execute();
+  }
 }
 
 function catalogueMatch(trx: Db, normalized: string) {
@@ -338,6 +442,11 @@ const Line = z
     edited: z.boolean().default(true),
     /** Ask the catalogue for this free-text name (sent when the student leaves the field). */
     requestIt: z.boolean().default(false),
+    /** The line's own rate; null takes it away. Left out, the stored one stays: an app from
+     * before costing sends none and must not wipe a rate. */
+    rate: LineRate.nullable().optional(),
+    /** To taste, or needs no price of its own. Left out, the stored mark stays. */
+    unpriced: z.boolean().optional(),
   })
   .refine((l) => l.quantity === null || l.unitId !== null, {
     path: ['unitId'],
@@ -423,7 +532,11 @@ async function checkRefs(
   const ingredientIds = [
     ...new Set(lines.flatMap((l) => (l.ingredientId ? [l.ingredientId] : []))),
   ];
-  const unitIds = [...new Set(lines.flatMap((l) => (l.unitId ? [l.unitId] : [])))];
+  const unitIds = [
+    ...new Set(
+      lines.flatMap((l) => [...(l.unitId ? [l.unitId] : []), ...(l.rate ? [l.rate.unitId] : [])]),
+    ),
+  ];
   const [ingredients, units] = await Promise.all([
     ingredientIds.length === 0
       ? []
@@ -448,6 +561,8 @@ async function checkRefs(
     }
     if (l.unitId && !unitSet.has(l.unitId))
       throw invalid(`lines.${i}.unitId`, 'There is no such unit.');
+    if (l.rate && !unitSet.has(l.rate.unitId))
+      throw invalid(`lines.${i}.rate.unitId`, 'There is no such unit.');
   }
   return new Map(ingredients.map((i) => [i.id, i.name]));
 }
@@ -570,13 +685,25 @@ export function registerRecords(router: Router, db: Db): void {
         await sql`
           insert into record_ingredient_lines
             (record_id, ingredient_id, ingredient_name, quantity, base_quantity, base_unit_id,
-             unit_id, mise_en_place, position)
+             unit_id, mise_en_place, position,
+             rate_price_paise, rate_quantity, rate_unit_id, rate_source)
           select ${id}, di.ingredient_id, i.name, di.quantity, di.quantity, di.unit_id,
-                 di.unit_id, di.mise_en_place, di.position
+                 di.unit_id, di.mise_en_place, di.position,
+                 r.price_paise, r.pack_quantity, r.pack_unit_id,
+                 case when r.price_paise is null then null else 'college' end
           from dish_ingredients di
           join ingredients i on i.id = di.ingredient_id
+          -- The college's rate as it is now: the sheet keeps this copy (Phase 15b).
+          left join lateral (
+            select x.price_paise, x.pack_quantity, x.pack_unit_id
+            from ingredient_rates x
+            where x.ingredient_id = di.ingredient_id
+            order by x.created_at desc, x.id desc
+            limit 1
+          ) r on true
           where di.dish_id = ${dish.id}
           order by di.position`.execute(trx);
+        await recost(trx, id);
         await writeAudit(trx, {
           actorId: user.id,
           action: 'record.created',
@@ -819,12 +946,14 @@ export function registerRecords(router: Router, db: Db): void {
               .where('id', '=', line.id)
               .execute();
           }
-          if (scalable.length > 0)
+          if (scalable.length > 0) {
             await trx
               .updateTable('work_records')
               .set((eb) => ({ lines_version: eb('lines_version', '+', 1) }))
               .where('id', '=', record.id)
               .execute();
+            await recost(trx, record.id);
+          }
         }
       });
       const saved = await view(db, user, record.id);
@@ -932,6 +1061,46 @@ export function registerRecords(router: Router, db: Db): void {
         const ids = lines.flatMap((l) => (l.id ? [l.id] : []));
         if (new Set(ids).size !== ids.length) throw invalid('lines', 'A line is listed twice.');
         const names = await checkRefs(trx, lines, existing);
+        // The college's rates for an ingredient, looked up once each: those of ingredients the
+        // phone names now, the rest (a name the server resolves) when first needed.
+        type CollegeRate = { price_paise: number; pack_quantity: string; pack_unit_id: string };
+        const collegeRates = new Map<string, CollegeRate[]>();
+        const asCollege = [
+          ...new Set(
+            lines.flatMap((l) =>
+              l.rate?.source === 'college' && l.ingredientId ? [l.ingredientId] : [],
+            ),
+          ),
+        ];
+        for (const id of asCollege) collegeRates.set(id, []);
+        if (asCollege.length > 0)
+          for (const r of await trx
+            .selectFrom('ingredient_rates')
+            .select(['ingredient_id', 'price_paise', 'pack_quantity', 'pack_unit_id'])
+            .where('ingredient_id', 'in', asCollege)
+            .execute())
+            collegeRates.get(r.ingredient_id)?.push(r);
+        const isCollegeRate = async (
+          id: string | null,
+          r: { pricePaise: number; quantity: number; unitId: string },
+        ) => {
+          if (!id) return false;
+          let known = collegeRates.get(id);
+          if (!known) {
+            known = await trx
+              .selectFrom('ingredient_rates')
+              .select(['price_paise', 'pack_quantity', 'pack_unit_id'])
+              .where('ingredient_id', '=', id)
+              .execute();
+            collegeRates.set(id, known);
+          }
+          return known.some(
+            (c) =>
+              c.price_paise === r.pricePaise &&
+              Number(c.pack_quantity) === r.quantity &&
+              c.pack_unit_id === r.unitId,
+          );
+        };
         let changed = false;
         for (const [position, l] of lines.entries()) {
           const old = l.id ? existing.get(l.id) : undefined;
@@ -959,6 +1128,17 @@ export function registerRecords(router: Router, db: Db): void {
               : await resolveName(trx, user, l.ingredientName, l.requestIt);
           if ('capped' in named && named.capped) capped = true;
           const follows = old !== undefined && l.followPax && old.base_quantity !== null;
+          // Left out (an app from before costing, a replay of a table kept on a phone): the stored
+          // rate stays as it is, checked when it was written. A rate sent as "college" stays so
+          // only if it is one of the college's rates for this ingredient; else it is the student's.
+          const rate =
+            l.rate === undefined
+              ? old
+                ? rateOf(old)
+                : null
+              : l.rate?.source === 'college' && !(await isCollegeRate(named.ingredientId, l.rate))
+                ? { ...l.rate, source: 'other' as const }
+                : l.rate;
           const manual = follows ? false : old ? old.is_manual || l.isManual : true;
           // A line not changed by hand follows the record's pax, whatever the screen sent: the
           // screen may not have rescaled yet when it saved.
@@ -974,6 +1154,11 @@ export function registerRecords(router: Router, db: Db): void {
             unit_id: follows ? (old.base_unit_id ?? l.unitId) : l.unitId,
             mise_en_place: l.miseEnPlace || null,
             position,
+            rate_price_paise: rate?.pricePaise ?? null,
+            rate_quantity: rate?.quantity ?? null,
+            rate_unit_id: rate?.unitId ?? null,
+            rate_source: rate?.source ?? null,
+            is_unpriced: l.unpriced ?? old?.is_unpriced ?? false,
           };
           if (!old) {
             // A new line, under the id the device gave it (ADR-0004 rule 1). An id already used
@@ -1002,7 +1187,12 @@ export function registerRecords(router: Router, db: Db): void {
             old.unit_id === row.unit_id &&
             (old.mise_en_place ?? null) === row.mise_en_place &&
             old.position === position &&
-            manual === old.is_manual;
+            manual === old.is_manual &&
+            old.rate_price_paise === row.rate_price_paise &&
+            number(old.rate_quantity) === row.rate_quantity &&
+            old.rate_unit_id === row.rate_unit_id &&
+            old.rate_source === row.rate_source &&
+            old.is_unpriced === row.is_unpriced;
           if (same) continue;
           await trx
             .updateTable('record_ingredient_lines')
@@ -1044,12 +1234,14 @@ export function registerRecords(router: Router, db: Db): void {
             .execute();
           changed = true;
         }
-        if (changed)
+        if (changed) {
           await trx
             .updateTable('work_records')
             .set((eb) => ({ lines_version: eb('lines_version', '+', 1) }))
             .where('id', '=', record.id)
             .execute();
+          await recost(trx, record.id, true);
+        }
       });
       const saved = await view(db, user, record.id);
       return capped

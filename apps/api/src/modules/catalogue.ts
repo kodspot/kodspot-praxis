@@ -2,7 +2,7 @@
 // reads it; the principal, or a professor with the grant, edits it (catalogue.edit). Nothing is
 // deleted: an item is archived (J2.5). Every change is audited (J2.7).
 import { recordStatus, writeAudit, type Db } from '@praxis/db';
-import { ITEM_STATUS, normalizeName } from '@praxis/shared';
+import { ITEM_STATUS, MAX_PRICE_PAISE, normalizeName, roundPack } from '@praxis/shared';
 import { z } from 'zod';
 import {
   createIngredient,
@@ -29,6 +29,20 @@ const UnitView = z.object({
   code: z.string(),
   name: z.string(),
   dimension: z.string(),
+  /** To the dimension's base unit (g, ml or piece): costing converts with it. */
+  toBaseFactor: z.number(),
+});
+/** The college's rate for an ingredient: a price for a pack, as "₹95 for 200 g" (Phase 15b). */
+const RateView = z.object({
+  pricePaise: z.number(),
+  quantity: z.number(),
+  unitId: z.string(),
+  setAt: z.string(),
+});
+const RateInput = z.object({
+  pricePaise: z.number().int().min(0).max(MAX_PRICE_PAISE),
+  quantity: z.number().min(0.001).max(999_999).transform(roundPack),
+  unitId: z.uuid(),
 });
 const IngredientView = z.object({
   id: z.string(),
@@ -39,6 +53,8 @@ const IngredientView = z.object({
   status: z.string(),
   /** Active dishes that use it: shown before archiving. */
   usedBy: z.number(),
+  /** The college's current rate, the newest set; none yet is null. */
+  rate: RateView.nullable(),
 });
 const DishSummary = z.object({
   id: z.string(),
@@ -120,6 +136,32 @@ const CatalogueExport = z.object({
   ),
 });
 
+const invalid = (path: string, message: string) =>
+  new HttpError(400, 'invalid_request', message, [{ path, message }]);
+
+/** Each ingredient's current college rate: the newest one set. */
+export async function currentRates(db: Db): Promise<Map<string, z.infer<typeof RateView>>> {
+  const rows = await db
+    .selectFrom('ingredient_rates')
+    .distinctOn('ingredient_id')
+    .select(['ingredient_id', 'price_paise', 'pack_quantity', 'pack_unit_id', 'created_at'])
+    .orderBy('ingredient_id')
+    .orderBy('created_at', 'desc')
+    .orderBy('id', 'desc')
+    .execute();
+  return new Map(
+    rows.map((r) => [
+      r.ingredient_id,
+      {
+        pricePaise: r.price_paise,
+        quantity: Number(r.pack_quantity),
+        unitId: r.pack_unit_id,
+        setAt: r.created_at.toISOString(),
+      },
+    ]),
+  );
+}
+
 const like = (text: string) => `%${text.replaceAll(/[\\%_]/g, (c) => `\\${c}`)}%`;
 
 export function registerCatalogue(router: Router, db: Db): void {
@@ -131,11 +173,14 @@ export function registerCatalogue(router: Router, db: Db): void {
     handler: async () =>
       db
         .selectFrom('units')
-        .select(['id', 'code', 'name', 'dimension'])
+        .select(['id', 'code', 'name', 'dimension', 'to_base_factor'])
         .orderBy('dimension')
         .orderBy('to_base_factor')
         .orderBy('code')
-        .execute(),
+        .execute()
+        .then((rows) =>
+          rows.map(({ to_base_factor, ...u }) => ({ ...u, toBaseFactor: Number(to_base_factor) })),
+        ),
   });
 
   router.guarded({
@@ -178,8 +223,12 @@ export function registerCatalogue(router: Router, db: Db): void {
       // Every one: the phone keeps the whole active list for offline work (a cut at 2,000 lost
       // the rest without a word). shortcut: one answer for the whole catalogue, fine to some
       // thousands; page it if a college's catalogue outgrows that.
-      const found = await rows.orderBy('ingredients.normalized_name').execute();
+      const [found, rates] = await Promise.all([
+        rows.orderBy('ingredients.normalized_name').execute(),
+        currentRates(db),
+      ]);
       return found.map((r) => ({
+        rate: rates.get(r.id) ?? null,
         id: r.id,
         name: r.name,
         aliases: r.aliases,
@@ -217,6 +266,83 @@ export function registerCatalogue(router: Router, db: Db): void {
           updateIngredient(trx, { actorId: user.id, requestId: req.id }, params.id, body),
         );
       return { ok: true as const };
+    },
+  });
+
+  // A new college rate (Phase 15b): added, never changed, so the earlier ones stay as history. A
+  // sheet copies the rate it uses, so a new one changes no sheet.
+  router.guarded({
+    method: 'POST',
+    url: '/api/catalogue/ingredients/:id/rates',
+    permission: 'catalogue.edit',
+    params: IdParams,
+    body: RateInput,
+    response: Created,
+    handler: async ({ user, params, body, req }) =>
+      db.transaction().execute(async (trx) => {
+        const item = await trx
+          .selectFrom('ingredients as i')
+          .innerJoin('units as d', 'd.id', 'i.default_unit_id')
+          .select(['i.id', 'd.dimension'])
+          .where('i.id', '=', params.id)
+          .executeTakeFirst();
+        if (!item) throw new HttpError(404, 'not_found', 'There is no such ingredient.');
+        const unit = await trx
+          .selectFrom('units')
+          .select('dimension')
+          .where('id', '=', body.unitId)
+          .executeTakeFirst();
+        if (!unit) throw invalid('unitId', 'There is no such unit.');
+        // A rate per kg for something counted in pieces could never cost a line.
+        if (unit.dimension !== item.dimension)
+          throw invalid('unitId', 'Give the rate in a unit of the same kind as the ingredient.');
+        const { id } = await trx
+          .insertInto('ingredient_rates')
+          .values({
+            ingredient_id: item.id,
+            price_paise: body.pricePaise,
+            pack_quantity: body.quantity,
+            pack_unit_id: body.unitId,
+            set_by: user.id,
+          })
+          .returning('id')
+          .executeTakeFirstOrThrow();
+        await writeAudit(trx, {
+          actorId: user.id,
+          action: 'ingredient.rate_set',
+          entityType: 'ingredient',
+          entityId: item.id,
+          after: body,
+          requestId: req.id,
+        });
+        return { id };
+      }),
+  });
+
+  // Every rate the college has set for an ingredient, newest first, and who set it.
+  router.guarded({
+    method: 'GET',
+    url: '/api/catalogue/ingredients/:id/rates',
+    permission: 'catalogue.edit',
+    params: IdParams,
+    response: z.array(RateView.extend({ setBy: z.string() })),
+    handler: async ({ params }) => {
+      const rows = await db
+        .selectFrom('ingredient_rates as r')
+        .innerJoin('users as u', 'u.id', 'r.set_by')
+        .select(['r.price_paise', 'r.pack_quantity', 'r.pack_unit_id', 'r.created_at', 'u.name'])
+        .where('r.ingredient_id', '=', params.id)
+        .orderBy('r.created_at', 'desc')
+        .orderBy('r.id', 'desc')
+        .limit(200)
+        .execute();
+      return rows.map((r) => ({
+        pricePaise: r.price_paise,
+        quantity: Number(r.pack_quantity),
+        unitId: r.pack_unit_id,
+        setAt: r.created_at.toISOString(),
+        setBy: r.name,
+      }));
     },
   });
 

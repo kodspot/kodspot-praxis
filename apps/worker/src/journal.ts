@@ -11,7 +11,13 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { setting, type Db } from '@praxis/db';
-import { formatQuantity, RECORD_STATUS, uuidv7 } from '@praxis/shared';
+import {
+  formatQuantity,
+  formatRupees,
+  perPortionPaise,
+  RECORD_STATUS,
+  uuidv7,
+} from '@praxis/shared';
 import { keyFor, type Storage } from '@praxis/storage';
 import sharp from 'sharp';
 
@@ -54,6 +60,23 @@ const moment = (date: Date) =>
   }).format(date);
 const amount = (value: string | number | null) =>
   value === null ? '' : formatQuantity(Number(value));
+
+/** A sheet's cost for the journal: the sum of the saved amounts, per portion, and what is missing. */
+function costingOf(
+  lines: { amount_paise: number | null; is_unpriced: boolean; rate_price_paise: number | null }[],
+  pax: number,
+) {
+  if (!lines.some((l) => l.rate_price_paise !== null || l.is_unpriced)) return null;
+  const total = lines.reduce((sum, l) => sum + (l.amount_paise ?? 0), 0);
+  const missing = lines.filter((l) => l.amount_paise === null && !l.is_unpriced).length;
+  const portion = perPortionPaise(total, pax);
+  return {
+    total: formatRupees(total),
+    portion: portion === null ? '' : formatRupees(portion),
+    pax,
+    missing,
+  };
+}
 
 /** The journal's data, as the templates read it, and the files it needs from storage. */
 export async function journalData(db: Db, exportId: string) {
@@ -109,12 +132,18 @@ export async function journalData(db: Db, exportId: string) {
         : db
             .selectFrom('record_ingredient_lines as l')
             .leftJoin('units as u', 'u.id', 'l.unit_id')
+            .leftJoin('units as ru', 'ru.id', 'l.rate_unit_id')
             .select([
               'l.record_id',
               'l.ingredient_name',
               'l.quantity',
               'u.code as unit',
               'l.mise_en_place',
+              'l.rate_price_paise',
+              'l.rate_quantity',
+              'ru.code as rate_unit',
+              'l.is_unpriced',
+              'l.amount_paise',
             ])
             .where('l.record_id', 'in', ids)
             .where('l.removed_at', 'is', null)
@@ -196,7 +225,23 @@ export async function journalData(db: Db, exportId: string) {
               quantity: amount(l.quantity),
               unit: l.unit ?? '',
               mise: l.mise_en_place ?? '',
+              rate:
+                l.rate_price_paise === null
+                  ? ''
+                  : `${formatRupees(l.rate_price_paise)} / ${amount(l.rate_quantity)} ${l.rate_unit ?? ''}`.trim(),
+              cost:
+                l.amount_paise !== null
+                  ? formatRupees(l.amount_paise)
+                  : l.is_unpriced
+                    ? 'No price'
+                    : '',
             })),
+          // The amounts as saved (Phase 15b): the PDF shows what the sheet shows. A sheet from
+          // before costing, with no rate anywhere, prints no cost.
+          costing: costingOf(
+            lines.filter((l) => l.record_id === id),
+            r.pax,
+          ),
           method: r.method,
           notes: r.notes,
           portions: r.yield_portions,

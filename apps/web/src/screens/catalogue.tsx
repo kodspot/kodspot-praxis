@@ -28,11 +28,20 @@ import { r } from '../messages-records.ts';
 import { t } from '../messages.ts';
 import { Shell } from '../shell.tsx';
 import { Requests } from './requests.tsx';
+import { dateLabel } from '../dates.ts';
+import { formatQuantity, formatRupees, rupeesToPaise } from '@praxis/shared';
 
 interface Unit {
   id: string;
   code: string;
   name: string;
+  dimension: string;
+}
+interface Rate {
+  pricePaise: number;
+  quantity: number;
+  unitId: string;
+  setAt: string;
 }
 interface Ingredient {
   id: string;
@@ -42,6 +51,8 @@ interface Ingredient {
   category: string | null;
   status: string;
   usedBy: number;
+  /** The college's current rate (Phase 15b). */
+  rate: Rate | null;
 }
 interface DishSummary {
   id: string;
@@ -391,7 +402,16 @@ function Ingredients({ edit }: { edit: boolean }) {
                     <span className="min-w-0 flex-1">
                       <span className="block truncate font-semibold">{x.name}</span>
                       <span className="block truncate text-sm text-text-muted">
-                        {[x.aliases.join(', '), unitCode(x.defaultUnitId), x.category]
+                        {[
+                          x.aliases.join(', '),
+                          unitCode(x.defaultUnitId),
+                          x.category,
+                          x.rate
+                            ? c.ingredient.rate.short(
+                                `${formatRupees(x.rate.pricePaise)} / ${formatQuantity(x.rate.quantity)} ${unitCode(x.rate.unitId)}`,
+                              )
+                            : null,
+                        ]
                           .filter(Boolean)
                           .join(' · ')}
                       </span>
@@ -556,7 +576,120 @@ function IngredientForm({
           </div>
         ) : null}
       </form>
+      {ingredient && ingredient.status === 'active' ? (
+        <CollegeRate ingredient={ingredient} units={units} />
+      ) : null}
     </>
+  );
+}
+
+const day = (iso: string) => dateLabel(iso.slice(0, 10));
+
+/**
+ * The college's rate for an ingredient (Phase 15b): a price for a pack. Setting one adds it; the
+ * earlier ones stay as history. Sheets copy the rate when they are made, so a new rate changes
+ * only sheets made after it.
+ */
+function CollegeRate({ ingredient, units }: { ingredient: Ingredient; units: Unit[] }) {
+  const queryClient = useQueryClient();
+  const action = useAction();
+  const [saved, setSaved] = useState(false);
+  // What the form itself finds wrong, before asking the server.
+  const [problems, setProblems] = useState<Record<string, string>>({});
+  const issue = (key: string) => problems[key] ?? action.issues[key];
+  const kind = units.find((u) => u.id === ingredient.defaultUnitId)?.dimension;
+  const same = units.filter((u) => u.dimension === kind);
+  const code = (id: string) => units.find((u) => u.id === id)?.code ?? '';
+  const show = (rate: { pricePaise: number; quantity: number; unitId: string }) =>
+    `${formatRupees(rate.pricePaise)} ${r.costing.per} ${formatQuantity(rate.quantity)} ${code(rate.unitId)}`;
+  const history = useQuery({
+    queryKey: ['catalogue', 'rates', ingredient.id],
+    queryFn: () =>
+      apiJson<(Rate & { setBy: string })[]>(`/api/catalogue/ingredients/${ingredient.id}/rates`),
+  });
+
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    const pricePaise = rupeesToPaise(field(form, 'price'));
+    const quantity = Number(field(form, 'pack'));
+    const found: Record<string, string> = {};
+    if (pricePaise === null) found.pricePaise = c.ingredient.rate.priceNeeded;
+    if (!(quantity >= 0.001 && quantity <= 999_999)) found.quantity = c.ingredient.rate.packNeeded;
+    setProblems(found);
+    setSaved(false);
+    if (Object.keys(found).length > 0) return;
+    void action.run(async () => {
+      await apiJson(`/api/catalogue/ingredients/${ingredient.id}/rates`, 'POST', {
+        pricePaise,
+        quantity,
+        unitId: field(form, 'unit'),
+      });
+      await queryClient.invalidateQueries({ queryKey: ['catalogue'] });
+      setSaved(true);
+    });
+  }
+
+  return (
+    <section className="mt-4 flex flex-col gap-3 border-t border-border pt-4">
+      <h3 className="font-display text-lg font-semibold">{c.ingredient.rate.title}</h3>
+      <p className="text-sm text-text-muted">
+        {ingredient.rate
+          ? c.ingredient.rate.now(show(ingredient.rate), day(ingredient.rate.setAt))
+          : c.ingredient.rate.none}
+      </p>
+      <form onSubmit={submit} className="flex flex-col gap-3" noValidate>
+        <div className="grid grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_minmax(0,1fr)] gap-2">
+          <TextField
+            label={c.ingredient.rate.price}
+            name="price"
+            inputMode="decimal"
+            autoComplete="off"
+            defaultValue={ingredient.rate ? String(ingredient.rate.pricePaise / 100) : ''}
+            error={issue('pricePaise')}
+          />
+          <TextField
+            label={c.ingredient.rate.forPack}
+            name="pack"
+            type="number"
+            inputMode="decimal"
+            min={0}
+            step="any"
+            defaultValue={ingredient.rate ? String(ingredient.rate.quantity) : '1'}
+            error={issue('quantity')}
+          />
+          <SelectField
+            label={c.ingredient.rate.unit}
+            name="unit"
+            defaultValue={ingredient.rate?.unitId ?? ingredient.defaultUnitId}
+            options={same.map((u) => ({ value: u.id, label: u.code }))}
+            error={issue('unitId')}
+          />
+        </div>
+        <p className="text-sm text-text-muted">{c.ingredient.rate.keepNote}</p>
+        <Problem>{action.error}</Problem>
+        {saved && !action.busy ? (
+          <p role="status" className="text-sm font-semibold text-success">
+            {c.ingredient.rate.saved}
+          </p>
+        ) : null}
+        <Button type="submit" variant="secondary" loading={action.busy}>
+          {c.ingredient.rate.set}
+        </Button>
+      </form>
+      {history.data && history.data.length > 1 ? (
+        <details className="text-sm">
+          <summary className="min-h-11 cursor-pointer py-2 font-semibold">
+            {c.ingredient.rate.history}
+          </summary>
+          <ul className="flex flex-col gap-1 text-text-muted">
+            {history.data.slice(1).map((h) => (
+              <li key={h.setAt}>{c.ingredient.rate.historyRow(show(h), day(h.setAt), h.setBy)}</li>
+            ))}
+          </ul>
+        </details>
+      ) : null}
+    </section>
   );
 }
 

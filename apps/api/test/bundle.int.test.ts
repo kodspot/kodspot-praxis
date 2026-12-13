@@ -194,6 +194,17 @@ describe('the access bundle', () => {
     expect(data.person).toMatchObject({ name: mine.person.name, urn: mine.person.urn });
     expect(data.records).toHaveLength(1);
     expect(data.records[0]?.ingredients).toHaveLength(1);
+    // The prices a student found are theirs too: every costing field travels (Phase 15b).
+    expect(Object.keys(Object(data.records[0]?.ingredients[0]))).toEqual(
+      expect.arrayContaining([
+        'rate_price_paise',
+        'rate_quantity',
+        'rate_unit',
+        'rate_source',
+        'is_unpriced',
+        'amount_paise',
+      ]),
+    );
     expect(data.records[0]?.assessment.feedback).toBe(`Good work, ${mine.person.name}.`);
     expect(data.consent).toContainEqual(
       expect.objectContaining({ purpose_key: 'social_sharing', action: 'given' }),

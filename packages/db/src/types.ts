@@ -345,6 +345,17 @@ export interface ImportRuns {
   tenant_id: Generated<string>;
 }
 
+export interface IngredientRates {
+  created_at: Generated<Timestamp>;
+  id: Generated<string>;
+  ingredient_id: string;
+  pack_quantity: Numeric;
+  pack_unit_id: string;
+  price_paise: number;
+  set_by: string;
+  tenant_id: Generated<string>;
+}
+
 export interface IngredientRequests {
   created_at: Generated<Timestamp>;
   id: Generated<string>;
@@ -473,15 +484,21 @@ export interface PushSubscriptions {
 }
 
 export interface RecordIngredientLines {
+  amount_paise: number | null;
   base_quantity: Numeric | null;
   base_unit_id: string | null;
   id: Generated<string>;
   ingredient_id: string | null;
   ingredient_name: string;
   is_manual: Generated<boolean>;
+  is_unpriced: Generated<boolean>;
   mise_en_place: string | null;
   position: number;
   quantity: Numeric | null;
+  rate_price_paise: number | null;
+  rate_quantity: Numeric | null;
+  rate_source: string | null;
+  rate_unit_id: string | null;
   record_id: string;
   removed_at: Timestamp | null;
   request_id: string | null;
@@ -729,6 +746,7 @@ export interface Users {
 export interface WorkRecords {
   base_pax: number;
   cooking_time_min: number | null;
+  costing_version: Generated<number>;
   created_at: Generated<Timestamp>;
   dish_id: string;
   dish_name: string;
@@ -785,6 +803,7 @@ export interface DB {
   email_messages: EmailMessages;
   erasure_archive: ErasureArchive;
   import_runs: ImportRuns;
+  ingredient_rates: IngredientRates;
   ingredient_requests: IngredientRequests;
   ingredients: Ingredients;
   invites: Invites;

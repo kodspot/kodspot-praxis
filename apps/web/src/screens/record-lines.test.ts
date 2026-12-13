@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { fromServer, mergeAnswer, rowStatus, type ServerLine } from './record-lines.ts';
+import { fromServer, linesFrom, mergeAnswer, rowStatus, type ServerLine } from './record-lines.ts';
 
 const server = (id: string, ingredientName: string, quantity: number, version = 1): ServerLine => ({
   id,
@@ -13,6 +13,9 @@ const server = (id: string, ingredientName: string, quantity: number, version = 
   miseEnPlace: null,
   isManual: true,
   version,
+  rate: null,
+  unpriced: false,
+  amountPaise: null,
 });
 
 describe('mergeAnswer', () => {
@@ -135,5 +138,50 @@ describe('rowStatus', () => {
     expect(rowStatus(follows, 'offline', false, true)).toBe('offline');
     expect(rowStatus(byHand, 'offline', false, true)).toBe('saved');
     expect(rowStatus(follows, 'saved', false, false)).toBe('saved');
+  });
+});
+
+describe('costing on the phone (Phase 15b)', () => {
+  const rate = { pricePaise: 9500, quantity: 200, unitId: 'g', source: 'blinkit' };
+  const priced = { ...server('a', 'Rice', 200), rate, amountPaise: 9500 };
+
+  it("takes the server's rate for a line not changed here, and keeps one changed here", () => {
+    const shown = fromServer(server('a', 'Rice', 200), 0);
+    const [taken] = mergeAnswer([shown], [shown], [priced]);
+    expect(taken).toMatchObject({ rate, amountPaise: 9500 });
+    const mine = { ...shown, rate: { ...rate, pricePaise: 9900 }, edited: true };
+    const [kept] = mergeAnswer([mine], [shown], [priced]);
+    expect(kept?.rate?.pricePaise).toBe(9900);
+    // The amount is always the server's: it is worked out there.
+    expect(kept?.amountPaise).toBe(9500);
+  });
+
+  it("restores a table an older app kept: no rate field keeps the server's, a null stays null", () => {
+    const [old] = linesFrom(
+      [{ id: 'a', ingredientName: 'Rice', quantity: 200, unitId: 'g' }],
+      [{ ...priced, unpriced: true }],
+    );
+    expect(old).toMatchObject({ rate, unpriced: true, amountPaise: 9500 });
+    const [cleared] = linesFrom(
+      [
+        {
+          id: 'a',
+          ingredientName: 'Rice',
+          quantity: 200,
+          unitId: 'g',
+          rate: null,
+          unpriced: false,
+        },
+      ],
+      [{ ...priced, unpriced: true }],
+    );
+    expect(cleared).toMatchObject({ rate: null, unpriced: false });
+  });
+
+  it('fills what a record kept by an app from before costing lacks', () => {
+    const old = server('a', 'Rice', 200);
+    for (const key of ['rate', 'unpriced', 'amountPaise']) Reflect.deleteProperty(old, key);
+    const line = fromServer(old, 0);
+    expect(line).toMatchObject({ rate: null, unpriced: false, amountPaise: null });
   });
 });

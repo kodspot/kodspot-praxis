@@ -129,16 +129,38 @@
     }
 
     section("Ingredients")
+    // With costing (Phase 15b) the table gains the rate and the amount, and a total under it.
+    let costed = r.at("costing", default: none) != none
     table(
-      columns: (auto, 1fr, auto, auto, 1.2fr),
+      columns: if costed { (auto, 1fr, auto, auto, 1fr, auto, auto) } else { (auto, 1fr, auto, auto, 1.2fr) },
       stroke: 0.4pt + rule,
       inset: (x: 5pt, y: 4pt),
       fill: (x, y) => if y == 0 { style.table-head } else { none },
       table.header(
-        ..("Sl. No.", "Ingredient", "Quantity", "Unit", "Mise en place").map(t => text(weight: 600, size: 8.5pt, t)),
+        ..(if costed {
+          ("Sl. No.", "Ingredient", "Quantity", "Unit", "Mise en place", "Rate", "Amount")
+        } else {
+          ("Sl. No.", "Ingredient", "Quantity", "Unit", "Mise en place")
+        }).map(t => text(weight: 600, size: 8.5pt, t)),
       ),
-      ..r.lines.map(l => (str(l.no), l.name, l.quantity, l.unit, l.mise).map(c => [#c])).flatten(),
+      ..r.lines.map(l => (if costed {
+        (str(l.no), l.name, l.quantity, l.unit, l.mise, l.rate, l.cost)
+      } else {
+        (str(l.no), l.name, l.quantity, l.unit, l.mise)
+      }).map(c => [#c])).flatten(),
     )
+    if costed {
+      let c = r.costing
+      v(4pt)
+      align(right, text(9pt)[
+        #label("Ingredient cost") #h(4pt) #text(weight: 600, c.total)
+        #h(12pt)
+        #label("Per portion (÷ " + str(c.pax) + " pax)") #h(4pt) #text(weight: 600, c.portion)
+      ])
+      if c.missing > 0 {
+        align(right, text(8pt, style: "italic")[Not complete: #c.missing without a usable rate.])
+      }
+    }
 
     section("Method")
     typed(r.method)
