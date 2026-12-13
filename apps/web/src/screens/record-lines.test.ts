@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { fromServer, mergeAnswer, type ServerLine } from './record-lines.ts';
+import { fromServer, mergeAnswer, rowStatus, type ServerLine } from './record-lines.ts';
 
 const server = (id: string, ingredientName: string, quantity: number, version = 1): ServerLine => ({
   id,
@@ -69,5 +69,19 @@ describe('mergeAnswer', () => {
     const out = mergeAnswer(shown, shown, [server('a', 'Rice', 200), server('c', 'Salt', 5)]);
     expect(out[0]).toBe(rice);
     expect(out[1]).toBe(salt);
+  });
+});
+
+describe('rowStatus', () => {
+  it('says saved only once the server answered for the line', () => {
+    expect(rowStatus({ edited: false }, 'saving', false)).toBe('saved');
+    expect(rowStatus({ edited: true }, 'saved', false)).toBe('waiting');
+    expect(rowStatus({}, 'saved', false)).toBe('waiting');
+  });
+  it('follows the sheet while the line waits, and names a refused line', () => {
+    expect(rowStatus({ edited: true }, 'saving', false)).toBe('saving');
+    expect(rowStatus({ edited: true }, 'offline', false)).toBe('offline');
+    expect(rowStatus({ edited: true }, 'failed', false)).toBe('failed');
+    expect(rowStatus({ edited: false }, 'saved', true)).toBe('problem');
   });
 });

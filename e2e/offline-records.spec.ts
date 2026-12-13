@@ -12,6 +12,7 @@ import {
   tag,
   todayInCollege as today,
 } from './support.ts';
+import { editLine, expectLine, ingredientRow } from './ingredient-table.ts';
 
 test.skip(({ browserName }) => browserName !== 'chromium', 'Staff sign in with a virtual passkey');
 
@@ -86,7 +87,9 @@ test('a record is edited, photographed and submitted offline, then syncs once', 
   const pupil = await context.newPage();
   await signIn(pupil, student);
   await pupil.getByRole('button', { name: `Open ${dishName}` }).click();
-  await expect(pupil.getByLabel('Ingredient 1', { exact: true })).toHaveValue(`Rice ${t}`);
+  await expect(ingredientRow(pupil, 1)).toHaveAccessibleName(
+    new RegExp(`^Ingredient 1: Rice ${t}(\\s|$)`),
+  );
   await pupil.evaluate(async () => {
     await navigator.serviceWorker.ready;
   });
@@ -94,31 +97,41 @@ test('a record is edited, photographed and submitted offline, then syncs once', 
   await expect
     .poll(() => pupil.evaluate(() => navigator.serviceWorker.controller !== null))
     .toBe(true);
-  await expect(pupil.getByLabel('Ingredient 1', { exact: true })).toHaveValue(`Rice ${t}`);
+  await expect(ingredientRow(pupil, 1)).toHaveAccessibleName(
+    new RegExp(`^Ingredient 1: Rice ${t}(\\s|$)`),
+  );
   const recordId = pupil.url().split('/').at(-1) ?? '';
 
-  // A line held back online (a quantity without its unit) and put right offline is on this phone.
+  // A quantity without its unit never reaches the table: the editor refuses it.
   const keptHere = pupil
     .getByRole('status')
     .filter({ hasText: 'No connection: saved on this phone' });
-  const unit = pupil.getByLabel('Unit', { exact: true }).first();
-  await unit.selectOption({ label: 'No unit' });
-  await expect(pupil.getByRole('status').filter({ hasText: 'Not saved.' })).toBeVisible();
+  await ingredientRow(pupil, 1).click();
+  const editor = pupil.getByRole('dialog');
+  await editor.getByLabel('Unit').selectOption({ label: 'No unit' });
+  await editor.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(editor.getByText('Choose the unit for this quantity.')).toBeVisible();
+  await editor.getByRole('button', { name: 'Cancel' }).click();
+  await editor.getByRole('button', { name: 'Leave them' }).click();
+  await expect(editor).toBeHidden();
+  // A change made offline is on this phone.
   await context.setOffline(true);
-  await unit.selectOption({ label: 'g' });
+  await editLine(pupil, 1, { mise: 'rinsed twice' });
   await expect(keptHere).toBeVisible();
 
   // Offline, after a reload: the record opens from the phone and takes changes.
   await pupil.reload();
-  const quantity = pupil.getByLabel('Quantity').first();
-  await expect(quantity).toHaveValue('200');
-  await quantity.fill('260');
+  await expectLine(pupil, 1, `Rice ${t}`, '200 g');
+  await expect(ingredientRow(pupil, 1)).toContainText('rinsed twice');
+  await editLine(pupil, 1, { quantity: '260' });
   // A new line, made on the phone with its own id: it reaches the server once, however often sent.
   await pupil.getByRole('button', { name: 'Add an ingredient' }).click();
-  await pupil.getByLabel('Ingredient 2', { exact: true }).fill(dal);
-  // Still typing past the 1.5 s a first change may wait (J4.8), as anyone offline does.
+  await editor.getByLabel('Ingredient', { exact: true }).fill(dal);
+  // Still working past the 1.5 s a first change may wait (J4.8), as anyone offline does.
   await pupil.waitForTimeout(1_600);
-  await pupil.getByLabel('Quantity').nth(1).fill('100');
+  await editor.getByLabel('Quantity').fill('100');
+  await editor.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(editor).toBeHidden();
   await expect(keptHere).toBeVisible();
   // Said only once it is true: closing the app right after loses nothing (found 10 Dec 2026).
   const kept = await pupil.evaluate(
@@ -171,9 +184,8 @@ test('a record is edited, photographed and submitted offline, then syncs once', 
 
   // Still there after another offline reload: nothing lives only in memory.
   await pupil.reload();
-  await expect(pupil.getByLabel('Quantity').first()).toHaveValue('260');
-  await expect(pupil.getByLabel('Ingredient 2', { exact: true })).toHaveValue(dal);
-  await expect(pupil.getByLabel('Quantity').nth(1)).toHaveValue('100');
+  await expectLine(pupil, 1, `Rice ${t}`, '260 g');
+  await expectLine(pupil, 2, dal, '100 g');
   await expect(pupil.getByText('Waiting to upload')).toBeVisible();
 
   // Submitting offline waits on the phone.
@@ -190,7 +202,7 @@ test('a record is edited, photographed and submitted offline, then syncs once', 
   ).toBeVisible();
   await pupil.getByRole('button', { name: 'Stay signed in' }).click();
   await pupil.goBack();
-  await expect(pupil.getByLabel('Quantity').first()).toHaveValue('260');
+  await expectLine(pupil, 1, `Rice ${t}`, '260 g');
 
   // Back online: everything goes, once.
   await context.setOffline(false);

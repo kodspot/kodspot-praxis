@@ -821,6 +821,17 @@
     outline: 2px solid var(--focus-ring);
     outline-offset: 2px;
   }
+  /* iOS Safari gives date and time inputs a width of their own that ignores their box, so two
+     fields side by side overlapped on an iPhone (Kishan, 11 Dec 2026). */
+  input:is([type='date'], [type='time'], [type='datetime-local']) {
+    -webkit-appearance: none;
+    appearance: none;
+    min-width: 0;
+    display: block;
+  }
+  input::-webkit-date-and-time-value {
+    text-align: left;
+  }
 }
 
 @layer utilities {

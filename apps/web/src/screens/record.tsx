@@ -19,17 +19,7 @@ import {
 } from '@praxis/ui';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useBlocker, useNavigate } from '@tanstack/react-router';
-import {
-  ArrowDown,
-  ArrowUp,
-  Minus,
-  PencilLine,
-  Plus,
-  Send,
-  Trash2,
-  Sparkles,
-  SpellCheck,
-} from 'lucide-react';
+import { Minus, Plus, Send, Sparkles, SpellCheck } from 'lucide-react';
 import { memo, startTransition, useEffect, useMemo, useRef, useState } from 'react';
 import { Notice, Problem, useAction } from '../action.tsx';
 import { ApiError, apiJson, can, type Bootstrap, type Me } from '../api.ts';
@@ -60,6 +50,7 @@ import { ShowcaseCard, ShowcaseStrip } from '../showcase.tsx';
 import { BackLink } from '../back-link.tsx';
 import { Shell } from '../shell.tsx';
 import { fromServer, mergeAnswer, type Line, type ServerLine } from './record-lines.ts';
+import { IngredientTable, type SaveState, type TableActions } from './record-table.tsx';
 import { dateLabel } from '../dates.ts';
 
 export interface RecordData {
@@ -128,7 +119,6 @@ type Header = Pick<
   | 'method'
   | 'notes'
 >;
-type SaveState = 'saved' | 'waiting' | 'saving' | 'offline' | 'failed';
 type FieldErrors = Partial<Record<keyof Header, string>>;
 
 const SAVE_AFTER_MS = 800;
@@ -925,42 +915,52 @@ function Editor({
       },
     };
   }, [record.basePax]);
-  const changeLines = (update: (all: Line[]) => Line[]) => {
-    setLines(update);
-    dirtyLines.current = true;
-    schedule();
-  };
-  // Stable across renders, so a line row re-renders only when its own line changes.
-  const actions = useMemo<LineActions>(() => {
+  // Stable across renders, so a row redraws only when its own line changes.
+  const actions = useMemo<TableActions>(() => {
     const changeAll = (update: (all: Line[]) => Line[]) => {
       setLines(update);
       dirtyLines.current = true;
       scheduleRef.current();
     };
     return {
-      change: (key, patch) =>
-        changeAll((all) => all.map((l) => (l.key === key ? { ...l, ...patch, edited: true } : l))),
-      rename: (key, name) => {
-        const match = byName.get(normalizeName(name));
+      save: (key, d) => {
+        const match = byName.get(normalizeName(d.name));
+        const fields = {
+          ingredientName: d.name,
+          ingredientId: match?.id ?? null,
+          quantity: d.quantity,
+          unitId: d.unitId ?? (d.quantity === null ? null : (match?.defaultUnitId ?? null)),
+          miseEnPlace: d.mise,
+          isManual: d.manual,
+          edited: true,
+        };
+        if (key === null) {
+          // Its id is made here, so a save sent twice (the first answer lost) adds it once (rule 1).
+          const id = uuidv7();
+          known.current.add(id);
+          const added: Line = {
+            key: nextKey.current++,
+            id,
+            request: null,
+            baseQuantity: null,
+            ...fields,
+            // A name not in the catalogue is asked for (J2.6).
+            requestIt: !match,
+          };
+          changeAll((all) => [...all, added]);
+          return;
+        }
         changeAll((all) =>
-          all.map((l) =>
-            l.key === key
-              ? {
-                  ...l,
-                  ingredientName: name,
-                  ingredientId: match?.id ?? null,
-                  // A different word is a new question: its old request (turned down, or
-                  // waiting) no longer applies, and leaving the field asks again.
-                  request:
-                    !match && normalizeName(name) === normalizeName(l.savedName ?? '')
-                      ? l.request
-                      : null,
-                  requestIt: false,
-                  edited: true,
-                  unitId: l.unitId ?? match?.defaultUnitId ?? null,
-                }
-              : l,
-          ),
+          all.map((l) => {
+            if (l.key !== key) return l;
+            // A different word is a new question: its old request (turned down, or waiting) no
+            // longer applies, and a name still not in the catalogue is asked for.
+            const request =
+              !match && normalizeName(d.name) === normalizeName(l.savedName ?? '')
+                ? l.request
+                : null;
+            return { ...l, ...fields, request, requestIt: !match && request === null };
+          }),
         );
       },
       move: (index, by) =>
@@ -971,37 +971,9 @@ function Editor({
           return next;
         }),
       remove: (key) => changeAll((all) => all.filter((x) => x.key !== key)),
-      ask: (key) =>
-        changeAll((all) =>
-          all.map((l) =>
-            l.key === key && !l.ingredientId && !l.request && l.ingredientName.trim()
-              ? { ...l, requestIt: true, edited: true }
-              : l,
-          ),
-        ),
     };
   }, [byName]);
-  const addLine = () => {
-    const key = nextKey.current++;
-    // Its id is made here, so a save sent twice (the first answer lost) adds it once (rule 1).
-    const id = uuidv7();
-    known.current.add(id);
-    changeLines((all) => [
-      ...all,
-      {
-        key,
-        id,
-        ingredientId: null,
-        ingredientName: '',
-        request: null,
-        quantity: null,
-        baseQuantity: null,
-        unitId: null,
-        miseEnPlace: null,
-        isManual: true,
-      },
-    ]);
-  };
+  const lookup = useMemo(() => (name: string) => byName.get(normalizeName(name)), [byName]);
 
   return (
     <div className="flex flex-col gap-5">
@@ -1045,26 +1017,19 @@ function Editor({
 
       <Card className="flex flex-col gap-4 p-5">
         <h2 className="font-display text-lg font-semibold">{r.lines}</h2>
-        {lines.length === 0 ? <p className="text-text-muted">{r.noLines}</p> : null}
-        {datalist}
-        <ol className="flex flex-col gap-3">
-          {lines.map((l, i) => (
-            <LineRow
-              key={l.key}
-              line={l}
-              index={i}
-              last={i === lines.length - 1}
-              unitOptions={unitOptions}
-              actions={actions}
-              errors={lineErrors[l.key]}
-            />
-          ))}
-        </ol>
-        <Button variant="secondary" onClick={addLine} disabled={lines.length >= MAX_LINES}>
-          <Plus aria-hidden className="size-4" />
-          {r.add}
-        </Button>
-        {lines.length >= MAX_LINES ? <p className="text-sm text-text-muted">{r.full}</p> : null}
+        <IngredientTable
+          lines={lines}
+          lineErrors={lineErrors}
+          sheet={leavesOut ? 'failed' : state}
+          units={units}
+          unitOptions={unitOptions}
+          datalist={datalist}
+          lookup={lookup}
+          basePax={record.basePax}
+          pax={header.pax}
+          max={MAX_LINES}
+          actions={actions}
+        />
       </Card>
 
       <DishCard
@@ -1163,14 +1128,16 @@ const HeaderCard = memo(function HeaderCard({
     <Card className="flex flex-col gap-4 p-5">
       <h2 className="font-display text-lg font-semibold">{r.header}</h2>
       <div className="grid grid-cols-2 gap-3">
+        {/* On a phone the date and the pax stepper each take a whole row: side by side they overlapped. */}
         <TextField
+          className="col-span-2 sm:col-span-1"
           label={r.date}
           type="date"
           value={header.recordOn}
           onChange={(e) => e.target.value && actions.set('recordOn', e.target.value)}
           error={errors.recordOn}
         />
-        <div className="flex flex-col gap-1.5">
+        <div className="col-span-2 flex flex-col gap-1.5 sm:col-span-1">
           <div className="flex items-end gap-1">
             <Button
               variant="secondary"
@@ -1501,228 +1468,6 @@ function OwnText({
     />
   );
 }
-
-interface LineActions {
-  change: (key: number, patch: Partial<Line>) => void;
-  rename: (key: number, name: string) => void;
-  move: (index: number, by: -1 | 1) => void;
-  remove: (key: number) => void;
-  /** The student left a name that is not in the catalogue: ask for it. */
-  ask: (key: number) => void;
-}
-
-const LineRow = memo(function LineRow({
-  line: l,
-  index: i,
-  last,
-  unitOptions,
-  actions,
-  errors,
-}: {
-  line: Line;
-  index: number;
-  last: boolean;
-  unitOptions: { value: string; label: string }[];
-  actions: LineActions;
-  errors: Record<string, string> | undefined;
-}) {
-  // Each part takes plain values and is memoised on its own: when pax changes, sixty rows change
-  // but only their quantity field is drawn again.
-  return (
-    // Rows off screen skip layout and paint: sixty of them on a slow phone.
-    <li className="flex flex-col gap-2 rounded-md border border-border p-3 [contain-intrinsic-size:auto_15rem] [content-visibility:auto]">
-      <NameField
-        lineKey={l.key}
-        index={i}
-        name={l.ingredientName}
-        linked={l.ingredientId !== null}
-        requestStatus={l.request?.status ?? null}
-        error={errors?.ingredientName}
-        actions={actions}
-      />
-      <div className="grid grid-cols-2 gap-2">
-        <QuantityField
-          lineKey={l.key}
-          quantity={l.quantity}
-          error={errors?.quantity}
-          actions={actions}
-        />
-        <UnitField
-          lineKey={l.key}
-          unitId={l.unitId}
-          unitOptions={unitOptions}
-          error={errors?.unitId}
-          actions={actions}
-        />
-      </div>
-      <MiseField lineKey={l.key} mise={l.miseEnPlace} actions={actions} />
-      <LineControls
-        lineKey={l.key}
-        index={i}
-        last={last}
-        marked={l.isManual && l.baseQuantity !== null}
-        actions={actions}
-      />
-    </li>
-  );
-});
-
-const NameField = memo(function NameField({
-  lineKey,
-  index,
-  name,
-  linked,
-  requestStatus,
-  error,
-  actions,
-}: {
-  lineKey: number;
-  index: number;
-  name: string;
-  linked: boolean;
-  requestStatus: string | null;
-  error: string | undefined;
-  actions: LineActions;
-}) {
-  return (
-    <>
-      <TextField
-        label={r.ingredient(index + 1)}
-        list="ingredient-names"
-        autoComplete="off"
-        value={name}
-        onChange={(e) => actions.rename(lineKey, e.target.value)}
-        onBlur={() => {
-          if (!linked && requestStatus === null && name.trim()) actions.ask(lineKey);
-        }}
-        description={linked ? undefined : r.ingredientHint}
-        error={error}
-      />
-      {requestStatus !== null && !linked ? (
-        <Badge tone={requestStatus === 'rejected' ? 'danger' : 'warning'}>
-          {requestStatus === 'rejected' ? r.rejected : r.requested}
-        </Badge>
-      ) : null}
-    </>
-  );
-});
-
-const QuantityField = memo(function QuantityField({
-  lineKey,
-  quantity,
-  error,
-  actions,
-}: {
-  lineKey: number;
-  quantity: number | null;
-  error: string | undefined;
-  actions: LineActions;
-}) {
-  return (
-    <TextField
-      label={r.quantity}
-      type="number"
-      inputMode="decimal"
-      min={0}
-      step="any"
-      value={quantity ?? ''}
-      onChange={(e) =>
-        actions.change(lineKey, { quantity: numberOrNull(e.target.value), isManual: true })
-      }
-      error={error}
-    />
-  );
-});
-
-const UnitField = memo(function UnitField({
-  lineKey,
-  unitId,
-  unitOptions,
-  error,
-  actions,
-}: {
-  lineKey: number;
-  unitId: string | null;
-  unitOptions: { value: string; label: string }[];
-  error: string | undefined;
-  actions: LineActions;
-}) {
-  return (
-    <SelectField
-      label={r.unit}
-      value={unitId ?? ''}
-      onChange={(e) => actions.change(lineKey, { unitId: e.target.value || null })}
-      options={unitOptions}
-      error={error}
-    />
-  );
-});
-
-const MiseField = memo(function MiseField({
-  lineKey,
-  mise,
-  actions,
-}: {
-  lineKey: number;
-  mise: string | null;
-  actions: LineActions;
-}) {
-  return (
-    <TextField
-      label={r.mise}
-      value={mise ?? ''}
-      onChange={(e) => actions.change(lineKey, { miseEnPlace: e.target.value })}
-    />
-  );
-});
-
-const LineControls = memo(function LineControls({
-  lineKey,
-  index,
-  last,
-  marked,
-  actions,
-}: {
-  lineKey: number;
-  index: number;
-  last: boolean;
-  marked: boolean;
-  actions: LineActions;
-}) {
-  return (
-    <div className="flex items-center justify-end gap-1">
-      {marked ? (
-        <span className="mr-auto inline-flex items-center gap-1 text-sm text-accent-ink">
-          <PencilLine aria-hidden className="size-4" />
-          {r.manual}
-        </span>
-      ) : null}
-      <Button
-        variant="ghost"
-        aria-label={r.up(index + 1)}
-        disabled={index === 0}
-        onClick={() => actions.move(index, -1)}
-      >
-        <ArrowUp aria-hidden className="size-4" />
-      </Button>
-      <Button
-        variant="ghost"
-        aria-label={r.down(index + 1)}
-        disabled={last}
-        onClick={() => actions.move(index, 1)}
-      >
-        <ArrowDown aria-hidden className="size-4" />
-      </Button>
-      <Button
-        variant="ghost"
-        aria-label={r.remove(index + 1)}
-        onClick={() => actions.remove(lineKey)}
-      >
-        <Trash2 aria-hidden className="size-4" />
-      </Button>
-    </div>
-  );
-});
 
 function SaveStatus({
   state,

@@ -11,7 +11,7 @@ import {
 import { cn } from './basics.tsx';
 
 const control =
-  'min-h-12 w-full rounded-md border border-border bg-surface-raised px-4 text-base text-text placeholder:text-text-muted/70 transition-shadow focus:border-accent focus:outline-none focus:ring-3 focus:ring-accent/25 aria-invalid:border-danger';
+  'min-h-12 w-full min-w-0 rounded-md border border-border bg-surface-raised px-4 text-base text-text placeholder:text-text-muted/70 transition-shadow focus:border-accent focus:outline-none focus:ring-3 focus:ring-accent/25 aria-invalid:border-danger';
 
 interface FieldProps {
   label: string;
@@ -29,7 +29,7 @@ export function TextField({
   ...input
 }: FieldProps & InputHTMLAttributes<HTMLInputElement>) {
   return (
-    <Field.Root invalid={!!error} className={cn('flex flex-col gap-1.5', className)}>
+    <Field.Root invalid={!!error} className={cn('flex min-w-0 flex-col gap-1.5', className)}>
       <Field.Label className="text-sm font-semibold text-text">{label}</Field.Label>
       <Field.Control className={control} aria-invalid={!!error || undefined} {...input} />
       {description ? (
@@ -57,7 +57,7 @@ export function SelectField({
     options: { value: string; label: string }[];
   }) {
   return (
-    <Field.Root invalid={!!error} className={cn('flex flex-col gap-1.5', className)}>
+    <Field.Root invalid={!!error} className={cn('flex min-w-0 flex-col gap-1.5', className)}>
       <Field.Label className="text-sm font-semibold text-text">{label}</Field.Label>
       <Field.Control
         render={
@@ -94,7 +94,7 @@ export function TextAreaField({
   ...area
 }: FieldProps & TextareaHTMLAttributes<HTMLTextAreaElement>) {
   return (
-    <Field.Root invalid={!!error} className={cn('flex flex-col gap-1.5', className)}>
+    <Field.Root invalid={!!error} className={cn('flex min-w-0 flex-col gap-1.5', className)}>
       <Field.Label className="text-sm font-semibold text-text">{label}</Field.Label>
       <Field.Control
         render={
@@ -132,7 +132,7 @@ export function PasswordField(
   } = props;
   const [visible, setVisible] = useState(false);
   return (
-    <Field.Root invalid={!!error} className={cn('flex flex-col gap-1.5', className)}>
+    <Field.Root invalid={!!error} className={cn('flex min-w-0 flex-col gap-1.5', className)}>
       <Field.Label className="text-sm font-semibold text-text">{label}</Field.Label>
       <div className="relative">
         <Field.Control

@@ -96,3 +96,17 @@ export function mergeAnswer(all: Line[], sent: Line[], answer: ServerLine[]): Li
     return [sameLine(l, next) ? l : next];
   });
 }
+
+export type SaveState = 'saved' | 'saving' | 'waiting' | 'offline' | 'failed';
+export type RowStatus = SaveState | 'problem';
+
+/** A row's own state: saved once the server has answered for it, else the sheet's save state. */
+export function rowStatus(
+  line: Pick<Line, 'edited'>,
+  sheet: SaveState,
+  problem: boolean,
+): RowStatus {
+  if (problem) return 'problem';
+  if (line.edited === false) return 'saved';
+  return sheet === 'saved' ? 'waiting' : sheet;
+}
