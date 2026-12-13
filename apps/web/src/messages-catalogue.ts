@@ -67,6 +67,22 @@ export const c = {
     none: 'None',
     lines: 'Ingredients',
     noLines: 'No ingredients yet.',
+    course: 'Course',
+    noCourse: 'No course yet',
+    notOffered: 'not offered here',
+    prep: 'Preparation time (minutes)',
+    method: 'Standard method',
+    methodHint:
+      'The college’s method. Students see it as their reference and may start their own from it; their sheets keep the method as it was when they were made.',
+    recipe: {
+      complete: 'Recipe ready',
+      no_lines: 'No recipe yet',
+      no_method: 'Method missing',
+    },
+    history: 'Recipe history',
+    historyRow: (on: string, by: string, lines: number, method: boolean) =>
+      `${on} · ${by} · ${lines === 1 ? '1 ingredient' : `${lines} ingredients`}${method ? '' : ' · no method'}`,
+    byPlatform: 'KodSpot (import)',
     addLine: 'Add an ingredient line',
     ingredient: 'Ingredient',
     quantity: 'Quantity',

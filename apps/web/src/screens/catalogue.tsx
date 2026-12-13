@@ -13,6 +13,7 @@ import {
   Sheet,
   Switch,
   Tabs,
+  TextAreaField,
   TextField,
 } from '@praxis/ui';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -61,7 +62,31 @@ interface DishSummary {
   basePax: number;
   status: string;
   lines: number;
+  courseId: string | null;
+  /** How far its recipe is from ready (Phase 15c). */
+  recipe: 'complete' | 'no_lines' | 'no_method';
+  /** Its ingredients with no college rate yet. */
+  unrated: number;
 }
+/** A college's course, in serving order; one below another names it (Phase 15c). */
+interface Course {
+  id: string;
+  name: string;
+  parentId: string | null;
+  isOffered: boolean;
+}
+const coursesQuery = {
+  queryKey: ['catalogue', 'courses'],
+  queryFn: () => apiJson<Course[]>('/api/catalogue/courses'),
+  staleTime: 600_000,
+};
+/** "Beverages · Hot" for a course below another. */
+const courseName = (courses: Course[] | undefined, id: string | null) => {
+  const course = courses?.find((x) => x.id === id);
+  if (!course) return null;
+  const parent = courses?.find((x) => x.id === course.parentId);
+  return parent ? `${parent.name} · ${course.name}` : course.name;
+};
 interface DishLine {
   ingredientId: string;
   ingredientName?: string;
@@ -80,6 +105,9 @@ interface Dish {
   portionUnitId: string | null;
   status: string;
   lines: DishLine[];
+  courseId: string | null;
+  method: string;
+  prepTimeMin: number | null;
 }
 
 const unitsQuery = {
@@ -585,6 +613,30 @@ function IngredientForm({
 
 const day = (iso: string) => dateLabel(iso.slice(0, 10));
 
+/** Who saved a shared recipe, and when (Phase 15c). Every save is kept. */
+function RecipeHistory({ dishId }: { dishId: string }) {
+  const history = useQuery({
+    queryKey: ['catalogue', 'revisions', dishId],
+    queryFn: () =>
+      apiJson<{ at: string; by: string | null; lines: number; method: boolean }[]>(
+        `/api/catalogue/dishes/${dishId}/revisions`,
+      ),
+  });
+  if (!history.data || history.data.length === 0) return null;
+  return (
+    <details className="text-sm">
+      <summary className="min-h-11 cursor-pointer py-2 font-semibold">{c.dish.history}</summary>
+      <ul className="flex flex-col gap-1 text-text-muted">
+        {history.data.map((h) => (
+          <li key={h.at}>
+            {c.dish.historyRow(day(h.at), h.by ?? c.dish.byPlatform, h.lines, h.method)}
+          </li>
+        ))}
+      </ul>
+    </details>
+  );
+}
+
 /**
  * The college's rate for an ingredient (Phase 15b): a price for a pack. Setting one adds it; the
  * earlier ones stay as history. Sheets copy the rate when they are made, so a new rate changes
@@ -702,6 +754,7 @@ function Dishes({ edit }: { edit: boolean }) {
     queryKey: ['catalogue', 'dishes', q, archived],
     queryFn: () => apiJson<DishSummary[]>(listUrl('dishes', q, archived)),
   });
+  const courses = useQuery(coursesQuery);
   const add = edit ? (
     <Button onClick={() => setOpen('new')}>
       <Plus aria-hidden className="size-4" />
@@ -741,10 +794,22 @@ function Dishes({ edit }: { edit: boolean }) {
                     <span className="min-w-0 flex-1">
                       <span className="block truncate font-semibold">{x.name}</span>
                       <span className="block truncate text-sm text-text-muted">
-                        {x.code} · {c.dish.summary(x.basePax, x.lines)}
+                        {[
+                          courseName(courses.data, x.courseId),
+                          x.code,
+                          c.dish.summary(x.basePax, x.lines),
+                        ]
+                          .filter(Boolean)
+                          .join(' · ')}
                       </span>
                     </span>
-                    {x.status === 'archived' ? <Badge tone="neutral">{c.archived}</Badge> : null}
+                    {x.status === 'archived' ? (
+                      <Badge tone="neutral">{c.archived}</Badge>
+                    ) : (
+                      <Badge tone={x.recipe === 'complete' ? 'success' : 'warning'}>
+                        {c.dish.recipe[x.recipe]}
+                      </Badge>
+                    )}
                   </button>
                 </li>
               ))}
@@ -829,6 +894,7 @@ function DishForm({
 }) {
   const queryClient = useQueryClient();
   const action = useAction();
+  const courses = useQuery(coursesQuery);
   const [notice, setNotice] = useState<string>();
   const [lines, setLines] = useState<(DishLine & { key: number })[]>(() =>
     (dish?.lines ?? []).map((line, key) => ({ ...line, key })),
@@ -877,6 +943,9 @@ function DishForm({
       temperatureC: numberOrNull(field(form, 'temperature')),
       portionSize: numberOrNull(field(form, 'portion')),
       portionUnitId: field(form, 'portionUnit') || null,
+      courseId: field(form, 'course') || null,
+      prepTimeMin: numberOrNull(field(form, 'prep')),
+      method: field(form, 'method'),
       lines: lines.map((l) => ({
         ingredientId: l.ingredientId,
         quantity: Number(l.quantity),
@@ -912,6 +981,19 @@ function DishForm({
           required
           error={issues.name}
         />
+        <SelectField
+          label={c.dish.course}
+          name="course"
+          defaultValue={dish?.courseId ?? ''}
+          options={[
+            { value: '', label: c.dish.noCourse },
+            ...(courses.data ?? []).map((x) => ({
+              value: x.id,
+              label: `${courseName(courses.data, x.id) ?? x.name}${x.isOffered ? '' : ` (${c.dish.notOffered})`}`,
+            })),
+          ]}
+          error={issues.courseId}
+        />
         <div className="grid grid-cols-2 gap-3">
           <TextField
             label={c.dish.code}
@@ -930,6 +1012,14 @@ function DishForm({
             defaultValue={dish?.basePax ?? 4}
             required
             error={issues.basePax}
+          />
+          <TextField
+            label={c.dish.prep}
+            name="prep"
+            type="number"
+            min={0}
+            defaultValue={dish?.prepTimeMin ?? ''}
+            error={issues.prepTimeMin}
           />
           <TextField
             label={c.dish.time}
@@ -1023,11 +1113,22 @@ function DishForm({
           ))}
         </ol>
         {edit ? (
+          <Button variant="secondary" onClick={addLine} disabled={ingredients.length === 0}>
+            <Plus aria-hidden className="size-4" />
+            {c.dish.addLine}
+          </Button>
+        ) : null}
+        <TextAreaField
+          label={c.dish.method}
+          mono={false}
+          name="method"
+          defaultValue={dish?.method ?? ''}
+          description={c.dish.methodHint}
+          maxLength={20_000}
+          error={issues.method}
+        />
+        {edit ? (
           <>
-            <Button variant="secondary" onClick={addLine} disabled={ingredients.length === 0}>
-              <Plus aria-hidden className="size-4" />
-              {c.dish.addLine}
-            </Button>
             <Problem>{action.error}</Problem>
             <Button type="submit" size="lg" wide loading={action.busy}>
               {c.save}
@@ -1056,6 +1157,7 @@ function DishForm({
                 )}
               </div>
             ) : null}
+            {dish ? <RecipeHistory dishId={dish.id} /> : null}
           </>
         ) : null}
       </fieldset>
