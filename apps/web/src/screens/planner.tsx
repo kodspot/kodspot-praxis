@@ -108,7 +108,12 @@ export default function PlannerScreen({
     enabled: id !== undefined,
   });
   // The college's day by the server's clock, not this device's: a new practical starts on it.
-  const today = useQuery({ ...sessionsQuery('today'), enabled: mode === 'new' });
+  // Asked afresh each time: a copy kept from before midnight would start on yesterday.
+  const today = useQuery({
+    ...sessionsQuery('today'),
+    enabled: mode === 'new',
+    refetchOnMount: 'always',
+  });
   const title = mode === 'new' ? p.newTitle : mode === 'copy' ? p.copyTitle : p.editTitle;
   if (!can(me, 'sessions.manage'))
     return (
@@ -126,7 +131,7 @@ export default function PlannerScreen({
     ...(mode === 'new' ? [today] : []),
   ];
   const failed = all.find((q) => q.error);
-  const ready = all.every((q) => q.data);
+  const ready = all.every((q) => q.data) && !(mode === 'new' && today.isFetching);
   return (
     <Shell data={data} me={me} active="sessions">
       {ready && academic.data && dishes.data && courses.data && labs.data ? (
