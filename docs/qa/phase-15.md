@@ -68,3 +68,28 @@ Approved by Kishan on 14 Dec 2026 (`docs/phases/PLAN.md`, Phase 15). Evidence pe
 2. A line over ₹1 crore that the server left uncosted still showed its figure on screen: the shared costing now calls it `too_much`, so every screen, the summary and the server treat it alike (unit test).
 
 **Tests run after round 2.** Unit (costing, record lines) 27 passed; integration 386 passed; browser costing and records 6 passed.
+
+## 15c: Recipes, courses and professors' editing
+
+**What changed.**
+- Courses per college (`courses`, migration `20261214110000_recipes`, down step tried locally): the Indian serving order by default, beverages split three ways, cold alcoholic not offered. Seeded for new colleges and, after each migration, for colleges missing a default.
+- Dishes gain a course, the college's standard method and a preparation time; every save is kept (`dish_revisions`) with who saved it. The catalogue lists each dish's course and whether its recipe is ready, its method missing, or no recipe yet; the API also counts ingredients without a college rate.
+- A new sheet keeps the dish's method as its reference (`work_records.reference_method`); the editor shows it open while the student has written nothing, with "Start from the reference method", which asks before replacing their own text.
+- Professors edit recipes, ingredients and college rates by default (Kishan, 14 Dec 2026): `catalogue.edit` is on the Professor role, and the principal's switch on a professor now takes it away from that person only (a deny grant; turning it back on revokes the deny). The catalogue's read-only note is reworded for whoever lacks the permission.
+- Correction to the plan: a recipe already holds up to 200 ingredient lines (the check is `position <= 199`), so no limit had to be raised.
+
+**Tests run.**
+- Integration: catalogue 19 passed (default courses and order, alcoholic not offered, course/method/preparation time kept, a save without them keeps them, recipe status and unrated count, every version kept with its author, another college's course refused); people (a professor edits by default; a deny takes it away at once and its revocation gives it back; the same answer twice is refused); records (the reference method is copied and a later edit changes no sheet; a professor whose permission was taken away cannot decide ingredient requests).
+- Browser, local: `recipes.spec.ts` (phone and laptop) from the catalogue to the student starting from the reference; `catalogue.spec.ts` now shows a professor can change the catalogue by default and a student only reads it.
+
+**Review round 1 (FAIL, 4 findings), all fixed.**
+1. A dish saved before the course list had loaded lost its course: the dish form now waits for the courses, as it does for the units.
+2. Grant changes were not fully audited: a grant that ends the opposite one now audits that ending, and every revocation records whether it gave a permission back (a deny) or took one away (an allow).
+3. The docs said a course the college does not offer takes no dish on a menu, before anything enforced it: they now say the planner refuses such dishes, which slice 15d does on every save of a menu.
+4. A people screen kept from before could flip the switch's meaning: a grant must now say allow or deny, so such a screen's request fails instead (integration test, with allow then deny ending and auditing the allow).
+
+**Tests run after round 1.** Integration: people, catalogue, records 82 passed. Browser: catalogue and recipes 10 passed.
+
+**For Kishan.** On the Professor role, `catalogue.edit` covers more than recipes and rates: the Excel catalogue import, archiving and restoring items, and deciding students' ingredient requests. Every save of a recipe keeps a full copy (method included), with no limit.
+
+**CI note.** The 60-line speed check on CI measured 200 ms against its limit of under 200: each line was costed twice on every redraw (its row and the summary). The table now costs each line once per change of the lines and reuses it for both.

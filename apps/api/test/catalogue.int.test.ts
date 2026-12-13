@@ -269,11 +269,13 @@ describe('J2.3: who may edit', () => {
       });
     expect((await call('GET', '/api/catalogue/ingredients', pupil)).statusCode).toBe(200);
     expect((await attempt(pupil)).statusCode).toBe(403);
-    expect((await attempt(teacher)).statusCode).toBe(403);
+    // Professors edit the catalogue by default (Kishan, 14 Dec 2026), unless taken away.
+    expect((await attempt(teacher)).statusCode).toBe(200);
     await call('POST', `/api/people/${professor.id}/grants`, boss, {
       permission: 'catalogue.edit',
+      effect: 'deny',
     });
-    expect((await attempt(teacher)).statusCode).toBe(200);
+    expect((await attempt(teacher)).statusCode).toBe(403);
   });
 });
 
@@ -672,6 +674,7 @@ Nutmeg ${t},jaiphal ${t},g,spice`,
     const stale = await strongSession(app, a, professor);
     await call('POST', `/api/people/${professor.id}/grants`, boss, {
       permission: 'catalogue.edit',
+      effect: 'allow',
     });
     await platformDb
       .updateTable('auth_sessions')
@@ -682,5 +685,117 @@ Nutmeg ${t},jaiphal ${t},g,spice`,
     const unconfirmed = await call('POST', '/api/catalogue/import', stale, files);
     expect(unconfirmed.statusCode).toBe(403);
     expect(unconfirmed.json<{ error: string }>().error).toBe('recent_check_required');
+  });
+});
+
+describe('Phase 15c: recipes', () => {
+  interface Course {
+    id: string;
+    key: string | null;
+    name: string;
+    parentId: string | null;
+    isOffered: boolean;
+  }
+  interface Summary {
+    id: string;
+    recipe: string;
+    unrated: number;
+    courseId: string | null;
+  }
+  const courses = async () => (await call('GET', '/api/catalogue/courses', boss)).json<Course[]>();
+  const summary = async (id: string) =>
+    (await call('GET', '/api/catalogue/dishes?archived=include', boss))
+      .json<Summary[]>()
+      .find((d) => d.id === id);
+
+  it('gives a new college the Indian courses in serving order, alcoholic beverages not offered', async () => {
+    const list = await courses();
+    expect(list.map((c) => c.key)).toEqual([
+      'appetiser',
+      'soup',
+      'salad',
+      'pickle',
+      'papad',
+      'raitha',
+      'starter',
+      'indian_breads',
+      'main_veg',
+      'main_nonveg',
+      'rice',
+      'dal',
+      'curds',
+      'dessert',
+      'beverages',
+      'beverages_hot',
+      'beverages_cold',
+      'beverages_alcoholic',
+    ]);
+    const beverages = list.find((c) => c.key === 'beverages');
+    expect(list.filter((c) => c.parentId === beverages?.id).map((c) => c.key)).toEqual([
+      'beverages_hot',
+      'beverages_cold',
+      'beverages_alcoholic',
+    ]);
+    expect(list.find((c) => c.key === 'beverages_alcoholic')?.isOffered).toBe(false);
+    expect(list.filter((c) => !c.isOffered)).toHaveLength(1);
+  });
+
+  it('keeps a course, a method and a preparation time; says what a recipe lacks; keeps every version', async () => {
+    const soup = (await courses()).find((c) => c.key === 'soup');
+    const tomato = await addIngredient(`Tomato ${tag()}`);
+    const cream = await addIngredient(`Cream ${tag()}`, [], 'ml');
+    const lines = [
+      { ingredientId: tomato.id, quantity: 1000, unitId: units.g },
+      { ingredientId: cream.id, quantity: 100, unitId: units.ml },
+    ];
+    const created = await call('POST', '/api/catalogue/dishes', boss, {
+      code: `CT-${tag()}`,
+      name: `Cream of tomato ${tag()}`,
+      basePax: 10,
+      courseId: soup?.id,
+      prepTimeMin: 20,
+      lines: [],
+    });
+    expect(created.statusCode).toBe(200);
+    const { id } = created.json<{ id: string }>();
+    expect(await summary(id)).toMatchObject({ recipe: 'no_lines', courseId: soup?.id });
+    const base = { code: `CT-${tag()}`, name: `Cream of tomato ${tag()}`, basePax: 10, lines };
+    expect((await call('PATCH', `/api/catalogue/dishes/${id}`, boss, base)).statusCode).toBe(200);
+    // Saved without a course or method (as the Excel import does): what the dish had stays.
+    expect(await summary(id)).toMatchObject({
+      recipe: 'no_method',
+      courseId: soup?.id,
+      unrated: 2,
+    });
+    const method = 'Roast the tomatoes. Blend, strain, finish with cream.';
+    expect(
+      (await call('PATCH', `/api/catalogue/dishes/${id}`, boss, { ...base, method })).statusCode,
+    ).toBe(200);
+    await call('POST', `/api/catalogue/ingredients/${tomato.id}/rates`, boss, {
+      pricePaise: 4000,
+      quantity: 1,
+      unitId: units.kg,
+    });
+    expect(await summary(id)).toMatchObject({ recipe: 'complete', unrated: 1 });
+    const dish = (await call('GET', `/api/catalogue/dishes/${id}`, boss)).json<{
+      method: string;
+      prepTimeMin: number | null;
+    }>();
+    expect(dish).toMatchObject({ method, prepTimeMin: 20 });
+    const history = (await call('GET', `/api/catalogue/dishes/${id}/revisions`, boss)).json<
+      { by: string | null; lines: number; method: boolean }[]
+    >();
+    expect(history.map((h) => [h.lines, h.method])).toEqual([
+      [2, true],
+      [2, false],
+      [0, false],
+    ]);
+    expect(history[0]?.by).toBeTruthy();
+    // A course of another college, or none at all, is refused.
+    const other = await call('PATCH', `/api/catalogue/dishes/${id}`, boss, {
+      ...base,
+      courseId: '00000000-0000-7000-8000-000000000000',
+    });
+    expect(other.statusCode).toBe(400);
   });
 });

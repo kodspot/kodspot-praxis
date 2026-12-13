@@ -68,6 +68,8 @@ interface RecordView {
   semesterNo: number | null;
   canEdit: boolean;
   lines: Line[];
+  method: string;
+  referenceMethod: string;
 }
 
 const created = async (cookie: string, body: object) => {
@@ -386,7 +388,15 @@ describe('J4.4: missing ingredients', () => {
       request: null,
     });
 
-    expect((await call('GET', '/api/ingredient-requests', teacher)).statusCode).toBe(403);
+    // Professors decide requests by default (Kishan, 14 Dec 2026); one it was taken from cannot.
+    expect((await call('GET', '/api/ingredient-requests', teacher)).statusCode).toBe(200);
+    const barred = await newPerson(a, 'professor');
+    await call('POST', `/api/people/${barred.id}/grants`, boss, {
+      permission: 'catalogue.edit',
+      effect: 'deny',
+    });
+    const barredSession = await strongSession(app, a, barred);
+    expect((await call('GET', '/api/ingredient-requests', barredSession)).statusCode).toBe(403);
     const queue = (await call('GET', '/api/ingredient-requests', boss)).json<{
       requests: { id: string; name: string; lines: number }[];
       more: boolean;
@@ -961,5 +971,45 @@ describe('Phase 15b: costing', () => {
     expect(
       (await setRate(rice, { pricePaise: 100, quantity: 1, unitId: units.pc })).statusCode,
     ).toBe(400);
+  });
+});
+
+describe('Phase 15c: the reference method', () => {
+  it("copies the college's method onto a new sheet; a later edit changes no sheet", async () => {
+    const current = (await call('GET', `/api/catalogue/dishes/${dish}`, boss)).json<{
+      code: string;
+      name: string;
+      basePax: number;
+      lines: {
+        ingredientId: string;
+        quantity: number;
+        unitId: string;
+        miseEnPlace: string | null;
+      }[];
+    }>();
+    const body = {
+      code: current.code,
+      name: current.name,
+      basePax: current.basePax,
+      lines: current.lines.map((l) => ({
+        ingredientId: l.ingredientId,
+        quantity: l.quantity,
+        unitId: l.unitId,
+        miseEnPlace: l.miseEnPlace,
+      })),
+    };
+    const save = (method: string) =>
+      call('PATCH', `/api/catalogue/dishes/${dish}`, boss, { ...body, method });
+    expect((await save('Wash the rice twice. Temper cumin in ghee.')).statusCode).toBe(200);
+    const id = await freshRecord(pupil);
+    expect(await read(pupil, id)).toMatchObject({
+      referenceMethod: 'Wash the rice twice. Temper cumin in ghee.',
+      // The student's own method starts empty: it is theirs to write.
+      method: '',
+    });
+    expect((await save('A later method.')).statusCode).toBe(200);
+    expect((await read(pupil, id)).referenceMethod).toBe(
+      'Wash the rice twice. Temper cumin in ghee.',
+    );
   });
 });

@@ -446,21 +446,56 @@ describe('J1.4: batch changes', () => {
 });
 
 describe('J1.5 and J1.6: professors', () => {
-  it('a grant takes effect on the next request and its revocation too', async () => {
+  it('a professor edits the catalogue by default; taking it away and giving it back take effect at once', async () => {
     const professor = await newPerson(a, 'professor');
     const session = await strongSession(app, a, professor);
     const permissions = async () =>
       (await call('GET', '/api/me', session)).json<{ permissions: string[] }>().permissions;
-    expect(await permissions()).not.toContain('catalogue.edit');
-    const granted = await call('POST', `/api/people/${professor.id}/grants`, boss, {
-      permission: 'catalogue.edit',
-    });
-    expect(granted.statusCode).toBe(200);
     expect(await permissions()).toContain('catalogue.edit');
-    const { id: grantId } = granted.json<{ id: string }>();
-    await call('POST', `/api/people/${professor.id}/grants/${grantId}/revoke`, boss);
+    const denied = await call('POST', `/api/people/${professor.id}/grants`, boss, {
+      permission: 'catalogue.edit',
+      effect: 'deny',
+    });
+    expect(denied.statusCode).toBe(200);
     expect(await permissions()).not.toContain('catalogue.edit');
+    // The same answer twice is refused; it is already so.
+    expect(
+      (
+        await call('POST', `/api/people/${professor.id}/grants`, boss, {
+          permission: 'catalogue.edit',
+          effect: 'deny',
+        })
+      ).statusCode,
+    ).toBe(409);
+    const { id: grantId } = denied.json<{ id: string }>();
+    await call('POST', `/api/people/${professor.id}/grants/${grantId}/revoke`, boss);
+    expect(await permissions()).toContain('catalogue.edit');
     expect(await auditActions(professor.id)).toEqual(['grant.added', 'grant.revoked']);
+  });
+
+  it('one answer per professor: a deny ends an allow, both audited; a grant must say which', async () => {
+    const professor = await newPerson(a, 'professor');
+    const grant = (body: object) =>
+      call('POST', `/api/people/${professor.id}/grants`, boss, {
+        permission: 'catalogue.edit',
+        ...body,
+      });
+    // A screen from before deny existed sends no effect: refused, never taken as allow.
+    expect((await grant({})).statusCode).toBe(400);
+    expect((await grant({ effect: 'allow' })).statusCode).toBe(200);
+    expect((await grant({ effect: 'deny' })).statusCode).toBe(200);
+    const grants = (await call('GET', `/api/people/${professor.id}/grants`, boss)).json<
+      { effect: string; revokedAt: string | null }[]
+    >();
+    expect(grants.map((g) => [g.effect, g.revokedAt === null])).toEqual([
+      ['deny', true],
+      ['allow', false],
+    ]);
+    expect(await auditActions(professor.id)).toEqual([
+      'grant.added',
+      'grant.revoked',
+      'grant.added',
+    ]);
   });
 
   it('a professor cannot add people, and sees only the students of their own batches', async () => {

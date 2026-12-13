@@ -56,6 +56,8 @@ const IngredientView = z.object({
   /** The college's current rate, the newest set; none yet is null. */
   rate: RateView.nullable(),
 });
+/** How far a dish's recipe is from ready (Phase 15c). */
+const RECIPE = ['complete', 'no_lines', 'no_method'] as const;
 const DishSummary = z.object({
   id: z.string(),
   code: z.string(),
@@ -63,6 +65,21 @@ const DishSummary = z.object({
   basePax: z.number(),
   status: z.string(),
   lines: z.number(),
+  courseId: z.string().nullable(),
+  /** complete, or what is missing first: its ingredients, or its method. */
+  recipe: z.enum(RECIPE),
+  /** Its ingredients that have no college rate yet. */
+  unrated: z.number(),
+});
+/** A college's course, in serving order; a child names its parent (Phase 15c). */
+const CourseView = z.object({
+  id: z.string(),
+  key: z.string().nullable(),
+  name: z.string(),
+  parentId: z.string().nullable(),
+  position: z.number(),
+  /** A course the college does not offer is shown; the planner refuses its dishes (Phase 15d). */
+  isOffered: z.boolean(),
 });
 const DishView = z.object({
   id: z.string(),
@@ -74,6 +91,9 @@ const DishView = z.object({
   portionSize: z.number().nullable(),
   portionUnitId: z.string().nullable(),
   status: z.string(),
+  courseId: z.string().nullable(),
+  method: z.string(),
+  prepTimeMin: z.number().nullable(),
   lines: z.array(
     z.object({
       ingredientId: z.string(),
@@ -359,11 +379,32 @@ export function registerCatalogue(router: Router, db: Db): void {
         'dishes.name',
         'dishes.base_pax',
         'dishes.status',
+        'dishes.course_id',
+        'dishes.method',
         eb
           .selectFrom('dish_ingredients')
           .select((e) => e.fn.countAll<string>().as('n'))
           .whereRef('dish_ingredients.dish_id', '=', 'dishes.id')
           .as('lines'),
+        eb
+          .selectFrom('dish_ingredients')
+          .select((e) => e.fn.countAll<string>().as('n'))
+          .whereRef('dish_ingredients.dish_id', '=', 'dishes.id')
+          .where((e) =>
+            e.not(
+              e.exists(
+                e
+                  .selectFrom('ingredient_rates')
+                  .select('ingredient_rates.id')
+                  .whereRef(
+                    'ingredient_rates.ingredient_id',
+                    '=',
+                    'dish_ingredients.ingredient_id',
+                  ),
+              ),
+            ),
+          )
+          .as('unrated'),
       ]);
       if (!query.archived) rows = rows.where('dishes.status', '=', ITEM_STATUS.active);
       if (query.q) {
@@ -381,7 +422,79 @@ export function registerCatalogue(router: Router, db: Db): void {
         basePax: r.base_pax,
         status: r.status,
         lines: Number(r.lines ?? 0),
+        courseId: r.course_id,
+        recipe:
+          Number(r.lines ?? 0) === 0
+            ? ('no_lines' as const)
+            : r.method.trim() === ''
+              ? ('no_method' as const)
+              : ('complete' as const),
+        unrated: Number(r.unrated ?? 0),
       }));
+    },
+  });
+
+  // The college's courses, top ones in serving order, each followed by those below it.
+  router.guarded({
+    method: 'GET',
+    url: '/api/catalogue/courses',
+    permission: 'catalogue.read',
+    response: z.array(CourseView),
+    handler: async () => {
+      const rows = await db
+        .selectFrom('courses')
+        .select(['id', 'key', 'name', 'parent_id', 'position', 'is_offered'])
+        .orderBy('position')
+        .execute();
+      const top = rows.filter((c) => c.parent_id === null);
+      return top.flatMap((t) =>
+        [t, ...rows.filter((c) => c.parent_id === t.id)].map((c) => ({
+          id: c.id,
+          key: c.key,
+          name: c.name,
+          parentId: c.parent_id,
+          position: c.position,
+          isOffered: c.is_offered,
+        })),
+      );
+    },
+  });
+
+  // Every saved version of a dish's recipe, newest first, and who saved it (Phase 15c).
+  router.guarded({
+    method: 'GET',
+    url: '/api/catalogue/dishes/:id/revisions',
+    permission: 'catalogue.edit',
+    params: IdParams,
+    response: z.array(
+      z.object({
+        at: z.string(),
+        by: z.string().nullable(),
+        lines: z.number(),
+        method: z.boolean(),
+      }),
+    ),
+    handler: async ({ params }) => {
+      const rows = await db
+        .selectFrom('dish_revisions as r')
+        .leftJoin('users as u', 'u.id', 'r.changed_by')
+        .select(['r.created_at', 'u.name', 'r.snapshot'])
+        .where('r.dish_id', '=', params.id)
+        .orderBy('r.created_at', 'desc')
+        .orderBy('r.id', 'desc')
+        .limit(100)
+        .execute();
+      return rows.map((r) => {
+        const snap: unknown = typeof r.snapshot === 'string' ? JSON.parse(r.snapshot) : r.snapshot;
+        const lines: unknown = snap && typeof snap === 'object' ? Reflect.get(snap, 'lines') : null;
+        const method: unknown = snap && typeof snap === 'object' ? Reflect.get(snap, 'method') : '';
+        return {
+          at: r.created_at.toISOString(),
+          by: r.name,
+          lines: Array.isArray(lines) ? lines.length : 0,
+          method: typeof method === 'string' && method.trim() !== '',
+        };
+      });
     },
   });
 

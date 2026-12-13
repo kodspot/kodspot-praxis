@@ -98,6 +98,8 @@ const RecordView = z.object({
   cookingTimeMin: z.number().nullable(),
   temperatureC: z.number().nullable(),
   dishName: z.string(),
+  /** The college's standard method as it was when the sheet was made (Phase 15c). */
+  referenceMethod: z.string(),
   method: z.string(),
   notes: z.string(),
   yieldPortions: z.number().nullable(),
@@ -219,6 +221,7 @@ async function view(db: Db, user: RequestUser, id: string): Promise<z.input<type
     cookingTimeMin: r.cooking_time_min,
     temperatureC: r.temperature_c,
     dishName: r.dish_name,
+    referenceMethod: r.reference_method,
     method: r.method,
     notes: r.notes,
     yieldPortions: r.yield_portions,
@@ -677,6 +680,8 @@ export function registerRecords(router: Router, db: Db): void {
             cooking_time_min: dish.cooking_time_min,
             temperature_c: dish.temperature_c,
             dish_name: dish.name,
+            // The college's method as it is now: the student's reference, kept with the sheet.
+            reference_method: dish.method,
             portion_size: dish.portion_size,
             portion_unit_id: dish.portion_unit_id,
           })

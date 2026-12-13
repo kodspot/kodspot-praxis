@@ -7,9 +7,15 @@
 // Values are read from the environment and never printed.
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { createDb, syncDefaultUnits, syncPermissions, syncSystemRoles } from '@praxis/db';
+import {
+  createDb,
+  syncDefaultCourses,
+  syncDefaultUnits,
+  syncPermissions,
+  syncSystemRoles,
+} from '@praxis/db';
 import { ensureCluster } from '@praxis/db/cluster';
-import { DEFAULT_ROLES, DEFAULT_UNITS, PERMISSIONS } from '@praxis/shared';
+import { DEFAULT_COURSES, DEFAULT_ROLES, DEFAULT_UNITS, PERMISSIONS } from '@praxis/shared';
 import { resolveBinary } from 'dbmate';
 
 const migrationsDir = fileURLToPath(new URL('../../../packages/db/migrations', import.meta.url));
@@ -49,6 +55,7 @@ try {
   await syncPermissions(ownerDb, PERMISSIONS);
   await syncSystemRoles(ownerDb, DEFAULT_ROLES);
   await syncDefaultUnits(ownerDb, DEFAULT_UNITS);
+  await syncDefaultCourses(ownerDb, DEFAULT_COURSES);
 } finally {
   await ownerDb.destroy();
 }

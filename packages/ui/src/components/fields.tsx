@@ -91,15 +91,20 @@ export function TextAreaField({
   description,
   error,
   className,
+  mono = true,
   ...area
-}: FieldProps & TextareaHTMLAttributes<HTMLTextAreaElement>) {
+}: FieldProps &
+  TextareaHTMLAttributes<HTMLTextAreaElement> & {
+    /** Monospace, for pasted data; off for written text such as a method. */
+    mono?: boolean;
+  }) {
   return (
     <Field.Root invalid={!!error} className={cn('flex min-w-0 flex-col gap-1.5', className)}>
       <Field.Label className="text-sm font-semibold text-text">{label}</Field.Label>
       <Field.Control
         render={
           <textarea
-            className={cn(control, 'min-h-40 py-3 font-mono text-sm')}
+            className={cn(control, 'min-h-40 py-3', mono ? 'font-mono text-sm' : 'leading-relaxed')}
             aria-invalid={!!error || undefined}
             {...area}
           />
