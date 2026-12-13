@@ -48,6 +48,19 @@ interface Summary {
   copiedFromSessionId: string | null;
   dishes: { id: string; archived: boolean }[];
   canManage: boolean;
+  labId: string | null;
+  labName: string | null;
+  endTime: string | null;
+  pax: number | null;
+  publishState: 'draft' | 'scheduled' | 'published';
+  labClashAccepted: boolean;
+  items: {
+    dishId: string;
+    courseId: string | null;
+    pax: number | null;
+    teamSize: number;
+    note: string | null;
+  }[];
 }
 
 const lab = (overrides: object = {}) => ({
@@ -214,7 +227,8 @@ describe('J3.1: planning a session', () => {
       expect(response.statusCode).toBe(400);
       expect(response.json<{ issues: { path: string }[] }>().issues[0]?.path).toBe(path);
     };
-    await refused({ dishIds: dishes.slice(0, 7) }, 'dishIds');
+    // At most 40 dishes (Kishan, 14 Dec 2026; it was 6).
+    await refused({ dishIds: Array.from({ length: 41 }, () => randomUUID()) }, 'dishIds');
     await refused({ dishIds: [] }, 'dishIds');
     await refused({ dishIds: [dishes[0], dishes[0]] }, 'dishIds');
     await refused({ allowAlternateDish: true }, 'subjectId');
@@ -517,5 +531,188 @@ describe('review fixes', () => {
       subjectId: kept,
       startTime: '11:00',
     });
+  });
+});
+
+const newLab = async (name: string) =>
+  (await call('POST', '/api/labs', boss, { name })).json<{ id: string }>().id;
+const courses = async () =>
+  (await call('GET', '/api/catalogue/courses', boss)).json<{ id: string; key: string | null }[]>();
+const course = async (key: string) => (await courses()).find((c) => c.key === key)?.id ?? '';
+const read = async (cookie: string, id: string) => {
+  const response = await call('GET', `/api/sessions/${id}`, cookie);
+  return { status: response.statusCode, body: response.json<Summary>() };
+};
+
+describe('Phase 15d: the planner', () => {
+  it('keeps labs: the principal adds and archives them, a name is used once, others only read', async () => {
+    const name = `Training kitchen ${tag()}`;
+    const id = await newLab(name);
+    expect((await call('POST', '/api/labs', boss, { name: name.toUpperCase() })).statusCode).toBe(
+      409,
+    );
+    expect((await call('POST', '/api/labs', teacher, { name: `Bakery ${tag()}` })).statusCode).toBe(
+      403,
+    );
+    const seen = (await call('GET', '/api/labs', pupil)).json<{ id: string }[]>();
+    expect(seen.map((l) => l.id)).toContain(id);
+    expect((await call('PATCH', `/api/labs/${id}`, boss, { status: 'archived' })).statusCode).toBe(
+      200,
+    );
+    expect(
+      (await call('GET', '/api/labs', teacher)).json<{ id: string }[]>().map((l) => l.id),
+    ).not.toContain(id);
+    expect(await auditActions(id)).toEqual(['lab.created', 'lab.updated']);
+  });
+
+  it('plans a practical by course: up to 40 dishes, each with its pax, team size and note', async () => {
+    const soup = await course('soup');
+    const many = await Promise.all(Array.from({ length: 41 }, () => makeDish(boss, a)));
+    const items = (n: number) => many.slice(0, n).map((dishId) => ({ dishId }));
+    const over = await plan(teacher, { dishIds: undefined, items: items(41) });
+    expect(over.response.statusCode).toBe(400);
+    const { response, id } = await plan(teacher, {
+      dishIds: undefined,
+      items: [
+        { dishId: many[0], courseId: soup, pax: 20, teamSize: 2, note: 'Strain twice.' },
+        ...items(40).slice(1),
+      ],
+      pax: 40,
+      startTime: '10:15',
+      endTime: '13:45',
+    });
+    expect(response.statusCode).toBe(200);
+    const { body } = await read(teacher, id);
+    expect(body).toMatchObject({
+      pax: 40,
+      startTime: '10:15',
+      endTime: '13:45',
+      publishState: 'published',
+    });
+    expect(body.items).toHaveLength(40);
+    expect(body.items[0]).toEqual({
+      dishId: many[0],
+      courseId: soup,
+      pax: 20,
+      teamSize: 2,
+      note: 'Strain twice.',
+    });
+    expect(body.items[1]).toMatchObject({ pax: null, teamSize: 3 });
+    // The end comes after the start.
+    expect(
+      (await plan(teacher, { startTime: '13:00', endTime: '12:00' })).response.statusCode,
+    ).toBe(400);
+  });
+
+  it('keeps a draft or a practical scheduled for later from students, and their sheets', async () => {
+    const draft = await plan(teacher, { publish: 'draft', dishIds: [] });
+    expect(draft.response.statusCode).toBe(200);
+    const later = await plan(teacher, {
+      publish: 'at',
+      publishAt: new Date(Date.now() + 86_400_000).toISOString(),
+    });
+    expect((await read(teacher, draft.id)).body.publishState).toBe('draft');
+    expect((await read(teacher, later.id)).body.publishState).toBe('scheduled');
+    for (const id of [draft.id, later.id]) {
+      expect((await read(pupil, id)).status).toBe(404);
+      expect((await list(pupil)).sessions.map((x) => x.id)).not.toContain(id);
+    }
+    expect(
+      (await call('POST', '/api/records', pupil, { sessionId: later.id, dishId: dishes[0] }))
+        .statusCode,
+    ).toBe(404);
+    // A practical students see needs a menu.
+    expect((await plan(teacher, { dishIds: [] })).response.statusCode).toBe(400);
+    // Published, it is theirs.
+    const now = await plan(teacher, {});
+    expect((await read(pupil, now.id)).status).toBe(200);
+  });
+
+  it('warns of a clash in a lab and books anyway only when told, and says so', async () => {
+    const kitchen = await newLab(`Kitchen ${tag()}`);
+    const other = await newLab(`Kitchen ${tag()}`);
+    const at = { labId: kitchen, scheduledOn: day(3), startTime: '11:00', endTime: '13:00' };
+    expect((await plan(teacher, at)).response.statusCode).toBe(200);
+    const clash = await plan(teacher, { ...at, startTime: '10:00', endTime: '12:00' });
+    expect(clash.response.statusCode).toBe(409);
+    expect(clash.response.json<{ message: string }>().message).toContain('11:00 to 13:00');
+    expect((await plan(teacher, { ...at, labId: other })).response.statusCode).toBe(200);
+    expect(
+      (await plan(teacher, { ...at, startTime: '13:00', endTime: '15:00' })).response.statusCode,
+    ).toBe(200);
+    const booked = await plan(teacher, { ...at, bookAnyway: true });
+    expect(booked.response.statusCode).toBe(200);
+    expect((await read(teacher, booked.id)).body.labClashAccepted).toBe(true);
+  });
+
+  it('refuses a dish from a course the college does not offer, on every menu', async () => {
+    const alcoholic = await course('beverages_alcoholic');
+    const cocktail = (
+      await call('POST', '/api/catalogue/dishes', boss, {
+        code: `CK-${tag()}`,
+        name: `Cocktail ${tag()}`,
+        basePax: 4,
+        courseId: alcoholic,
+        lines: [],
+      })
+    ).json<{ id: string }>().id;
+    const refused = await plan(teacher, { dishIds: [cocktail] });
+    expect(refused.response.statusCode).toBe(400);
+    expect(refused.response.json<{ message: string }>().message).toContain('does not offer');
+    // Put in an offered course on this menu still does not make it offered here.
+    const viaItem = await plan(teacher, {
+      dishIds: undefined,
+      items: [{ dishId: dishes[0], courseId: alcoholic }],
+    });
+    expect(viaItem.response.statusCode).toBe(400);
+  });
+
+  it('keeps a dish students have started on the menu, and gives a sheet its dish’s pax', async () => {
+    const units = (await call('GET', '/api/catalogue/units', boss)).json<
+      { id: string; code: string }[]
+    >();
+    const grams = units.find((u) => u.code === 'g')?.id;
+    const rice = (
+      await call('POST', '/api/catalogue/ingredients', boss, {
+        name: `Rice ${tag()}`,
+        defaultUnitId: grams,
+      })
+    ).json<{ id: string }>().id;
+    const pulao = (
+      await call('POST', '/api/catalogue/dishes', boss, {
+        code: `PU-${tag()}`,
+        name: `Pulao ${tag()}`,
+        basePax: 4,
+        lines: [{ ingredientId: rice, quantity: 250, unitId: grams }],
+      })
+    ).json<{ id: string }>().id;
+    const { id } = await plan(teacher, {
+      dishIds: undefined,
+      items: [{ dishId: pulao, pax: 20 }, { dishId: dishes[1] }],
+      pax: 40,
+    });
+    const made = await call('POST', '/api/records', pupil, { sessionId: id, dishId: pulao });
+    expect(made.statusCode).toBe(200);
+    const record = (
+      await call('GET', `/api/records/${made.json<{ id: string }>().id}`, pupil)
+    ).json<{ pax: number; lines: { quantity: number }[] }>();
+    // 250 g for 4 is 1250 g for this menu's 20.
+    expect(record).toMatchObject({ pax: 20, lines: [{ quantity: 1250 }] });
+    const changes = { scheduledOn: day(0), startTime: '09:30' };
+    const dropped = await call('PATCH', `/api/sessions/${id}`, teacher, {
+      ...changes,
+      items: [{ dishId: dishes[1] }],
+    });
+    expect(dropped.statusCode).toBe(400);
+    expect(dropped.json<{ message: string }>().message).toContain('stays on the menu');
+    // Beside it, another dish may go.
+    expect(
+      (
+        await call('PATCH', `/api/sessions/${id}`, teacher, {
+          ...changes,
+          items: [{ dishId: pulao }],
+        })
+      ).statusCode,
+    ).toBe(200);
   });
 });

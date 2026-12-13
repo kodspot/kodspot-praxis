@@ -13,7 +13,7 @@ import {
 } from '@praxis/shared';
 import type { FastifyRequest } from 'fastify';
 import { z } from 'zod';
-import { HttpError, type Router } from '../routes.ts';
+import { HttpError, uniqueOr409, type Router } from '../routes.ts';
 
 interface Members {
   facultyIds: string[];
@@ -286,58 +286,60 @@ async function present(
   ]);
   const now = Date.now();
   const published = (r: SessionRow) => r.published_at !== null && r.published_at.getTime() <= now;
-  return rows
-    .filter((r) => can(user, 'sessions.read', { ...members.get(r.batch_id) }))
-    // A draft, or one scheduled for later, is for the staff who plan it (Phase 15d).
-    .filter((r) => published(r) || can(user, 'sessions.manage', { ...members.get(r.batch_id) }))
-    .map((r) => {
-      const menuOfThis = menu.filter((d) => d.session_id === r.id);
-      if (r.kind !== 'kitchen_lab' && r.kind !== 'outside_activity')
-        throw new Error('unknown session kind');
-      return {
-        id: r.id,
-        kind: r.kind,
-        batchId: r.batch_id,
-        batchName: r.batch_name,
-        subjectId: r.subject_id,
-        subjectName: r.subject_name,
-        scheduledOn: r.scheduled_on,
-        startTime: r.start_time,
-        startsAt: r.starts_at.toISOString(),
-        uploadWindowMinutes: r.upload_window_minutes,
-        uploadClosesAt: r.upload_closes_at.toISOString(),
-        allowAlternateDish: r.allow_alternate_dish,
-        copiedFromSessionId: r.copied_from_session_id,
-        status: r.status,
-        dishes: menuOfThis.map((d) => ({
-          id: d.id,
-          code: d.code,
-          name: d.name,
-          archived: d.status === ITEM_STATUS.archived,
-        })),
-        canManage: can(user, 'sessions.manage', { ...members.get(r.batch_id) }),
-        labId: r.lab_id,
-        labName: r.lab_name,
-        endTime: r.end_time,
-        endsAt: r.ends_at?.toISOString() ?? null,
-        pax: r.pax,
-        publishState:
-          r.published_at === null
-            ? ('draft' as const)
-            : published(r)
-              ? ('published' as const)
-              : ('scheduled' as const),
-        publishedAt: r.published_at?.toISOString() ?? null,
-        labClashAccepted: r.lab_clash_accepted,
-        items: menuOfThis.map((d) => ({
-          dishId: d.id,
-          courseId: d.course_id,
-          pax: d.pax,
-          teamSize: d.team_size,
-          note: d.note,
-        })),
-      };
-    });
+  return (
+    rows
+      .filter((r) => can(user, 'sessions.read', { ...members.get(r.batch_id) }))
+      // A draft, or one scheduled for later, is for the staff who plan it (Phase 15d).
+      .filter((r) => published(r) || can(user, 'sessions.manage', { ...members.get(r.batch_id) }))
+      .map((r) => {
+        const menuOfThis = menu.filter((d) => d.session_id === r.id);
+        if (r.kind !== 'kitchen_lab' && r.kind !== 'outside_activity')
+          throw new Error('unknown session kind');
+        return {
+          id: r.id,
+          kind: r.kind,
+          batchId: r.batch_id,
+          batchName: r.batch_name,
+          subjectId: r.subject_id,
+          subjectName: r.subject_name,
+          scheduledOn: r.scheduled_on,
+          startTime: r.start_time,
+          startsAt: r.starts_at.toISOString(),
+          uploadWindowMinutes: r.upload_window_minutes,
+          uploadClosesAt: r.upload_closes_at.toISOString(),
+          allowAlternateDish: r.allow_alternate_dish,
+          copiedFromSessionId: r.copied_from_session_id,
+          status: r.status,
+          dishes: menuOfThis.map((d) => ({
+            id: d.id,
+            code: d.code,
+            name: d.name,
+            archived: d.status === ITEM_STATUS.archived,
+          })),
+          canManage: can(user, 'sessions.manage', { ...members.get(r.batch_id) }),
+          labId: r.lab_id,
+          labName: r.lab_name,
+          endTime: r.end_time,
+          endsAt: r.ends_at?.toISOString() ?? null,
+          pax: r.pax,
+          publishState:
+            r.published_at === null
+              ? ('draft' as const)
+              : published(r)
+                ? ('published' as const)
+                : ('scheduled' as const),
+          publishedAt: r.published_at?.toISOString() ?? null,
+          labClashAccepted: r.lab_clash_accepted,
+          items: menuOfThis.map((d) => ({
+            dishId: d.id,
+            courseId: d.course_id,
+            pax: d.pax,
+            teamSize: d.team_size,
+            note: d.note,
+          })),
+        };
+      })
+  );
 }
 
 /** A session the user may see, or a 404 that does not say whether it exists. */
@@ -488,8 +490,8 @@ const publishedAt = (input: ChangesInput) =>
       : sql<Date>`now()`;
 
 /**
- * Other practicals at the same time in the same lab, or for the same batch (Phase 15d). A practical
- * with no set end runs for its photo window. A warning, not a refusal: the planner may book anyway.
+ * Other practicals at the same time in the same lab (Phase 15d). A practical with no set end runs
+ * for its photo window. A warning, not a refusal: the planner may book anyway.
  */
 async function clashesWith(
   trx: Db,
@@ -498,6 +500,7 @@ async function clashesWith(
   batchId: string,
   exceptId: string | null,
 ): Promise<string[]> {
+  if (!input.labId) return [];
   const start = startsAt(input, zone);
   const end =
     endsAt(input, zone) ??
@@ -519,12 +522,7 @@ async function clashesWith(
     ])
     .where('s.status', '!=', SESSION_STATUS.archived)
     .$if(exceptId !== null, (q) => q.where('s.id', '!=', exceptId ?? ''))
-    .where((eb) =>
-      eb.or([
-        eb('s.batch_id', '=', batchId),
-        ...(input.labId ? [eb('s.lab_id', '=', input.labId)] : []),
-      ]),
-    )
+    .where('s.lab_id', '=', input.labId)
     .where(sql<boolean>`s.starts_at < ${end}`)
     .where(
       sql<boolean>`${start} < coalesce(s.ends_at, s.starts_at + make_interval(mins => s.upload_window_minutes::int))`,
@@ -540,6 +538,98 @@ async function clashesWith(
 }
 
 export function registerSessions(router: Router, db: Db): void {
+  // The college's labs (Phase 15d): everyone who plans or attends a practical reads them; the
+  // principal (academic.manage) adds, renames and archives them. A lab is never deleted.
+  const LabView = z.object({ id: z.string(), name: z.string(), status: z.string() });
+  router.guarded({
+    method: 'GET',
+    url: '/api/labs',
+    permission: 'sessions.read',
+    query: z.object({ archived: z.literal('include').optional() }),
+    response: z.array(LabView),
+    handler: async ({ query }) =>
+      db
+        .selectFrom('labs')
+        .select(['id', 'name', 'status'])
+        .$if(!query.archived, (q) => q.where('status', '=', ITEM_STATUS.active))
+        .orderBy('name')
+        .execute(),
+  });
+  const LabName = z.string().trim().min(1).max(80);
+  router.guarded({
+    method: 'POST',
+    url: '/api/labs',
+    permission: 'academic.manage',
+    body: z.object({ name: LabName }),
+    response: z.object({ id: z.string() }),
+    handler: async ({ user, body, req }) =>
+      db.transaction().execute(async (trx) => {
+        const { id } = await uniqueOr409(
+          trx.insertInto('labs').values({ name: body.name }).returning('id').executeTakeFirst(),
+          'A lab already has this name.',
+          'name',
+        ).then((row) => {
+          if (!row) throw new Error('lab not made');
+          return row;
+        });
+        await writeAudit(trx, {
+          actorId: user.id,
+          action: 'lab.created',
+          entityType: 'lab',
+          entityId: id,
+          after: { name: body.name },
+          requestId: req.id,
+        });
+        return { id };
+      }),
+  });
+  router.guarded({
+    method: 'PATCH',
+    url: '/api/labs/:id',
+    permission: 'academic.manage',
+    params: IdParams,
+    body: z
+      .object({
+        name: LabName.optional(),
+        status: z.enum([ITEM_STATUS.active, ITEM_STATUS.archived]).optional(),
+      })
+      .refine((b) => b.name !== undefined || b.status !== undefined, 'Nothing to change'),
+    response: Ok,
+    handler: async ({ user, params, body, req }) => {
+      await db.transaction().execute(async (trx) => {
+        const before = await trx
+          .selectFrom('labs')
+          .select(['name', 'status'])
+          .where('id', '=', params.id)
+          .executeTakeFirst();
+        if (!before) throw new HttpError(404, 'not_found', 'There is no such lab.');
+        await uniqueOr409(
+          trx
+            .updateTable('labs')
+            .set({
+              ...(body.name === undefined ? {} : { name: body.name }),
+              ...(body.status === undefined ? {} : { status: body.status }),
+            })
+            .where('id', '=', params.id)
+            .returning('id')
+            .executeTakeFirst(),
+          'A lab already has this name.',
+          'name',
+        );
+        await writeAudit(trx, {
+          actorId: user.id,
+          action: 'lab.updated',
+          entityType: 'lab',
+          entityId: params.id,
+          before,
+          after: body,
+          requestId: req.id,
+        });
+      });
+      return { ok: true as const };
+    },
+  });
+
   // Today's sessions (the home screen), the coming 60 days, or the past year.
   router.guarded({
     method: 'GET',
