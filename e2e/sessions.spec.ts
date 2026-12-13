@@ -111,7 +111,9 @@ test('a professor plans and copies a lab; only that batch sees it today', async 
   await expectAccessible(boss);
 
   // The professor has nothing today and plans a lab.
-  const teacher = await newPage();
+  // A phone whose own date is often a day behind the college's: the planner must use the
+  // college's day (found on CI, 14 Dec 2026).
+  const teacher = await (await browser.newContext({ timezoneId: 'Pacific/Pago_Pago' })).newPage();
   await staff(teacher, professor);
   await expect(teacher.getByText('No session today')).toBeVisible();
   await teacher.getByRole('button', { name: 'Open sessions' }).click();
