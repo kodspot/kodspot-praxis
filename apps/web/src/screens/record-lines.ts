@@ -1,5 +1,6 @@
 // The ingredient table on the phone and the server's answer to a save (ADR-0004 rule 5). Kept apart
 // from the editor so the merge has its own tests.
+import { uuidv7 } from '@praxis/shared';
 
 /** A line's own rate (Phase 15b): a price for a pack, and where the student found it. */
 export interface LineRate {
@@ -46,6 +47,10 @@ export interface Line extends Omit<ServerLine, 'version'> {
 
 export const fromServer = (l: ServerLine, key: number): Line => ({
   ...l,
+  // A record kept on the phone by an app from before costing has none of these.
+  rate: l.rate ?? null,
+  unpriced: l.unpriced ?? false,
+  amountPaise: l.amountPaise ?? null,
   key,
   savedName: l.ingredientName,
   savedIngredientId: l.ingredientId,
@@ -165,4 +170,60 @@ export function rowStatus(
     line.baseQuantity !== undefined;
   if (line.edited === false && line.touched !== true && !follows) return 'saved';
   return sheet === 'saved' ? 'waiting' : sheet;
+}
+
+/** A rate kept on the device, if it is one. */
+export function rateFrom(raw: unknown): LineRate | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const get = (name: string): unknown => Reflect.get(raw, name);
+  const [pricePaise, quantity, unitId, source] = [
+    get('pricePaise'),
+    get('quantity'),
+    get('unitId'),
+    get('source'),
+  ];
+  return typeof pricePaise === 'number' &&
+    typeof quantity === 'number' &&
+    typeof unitId === 'string' &&
+    typeof source === 'string'
+    ? { pricePaise, quantity, unitId, source }
+    : null;
+}
+
+/** The ingredient table waiting on the device, matched to the server's lines by id. */
+export function linesFrom(sent: unknown[], server: ServerLine[]): Line[] {
+  return sent.map((raw, key) => {
+    const get = (name: string): unknown =>
+      raw && typeof raw === 'object' ? Reflect.get(raw, name) : undefined;
+    // Every line has an id made where it was added; one kept by an older version gets one now.
+    const id = typeof get('id') === 'string' ? String(get('id')) : uuidv7();
+    const base = server.find((l) => l.id === id);
+    const text = (name: string) => (typeof get(name) === 'string' ? String(get(name)) : null);
+    const quantity = get('quantity');
+    return {
+      key,
+      id,
+      ingredientId: text('ingredientId'),
+      ingredientName: text('ingredientName') ?? '',
+      savedName: base?.ingredientName ?? text('ingredientName') ?? '',
+      savedIngredientId: base?.ingredientId ?? null,
+      request: base?.request ?? null,
+      quantity: typeof quantity === 'number' ? quantity : null,
+      baseQuantity: base?.baseQuantity ?? null,
+      baseUnitId: base?.baseUnitId ?? null,
+      unitId: text('unitId'),
+      miseEnPlace: text('miseEnPlace'),
+      isManual: get('isManual') === true,
+      requestIt: get('requestIt') === true,
+      followPax: get('followPax') === true,
+      // An app from before costing kept no rate here: the server's stays (an explicit null
+      // would wipe it on the next save).
+      rate: get('rate') === undefined ? (base?.rate ?? null) : rateFrom(get('rate')),
+      unpriced:
+        get('unpriced') === undefined ? (base?.unpriced ?? false) : get('unpriced') === true,
+      amountPaise: base?.amountPaise ?? null,
+      ...(typeof get('version') === 'number' ? { version: Number(get('version')) } : {}),
+      edited: get('edited') !== false,
+    };
+  });
 }

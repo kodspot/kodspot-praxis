@@ -9,8 +9,11 @@ import {
   can,
   ITEM_STATUS,
   lineCost,
+  MAX_LINE_PAISE,
+  MAX_PRICE_PAISE,
   normalizeName,
   RATE_SOURCES,
+  roundPack,
   RECORD_STATUS,
   REQUEST_STATUS,
   scaleQuantity,
@@ -47,12 +50,11 @@ const Name = z
   .max(120)
   .refine((name) => normalizeName(name).length <= 120, 'Too long');
 const Quantity = z.number().min(0.001).max(999_999);
-/** The most one line may cost: ₹1 crore. More is a slip in the quantity or the rate. */
-const MAX_AMOUNT_PAISE = 1_000_000_000;
 /** A line's own rate (Phase 15b): a price for a pack, and where the student found it. */
 const LineRate = z.object({
-  pricePaise: z.number().int().min(0).max(100_000_000),
-  quantity: Quantity,
+  pricePaise: z.number().int().min(0).max(MAX_PRICE_PAISE),
+  // Rounded as the column keeps it, so the phone and the stored amount agree.
+  quantity: Quantity.transform(roundPack),
   unitId: z.uuid(),
   source: z.enum(RATE_SOURCES),
 });
@@ -273,7 +275,7 @@ function rateOf(l: {
  * anything that can change one: making the record, a pax change, a save of the table. An amount
  * is derived, so it changes no line's version.
  */
-async function recost(trx: Db, recordId: string): Promise<void> {
+async function recost(trx: Db, recordId: string, refuseSlips = false): Promise<void> {
   const [lines, units] = await Promise.all([
     trx
       .selectFrom('record_ingredient_lines')
@@ -308,12 +310,15 @@ async function recost(trx: Db, recordId: string): Promise<void> {
       },
       byId,
     );
-    const amount = cost.kind === 'costed' ? cost.paise : null;
-    if (amount !== null && amount > MAX_AMOUNT_PAISE)
+    const over = cost.kind === 'costed' && cost.paise > MAX_LINE_PAISE;
+    // Refused only where the student typed it (a table save); a record being made or a pax change
+    // leaves such a line not costed rather than refusing the whole change.
+    if (over && refuseSlips)
       throw invalid(
         `lines.${l.position}.rate`,
         'This line would cost more than ₹1 crore: check the quantity and the rate.',
       );
+    const amount = cost.kind === 'costed' && !over ? cost.paise : null;
     if (amount !== l.amount_paise)
       await trx
         .updateTable('record_ingredient_lines')
@@ -1063,6 +1068,21 @@ export function registerRecords(router: Router, db: Db): void {
         const ids = lines.flatMap((l) => (l.id ? [l.id] : []));
         if (new Set(ids).size !== ids.length) throw invalid('lines', 'A line is listed twice.');
         const names = await checkRefs(trx, lines, existing);
+        // Every rate the college has set for the ingredients sent as "college".
+        const collegeIds = lines.flatMap((l) =>
+          l.rate?.source === 'college' && l.ingredientId ? [l.ingredientId] : [],
+        );
+        const collegeRates = new Map<
+          string,
+          { price_paise: number; pack_quantity: string; pack_unit_id: string }[]
+        >();
+        if (collegeIds.length > 0)
+          for (const r of await trx
+            .selectFrom('ingredient_rates')
+            .select(['ingredient_id', 'price_paise', 'pack_quantity', 'pack_unit_id'])
+            .where('ingredient_id', 'in', collegeIds)
+            .execute())
+            collegeRates.set(r.ingredient_id, [...(collegeRates.get(r.ingredient_id) ?? []), r]);
         let changed = false;
         for (const [position, l] of lines.entries()) {
           const old = l.id ? existing.get(l.id) : undefined;
@@ -1090,8 +1110,19 @@ export function registerRecords(router: Router, db: Db): void {
               : await resolveName(trx, user, l.ingredientName, l.requestIt);
           if ('capped' in named && named.capped) capped = true;
           const follows = old !== undefined && l.followPax && old.base_quantity !== null;
-          // Left out by an app from before costing: the stored rate stays.
-          const rate = l.rate === undefined ? (old ? rateOf(old) : null) : l.rate;
+          // Left out by an app from before costing: the stored rate stays. "College" only when it
+          // is one of the college's rates for this ingredient; else it is the student's own.
+          const sent = l.rate === undefined ? (old ? rateOf(old) : null) : l.rate;
+          const rate =
+            sent?.source === 'college' &&
+            !(collegeRates.get(named.ingredientId ?? '') ?? []).some(
+              (c) =>
+                c.price_paise === sent.pricePaise &&
+                Number(c.pack_quantity) === sent.quantity &&
+                c.pack_unit_id === sent.unitId,
+            )
+              ? { ...sent, source: 'other' as const }
+              : sent;
           const manual = follows ? false : old ? old.is_manual || l.isManual : true;
           // A line not changed by hand follows the record's pax, whatever the screen sent: the
           // screen may not have rescaled yet when it saved.
@@ -1193,7 +1224,7 @@ export function registerRecords(router: Router, db: Db): void {
             .set((eb) => ({ lines_version: eb('lines_version', '+', 1) }))
             .where('id', '=', record.id)
             .execute();
-          await recost(trx, record.id);
+          await recost(trx, record.id, true);
         }
       });
       const saved = await view(db, user, record.id);

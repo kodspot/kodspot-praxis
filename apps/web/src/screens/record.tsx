@@ -1,7 +1,14 @@
 // The record editor (J4): one student's sheet for one dish. The header and ingredient lines start
 // from the catalogue; every change saves itself within two seconds, and the screen says whether
 // it reached the server. The screen stays awake while it is open. Loaded when opened.
-import { formatQuantity, formatRupees, normalizeName, scaleQuantity, uuidv7 } from '@praxis/shared';
+import {
+  formatQuantity,
+  formatRupees,
+  lineCost,
+  normalizeName,
+  scaleQuantity,
+  uuidv7,
+} from '@praxis/shared';
 import {
   Badge,
   Button,
@@ -49,14 +56,10 @@ import { wordDiff } from '../word-diff.ts';
 import { ShowcaseCard, ShowcaseStrip } from '../showcase.tsx';
 import { BackLink } from '../back-link.tsx';
 import { Shell } from '../shell.tsx';
+import { fromServer, linesFrom, mergeAnswer, type Line, type ServerLine } from './record-lines.ts';
 import {
-  fromServer,
-  mergeAnswer,
-  type Line,
-  type LineRate,
-  type ServerLine,
-} from './record-lines.ts';
-import {
+  amountOf,
+  costLine,
   CostSummary,
   costItems,
   IngredientTable,
@@ -213,59 +216,6 @@ function headerFrom(patch: Record<string, unknown> | undefined): Partial<Header>
 function numberOr(value: unknown, key: string, fallback: number): number {
   const found: unknown = value && typeof value === 'object' ? Reflect.get(value, key) : undefined;
   return typeof found === 'number' ? found : fallback;
-}
-
-/** A rate kept on the device, if it is one. */
-function rateFrom(raw: unknown): LineRate | null {
-  if (!raw || typeof raw !== 'object') return null;
-  const get = (name: string): unknown => Reflect.get(raw, name);
-  const [pricePaise, quantity, unitId, source] = [
-    get('pricePaise'),
-    get('quantity'),
-    get('unitId'),
-    get('source'),
-  ];
-  return typeof pricePaise === 'number' &&
-    typeof quantity === 'number' &&
-    typeof unitId === 'string' &&
-    typeof source === 'string'
-    ? { pricePaise, quantity, unitId, source }
-    : null;
-}
-
-/** The ingredient table waiting on the device, matched to the server's lines by id. */
-function linesFrom(sent: unknown[], server: ServerLine[]): Line[] {
-  return sent.map((raw, key) => {
-    const get = (name: string): unknown =>
-      raw && typeof raw === 'object' ? Reflect.get(raw, name) : undefined;
-    // Every line has an id made where it was added; one kept by an older version gets one now.
-    const id = typeof get('id') === 'string' ? String(get('id')) : uuidv7();
-    const base = server.find((l) => l.id === id);
-    const text = (name: string) => (typeof get(name) === 'string' ? String(get(name)) : null);
-    const quantity = get('quantity');
-    return {
-      key,
-      id,
-      ingredientId: text('ingredientId'),
-      ingredientName: text('ingredientName') ?? '',
-      savedName: base?.ingredientName ?? text('ingredientName') ?? '',
-      savedIngredientId: base?.ingredientId ?? null,
-      request: base?.request ?? null,
-      quantity: typeof quantity === 'number' ? quantity : null,
-      baseQuantity: base?.baseQuantity ?? null,
-      baseUnitId: base?.baseUnitId ?? null,
-      unitId: text('unitId'),
-      miseEnPlace: text('miseEnPlace'),
-      isManual: get('isManual') === true,
-      requestIt: get('requestIt') === true,
-      followPax: get('followPax') === true,
-      rate: rateFrom(get('rate')),
-      unpriced: get('unpriced') === true,
-      amountPaise: base?.amountPaise ?? null,
-      ...(typeof get('version') === 'number' ? { version: Number(get('version')) } : {}),
-      edited: get('edited') !== false,
-    };
-  });
 }
 
 /**
@@ -1638,8 +1588,16 @@ export function ReadOnly({
   showReview?: boolean;
 }) {
   const unitCode = (id: string | null) => units.find((u) => u.id === id)?.code ?? '';
-  // A sheet from before costing, with no rate anywhere, shows no cost at all.
-  const costed = record.lines.some((l) => l.rate !== null || l.unpriced);
+  // A sheet from before costing, with no rate anywhere, shows no cost at all. A record kept on the
+  // phone by an app from before costing has no rate fields at all.
+  const lines = record.lines.map((l) => ({
+    ...l,
+    rate: l.rate ?? null,
+    unpriced: l.unpriced ?? false,
+    amountPaise: l.amountPaise ?? null,
+  }));
+  const costed = lines.some((l) => l.rate !== null || l.unpriced);
+  const costUnits = new Map(units.map((u) => [u.id, u]));
   return (
     <div className="flex flex-col gap-5">
       <p className="text-text-muted">{record.status === 'draft' ? r.readOnly : r.submitted}</p>
@@ -1667,7 +1625,7 @@ export function ReadOnly({
       </Card>
       <Card className="px-4">
         <ul>
-          {record.lines.map((l) => (
+          {lines.map((l) => (
             <IngredientLine
               key={l.id}
               name={l.ingredientName}
@@ -1678,12 +1636,11 @@ export function ReadOnly({
               manualLabel={r.manual}
               {...(costed
                 ? {
+                    // As saved; when not costed, why (no rate, no quantity, a rate in another kind of unit).
                     amount:
                       l.amountPaise !== null
                         ? formatRupees(l.amountPaise)
-                        : l.unpriced
-                          ? r.costing.noPrice
-                          : r.costing.noRate,
+                        : amountOf(lineCost(costLine(l), costUnits)).text,
                     ...(l.rate
                       ? {
                           rate: `${formatRupees(l.rate.pricePaise)} ${r.costing.per} ${formatQuantity(l.rate.quantity)} ${unitCode(l.rate.unitId)} · ${r.costing.sources[l.rate.source] ?? ''}`,
@@ -1698,7 +1655,7 @@ export function ReadOnly({
         {costed ? (
           <div className="pb-4">
             <CostSummary
-              items={record.lines.map((l) => ({
+              items={lines.map((l) => ({
                 name: l.ingredientName,
                 paise: l.amountPaise,
                 unpriced: l.unpriced,

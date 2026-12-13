@@ -51,3 +51,14 @@ Approved by Kishan on 14 Dec 2026 (`docs/phases/PLAN.md`, Phase 15). Evidence pe
 - Unit, costing: 8 passed (packs, g/kg, ml/l, pc/dozen, tsp, half-up rounding, exact decimals, missing and mismatched units, rupees in and out).
 - Integration: records 24 passed (rates copied at creation, a later rate changes no sheet, pax rescales amounts, the student's own rate, no price needed, an older app's save keeps the rate, mismatched units not costed, a line over ₹1 crore refused, a rate in an unknown unit refused, only editors set college rates, in a unit of the ingredient's kind); journal 12 passed (rates, amounts, total and per portion printed; older sheets print no cost).
 - Browser, local, Chromium: `costing.spec.ts` (laptop and phone) from the catalogue rate to the submitted sheet; records, two-phones, offline-records and performance still pass.
+
+**Review round 1 (FAIL, 7 findings), all fixed.**
+1. A record kept on the phone by the app before costing could crash the table or show ₹NaN offline: lines and units without the new fields are filled in where they enter (`fromServer`, the read-only view), and the costing treats a missing rate or a unit without a factor as not costed (unit tests on lines and units in the old shape).
+2. A table kept on the phone by the older app could wipe the stored rates on its first sync: a missing rate or "no price" field now falls back to the server's (`linesFrom`, moved to `record-lines.ts` with unit tests).
+3. The ₹1 crore refusal also fired when a record was made or its pax changed: it now refuses only a table save, where the student typed the rate; elsewhere such a line is left not costed (integration test).
+4. "College rate" was taken from the phone: the server keeps it only when it is one of that ingredient's college rates, else stores it as the student's own; the editor offers "College rate" only through "Use the college rate", and changing the ingredient drops the old one's college rate (integration test).
+5. The phone's limits differed from the server's: rupees up to ₹10 lakh a pack, packs rounded to 3 decimals by one shared function on both sides, the ₹1 crore check in the editor, and a refused rate shows on the price.
+6. A submitted sheet said "No rate" beside a rate: it now says why a line is not costed (no quantity, a rate in another kind of unit).
+7. The person's data bundle left out the rates they researched: it now carries every costing field (bundle test).
+
+**Tests run after round 1.** Unit 188 passed; integration 386 passed; browser costing, records, two-phones, offline-records, performance: 13 passed.

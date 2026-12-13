@@ -6,6 +6,13 @@
 /** Raised when the way a sheet is costed changes; each sheet stores the version it used. */
 export const COSTING_VERSION = 1;
 
+/** The most a pack may cost (₹10 lakh), and one line (₹1 crore): more is a slip. */
+export const MAX_PRICE_PAISE = 100_000_000;
+export const MAX_LINE_PAISE = 1_000_000_000;
+
+/** A pack quantity as its column keeps it: to 3 decimals, so the phone costs what is stored. */
+export const roundPack = (quantity: number) => Math.round(quantity * 1000) / 1000;
+
 /** Where a rate came from. The college's own, or what the student found and typed in. */
 export const RATE_SOURCES = ['college', 'blinkit', 'market', 'shop', 'other'] as const;
 export type RateSource = (typeof RATE_SOURCES)[number];
@@ -48,13 +55,20 @@ function roundDiv(numerator: bigint, denominator: bigint): number {
   return Number((2n * numerator + denominator) / (2n * denominator));
 }
 
+/** A unit costing can convert with; units kept by an app from before costing have no factor. */
+function usable(unit: CostUnit | undefined): unit is CostUnit {
+  return unit !== undefined && Number.isFinite(unit.toBaseFactor) && unit.toBaseFactor > 0;
+}
+
 export function lineCost(line: CostLine, units: ReadonlyMap<string, CostUnit>): LineCost {
   if (line.unpriced) return { kind: 'unpriced' };
   if (line.quantity === null || line.unitId === null) return { kind: 'no_quantity' };
-  if (line.rate === null) return { kind: 'no_rate' };
+  // undefined too: a line kept on a phone by an app from before costing has no rate field.
+  if (line.rate === null || line.rate === undefined) return { kind: 'no_rate' };
   const used = units.get(line.unitId);
   const per = units.get(line.rate.unitId);
-  if (!used || !per || used.dimension !== per.dimension) return { kind: 'unit_mismatch' };
+  if (!usable(used) || !usable(per) || used.dimension !== per.dimension)
+    return { kind: 'unit_mismatch' };
   const numerator =
     milli(line.quantity) * micro(used.toBaseFactor) * BigInt(Math.round(line.rate.pricePaise));
   const denominator = milli(line.rate.quantity) * micro(per.toBaseFactor);
@@ -104,10 +118,11 @@ export function formatRupees(paise: number): string {
   return RUPEES.format(paise / 100);
 }
 
-/** Typed rupees ("95", "95.5", "1,250.75") to paise; null when it is not an amount. */
+/** Typed rupees ("95", "95.5", "1,250.75") to paise, up to ₹10 lakh; null when it is not one. */
 export function rupeesToPaise(text: string): number | null {
   const clean = text.replace(/[₹,\s]/g, '');
   if (!/^\d{1,7}(\.\d{1,2})?$/.test(clean)) return null;
   const [whole = '0', fraction = ''] = clean.split('.');
-  return Number(whole) * 100 + Number(fraction.padEnd(2, '0'));
+  const paise = Number(whole) * 100 + Number(fraction.padEnd(2, '0'));
+  return paise <= MAX_PRICE_PAISE ? paise : null;
 }

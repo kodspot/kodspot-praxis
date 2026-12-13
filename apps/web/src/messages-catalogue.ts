@@ -46,7 +46,7 @@ export const c = {
       keepNote: 'Sheets already made keep the rate they had.',
       history: 'Earlier rates',
       historyRow: (rate: string, on: string, by: string) => `${rate} · ${on} · ${by}`,
-      priceNeeded: 'An amount in rupees, like 95 or 95.50.',
+      priceNeeded: 'An amount in rupees, like 95 or 95.50, up to ₹10,00,000.',
       packNeeded: 'From 0.001 to 999999.',
       short: (rate: string) => `Rate ${rate}`,
     },

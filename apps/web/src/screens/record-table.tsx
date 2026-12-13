@@ -7,6 +7,8 @@ import {
   lineCost,
   perPortionPaise,
   RATE_SOURCES,
+  MAX_LINE_PAISE,
+  roundPack,
   rupeesToPaise,
   scaleQuantity,
   sheetCost,
@@ -87,7 +89,7 @@ export const costLine = (l: Pick<Line, 'quantity' | 'unitId' | 'rate' | 'unprice
 });
 
 /** What a row shows for its cost, and how loudly. */
-function amountOf(cost: LineCost): { text: string; tone: string } {
+export function amountOf(cost: LineCost): { text: string; tone: string } {
   switch (cost.kind) {
     case 'costed':
       return { text: formatRupees(cost.paise), tone: 'text-text' };
@@ -467,7 +469,10 @@ function LineEditor({
     unpriced: line?.unpriced ?? false,
   }));
   const [draft, setDraft] = useState<Draft>(start);
-  const [errors, setErrors] = useState<Record<string, string>>(problem ?? {});
+  // The server names a refused rate `rate`: it shows against the price.
+  const [errors, setErrors] = useState<Record<string, string>>(() =>
+    problem ? { ...problem, ...(problem.rate ? { price: problem.rate } : {}) } : {},
+  );
   const [asking, setAsking] = useState<'discard' | 'remove' | null>(null);
   const changed =
     draft.name !== start.name ||
@@ -502,6 +507,12 @@ function LineEditor({
       found.quantity = r.limits.quantity;
     else if (quantity !== null && !draft.unitId) found.unitId = r.limits.unit;
     const rate = readRate(draft, found);
+    // The same limit the server keeps: more than ₹1 crore on one line is a slip.
+    const cost = lineCost(
+      { quantity, unitId: draft.unitId || null, rate, unpriced: draft.unpriced },
+      costUnits,
+    );
+    if (cost.kind === 'costed' && cost.paise > MAX_LINE_PAISE) found.price = r.costing.tooMuch;
     setErrors(found);
     if (Object.keys(found).length > 0) return;
     const full = {
@@ -569,9 +580,11 @@ function LineEditor({
               set({
                 name: e.target.value,
                 ...(known && !draft.unitId ? { unitId: known.defaultUnitId } : {}),
-                ...(known?.rate && !draft.price && !draft.pack
+                ...(known?.rate && ((!draft.price && !draft.pack) || draft.source === 'college')
                   ? { ...rateDraft(known.rate), source: 'college' }
-                  : {}),
+                  : draft.source === 'college'
+                    ? { ...rateDraft(null), source: '' }
+                    : {}),
               });
             }}
             description={draft.name.trim() && !lookup(draft.name) ? r.ingredientHint : undefined}
@@ -691,7 +704,7 @@ const rateChanged = (a: Draft, b: Draft) =>
 function readRate(d: Draft, found: Record<string, string>): LineRate | null {
   if (!d.price.trim() && !d.pack.trim() && !d.packUnitId) return null;
   const pricePaise = rupeesToPaise(d.price);
-  const quantity = Number(d.pack);
+  const quantity = roundPack(Number(d.pack));
   if (pricePaise === null) found.price = r.costing.priceNeeded;
   if (!(quantity >= 0.001 && quantity <= 999_999)) found.pack = r.limits.quantity;
   if (!d.packUnitId) found.packUnitId = r.limits.unit;
@@ -729,7 +742,7 @@ function RateFields({
   ];
   const quantity = draft.quantity.trim() === '' ? null : Number(draft.quantity);
   const pricePaise = rupeesToPaise(draft.price);
-  const pack = Number(draft.pack);
+  const pack = roundPack(Number(draft.pack));
   const rate =
     pricePaise !== null && pack > 0 && draft.packUnitId
       ? { pricePaise, quantity: pack, unitId: draft.packUnitId }
@@ -787,7 +800,7 @@ function RateFields({
             type="button"
             role="radio"
             aria-checked={draft.source === source}
-            disabled={draft.unpriced}
+            disabled={draft.unpriced || (source === 'college' && !sameAsCollege)}
             onClick={() => set({ source })}
             className={`min-h-9 rounded-pill border px-3 text-sm font-semibold transition-colors disabled:opacity-50 ${
               draft.source === source
