@@ -29,3 +29,9 @@ Approved by Kishan on 14 Dec 2026 (`docs/phases/PLAN.md`, Phase 15). Evidence pe
 7. The editor neither limited nor explained a too-long name or mise en place: limits of 120 and 200 characters, and the server's refusal shows against the field.
 
 **Tests run after round 1.** Unit 172 passed; integration 380 passed (21 in records); browser (local, Chromium): records (phone, laptop), offline-records, two-phones, performance: 11 passed.
+
+**Review round 2 (FAIL, 2 findings from the round-1 fix), both fixed.**
+1. After a pax change the rescaled rows stayed "Not saved yet" (a pax change saves only the header, so no table answer cleared them): a rescaled row's state now follows the pax save itself, and an e2e step checks row 1 says "Saved" once the sheet does.
+2. A row moved during a save took the answer's newer version while keeping its own older values, so the next save could overwrite another phone's edit: a row moved or rescaled here but not edited keeps the version it was sent with, so the server keeps the other edit and takes only the order (unit tests in `record-lines.test.ts`).
+
+**Tests run after round 2.** Unit (record lines) 14 passed; browser records, offline-records, two-phones, performance: 11 passed.

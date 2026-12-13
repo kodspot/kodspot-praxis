@@ -101,6 +101,10 @@ test('a student fills a sheet from the catalogue, rescales it and requests an in
   await editLine(pupil, 2, { quantity: '45' });
   for (let i = 0; i < 4; i++) await pupil.getByRole('button', { name: 'More people' }).click();
   await expect(pupil.getByLabel('Pax')).toHaveValue('8');
+  // Once the pax is saved, so are the rows that follow it.
+  await expect(pupil.getByRole('status').filter({ hasText: /^Saved$/ })).toBeVisible();
+  await expect(ingredientRow(pupil, 1)).toContainText('Saved');
+  await expect(ingredientRow(pupil, 1)).not.toContainText('Not saved');
   await expectLine(pupil, 1, `Rice ${t}`, '500 g');
   await expectLine(pupil, 2, `Ghee ${t}`, '45 ml');
   await expect(pupil.getByText(/^Changed by you/)).toHaveCount(1);

@@ -497,6 +497,8 @@ function Editor({
     ...waitingPatch,
   }));
   const [lines, setLines] = useState<Line[]>(start.lines);
+  // A pax change not on the server yet: the rows that follow the pax are not saved either.
+  const [paxWaiting, setPaxWaiting] = useState(waitingPatch.pax !== undefined);
   const [state, setState] = useState<SaveState>('saved');
   const [problem, setProblem] = useState<string>();
   const [notice, setNotice] = useState<string | undefined>(pending?.problem);
@@ -681,6 +683,8 @@ function Editor({
         unanswered.current = undefined;
         if (saved.conflicts?.length) setNotice(r.save.conflict);
         setFieldErrors((errors) => withoutKeys(errors, Object.keys(patch)));
+        // The server rescaled the lines with this pax; a newer pax still waits for its own save.
+        if ('pax' in patch && dirtyHeader.current.pax === undefined) setPaxWaiting(false);
       } catch (error) {
         ok = false;
         dirtyHeader.current = { ...patch, ...dirtyHeader.current };
@@ -911,6 +915,7 @@ function Editor({
       pax: (pax) => {
         if (!Number.isInteger(pax) || pax < 1 || pax > 500) return;
         set('pax', pax);
+        setPaxWaiting(true);
         // The server rescales the same way; doing it here shows it straight after. As a
         // transition, so the tap paints at once even when sixty lines change.
         startTransition(() =>
@@ -920,7 +925,7 @@ function Editor({
               const quantity = scaleQuantity(l.baseQuantity, record.basePax, pax);
               // React may run this again after each keystroke: unchanged lines stay the same
               // object, so only rows whose quantity really changed are drawn again.
-              return quantity === l.quantity ? l : { ...l, quantity, touched: true };
+              return quantity === l.quantity ? l : { ...l, quantity };
             }),
           ),
         );
@@ -1060,6 +1065,7 @@ function Editor({
         <IngredientTable
           lines={lines}
           lineErrors={lineErrors}
+          paxWaiting={paxWaiting}
           sheet={leavesOut ? 'failed' : state}
           units={units}
           unitOptions={unitOptions}

@@ -82,6 +82,7 @@ const STATUS: Record<RowStatus, { label: string; tone: string; icon: ReactNode }
 export function IngredientTable({
   lines,
   lineErrors,
+  paxWaiting,
   sheet,
   units,
   unitOptions,
@@ -95,6 +96,8 @@ export function IngredientTable({
 }: {
   lines: Line[];
   lineErrors: Record<number, Record<string, string>>;
+  /** A pax change waits for the server. */
+  paxWaiting: boolean;
   sheet: SaveState;
   units: Unit[];
   unitOptions: { value: string; label: string }[];
@@ -139,7 +142,7 @@ export function IngredientTable({
                 unit={codeOf(l.unitId)}
                 baseUnit={codeOf(l.baseUnitId)}
                 suggested={suggestedFor(l, basePax, pax)}
-                status={rowStatus(l, sheet, lineErrors[l.key] !== undefined)}
+                status={rowStatus(l, sheet, lineErrors[l.key] !== undefined, paxWaiting)}
                 problem={Object.values(lineErrors[l.key] ?? {})[0]}
                 onOpen={setEditing}
               />
