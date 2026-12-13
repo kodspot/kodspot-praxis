@@ -674,6 +674,7 @@ Nutmeg ${t},jaiphal ${t},g,spice`,
     const stale = await strongSession(app, a, professor);
     await call('POST', `/api/people/${professor.id}/grants`, boss, {
       permission: 'catalogue.edit',
+      effect: 'allow',
     });
     await platformDb
       .updateTable('auth_sessions')

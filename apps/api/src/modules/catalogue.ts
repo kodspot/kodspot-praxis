@@ -78,7 +78,7 @@ const CourseView = z.object({
   name: z.string(),
   parentId: z.string().nullable(),
   position: z.number(),
-  /** A course the college does not offer is shown and takes no dish on a menu. */
+  /** A course the college does not offer is shown; the planner refuses its dishes (Phase 15d). */
   isOffered: z.boolean(),
 });
 const DishView = z.object({

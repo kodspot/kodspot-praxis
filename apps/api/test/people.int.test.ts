@@ -473,6 +473,31 @@ describe('J1.5 and J1.6: professors', () => {
     expect(await auditActions(professor.id)).toEqual(['grant.added', 'grant.revoked']);
   });
 
+  it('one answer per professor: a deny ends an allow, both audited; a grant must say which', async () => {
+    const professor = await newPerson(a, 'professor');
+    const grant = (body: object) =>
+      call('POST', `/api/people/${professor.id}/grants`, boss, {
+        permission: 'catalogue.edit',
+        ...body,
+      });
+    // A screen from before deny existed sends no effect: refused, never taken as allow.
+    expect((await grant({})).statusCode).toBe(400);
+    expect((await grant({ effect: 'allow' })).statusCode).toBe(200);
+    expect((await grant({ effect: 'deny' })).statusCode).toBe(200);
+    const grants = (await call('GET', `/api/people/${professor.id}/grants`, boss)).json<
+      { effect: string; revokedAt: string | null }[]
+    >();
+    expect(grants.map((g) => [g.effect, g.revokedAt === null])).toEqual([
+      ['deny', true],
+      ['allow', false],
+    ]);
+    expect(await auditActions(professor.id)).toEqual([
+      'grant.added',
+      'grant.revoked',
+      'grant.added',
+    ]);
+  });
+
   it('a professor cannot add people, and sees only the students of their own batches', async () => {
     const professor = await newPerson(a, 'professor');
     const session = await strongSession(app, a, professor);
