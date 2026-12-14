@@ -199,6 +199,7 @@ function SharingCard() {
 
 interface AttendanceSettings {
   windowMinutes: number;
+  autoMinutes: number;
   userVerification: boolean;
   location: boolean;
   latitude: number;
@@ -238,6 +239,7 @@ function AttendanceForm({ initial }: { initial: AttendanceSettings }) {
   // Typed as text, so a half-typed number is not rewritten under the person's fingers.
   const [text, setText] = useState({
     windowMinutes: String(initial.windowMinutes),
+    autoMinutes: String(initial.autoMinutes),
     latitude: String(initial.latitude),
     longitude: String(initial.longitude),
     radiusM: String(initial.radiusM || 200),
@@ -275,6 +277,17 @@ function AttendanceForm({ initial }: { initial: AttendanceSettings }) {
         value={text.windowMinutes}
         error={action.issues.windowMinutes}
         onChange={type('windowMinutes')}
+      />
+      <TextField
+        label={at.settings.autoMinutes}
+        description={at.settings.autoHint}
+        type="number"
+        inputMode="numeric"
+        min={0}
+        max={60}
+        value={text.autoMinutes}
+        error={action.issues.autoMinutes}
+        onChange={type('autoMinutes')}
       />
       <div>
         <Switch
@@ -341,6 +354,8 @@ function AttendanceForm({ initial }: { initial: AttendanceSettings }) {
             const saved = await apiJson<AttendanceSettings>('/api/settings/attendance', 'PUT', {
               ...values,
               windowMinutes: Number(text.windowMinutes),
+              // Blank is refused, not taken as 0 ("by hand only").
+              autoMinutes: text.autoMinutes.trim() === '' ? null : Number(text.autoMinutes),
               // With the check off, the place is kept as it was.
               latitude: values.location ? Number(text.latitude) : initial.latitude,
               longitude: values.location ? Number(text.longitude) : initial.longitude,

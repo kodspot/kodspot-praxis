@@ -167,13 +167,18 @@ export const todayInCollege = () =>
  * The college's time now, as "HH:MM": a practical that starts now is open for picking for the
  * college's 30 minutes, as on a real day (Phase 15e).
  */
-export const nowInCollege = () =>
+export const nowInCollege = (minutesFromNow = 0) =>
   new Intl.DateTimeFormat('en-GB', {
     timeZone: 'Asia/Kolkata',
     hour: '2-digit',
     minute: '2-digit',
     hourCycle: 'h23',
-  }).format(new Date());
+  }).format(new Date(Date.now() + minutesFromNow * 60_000));
+/**
+ * A time of today far from now, so attendance does not open by itself around it (Phase 15g): three
+ * hours on, which past midnight is early today.
+ */
+export const awayFromNow = () => nowInCollege(180);
 
 /** Staff sign in and add a passkey, which also counts as a fresh check for sensitive actions. */
 export async function staffWithPasskey(page: Page, person: TestPerson): Promise<void> {

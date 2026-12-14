@@ -15,6 +15,10 @@ export const SETTING_DEFAULTS = {
   'marking.marks_max': 10,
   // Attendance (J6, SPEC D15). A window stays open this long unless closed sooner.
   'attendance.window_minutes': 10,
+  // Phase 15g (Kishan, 14 Dec 2026, adjustable): attendance opens by itself this many minutes
+  // before a practical starts, on the professor's or the lab's screen, and closes this many after
+  // it starts. 0: opened and closed by hand only, for window_minutes.
+  'attendance.auto_minutes': 15,
   // A recent fingerprint, face or screen-lock check (the student's passkey) at the scan; without
   // one the student is still marked, with a flag. D15 suggests on: it stops shared logins.
   'attendance.user_verification': true,

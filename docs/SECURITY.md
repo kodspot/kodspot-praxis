@@ -424,7 +424,7 @@ Field-level rules for the three default roles, as the API applies them (ASVS V8.
 |---|---|---|---|---|
 | `marking.enabled`, `marking.show_rating`, `marking.show_marks`, `marking.marks_max` | reads, writes | reads `enabled` and `marks_max` on the review screen | — | Changes are audited |
 | `sharing.reviewed_only` | reads, writes | — | — | Changes are audited |
-| `attendance.window_minutes`, `attendance.user_verification`, `attendance.location`, `attendance.latitude`, `attendance.longitude`, `attendance.radius_m`, `attendance.selfie` | reads, writes | reads the three options on an open window | reads the three options on the scan screen | The location check needs a place and at least 50 metres. Changes are audited |
+| `attendance.window_minutes`, `attendance.auto_minutes`, `attendance.user_verification`, `attendance.location`, `attendance.latitude`, `attendance.longitude`, `attendance.radius_m`, `attendance.selfie` | reads, writes | reads the three options on an open window | reads the three options on the scan screen | The location check needs a place and at least 50 metres. Changes are audited |
 | `practical.picking_minutes` | reads, writes (0 to 1440; 0 never closes) | — | — | Changes are audited. Students see only its effect, the time picking closes |
 | `showcase.picks_per_dish` | reads, writes (1 to 12) | reads (on a record's showcase panel) | — | Changes are audited. A lower number removes nothing; it stops new picks |
 | `journal.per_hour`, `ai.*`, `erasure.statutory_hold_days`, `retention.after_course_days` | — | — | — | Used by the server only; no API route reads or writes them |
@@ -456,3 +456,9 @@ What is logged, in which layer, where it goes, how long it is kept and who reads
 | Database server log | PostgreSQL on the VM (Phase 0B) | Start-up, errors, slow statements without their values (`log_parameter_max_length = 0`, to be set) | Statement values | 400 days with the others | KodSpot's operator |
 
 Nothing else writes logs: the web app sends no analytics or error reports to a third party, and the build has no tracker.
+
+## Lab screen (Phase 15g)
+
+The lab screen (`POST /api/sessions/:id/attendance/screen`, staff with `attendance.manage` on the class) gets only the code the server made for the current step, when the window closes, and how many are present: never the window's secret, never names, URNs or flags. A photograph or a copy of what it shows is a code that lives 10 seconds at most, as for the professor's own screen. It stops asking the server once attendance is closed and its time around the start has passed.
+
+It still runs in the signed-in professor's or principal's session, so a lab computer left with it open holds a staff session (the staff idle timeout of 12 hours does not run while the screen asks every 2 seconds, and "Leave the lab screen" opens the staff app). **For Kishan to decide (an auth change):** a display-only sign-in for a lab, which can open and show its practicals' codes and nothing else. Until then: sign the lab computer out after the practical, or use the professor's own phone.

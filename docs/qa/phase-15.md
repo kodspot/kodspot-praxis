@@ -183,3 +183,34 @@ Approved by Kishan on 14 Dec 2026 (`docs/phases/PLAN.md`, Phase 15). Evidence pe
 3. Today offered "Live view" on a draft, where putting a student on a dish is refused: it is offered on published practicals only (the browser test plans a draft beside it, and failed without the fix); the live view of a practical not yet published says so instead of the put-on-a-dish controls, and an empty menu says it has no dishes.
 
 **Tests run after round 1.** Integration: sessions 33 passed. Browser, local: dashboard and live passed.
+
+## 15g: Attendance opening and closing by itself, the lab screen, outside activities
+
+**What changed.**
+- A new setting, `attendance.auto_minutes` (15 by default, Kishan's reversible default; Settings › Attendance; 0 is by hand only). From that long before a session starts until that long after, the professor's attendance page and the lab screen open the window by themselves; a window opened in that time stays open until its end, however early it was opened. At any other time a window is opened by hand for `attendance.window_minutes`, as before. Closed by hand, it stays closed for that visit.
+- The roster tells the screen the session's start and the two times. The settings form sends the new field; a screen from before that leaves it out keeps it as it is, and a blank is refused.
+- The lab screen (`/sessions/:id/screen`, "Lab screen" on the attendance page): the code large, the batch and day, how many are here (never who), when it closes, and the way back. It refreshes every 5 seconds, so a window that closes at its time goes from the screen too. On a wide screen the code and the count are side by side. For an outside activity, the professor's phone at the venue is the screen.
+- The integration tests' throwaway colleges open attendance by hand only (0), like picking; the tests of this slice set 15. The browser test of attendance by hand starts its session three hours from now, so it never opens by itself under the test.
+
+**Tests run.**
+- Integration: attendance 20 passed (a window opened at the start closes 15 minutes after it; yesterday's opens for its own minutes; 0 gives no times; the setting kept when left out; 61 refused).
+- Browser, local: `lab-screen.spec.ts` and `attendance.spec.ts` passed (laptop). Rendered and inspected: the lab screen on a laptop (side by side) and an iPhone 13.
+
+**Not checked.** A real lab TV and a real scan from a phone at a distance; the code's size was chosen to fill most of a screen's height.
+
+**15g review round 1 (FAIL, 6 findings), fixed.**
+1. Closing attendance early inside the time around the start reopened it (the page had not opened it itself, so it tried). Now the server decides: a screen's automatic open (`?auto=1`) is refused once any window was opened around this start, so closing early holds; only the professor opens it again. Browser test: closed early on the attendance page, still closed after 6 seconds and a reload.
+2. The device's clock decided when to open, and the server quietly opened a 10-minute window if it was a little early. Now the roster and the lab screen carry the server's time, and the server refuses an automatic open outside the time around the start (`not_now`).
+3. The lab screen downloaded the full roster (names, URNs, flags) and the window's secret, from which codes for the whole window can be made. It now asks a narrow endpoint for the code the server made and the counts only, and stops asking when attendance is over. Running in a staff session on a shared computer remains: a display-only sign-in is for Kishan (SECURITY.md, "Lab screen").
+4. Opened by hand late in the time around the start, a window could last 60 seconds: by hand it now lasts until the end of that time or its own minutes, whichever is later (SPEC J6.10 updated).
+5. Tests now prove what they claim: the setting kept when left out (stored 20, kept 20), the default 15 for a college that never chose, the lab screen without names (browser and API), and closing early.
+6. The lab screen showed "not for you" for a session that does not exist, and a failed refresh hid a working code: it now shows "no such session", and keeps the code with a note while the server cannot be reached.
+
+**Tests run after round 1.** Integration: attendance 21 passed. Browser, local (run alone, one at a time): attendance, lab screen and live passed; the phone accessibility sweep 15 passed; offline states 3 passed (a first run with a slow start failed one screen not touched here, and passed alone).
+
+**15g review round 2 (FAIL, 2 findings and a missing test), fixed.**
+1. A window opened by hand before the time around the start, then closed early inside it, could be opened again by a screen: a window closed by hand inside that time (before its own end) now counts too; one that ran out at its time does not. Integration test, seen failing first.
+2. When the connection stalled, the lab screen kept showing a code the server would soon refuse: a code more than 5 seconds old is replaced by "Reconnecting…" until the server answers again.
+3. The rule "by hand around the start: until the end of that time or its own minutes, whichever is later" is now tested (40 minutes).
+
+**Tests run after round 2.** Integration: attendance 23 passed. Browser, local: attendance and lab screen passed.

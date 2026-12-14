@@ -44,6 +44,17 @@ export const at = {
       typed_code: 'You typed the digits; your professor sees that.',
     } as Record<string, string>,
   },
+  /** The lab screen (Phase 15g): the code, big, for a lab's screen or a phone at an outside activity. */
+  screen: {
+    open: 'Lab screen',
+    title: 'Attendance',
+    loading: 'Opening the lab screen',
+    unreachable: 'The lab screen could not be loaded.',
+    here: (present: number, all: number) => `${present} of ${all} here`,
+    leave: 'Leave the lab screen',
+    stale: 'Not reaching the server: the code is paused and the count may be behind.',
+    reconnecting: 'Reconnecting… the code comes back when the server answers.',
+  },
   window: {
     title: 'Attendance',
     loading: 'Opening the roster',
@@ -57,6 +68,7 @@ export const at = {
     typed: 'Or they type',
     count: (present: number, all: number) => `${present} of ${all} present`,
     closed: 'Attendance is closed.',
+    auto: (opens: string, closes: string) => `Opens by itself at ${opens} and closes at ${closes}.`,
     notYet: 'Not marked',
     statuses: { present: 'Present', absent: 'Absent', late: 'Late', excused: 'Excused' } as Record<
       string,
@@ -97,6 +109,9 @@ export const at = {
     loading: 'Loading the attendance settings',
     unreachable: 'The attendance settings could not be loaded.',
     windowMinutes: 'A window stays open for (minutes)',
+    autoMinutes: 'Opens by itself before the start, and closes after it (minutes)',
+    autoHint:
+      'On the professor’s attendance page or the lab screen: from this long before a practical starts until this long after. 0: opened and closed by hand only.',
     userVerification: 'Fingerprint, face or screen lock at the scan',
     userVerificationHint:
       'Stops a shared sign-in. Without it the student is still marked, with a flag.',

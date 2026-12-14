@@ -17,6 +17,7 @@ import {
 } from '@praxis/ui';
 import { attendanceCode, fromBase64url, stepAt, type AttendanceCode } from '@praxis/shared';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useNavigate } from '@tanstack/react-router';
 import { encode } from 'uqr';
 import { useEffect, useMemo, useState } from 'react';
 import { Problem, useAction } from '../action.tsx';
@@ -27,7 +28,7 @@ import { BackLink } from '../back-link.tsx';
 import { Shell } from '../shell.tsx';
 import { dateLabel } from '../dates.ts';
 
-interface ServerWindow {
+export interface ServerWindow {
   id: string;
   secret: string;
   stepSeconds: number;
@@ -35,7 +36,7 @@ interface ServerWindow {
   closesAt: string;
 }
 /** With the gap between the server's clock and this one, taken when the answer arrived. */
-type Window = ServerWindow & { offset: number };
+export type Window = ServerWindow & { offset: number };
 interface Entry {
   id: string;
   studentId: string;
@@ -46,16 +47,69 @@ interface Entry {
   hasSelfie: boolean;
   correctionReason: string | null;
 }
-interface Roster {
-  session: { id: string; kind: string; scheduledOn: string; batchName: string };
+export interface Roster {
+  session: {
+    id: string;
+    kind: string;
+    scheduledOn: string;
+    batchName: string;
+    startsAt: string;
+    /** When attendance opens and closes by itself (Phase 15g); null when it does not. */
+    autoOpensAt: string | null;
+    autoClosesAt: string | null;
+  };
   window: Window | null;
+  /** The server's clock less this one's, when the roster came. */
+  offset: number;
   students: { id: string; name: string; urn: string | null }[];
   entries: Entry[];
 }
 
-const time = (iso: string) =>
+export const time = (iso: string) =>
   new Intl.DateTimeFormat('en-IN', { timeStyle: 'short' }).format(new Date(iso));
-const withOffset = (w: ServerWindow): Window => ({ ...w, offset: w.serverTime - Date.now() });
+export const withOffset = (w: ServerWindow): Window => ({
+  ...w,
+  offset: w.serverTime - Date.now(),
+});
+
+/**
+ * Opens the window by itself around the start (Phase 15g), by the server's clock. The server opens
+ * it once a start only, so a window closed early stays closed; any refusal ends the trying.
+ */
+export function useAutoOpen(
+  session: Roster['session'],
+  offset: number,
+  window: Window | null,
+  setWindow: (w: Window) => void,
+) {
+  const [done, setDone] = useState(false);
+  useEffect(() => {
+    const { id, autoOpensAt: opens, autoClosesAt: closes } = session;
+    if (window || done || opens === null || closes === null) return undefined;
+    const check = () => {
+      const now = Date.now() + offset;
+      if (now < Date.parse(opens) || now >= Date.parse(closes)) return;
+      setDone(true);
+      apiJson<ServerWindow>(`/api/sessions/${id}/attendance/window?auto=1`, 'POST')
+        .then((w) => setWindow(withOffset(w)))
+        // Opened once already, or no longer around the start: the button is there.
+        .catch(() => undefined);
+    };
+    check();
+    const timer = setInterval(check, 5_000);
+    return () => clearInterval(timer);
+  }, [window, done, session, offset, setWindow]);
+}
+
+/** "Opens by itself at 09:15 and closes at 09:45", before that time by the server's clock. */
+export function autoNote(
+  session: { autoOpensAt: string | null; autoClosesAt: string | null },
+  offset: number,
+): string | null {
+  const { autoOpensAt: opens, autoClosesAt: closes } = session;
+  if (opens === null || closes === null || Date.now() + offset >= Date.parse(opens)) return null;
+  return at.window.auto(time(opens), time(closes));
+}
 
 export default function AttendanceWindowScreen({
   data,
@@ -69,10 +123,14 @@ export default function AttendanceWindowScreen({
   const roster = useQuery({
     queryKey: ['attendance', 'roster', sessionId],
     queryFn: async () => {
-      const r = await apiJson<Omit<Roster, 'window'> & { window: ServerWindow | null }>(
-        `/api/sessions/${sessionId}/attendance`,
-      );
-      return { ...r, window: r.window ? withOffset(r.window) : null };
+      const r = await apiJson<
+        Omit<Roster, 'window' | 'offset'> & { window: ServerWindow | null; serverTime: number }
+      >(`/api/sessions/${sessionId}/attendance`);
+      return {
+        ...r,
+        window: r.window ? withOffset(r.window) : null,
+        offset: r.serverTime - Date.now(),
+      };
     },
   });
   let body;
@@ -115,6 +173,8 @@ function Taking({ roster }: { roster: Roster }) {
   const [releasing, setReleasing] = useState<{ id: string; name: string }>();
   const [selfie, setSelfie] = useState<{ entryId: string; name: string }>();
   const [history, setHistory] = useState<string>();
+  const navigate = useNavigate();
+  useAutoOpen(roster.session, roster.offset, window, setWindow);
   useEffect(() => setEntries(roster.entries), [roster.entries]);
   // A refetch (another tab opened or closed the window) wins over what this screen last knew.
   useEffect(() => setWindow(roster.window), [roster.window]);
@@ -165,6 +225,11 @@ function Taking({ roster }: { roster: Roster }) {
         ) : (
           <>
             <p className="text-text-muted">{at.window.closed}</p>
+            {autoNote(roster.session, roster.offset) ? (
+              <p className="text-center text-sm text-text-muted">
+                {autoNote(roster.session, roster.offset)}
+              </p>
+            ) : null}
             <Button
               size="lg"
               loading={action.busy}
@@ -185,6 +250,12 @@ function Taking({ roster }: { roster: Roster }) {
             </Button>
           </>
         )}
+        <Button
+          variant="ghost"
+          onClick={() => void navigate({ to: `/sessions/${roster.session.id}/screen` })}
+        >
+          {at.screen.open}
+        </Button>
       </Card>
       <Card className="flex flex-col gap-2 p-5">
         <h2 className="font-display text-lg font-semibold" role="status">
@@ -385,7 +456,7 @@ function Release({
 }
 
 /** The code on the screen: new every step, by the server's clock. */
-function Code({ window }: { window: Window }) {
+export function Code({ window }: { window: Window }) {
   const { offset } = window;
   const secret = useMemo(() => fromBase64url(window.secret), [window]);
   const [code, setCode] = useState<AttendanceCode>();
@@ -401,7 +472,20 @@ function Code({ window }: { window: Window }) {
     const timer = setInterval(tick, 250);
     return () => clearInterval(timer);
   }, [offset, secret, window]);
-  const matrix = useMemo(() => (code ? encode(code.qr, { ecc: 'M', border: 2 }).data : []), [code]);
+  return <Shown qr={code?.qr ?? ''} typed={code?.typed ?? ''} />;
+}
+
+/** The code for students: the picture to scan, and the digits to type. */
+export function Shown({
+  qr,
+  typed,
+  large = false,
+}: {
+  qr: string;
+  typed: string;
+  large?: boolean;
+}) {
+  const matrix = useMemo(() => (qr ? encode(qr, { ecc: 'M', border: 2 }).data : []), [qr]);
   return (
     <>
       <p className="text-sm text-text-muted">{at.window.show}</p>
@@ -409,7 +493,7 @@ function Code({ window }: { window: Window }) {
         role="img"
         aria-label={at.window.show}
         viewBox={`0 0 ${matrix.length} ${matrix.length}`}
-        className="aspect-square w-full max-w-sm bg-white"
+        className={`aspect-square w-full bg-white ${large ? 'max-w-[min(62dvh,40rem)] lg:w-[min(62dvh,40rem)]' : 'max-w-sm'}`}
         shapeRendering="crispEdges"
       >
         {matrix.flatMap((row, y) =>
@@ -420,7 +504,7 @@ function Code({ window }: { window: Window }) {
       </svg>
       <p className="text-sm text-text-muted">{at.window.typed}</p>
       <p className="font-mono text-3xl font-semibold tracking-[0.3em]" data-testid="typed-code">
-        {code?.typed}
+        {typed}
       </p>
     </>
   );

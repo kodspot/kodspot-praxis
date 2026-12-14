@@ -13,6 +13,7 @@ import {
   signIn,
   staffWithPasskey as staff,
   tag,
+  awayFromNow,
   todayInCollege as today,
 } from './support.ts';
 
@@ -56,7 +57,8 @@ test('a class is marked present with the rotating code, live, and corrected by h
       kind: 'outside_activity',
       batchId,
       scheduledOn: today(),
-      startTime: '09:30',
+      // Opened by hand here: attendance opening by itself is the lab screen's test.
+      startTime: awayFromNow(),
       dishIds: [],
     }),
   );
