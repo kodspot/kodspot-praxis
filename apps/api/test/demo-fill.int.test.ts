@@ -1,10 +1,15 @@
 // The demo college's fictional academy (Kishan, 9 Dec 2026): only a demo college, only once,
 // invites only for the real addresses given, and every screen with something to show.
 import { randomUUID } from 'node:crypto';
+import { mkdtemp } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { createQueue, ensureQueues, runWithTenant, type Queue } from '@praxis/db';
+import { createDiskStorage, thumbKey } from '@praxis/storage';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createCollege } from '../src/colleges.ts';
 import { fillDemo } from '../src/demo-fill.ts';
+import { DEMO_PHOTOS, fillDemoPhotos } from '../src/demo-photos.ts';
 import { dashboard } from '../src/modules/dashboard.ts';
 import { closeDbs, db, newCollege, newPerson, platformDb } from './helpers.ts';
 
@@ -191,5 +196,50 @@ describe('filling a demo college', () => {
     await expect(
       runWithTenant(id, () => fillDemo(db, queue, { professorEmail: 'not an address' })),
     ).rejects.toThrow(/email/i);
+  });
+});
+
+describe('demo photos (Kishan, 15 Dec 2026: free stock photos)', () => {
+  it('refuses a college that is not a demo', async () => {
+    const real = await newCollege();
+    const storage = createDiskStorage(await mkdtemp(join(tmpdir(), 'praxis-files-')));
+    await expect(runWithTenant(real.id, () => fillDemoPhotos(db, storage))).rejects.toThrow(
+      /Only a demo college/,
+    );
+  });
+
+  it('puts a credited photo on each record of a dish it shows, once', async () => {
+    const id = await demoCollege();
+    await runWithTenant(id, () => fillDemo(db, queue, { now: new Date('2026-12-09T12:00:00Z') }));
+    const storage = createDiskStorage(await mkdtemp(join(tmpdir(), 'praxis-files-')));
+    const added = await runWithTenant(id, () => fillDemoPhotos(db, storage));
+    const photos = await runWithTenant(id, () =>
+      db
+        .selectFrom('media as m')
+        .innerJoin('work_records as r', 'r.id', 'm.entity_id')
+        .select([
+          'm.object_key',
+          'm.status',
+          'm.credit_text',
+          'm.owner_user_id',
+          'r.student_id',
+          'r.dish_name',
+        ])
+        .where('m.kind', '=', 'dish_photo')
+        .execute(),
+    );
+    expect(added).toBeGreaterThan(0);
+    expect(photos).toHaveLength(added);
+    const dishes = new Set<string>(DEMO_PHOTOS.map((p) => p.dish));
+    for (const p of photos) {
+      expect(p.status).toBe('ready');
+      expect(p.credit_text).toBe('Demo photo (CC0)');
+      expect(p.owner_user_id).toBe(p.student_id);
+      expect(dishes.has(p.dish_name)).toBe(true);
+      expect((await storage.get(p.object_key))?.length).toBeGreaterThan(1000);
+      expect(await storage.get(thumbKey(p.object_key) ?? '')).not.toBeNull();
+    }
+    // Again: nothing more.
+    expect(await runWithTenant(id, () => fillDemoPhotos(db, storage))).toBe(0);
   });
 });

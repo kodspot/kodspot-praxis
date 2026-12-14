@@ -4,6 +4,7 @@
 //   pnpm admin catalogue:import --host praxis.kodspot.app [--ingredients ingredients.csv]
 //                               [--dishes dishes.csv] [--dry-run] [--update]
 //   pnpm admin demo:fill --host praxis-demo.kodspot.app [--professor-email …] [--student-email …]
+//   pnpm admin demo:photos --host praxis-demo.kodspot.app
 //   pnpm admin account:lock --host praxis.kodspot.app --email … --reason "…"
 //   pnpm admin account:reopen --host praxis.kodspot.app --email … --reason "…"
 import { randomBytes } from 'node:crypto';
@@ -12,8 +13,10 @@ import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { createPerson } from '@praxis/auth';
 import { createDb, createQueue, runWithTenant, sql, writeAudit } from '@praxis/db';
+import { storageFor } from '@praxis/storage';
 import { importCatalogue } from './catalogue-import.ts';
 import { fillDemo, masked } from './demo-fill.ts';
+import { fillDemoPhotos } from './demo-photos.ts';
 import { lockAccount, reopenAccount } from './incident.ts';
 import { invitePrincipal, PrincipalInput } from './people.ts';
 import { assignRole, createCollege } from './colleges.ts';
@@ -107,6 +110,29 @@ if (command === 'demo:fill') {
   process.exit();
 }
 
+if (command === 'demo:photos') {
+  // Free photos on a demo college's records (demo-photos.ts): the app role, in that college.
+  const appUrl = process.env.DATABASE_URL_APP;
+  if (!appUrl) throw new Error('DATABASE_URL_APP is not set');
+  const { values } = parseArgs({ args: rest, options: { host: { type: 'string' } } });
+  if (!values.host) throw new Error('--host is required');
+  const storage = storageFor({ ...process.env, APP_ENV: process.env.APP_ENV ?? 'local' });
+  if (!storage) throw new Error('File storage is not set up here.');
+  const appDb = createDb(appUrl, { max: 2 });
+  try {
+    const { rows } = await sql<{
+      id: string | null;
+    }>`select resolve_tenant(${values.host.toLowerCase()}) as id`.execute(appDb);
+    const tenantId = rows[0]?.id;
+    if (!tenantId) throw new Error(`There is no college at ${values.host}.`);
+    const added = await runWithTenant(tenantId, () => fillDemoPhotos(appDb, storage));
+    console.log(`Demo photos: ${added} added.`);
+  } finally {
+    await appDb.destroy();
+  }
+  process.exit();
+}
+
 if (command === 'account:lock' || command === 'account:reopen') {
   // A taken-over account (INCIDENT_RUNBOOK section 3): the app role, in that college's context.
   const appUrl = process.env.DATABASE_URL_APP;
@@ -186,7 +212,7 @@ if (!url) throw new Error('DATABASE_URL_PLATFORM is not set');
 
 if (command !== 'tenant:create') {
   console.error(
-    'Usage: pnpm admin tenant:create … [--invite-principal] | principal:invite --host … --email … [--name …] | catalogue:import --host … [--ingredients …] [--dishes …] [--dry-run] [--update] | demo:fill --host … [--professor-email …] [--student-email …] | account:lock|account:reopen --host … --email … --reason …',
+    'Usage: pnpm admin tenant:create … [--invite-principal] | principal:invite --host … --email … [--name …] | catalogue:import --host … [--ingredients …] [--dishes …] [--dry-run] [--update] | demo:fill --host … [--professor-email …] [--student-email …] | demo:photos --host … | account:lock|account:reopen --host … --email … --reason …',
   );
   process.exit(1);
 }

@@ -1,5 +1,6 @@
 // The platform rules every route inherits: tenant from host, CSRF, headers, the route registry,
 // the generated authorisation matrix, and the dev-only test API.
+import { randomUUID } from 'node:crypto';
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { brotliCompressSync, brotliDecompressSync, gunzipSync, gzipSync } from 'node:zlib';
@@ -7,6 +8,7 @@ import { join } from 'node:path';
 import { runWithTenant } from '@praxis/db';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { loggedUrl } from '../src/app.ts';
+import { createCollege } from '../src/colleges.ts';
 import {
   closeDbs,
   cookieFrom,
@@ -22,6 +24,7 @@ import {
   type TestApp,
 } from './helpers.ts';
 
+const getOn = (host: string, url: string) => app.inject(host, { method: 'GET', url });
 /** A field of a parsed log line. */
 const field = (line: unknown, key: string): unknown => Reflect.get(Object(line), key);
 
@@ -73,6 +76,21 @@ describe('platform', () => {
     const body = (await app.inject(a.host, { method: 'GET', url: '/api/bootstrap' })).json();
     expect(body.user).toBeNull();
     expect(body.tenant.shortName).toBe(a.host.split('.')[0]);
+  });
+
+  it('marks a demo college as a demo, in its bootstrap and its icon (Kishan, 15 Dec 2026)', async () => {
+    const slug = `d-${randomUUID().slice(0, 8)}-demo`;
+    const host = `${slug}.test.localhost`;
+    await createCollege(platformDb, {
+      name: 'Synthetic Demo',
+      shortName: slug,
+      slug,
+      hosts: [host],
+    });
+    expect((await getOn(host, '/api/bootstrap')).json().demo).toBe(true);
+    expect((await getOn(host, '/api/icon.svg')).body).toContain('>DEMO<');
+    expect((await getOn(a.host, '/api/bootstrap')).json().demo).toBe(false);
+    expect((await getOn(a.host, '/api/icon.svg')).body).not.toContain('DEMO');
   });
 
   it('refuses state-changing requests from another origin or with no origin', async () => {

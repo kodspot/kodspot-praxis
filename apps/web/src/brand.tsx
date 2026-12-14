@@ -1,4 +1,6 @@
 import { cn, Heading, OfflineBanner } from '@praxis/ui';
+import { useQuery } from '@tanstack/react-query';
+import { bootstrapQuery } from './api.ts';
 import { t } from './messages.ts';
 import { useOnline } from './online.ts';
 import { InstallCard } from './install-prompt.tsx';
@@ -14,15 +16,22 @@ export function CollegeMark({ name, className }: { name: string; className?: str
     .slice(0, 2)
     .map((w) => w[0]?.toUpperCase())
     .join('');
+  // A demo college's mark says so, until the college's own logo (Kishan, 15 Dec 2026).
+  const demo = useQuery(bootstrapQuery).data?.demo ?? false;
   return (
     <span
       aria-hidden
       className={cn(
-        'inline-flex size-10 shrink-0 items-center justify-center rounded-md bg-accent font-display text-base font-bold tracking-tight text-on-accent shadow-raised',
+        'relative inline-flex size-10 shrink-0 items-center justify-center overflow-hidden rounded-md bg-accent font-display text-base font-bold tracking-tight text-on-accent shadow-raised',
         className,
       )}
     >
       {initials || 'P'}
+      {demo ? (
+        <span className="absolute inset-x-0 bottom-0 bg-text py-px text-center font-sans text-[0.5rem] font-semibold uppercase leading-none tracking-wide text-surface">
+          {t.app.demoMark}
+        </span>
+      ) : null}
     </span>
   );
 }
