@@ -1363,4 +1363,13 @@ describe('Phase 15i: every sheet of the student’s in one answer', () => {
     expect(theirs.some((s) => mine.some((m) => m.id === s.id))).toBe(false);
     expect((await call('GET', '/api/records/mine/full', teacher)).statusCode).toBe(403);
   });
+
+  it('is limited to 10 an hour for one sign-in: each costs a few queries per sheet', async () => {
+    const [student] = await classmates(1);
+    const codes: number[] = [];
+    for (let n = 0; n < 11; n += 1)
+      codes.push((await call('GET', '/api/records/mine/full', student?.cookie ?? '')).statusCode);
+    expect(codes.slice(0, 10).every((c) => c === 200)).toBe(true);
+    expect(codes[10]).toBe(429);
+  });
 });

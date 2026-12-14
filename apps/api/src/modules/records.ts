@@ -902,6 +902,8 @@ export function registerRecords(router: Router, db: Db): void {
     method: 'GET',
     url: '/api/records/mine/full',
     permission: 'records.write',
+    // A few queries for every sheet: a Word file now and then needs no more (review, 15 Dec 2026).
+    rateLimit: { max: 10, timeWindow: '1 hour', per: 'session' },
     response: z.array(RecordView),
     handler: async ({ user }) => {
       const ids = await db

@@ -259,3 +259,5 @@ Also: the Word table gets the column grid Word's format asks for.
 **Tests run after round 1.** Unit 2 (Word). Integration: sessions 37 passed. Browser, local: appearance 4, lab screen 2, live, my records passed. (The new appearance test waits for the session cookie before loading a page: it arrives a moment after the home screen.)
 
 **15h review round 2 (FAIL, 1 finding), fixed.** Six at a time still sent more than 300 requests a minute for a long course: one route now returns all of the student's sheets (integration test: their own, as their list has them, none of another student's; a professor is refused). Browser: the Word download passed.
+
+**15h review round 3 (FAIL, 1 finding), fixed.** The route for all of a student's sheets costs a few queries per sheet and had only the general limit: it now has its own, 10 an hour per sign-in, like the PDF journal (integration test: the 11th in an hour is refused).
