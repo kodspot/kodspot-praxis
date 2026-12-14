@@ -116,3 +116,15 @@ Also: the demo has no minors (a second-year batch), and the RUNBOOK names the fu
 - Dev College A prints the college name its branding has.
 
 **Tests run.** Integration catalogue (a line's quantity refused in plain words: the bug's test first, failing). Browser: the compact-rows test now also checks the discard question on Escape, the plain message and the focus on the field (failed before the fix, passes on laptop and phone); catalogue, poster, activities, attendance, showcase, picking and records: 26 passed. Unit 199, integration 445, lint and typecheck clean.
+
+## Release and the demo refresh (14 Dec 2026)
+
+- v0.3.0 tagged on 2ab575e, the commit dev ran, and released to prod with Kishan's approval of the production deployment (backup, migrations, the same image as dev). Checked from outside: `/healthz`, `/readyz` and `/version` (`sha256:66c6c914…`) on `praxis-kle` and `praxis-demo`.
+- Demo refresh on `praxis-demo`, in the api container through SSM, as Kishan authorised (only the demo college, his accounts kept, backup and dry run first):
+  1. A full backup: `20261214-133109F` (13:31 UTC).
+  2. The dry run listed only demo data: 44 fictional people, the old academy (148 records, 15 sessions, 14 dishes, 61 ingredients) and 82 files.
+  3. `--confirm` removed exactly that; every file was removed (none listed for removal by hand).
+  4. `demo:fill`: 26 students, 11 dishes, 6 activities, 3 practicals, 46 records, 37 photos; no invite sent (the Demo Professor and Demo Student accounts were there and kept).
+- Read-only check afterwards: 31 active people (4 real accounts, 2 fictional professors, 25 fictional students), 44 tombstones; the kept accounts' passkeys there; practicals on 4 Dec and 11 Dec held and 21 Dec a draft; three labs; records food and activity, mostly reviewed; no other college's people changed.
+
+**Still Kishan's.** Print a lab poster and scan it with real Android and iPhone cameras; fingerprint or face at a scan on a real phone.

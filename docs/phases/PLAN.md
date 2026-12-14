@@ -354,6 +354,8 @@ The college logo is tenant data. A placeholder is used until the real file arriv
 
 ## Phase 16: Lab posters, practical activities, the demo refreshed, compact catalogue
 
+**Status:** done, on prod as v0.3.0 (14 Dec 2026); evidence in `docs/qa/phase-16.md`.
+
 **Goal (Kishan, 14 Dec 2026).** Before the second demonstration to the principal: attendance from a poster printed once per lab, with no screen in the lab (ADR-0027); practicals that are not cooking (table setup, napkin folding, service) and practicals that combine both, with each student's own record; the demo college refreshed so its three usable accounts tell one academic story; and the catalogue as compact as the student's ingredient table.
 
 **Slices.** 16a The lab poster and poster attendance. 16b Activities in the catalogue and the planner (a catalogue item is a dish or an activity; an activity has a procedure and optional materials, no costing or cooking fields). 16c Activity sheets, review, the PDF journal and the Word file. 16d The compact catalogue (dish list, recipe lines, ingredients, activity materials). 16e The demo refresh command (demo colleges only, backup and dry run first, the three usable accounts kept). 16f Acceptance on dev (browser and the Android emulator).
