@@ -77,7 +77,7 @@ export const r = {
     total: 'Ingredient cost',
     perPortion: (pax: number) => `Per portion (÷ ${pax} pax)`,
     incomplete: (names: string[]) =>
-      `Not complete: ${names.length === 1 ? 'one ingredient has' : `${names.length} ingredients have`} no usable rate (${names.slice(0, 3).join(', ')}${names.length > 3 ? `, and ${names.length - 3} more` : ''}). You can still submit.`,
+      `Not complete: ${names.length === 1 ? 'one ingredient has' : `${names.length} ingredients have`} no usable rate (${names.slice(0, 3).join(', ')}${names.length > 3 ? `, and ${names.length - 3} more` : ''}).`,
     complete: (unpriced: number) =>
       unpriced === 0
         ? 'Every ingredient is costed.'
@@ -210,6 +210,7 @@ export const r = {
   },
   start: (dish: string) => `Open ${dish}`,
   continue: (dish: string) => `Continue ${dish}`,
+  view: (dish: string) => `See your ${dish}`,
   // Picking dishes (Phase 15e).
   places: (taken: number, places: number) =>
     taken >= places

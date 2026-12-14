@@ -309,3 +309,28 @@ Also taken from the review: the rows say "Demo photo (CC0)" and name no creator 
 ## Release
 
 v0.2.0 (commit dbb23a1, the image dev ran) released to prod on 14 Dec 2026 with Kishan's word ("release to prod") and his approval of the production deployment: backup, migrations, every service healthy. Checked from outside: `/healthz`, `/readyz` and `/version` (digest `sha256:780efa7e…`) on `praxis-kle` and `praxis-demo`; the demo college's bootstrap says demo and its icon carries DEMO. `demo:photos` on `praxis-demo` (in the api container through SSM): 39 added, then 0.
+
+## 15l: Fixes from the acceptance review (14 Dec 2026)
+
+Kishan asked for an independent, user-level check of the released app before his own review. Two testers drove real browsers on live dev (fictional College A): the whole practical lifecycle as principal, professor and student on a laptop and a Pixel 7 size, and a student on the low-memory Android emulator (oldphone2gb, Chrome 113, 2 GB). Prod was checked from outside only. Screenshots: the session's scratchpad (`acceptance/web`, `acceptance/android`).
+
+**Defects found and fixed (each with a test seen failing first).**
+1. Every refusal on dev and prod came back in Fastify's own shape (`error: "Forbidden"`, the code in `code`), because the error handler was set after the awaited web-build plugin had settled the routes. The app reads the code from `error`, so the passkey check before signing off a review never opened (a professor was stuck), and the planner's "book anyway" and offline sync's "locked" never recognised their answers. The handlers are now set before any route; a test with the web build served checks the shape.
+2. With that handler now live in deployments (review): a reply that breaks its own schema is a logged 500, which phones retry, not a final 400; the photo upload's "busy" is a 503 with `retry-after`, not a 500.
+3. Planner: a catalogue dish with no course, added from "All courses", went under "No course" instead of the course the panel was opened for.
+4. Dashboard: the attendance tile opened the students' scanner (refused for the principal); it now goes to "Attendance by batch" on the same page. The browser test had asserted the old address; corrected.
+5. Written text (method, notes, feedback, announcements, rights, share caption) was in a monospace font; only the paste boxes keep it.
+6. Lab screen: switched off, it kept the lab's name and asked the server every few seconds; now it shows the pairing form under the plain title and waits for a code.
+7. "New announcement" showed on a student's no-permission page; the audit page offered "Back to Settings" to people without Settings; the staff inbox spoke of "your records"; the costing note on a professor's view said "You can still submit"; the planner's incomplete-recipe warning said sheets start without quantities (they start from what the recipe has).
+8. Today said "Continue" for a dish already handed in; it now says "See your …".
+9. Ingredient editor on a phone: the pack-unit list was cut short; the price now has its own row.
+10. PDF journal: a section title could end a page alone; titles now stay with what follows.
+
+**Looked at and left as they are (decisions or limits, for Kishan).**
+- Photos open the camera only (J5.3 "camera-first"); a gallery choice would be a change of rule.
+- The Word file has the student's work, not marks or photos (the PDF has those).
+- Android Back with a panel open goes to "Leave without saving?" (no work is lost) instead of closing the panel; changing it touches every panel's history handling, so it is proposed as its own piece of work.
+- Dashboard: students and professors open People unfiltered; review tiles are not buttons for a principal, who does not review.
+- Dev's teacher picker lists check-only accounts with the same name (test data).
+
+**Tests run.** Unit 195. Integration 433 of 433 (2 new). Browser, local, phone and laptop: planner, dashboard, lab-screen, announcements, records, costing, reviews, picking (24 passed), then navigation, costing, lab-screen, announcements and accessibility with the new assertions (46 passed; the new navigation test first failed on its own sign-in wait, fixed, then passed on both). Journal render 12, a sample journal looked at.

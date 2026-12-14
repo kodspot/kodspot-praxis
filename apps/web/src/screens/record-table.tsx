@@ -783,8 +783,10 @@ function RateFields({
   return (
     <fieldset className="flex flex-col gap-3 rounded-md border border-border p-3">
       <legend className="px-1 text-sm font-semibold">{r.costing.rate}</legend>
-      <div className="grid grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_minmax(0,1fr)] gap-2">
+      {/* On a phone the price has its own row, so the pack unit is not cut short (acceptance, 14 Dec 2026). */}
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_minmax(0,1fr)]">
         <TextField
+          className="col-span-2 sm:col-span-1"
           label={r.costing.price}
           inputMode="decimal"
           autoComplete="off"

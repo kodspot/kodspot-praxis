@@ -4,7 +4,7 @@ import { Button, Card, EmptyState, PageHeader, TextField } from '@praxis/ui';
 import { keepPreviousData, useInfiniteQuery } from '@tanstack/react-query';
 import { useDeferredValue, useState } from 'react';
 import { Problem, useAction } from '../action.tsx';
-import { apiJson, type Bootstrap, type Me } from '../api.ts';
+import { apiJson, can, type Bootstrap, type Me } from '../api.ts';
 import { ListStates } from '../list-states.tsx';
 import { au } from '../messages-audit.ts';
 import { BackLink } from '../back-link.tsx';
@@ -49,7 +49,9 @@ export default function AuditScreen({ data, me }: { data: Bootstrap; me: Me }) {
   const [result, setResult] = useState<string>();
   return (
     <Shell data={data} me={me} active="settings">
-      <BackLink to="/settings" label={t.nav.backTo(t.nav.settings)} />
+      {can(me, 'settings.manage') ? (
+        <BackLink to="/settings" label={t.nav.backTo(t.nav.settings)} />
+      ) : null}
       <PageHeader
         title={au.title}
         action={

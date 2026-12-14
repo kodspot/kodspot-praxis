@@ -1,6 +1,7 @@
 // A student's way into their records from today's session (J4.1, J4.5): the menu by course, one
 // button per dish with its places (Phase 15e), and, when the session allows it, a dish from the
 // subject's syllabus. Part of the today chunk.
+import { RECORD_STATUS } from '@praxis/shared';
 import { Button, EmptyState, ErrorState, LoadingList, Sheet } from '@praxis/ui';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
@@ -96,7 +97,12 @@ export function OpenDish({ session }: { session: Session }) {
           disabled={action.busy || started.isPending || (!mine && full)}
           onClick={() => open(d.id)}
         >
-          {mine ? r.continue(d.name) : r.start(d.name)}
+          {/* Handed in: there is nothing to continue, only to look at (acceptance, 14 Dec 2026). */}
+          {mine
+            ? done.get(d.id)?.status === RECORD_STATUS.draft
+              ? r.continue(d.name)
+              : r.view(d.name)
+            : r.start(d.name)}
         </Button>
         {places !== null && !mine ? (
           <span className={`text-xs ${full ? 'text-warning' : 'text-text-muted'}`}>

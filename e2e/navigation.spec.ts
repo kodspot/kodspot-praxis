@@ -6,6 +6,7 @@ import {
   makePerson,
   openFromNav,
   pageApi as api,
+  signIn,
   staffWithPasskey,
   tag,
   test,
@@ -280,4 +281,21 @@ test('a long sheet keeps its title and close button in view while its form scrol
     }
   });
   await expect(sheet.getByRole('button', { name: 'Close' })).toBeInViewport();
+});
+
+test('a student is offered no staff action on a page they may not use (acceptance, 14 Dec 2026)', async ({
+  page,
+  request,
+  baseURL,
+}) => {
+  const student = await makePerson(request, String(baseURL), 'student');
+  await signIn(page, student);
+  // Signed in for sure (the cookie lands after the call returns) before going by address.
+  await expect(page.getByRole('heading', { name: /Good to see you/ })).toBeVisible();
+  await page.goto('/audit');
+  await expect(page.getByText('Only the principal reads the audit log.')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Back to Settings' })).toHaveCount(0);
+  await page.goto('/announcements');
+  await expect(page.getByRole('heading', { name: 'Announcements', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'New announcement' })).toHaveCount(0);
 });

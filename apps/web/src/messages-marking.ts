@@ -70,7 +70,7 @@ export const m = {
   },
   inbox: {
     title: 'Inbox',
-    lead: 'Reviews and returns of your records.',
+    lead: 'What has come to you, newest first.',
     loading: 'Loading your inbox',
     unreachable: 'Your inbox could not be loaded.',
     noPermission: 'Your inbox is not available.',

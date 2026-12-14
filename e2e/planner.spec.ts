@@ -49,6 +49,13 @@ test('a professor builds a menu course by course and publishes it later', async 
   );
   await api(head, 'POST', `/api/academic/batches/${batchId}/faculty`, { userId: professor.id });
   await api(head, 'POST', '/api/labs', { name: `Pastry lab ${t}` });
+  // A catalogue dish with no course of its own (as many are before a college sorts them).
+  await api(head, 'POST', '/api/catalogue/dishes', {
+    code: `HAL-${t}`,
+    name: `Halwa ${t}`,
+    basePax: 4,
+    lines: [],
+  });
 
   // The professor plans it: they see only their own batches' practicals.
   const boss = await (await browser.newContext()).newPage();
@@ -69,6 +76,18 @@ test('a professor builds a menu course by course and publishes it later', async 
   await expect(panel).toBeHidden();
   const dessert = boss.getByRole('region', { name: 'Dessert' });
   await expect(dessert.getByText(`Kheer ${t}`, { exact: true })).toBeVisible();
+
+  // A dish with no course, found under "All courses", goes in the course the panel was opened for,
+  // not under "No course" (acceptance, 14 Dec 2026).
+  await dessert.getByRole('button', { name: 'Add dishes to Dessert' }).click();
+  const more = boss.getByRole('dialog');
+  await more.getByRole('tab', { name: 'All courses' }).click();
+  await more.getByLabel('Search dishes').fill(`Halwa ${t}`);
+  await more.getByRole('checkbox', { name: new RegExp(`Halwa ${t}`) }).check();
+  await more.getByRole('button', { name: 'Add 1 dish' }).click();
+  await expect(more).toBeHidden();
+  await expect(dessert.getByText(`Halwa ${t}`, { exact: true })).toBeVisible();
+  await expect(boss.getByRole('region', { name: 'No course' })).toHaveCount(0);
 
   // Its recipe is completed from its badge, without leaving the planner.
   await dessert

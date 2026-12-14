@@ -392,6 +392,7 @@ function ReviewForm({ record, data }: { record: RecordData; data: ReviewData }) 
         <p className="text-sm text-text-muted">{m.panel.markingOff}</p>
       )}
       <TextAreaField
+        mono={false}
         label={m.panel.feedback}
         description={m.panel.feedbackHint}
         value={feedback}
@@ -463,6 +464,7 @@ function ReviewForm({ record, data }: { record: RecordData; data: ReviewData }) 
         <div className="flex flex-col gap-3">
           <Problem>{action.error}</Problem>
           <TextAreaField
+            mono={false}
             label={m.panel.note}
             value={note}
             maxLength={2000}
