@@ -999,9 +999,53 @@ describe('Phase 15e: picking dishes with places', () => {
     expect((await join(late?.cookie ?? '', open, dishes[0] ?? '')).statusCode).toBe(200);
   });
 
+  it('J3.8: after picking closes, puts a student on a syllabus dish when the practical allows one (review, 14 Dec 2026)', async () => {
+    const [late] = await classmates(1);
+    await call('PUT', `/api/academic/subjects/${subjectId}/syllabus`, boss, {
+      dishIds: [dishes[5], dishes[6]],
+    });
+    expect((await picking(30)).statusCode).toBe(200);
+    try {
+      const { id } = await plan(teacher, {
+        scheduledOn: day(-1),
+        subjectId,
+        allowAlternateDish: true,
+      });
+      // The student is too late for the syllabus too; the professor is not.
+      expect((await join(late?.cookie ?? '', id, dishes[5] ?? '')).statusCode).toBe(409);
+      const assign = (dishId: string) =>
+        call('POST', '/api/records/assign', teacher, {
+          sessionId: id,
+          dishId,
+          studentId: late?.id,
+        });
+      expect((await assign(dishes[5] ?? '')).statusCode).toBe(200);
+      // Neither on the menu nor in the syllabus.
+      expect((await assign(dishes[7] ?? '')).statusCode).toBe(400);
+      const live = (await call('GET', `/api/sessions/${id}`, teacher)).json<Summary>();
+      expect(live.dishes.map((d) => d.id)).not.toContain(dishes[5]);
+    } finally {
+      expect((await picking(0)).statusCode).toBe(200);
+    }
+  });
+
   it('keeps picking settings for the principal, audited', async () => {
     expect((await call('GET', '/api/settings/practicals', teacher)).statusCode).toBe(403);
     expect((await picking(1441)).statusCode).toBe(400);
+    // A blank field is not "never closes" (review, 14 Dec 2026).
+    expect(
+      (await call('PUT', '/api/settings/practicals', boss, { pickingMinutes: null })).statusCode,
+    ).toBe(400);
+    expect(
+      await runWithTenant(a.id, () =>
+        db
+          .selectFrom('audit_log')
+          .select('action')
+          .where('action', '=', 'settings.practicals_changed')
+          .execute()
+          .then((rows) => rows.length),
+      ),
+    ).toBeGreaterThan(0);
     expect((await call('GET', '/api/settings/practicals', boss)).json()).toEqual({
       pickingMinutes: 0,
     });

@@ -54,7 +54,7 @@ export function OpenDish({ session }: { session: Session }) {
   const done = new Map((started.data ?? []).map((s) => [s.dishId, s]));
   // Records for dishes picked from the syllabus show up too.
   const extra = (started.data ?? []).filter((s) => !session.dishes.some((d) => d.id === s.dishId));
-  // The college's own clock decides; this only says so in time.
+  // The college's own clock decides; this phone's only says so in time.
   const closesAt = session.pickingClosesAt;
   const closed = closesAt !== null && Date.now() > Date.parse(closesAt);
   const closesTime =
@@ -92,7 +92,8 @@ export function OpenDish({ session }: { session: Session }) {
         <Button
           variant={mine ? 'secondary' : 'primary'}
           wide
-          disabled={action.busy || started.isPending || (!mine && (full || closed))}
+          // Closed by this phone's clock is only a hint: the server's clock decides.
+          disabled={action.busy || started.isPending || (!mine && full)}
           onClick={() => open(d.id)}
         >
           {mine ? r.continue(d.name) : r.start(d.name)}

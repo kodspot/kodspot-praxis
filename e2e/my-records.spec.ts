@@ -11,6 +11,7 @@ import {
   signIn,
   staffWithPasskey as staff,
   tag,
+  nowInCollege as startNow,
   todayInCollege as today,
 } from './support.ts';
 
@@ -75,7 +76,7 @@ test('a student lists their records, narrows them, and opens one (J4.9)', async 
       kind: 'kitchen_lab',
       batchId,
       scheduledOn: today(),
-      startTime: '09:30',
+      startTime: startNow(),
       dishIds: [lemonId, jeeraId],
     }),
   );

@@ -14,6 +14,7 @@ import {
   signIn,
   staffWithPasskey as staff,
   tag,
+  nowInCollege as startNow,
   todayInCollege as today,
 } from './support.ts';
 
@@ -118,8 +119,9 @@ test('a student shares a reviewed dish with a caption that fits the platform', a
     await api(boss, 'POST', `/api/sessions/${id}/upload-window`, { minutes: 120 });
     return id;
   };
-  const sessionId = await lab('08:00');
-  const laterId = await lab('14:00');
+  // Both start now: a practical's dishes are picked within 30 minutes of its start (Phase 15e).
+  const sessionId = await lab(startNow());
+  const laterId = await lab(startNow());
 
   // Copying the caption needs the clipboard; where it can, the browser shares files.
   const context = await browser.newContext({ permissions: ['clipboard-read', 'clipboard-write'] });

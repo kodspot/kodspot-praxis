@@ -46,15 +46,6 @@ try {
         slug: college.slug,
         hosts: [college.host],
       }));
-    // Synthetic colleges for trying things and for the browser tests, which plan practicals at set
-    // times of any day: picking stays open (Phase 15e). A real college closes it 30 minutes in.
-    await runWithTenant(tenantId, () =>
-      db
-        .insertInto('tenant_settings')
-        .values({ key: 'practical.picking_minutes', value: JSON.stringify(0), updated_by: null })
-        .onConflict((oc) => oc.columns(['tenant_id', 'key']).doNothing())
-        .execute(),
-    );
     for (const person of PEOPLE) {
       const email = `${person.role}@${college.slug}.example.com`;
       const made = await runWithTenant(tenantId, async () => {

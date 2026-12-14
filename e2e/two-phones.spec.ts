@@ -11,6 +11,7 @@ import {
   signIn,
   staffWithPasskey as staff,
   tag,
+  nowInCollege as startNow,
   todayInCollege as today,
 } from './support.ts';
 import {
@@ -84,7 +85,7 @@ test('two phones edit one record and neither loses the other’s work', async ({
     kind: 'kitchen_lab',
     batchId,
     scheduledOn: today(),
-    startTime: '09:30',
+    startTime: startNow(),
     dishIds: [dishId],
   });
 

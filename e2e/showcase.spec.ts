@@ -13,6 +13,7 @@ import {
   signIn,
   staffWithPasskey as staff,
   tag,
+  nowInCollege as startNow,
   todayInCollege as today,
 } from './support.ts';
 
@@ -118,7 +119,7 @@ test('the best of a dish reaches a later batch, named only with consent', async 
         kind: 'kitchen_lab',
         batchId,
         scheduledOn: today(),
-        startTime: '08:00',
+        startTime: startNow(),
         dishIds: [dishId],
       }),
     );

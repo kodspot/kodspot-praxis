@@ -10,6 +10,7 @@ import {
   signIn,
   staffWithPasskey as staff,
   tag,
+  nowInCollege as startNow,
   todayInCollege as today,
 } from './support.ts';
 import { editLine, expectLine, ingredientRow } from './ingredient-table.ts';
@@ -82,7 +83,7 @@ test('a sheet is costed from the college rate and the student’s own rates', as
     kind: 'kitchen_lab',
     batchId,
     scheduledOn: today(),
-    startTime: '09:30',
+    startTime: startNow(),
     dishIds: [dishId],
   });
 

@@ -331,7 +331,7 @@ Field-level rules for the three default roles, as the API applies them (ASVS V8.
 |---|---|---|---|---|
 | the whole record: header, ingredient lines, method, notes, status, sign-off, late flag, return note | reads, all | reads, own batches | reads, own only | Readable in every status, drafts too |
 | session, dish (on create) | — | — | writes | Student must be in the session's batch now; kitchen lab only; session not cancelled and published; dish on the menu, or in the subject's syllabus when the session allows another dish; while picking is open (`practical.picking_minutes` after the start), and a place is free on a menu dish with a team size (Phase 15e) |
-| a student's sheet for a menu dish (on create, "put on a dish") | writes, all batches | writes, own batches | — | Student in the batch now; published kitchen lab; after picking has closed or past the places too (Phase 15e). Audited as `record.assigned` |
+| a student's sheet for a menu dish, or a syllabus dish when the session allows another dish (J4.5) (on create, "put on a dish") | writes, all batches | writes, own batches | — | Student in the batch now; published kitchen lab; after picking has closed or past the places too (Phase 15e). Audited as `record.assigned` |
 | pax, record date, cooking time, temperature, yield, portion size and unit | — | — | writes, own | Draft only |
 | method, notes | — | — | writes, own | Draft only |
 | ingredient lines: ingredient or free-text name, quantity, unit, mise en place, order | — | — | writes, own | Draft only; up to 200 lines |

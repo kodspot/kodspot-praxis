@@ -11,6 +11,7 @@ import {
   signIn,
   staffWithPasskey as staff,
   tag,
+  nowInCollege as startNow,
   todayInCollege as today,
 } from './support.ts';
 
@@ -93,7 +94,7 @@ test('a dish gets its course and method; a student starts from the reference met
     kind: 'kitchen_lab',
     batchId,
     scheduledOn: today(),
-    startTime: '09:30',
+    startTime: startNow(),
     dishIds: [dishId],
   });
   const pupil = await newPage();

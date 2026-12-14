@@ -11,6 +11,7 @@ import {
   signIn,
   staffWithPasskey as staff,
   tag,
+  nowInCollege as startNow,
   todayInCollege as today,
 } from './support.ts';
 import { addLine, editLine, expectLine, ingredientRow } from './ingredient-table.ts';
@@ -83,7 +84,7 @@ test('a student fills a sheet from the catalogue, rescales it and requests an in
       kind: 'kitchen_lab',
       batchId,
       scheduledOn: today(),
-      startTime: '09:30',
+      startTime: startNow(),
       dishIds: [dishId],
     }),
   );
