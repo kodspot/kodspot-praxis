@@ -13,13 +13,16 @@ create table lab_screens (
   pair_expires_at timestamptz,
   -- Once paired: the device's token (hashed). A new one is offered every minute and takes over only
   -- when the device sends it back, so a lost answer costs nothing; the one it replaced is accepted a
-  -- moment more for a request already on its way. A replaced token or a replaced offer coming back
-  -- means two devices hold the cookie: the screen is switched off (ADR-0026).
+  -- moment more for a request already on its way. A spent token coming back means two devices hold
+  -- the cookie: the screen is switched off (ADR-0026).
   token_hash bytea unique,
   prev_token_hash bytea,
   rotated_at timestamptz,
   next_token_hash bytea,
   next_offered_at timestamptz,
+  -- When the current token was last used: a device that fell back to the token before it (a
+  -- browser restarting from its cookie file) is a copy only while the current one is in use.
+  token_used_at timestamptz,
   spent_token_hashes bytea[] not null default '{}',
   created_by uuid not null,
   created_at timestamptz not null default now(),

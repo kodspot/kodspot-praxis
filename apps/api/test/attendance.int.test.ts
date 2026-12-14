@@ -1043,7 +1043,10 @@ const practical = async (labId: string, startTime: string, endTime: string) =>
     })
   ).json<{ id: string }>().id;
 
-const ageScreen = (labId: string, times: { rotated_at?: Date; next_offered_at?: Date }) =>
+const ageScreen = (
+  labId: string,
+  times: { rotated_at?: Date; next_offered_at?: Date; token_used_at?: Date },
+) =>
   runWithTenant(a.id, () =>
     db.updateTable('lab_screens').set(times).where('lab_id', '=', labId).execute(),
   );
@@ -1237,7 +1240,7 @@ describe('Phase 15g: a lab’s own screen, paired once, with no staff account (K
     expect(await screenActions(kitchen)).not.toContain('lab_screen.cloned');
   });
 
-  it('switches a screen off when a copy of its token comes back after it changed (review, 15 Dec 2026)', async () => {
+  it('refuses a copy of the token before while the screen uses its new one (review, 15 Dec 2026)', async () => {
     const kitchen = await newLab();
     const first = await pairedTo(kitchen);
     await ageScreen(kitchen, { rotated_at: msAgo(2 * 60_000) });
@@ -1247,9 +1250,34 @@ describe('Phase 15g: a lab’s own screen, paired once, with no staff account (K
     expect((await call('POST', '/api/lab-screen/now', second)).statusCode).toBe(200);
     // The old one still works for a moment (a request on its way)...
     expect((await call('POST', '/api/lab-screen/now', first)).statusCode).toBe(200);
-    // ...but not later: a copy is in use somewhere, so the screen is switched off.
+    // ...but not later, while the screen uses the new one: a copy gets nothing.
     await ageScreen(kitchen, { rotated_at: msAgo(5 * 60_000) });
-    expect((await call('POST', '/api/lab-screen/now', first)).statusCode).toBe(401);
+    expect((await call('POST', '/api/lab-screen/now', first)).statusCode).toBe(409);
+    expect((await call('POST', '/api/lab-screen/now', second)).statusCode).toBe(200);
+    // If the screen goes quiet and the copy takes it over, the screen's own token is spent: when
+    // it comes back, the screen is switched off (the restart test below).
+  });
+
+  it('takes back a device that fell back to its previous token after a restart (review round 3, 15 Dec 2026)', async () => {
+    const kitchen = await newLab();
+    const first = await pairedTo(kitchen);
+    await ageScreen(kitchen, { rotated_at: msAgo(2 * 60_000) });
+    const second = deviceCookie(
+      (await call('POST', '/api/lab-screen/now', first)).headers['set-cookie'],
+    );
+    expect((await call('POST', '/api/lab-screen/now', second)).statusCode).toBe(200);
+    // While the new token is in use, the old one is refused but nothing is switched off.
+    await ageScreen(kitchen, { rotated_at: msAgo(60_000) });
+    const busy = await call('POST', '/api/lab-screen/now', first);
+    expect(busy.statusCode).toBe(409);
+    expect((await call('POST', '/api/lab-screen/now', second)).statusCode).toBe(200);
+    // The power fails; the browser restarts from its cookie file, which still had the old token.
+    // Minutes on, the new one has gone quiet: the old one is this screen again.
+    await ageScreen(kitchen, { rotated_at: msAgo(3 * 60_000), token_used_at: msAgo(3 * 60_000) });
+    expect((await call('POST', '/api/lab-screen/now', first)).statusCode).toBe(200);
+    expect((await call('POST', '/api/lab-screen/now', first)).statusCode).toBe(200);
+    expect(await screenActions(kitchen)).not.toContain('lab_screen.cloned');
+    // The token it dropped is spent: if it comes back, two devices held the screen.
     expect((await call('POST', '/api/lab-screen/now', second)).statusCode).toBe(401);
     expect(await screenActions(kitchen)).toContain('lab_screen.cloned');
   });

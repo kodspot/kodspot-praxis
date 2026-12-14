@@ -105,6 +105,15 @@ const ROTATE_MS = 60_000;
 const GRACE_MS = 30_000;
 /** Replaced tokens and offers remembered, to know a copied cookie when it comes back. */
 const SPENT_KEPT = 50;
+/** How often the current token's use is written down, and how long unused it counts as quiet. */
+const USED_EVERY_MS = 15_000;
+const QUIET_MS = 90_000;
+const screenInUse = () =>
+  new HttpError(
+    409,
+    'screen_in_use',
+    'This screen is showing on another device. It carries on here once that one stops.',
+  );
 const SWITCHED_OFF = {
   revoked_at: sql<Date>`now()`,
   token_hash: null,
@@ -948,6 +957,7 @@ export function registerAttendance(
           'd.prev_token_hash',
           'd.next_token_hash',
           'd.next_offered_at',
+          'd.token_used_at',
           'l.name as lab_name',
           'l.status as lab_status',
         ])
@@ -964,11 +974,11 @@ export function registerAttendance(
       if (!device) throw notPaired();
       const now = Date.now();
       const is = (stored: Buffer | null) => stored?.equals(hash) ?? false;
-      const inGrace =
-        is(device.prev_token_hash) && now - (device.rotated_at?.getTime() ?? 0) <= GRACE_MS;
-      if (!is(device.token_hash) && !is(device.next_token_hash) && !inGrace) {
-        // A replaced token, or a replaced offer, came back: two devices hold this screen's cookie.
-        // The screen is switched off; the principal pairs it again (ADR-0026).
+      const previous = is(device.prev_token_hash);
+      const inGrace = previous && now - (device.rotated_at?.getTime() ?? 0) <= GRACE_MS;
+      if (!is(device.token_hash) && !is(device.next_token_hash) && !previous) {
+        // A spent token (one replaced twice, or an offer replaced) came back: two devices hold this
+        // screen's cookie. The screen is switched off; the principal pairs it again (ADR-0026).
         await db.transaction().execute(async (trx) => {
           await trx
             .updateTable('lab_screens')
@@ -987,7 +997,44 @@ export function registerAttendance(
       }
       // An archived lab holds no practicals: its screens show nothing until it is restored.
       if (device.lab_status !== 'active') throw notPaired();
-      if (is(device.next_token_hash)) {
+      if (previous && !inGrace) {
+        // The token before the current one, late. A browser restarting after a power cut can come
+        // back with it (it writes cookies to disk every 30 seconds or so). While the current token
+        // is in use, this is a second device: refused, nothing switched off. Once the current one
+        // has gone quiet, this is the screen again, and the token it dropped is spent: if that
+        // comes back, two devices held the screen.
+        if (device.token_used_at && now - device.token_used_at.getTime() <= QUIET_MS)
+          throw screenInUse();
+        const taken = await db.transaction().execute(async (trx) => {
+          const row = await trx
+            .updateTable('lab_screens')
+            .set({
+              token_hash: hash,
+              prev_token_hash: null,
+              spent_token_hashes: sql`(array_remove(array[token_hash, next_token_hash], null)
+                || spent_token_hashes)[1:${sql.lit(SPENT_KEPT)}]`,
+              next_token_hash: null,
+              next_offered_at: null,
+              rotated_at: null,
+              token_used_at: new Date(),
+              last_seen_at: new Date(),
+            })
+            .where('id', '=', device.id)
+            .where('prev_token_hash', '=', hash)
+            .returning('id')
+            .executeTakeFirst();
+          if (row)
+            await writeAudit(trx, {
+              actorKind: 'system',
+              action: 'lab_screen.fell_back',
+              entityType: 'lab_screen',
+              entityId: device.id,
+              requestId: req.id,
+            });
+          return row;
+        });
+        if (!taken) throw screenInUse();
+      } else if (is(device.next_token_hash)) {
         // The device has the offered token: it takes over, and the old one is spent.
         await db
           .updateTable('lab_screens')
@@ -998,6 +1045,7 @@ export function registerAttendance(
             next_token_hash: null,
             next_offered_at: null,
             rotated_at: new Date(),
+            token_used_at: new Date(),
             last_seen_at: new Date(),
           })
           .where('id', '=', device.id)
@@ -1016,6 +1064,7 @@ export function registerAttendance(
           .set({
             next_token_hash: hashOf(next),
             next_offered_at: new Date(),
+            token_used_at: new Date(),
             spent_token_hashes: sql`case when next_token_hash is null then spent_token_hashes
               else (array_prepend(next_token_hash, spent_token_hashes))[1:${sql.lit(SPENT_KEPT)}] end`,
             last_seen_at: new Date(),
@@ -1031,10 +1080,13 @@ export function registerAttendance(
           .returning('id')
           .executeTakeFirst();
         if (offered) setLabCookie(reply, next);
-      } else if (!device.last_seen_at || now - device.last_seen_at.getTime() > 60_000)
+      } else if (
+        is(device.token_hash) &&
+        (!device.token_used_at || now - device.token_used_at.getTime() > USED_EVERY_MS)
+      )
         await db
           .updateTable('lab_screens')
-          .set({ last_seen_at: new Date() })
+          .set({ token_used_at: new Date(), last_seen_at: new Date() })
           .where('id', '=', device.id)
           .execute();
       const { current, nextStartsAt } = await labNow(db, device.lab_id, zoneFor(req));

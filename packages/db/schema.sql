@@ -1404,6 +1404,7 @@ CREATE TABLE public.lab_screens (
     rotated_at timestamp with time zone,
     next_token_hash bytea,
     next_offered_at timestamp with time zone,
+    token_used_at timestamp with time zone,
     spent_token_hashes bytea[] DEFAULT '{}'::bytea[] NOT NULL,
     created_by uuid NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,

@@ -1,7 +1,7 @@
 // A lab's screen (Phase 15g; Kishan, 15 Dec 2026): a device in the lab, paired once with a code from
 // the principal, with no staff account on it. It shows the attendance code of the lab's current
 // practical and how many are here, never who, and moves on to the next practical by itself.
-import { Button, ErrorState, LoadingList, TextField } from '@praxis/ui';
+import { Button, EmptyState, ErrorState, LoadingList, TextField } from '@praxis/ui';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import { ApiError, apiJson } from '../api.ts';
@@ -28,12 +28,18 @@ export default function LabDevice() {
   const now = useQuery({
     queryKey: ['lab-screen'],
     queryFn: () => apiJson<Now>('/api/lab-screen/now', 'POST'),
-    // Every 2 seconds while a practical is on (codes change every 5), else once a minute.
-    refetchInterval: (query) => (query.state.data?.screen ? 2_000 : 60_000),
+    // Every 2 seconds while a practical is on (codes change every 5), every 15 after a refusal or
+    // failure, else once a minute.
+    refetchInterval: (query) =>
+      query.state.data?.screen ? 2_000 : query.state.error ? 15_000 : 60_000,
     retry: (count, error) => !(error instanceof ApiError && error.status === 401) && count < 2,
   });
   let body;
   if (now.error instanceof ApiError && now.error.status === 401) body = <Pair />;
+  // After a restart this device may hold the token before the current one: it is taken back once
+  // the current one goes quiet (ADR-0026), so it keeps asking.
+  else if (now.error instanceof ApiError && now.error.status === 409)
+    body = <EmptyState title={at.screen.inUse} />;
   else if (now.data) body = <Showing now={now.data} fetchedAt={now.dataUpdatedAt} />;
   else if (now.error)
     body = (

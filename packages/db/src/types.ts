@@ -459,6 +459,7 @@ export interface LabScreens {
   spent_token_hashes: Generated<ArrayType<Buffer>>;
   tenant_id: Generated<string>;
   token_hash: Buffer | null;
+  token_used_at: Timestamp | null;
   updated_at: Generated<Timestamp>;
 }
 

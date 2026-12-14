@@ -65,6 +65,7 @@ export const at = {
     nothingMore: 'Nothing more in this lab today.',
     stale: 'Not reaching the server: the code is paused and the count may be behind.',
     reconnecting: 'Reconnecting… the code comes back when the server answers.',
+    inUse: 'This screen is showing on another device. It carries on here once that one stops.',
   },
   window: {
     title: 'Attendance',
