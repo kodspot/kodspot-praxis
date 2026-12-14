@@ -100,9 +100,7 @@ export default function MyRecordsScreen({ data, me }: { data: Bootstrap; me: Me 
   return (
     <Shell data={data} me={me} active="records">
       <PageHeader title={mr.title}>{mr.lead}</PageHeader>
-      {query.data && query.data.length > 0 ? (
-        <WordDownload records={query.data} name={me.name} />
-      ) : null}
+      {query.data && query.data.length > 0 ? <WordDownload name={me.name} /> : null}
       <Tabs
         value={filter}
         onValueChange={(value) => setFilter(isFilter(value) ? value : 'all')}
@@ -119,19 +117,11 @@ export default function MyRecordsScreen({ data, me }: { data: Bootstrap; me: Me 
 /** This device's day for an instant, as YYYY-MM-DD (not the UTC day). */
 const localDay = (iso: string) => new Date(iso).toLocaleDateString('en-CA');
 
-/** Each item fetched, six at a time: a long course has hundreds of sheets (review, 15 Dec 2026). */
-async function inSixes<T, R>(items: T[], fetchOne: (item: T) => Promise<R>): Promise<R[]> {
-  const out: R[] = [];
-  for (let at = 0; at < items.length; at += 6)
-    out.push(...(await Promise.all(items.slice(at, at + 6).map(fetchOne))));
-  return out;
-}
-
 /**
  * Every sheet of the student's as one editable Word file (Phase 15i), made on this device from
  * the records the app already shows them: a copy to change as they like, the sheets unchanged.
  */
-function WordDownload({ records, name }: { records: Mine[]; name: string }) {
+function WordDownload({ name }: { name: string }) {
   const action = useAction();
   return (
     <div className="mb-4 flex flex-col items-start gap-2">
@@ -142,7 +132,8 @@ function WordDownload({ records, name }: { records: Mine[]; name: string }) {
           void action.run(async () => {
             const [units, sheets] = await Promise.all([
               apiJson<{ id: string; code: string }[]>('/api/catalogue/units'),
-              inSixes(records, (r) => apiJson<RecordData>(`/api/records/${r.id}`)),
+              // One request for all of them: a long course has hundreds (review, 15 Dec 2026).
+              apiJson<RecordData[]>('/api/records/mine/full'),
             ]);
             const code = new Map(units.map((u) => [u.id, u.code]));
             const blocks: WordBlock[] = [

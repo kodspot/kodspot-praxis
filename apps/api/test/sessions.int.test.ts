@@ -1344,3 +1344,23 @@ describe('Phase 15g: a lab’s screen with practicals back to back (review, 15 D
     }
   });
 });
+
+describe('Phase 15i: every sheet of the student’s in one answer', () => {
+  it('gives the student their own sheets in full, as their list has them, and nobody else', async () => {
+    const { id } = await plan(teacher, {});
+    expect((await join(pupil, id, dishes[0] ?? '')).statusCode).toBe(200);
+    const mine = (await call('GET', '/api/records/mine', pupil)).json<{ id: string }[]>();
+    expect(mine.length).toBeGreaterThan(0);
+    const full = await call('GET', '/api/records/mine/full', pupil);
+    expect(full.statusCode).toBe(200);
+    const sheets = full.json<{ id: string; lines: unknown[]; method: string }[]>();
+    expect(sheets.map((s) => s.id).toSorted()).toEqual(mine.map((s) => s.id).toSorted());
+    expect(sheets.every((s) => Array.isArray(s.lines))).toBe(true);
+    // Another student's answer holds none of these; staff have no sheets to ask for.
+    const theirs = (await call('GET', '/api/records/mine/full', otherPupil)).json<
+      { id: string }[]
+    >();
+    expect(theirs.some((s) => mine.some((m) => m.id === s.id))).toBe(false);
+    expect((await call('GET', '/api/records/mine/full', teacher)).statusCode).toBe(403);
+  });
+});

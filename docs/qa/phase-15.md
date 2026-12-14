@@ -250,10 +250,12 @@ Approved by Kishan on 14 Dec 2026 (`docs/phases/PLAN.md`, Phase 15). Evidence pe
 1. Back to back in one lab, the lab's screen kept showing the first practical through the second's attendance time: it now prefers the practical whose time around its start covers now, then one under way (integration test with two back to back, seen failing first; also another batch's practical in another lab is the principal's to see, not the professor's).
 2. "Follow this lab all day" made leaving a staff session open on a lab computer the intended use, against SECURITY.md's interim rule: the link is gone, a lab's screen offers no way into the staff app, and the per-lab screen waits for Kishan's decision (SPEC J6.12, SECURITY.md).
 3. Choosing only light or dark stored a look of the device's own, so the college's look never reached that device: light or dark now keeps the look as it is; "mise" kept that way before this change no longer counts as a choice (a theme card now marks a real choice); the note on Appearance corrected. Browser test.
-4. The Word download asked for every sheet at once (a long course could pass the rate limit): six at a time.
+4. The Word download asked for every sheet at once (a long course could pass the rate limit of 300 a minute): it now asks once, `GET /api/records/mine/full`, which returns the student's own sheets, each exactly as the sheet's own route shows it to them (round 2 found six at a time still passed the limit over a minute).
 5. Dates in the Word file were the UTC day: the device's own day.
 6. DATA_MODEL, SPEC section 9 and the ASVS note still said outside activities have no dishes: corrected.
 7. The lab's screen never said when the next practical starts (it showed the next one's closed screen hours early): between practicals it now says when the next one starts.
 Also: the Word table gets the column grid Word's format asks for.
 
 **Tests run after round 1.** Unit 2 (Word). Integration: sessions 37 passed. Browser, local: appearance 4, lab screen 2, live, my records passed. (The new appearance test waits for the session cookie before loading a page: it arrives a moment after the home screen.)
+
+**15h review round 2 (FAIL, 1 finding), fixed.** Six at a time still sent more than 300 requests a minute for a long course: one route now returns all of the student's sheets (integration test: their own, as their list has them, none of another student's; a professor is refused). Browser: the Word download passed.

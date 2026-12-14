@@ -896,6 +896,28 @@ export function registerRecords(router: Router, db: Db): void {
   // My records: every record of the signed-in student, newest first (J4.9). A review shows only
   // once signed off, and its rating and marks only as far as the college shows them (J7.3, J7.4):
   // exactly what the record itself shows the student.
+  // Every sheet of the student's in full, for their Word file (Phase 15i): one request, each sheet
+  // exactly as GET /api/records/:id shows it to them (a review only once signed off).
+  router.guarded({
+    method: 'GET',
+    url: '/api/records/mine/full',
+    permission: 'records.write',
+    response: z.array(RecordView),
+    handler: async ({ user }) => {
+      const ids = await db
+        .selectFrom('work_records')
+        .select('id')
+        .where('student_id', '=', user.id)
+        .orderBy('sheet_no')
+        .execute();
+      const out: z.input<typeof RecordView>[] = [];
+      // Ten at a time: a long course has hundreds of sheets, each a few small queries.
+      for (let at = 0; at < ids.length; at += 10)
+        out.push(...(await Promise.all(ids.slice(at, at + 10).map((r) => view(db, user, r.id)))));
+      return out;
+    },
+  });
+
   router.guarded({
     method: 'GET',
     url: '/api/records/mine',
