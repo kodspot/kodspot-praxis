@@ -55,3 +55,5 @@ Also: DATA_MODEL ("Other lab courses", key columns), the dashboard's "done most"
 - The dish and ingredient lists were already one compact row per item and are unchanged.
 
 **Tests run.** Browser, local: catalogue, recipes, planner and the accessibility sweep, phone and laptop. Screens looked at on a phone: a ten-line recipe while editing (one line open) and read only as a student.
+
+**Review round 1 (FAIL, 3 findings, all fixed).** A line refused by the server was held open and could not be closed, and after removing a line its message could move to the next one: now a refused save opens the first refused line, the others show "Needs a fix", Done always closes, and removing a line clears the messages. Closing or removing a line lost the keyboard's place: it now goes back to the row (or to Add when none is left). The behaviour had no test: `catalogue.spec.ts` now opens rows one at a time, changes and closes one (focus back on its row), has a refused line open itself, and checks the student's read-only recipe (no form fields), with the accessibility check on an open line and on the read-only view.

@@ -112,6 +112,7 @@ export const c = {
     mise: 'Mise en place',
     removeLine: 'Remove',
     doneLine: 'Done',
+    needsFix: 'Needs a fix',
     summary: (pax: number, lines: number) =>
       `${pax} pax · ${lines === 1 ? '1 ingredient' : `${lines} ingredients`}`,
     archiveNote: 'It will no longer be offered for new labs. Existing records keep it.',

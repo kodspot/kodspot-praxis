@@ -7,7 +7,9 @@ import {
   test,
   addVirtualAuthenticator,
   expectAccessible,
+  idOf,
   makePerson,
+  pageApi as api,
   signIn,
 } from './support.ts';
 
@@ -195,4 +197,81 @@ test('the Excel sheet says when the units could not be loaded, and tries again',
   await sheet.getByRole('button', { name: 'Try again' }).click();
   await expect(sheet.getByRole('button', { name: 'Download the template' })).toBeEnabled();
   await expect(sheet.getByText('The catalogue could not be loaded.')).toBeHidden();
+});
+
+test('a recipe’s lines are compact rows: one opens at a time, a refused one opens itself, and a student reads it at a glance (Phase 16d)', async ({
+  page,
+  browser,
+  request,
+  baseURL,
+}) => {
+  const t = tag();
+  await staff(page, request, String(baseURL), 'professor');
+  const listed = await api(page, 'GET', '/api/catalogue/units');
+  const g =
+    (Array.isArray(listed) ? listed : [])
+      .map((u: unknown) => ({ id: idOf(u), code: String(Reflect.get(Object(u), 'code') ?? '') }))
+      .find((u) => u.code === 'g')?.id ?? '';
+  const ids: string[] = [];
+  for (const name of ['Onion', 'Tomato', 'Paneer'])
+    ids.push(
+      idOf(
+        await api(page, 'POST', '/api/catalogue/ingredients', {
+          name: `${name} ${t}`,
+          defaultUnitId: g,
+        }),
+      ),
+    );
+  const dish = `Paneer do-pyaaz ${t}`;
+  await api(page, 'POST', '/api/catalogue/dishes', {
+    code: `PD-${t}`,
+    name: dish,
+    basePax: 4,
+    method: 'Saute the onions, add the masala, fold in the paneer.',
+    lines: ids.map((ingredientId, i) => ({ ingredientId, quantity: 100 + i * 50, unitId: g })),
+  });
+
+  await page.goto('/catalogue');
+  await page.getByRole('tab', { name: 'Dishes' }).click();
+  await page.getByRole('button', { name: new RegExp(dish) }).click();
+  const sheet = page.getByRole('dialog');
+  const row = (name: string) => sheet.getByRole('button', { name: new RegExp(`${name} ${t}`) });
+  // Closed rows: no fields until one is opened, and one open at a time.
+  await expect(sheet.getByLabel('Quantity')).toHaveCount(0);
+  await row('Tomato').click();
+  await expect(row('Tomato')).toHaveAttribute('aria-expanded', 'true');
+  await row('Paneer').click();
+  await expect(row('Tomato')).toHaveAttribute('aria-expanded', 'false');
+  await expect(sheet.getByLabel('Quantity')).toHaveCount(1);
+  await expectAccessible(page);
+  // Changed and closed: the row shows it, and the keyboard is back on the row.
+  await sheet.getByLabel('Quantity').fill('260');
+  await sheet.getByRole('button', { name: 'Done' }).click();
+  await expect(row('Paneer')).toContainText('260 g');
+  await expect(row('Paneer')).toBeFocused();
+  // A line the server refuses opens by itself with its message; the others stay closed.
+  await row('Onion').click();
+  await sheet.getByLabel('Quantity').fill('');
+  await sheet.getByRole('button', { name: 'Done' }).click();
+  await sheet.getByRole('button', { name: 'Save' }).click();
+  await expect(row('Onion')).toHaveAttribute('aria-expanded', 'true');
+  await expect(sheet.getByLabel('Quantity')).toHaveCount(1);
+  await sheet.getByLabel('Quantity').fill('120');
+  await sheet.getByRole('button', { name: 'Save' }).click();
+  await expect(sheet.getByText('Saved.')).toBeVisible();
+
+  // A student reads the recipe at a glance: its details and lines, no form.
+  const pupil = await (await browser.newContext()).newPage();
+  await signIn(pupil, await makePerson(request, String(baseURL), 'student'));
+  await expect(pupil.getByRole('heading', { name: /Good to see you/ })).toBeVisible();
+  await pupil.goto('/catalogue');
+  await pupil.getByRole('tab', { name: 'Dishes' }).click();
+  await pupil.getByRole('button', { name: new RegExp(dish) }).click();
+  const read = pupil.getByRole('dialog');
+  await expect(read.getByText('260 g')).toBeVisible();
+  await expect(
+    read.getByText('Saute the onions, add the masala, fold in the paneer.'),
+  ).toBeVisible();
+  await expect(read.getByRole('textbox')).toHaveCount(0);
+  await expectAccessible(pupil);
 });
