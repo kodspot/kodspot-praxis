@@ -163,3 +163,23 @@ Approved by Kishan on 14 Dec 2026 (`docs/phases/PLAN.md`, Phase 15). Evidence pe
 **15e review round 3: PASS.** A full local run of the laptop browser suite with the real 30 minutes: 72 passed, 12 skipped (phone-only and Chromium-only checks).
 
 **CI.** The merge of 15d to main was not deployed: its phone browser job reached the job's 20-minute limit and was stopped (every other job passed). The browser jobs now have 30 minutes; 15d reaches dev with 15e.
+
+## 15f: The professor's live view, clickable dashboard, phone layout
+
+**What changed.**
+- A live view of a practical for the professors of its batch and the principal (`GET /api/sessions/:id/live`, `/sessions/:id/live`): each dish with its places and students, each sheet's status (writing, handed in, reviewed), its lines without a price (costing not complete) and its photos; the students with no dish yet, each with a dish to choose and "Put on the dish" (15e's assign). It refreshes every 15 seconds. Reached from a professor's Today card ("Live view") and from the practical's page once published. Students' names are their professors' to see already (reviews, attendance).
+- The principal's dashboard numbers open their lists: students and professors (People), records this week, waiting and turnaround (the review queue, for reviewers), attendance. `StatTile` in `packages/ui` takes `onOpen` and is then a button.
+- Phone layout: a temporary check opened 23 main screens as a student, a professor and the principal on an iPhone 13 (WebKit) and listed anything wider than the screen: nothing was. The planner, the student's menu board and the live view were also looked at with data, on a laptop and the iPhone.
+
+**Tests run.**
+- Integration: sessions 29 passed (the live view: who is on which dish, the unplaced, students refused).
+- Browser, local: `live.spec.ts` passed (laptop). Rendered and inspected: the live view on a laptop and an iPhone 13.
+
+**Not checked.** The phone check used test accounts with little data: a screen with long real data (a long review list, a long journal) may still be wider than a phone; the record editor was checked in 15a.
+
+**15f review round 1 (FAIL, 3 findings), fixed.**
+1. Who may see the live view was tested for a student only: now also a professor of another batch (404), another college (404) and the principal (200); and the counts with a line needing no price, a removed line, and photos still uploading or of another kind (only ready dish photos count).
+2. The clickable dashboard had no test: the browser test now opens Attendance and People from their numbers, and checks the review numbers are not buttons for a principal, who does not review by default.
+3. Today offered "Live view" on a draft, where putting a student on a dish is refused: it is offered on published practicals only (the browser test plans a draft beside it, and failed without the fix); the live view of a practical not yet published says so instead of the put-on-a-dish controls, and an empty menu says it has no dishes.
+
+**Tests run after round 1.** Integration: sessions 33 passed. Browser, local: dashboard and live passed.

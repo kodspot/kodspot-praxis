@@ -10,23 +10,39 @@ export function StatTile({
   value,
   note,
   className,
+  onOpen,
 }: {
   label: string;
   value: string;
   note?: ReactNode;
   className?: string;
+  /** Given, the tile is a button to the list behind the number. */
+  onOpen?: () => void;
 }) {
-  return (
-    <div
-      className={cn(
-        'flex min-w-0 flex-col gap-1 rounded-lg border border-border bg-surface-raised p-4',
-        className,
-      )}
-    >
+  const body = (
+    <>
       <span className="text-sm text-text-muted">{label}</span>
       <span className="font-display text-3xl font-semibold leading-tight">{value}</span>
       {note ? <span className="text-sm text-text-muted">{note}</span> : null}
-    </div>
+    </>
+  );
+  const look = cn(
+    'flex min-w-0 flex-col gap-1 rounded-lg border border-border bg-surface-raised p-4 text-left',
+    className,
+  );
+  return onOpen ? (
+    <button
+      type="button"
+      onClick={onOpen}
+      className={cn(
+        look,
+        'cursor-pointer transition-colors hover:border-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent',
+      )}
+    >
+      {body}
+    </button>
+  ) : (
+    <div className={look}>{body}</div>
   );
 }
 

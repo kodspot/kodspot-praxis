@@ -127,6 +127,42 @@ export const p = {
     bookAnyway: 'Book anyway',
     clashNote: 'A warning, not a block: two groups sometimes share a kitchen.',
   },
+  /** The professor's live view of a practical (Phase 15f). */
+  live: {
+    title: 'Live view',
+    open: 'Live view',
+    lead: 'Who is on which dish and how far each sheet has got. It updates every 15 seconds.',
+    loading: 'Loading the live view',
+    unreachable: 'The live view could not be loaded.',
+    offline: 'The live view needs a connection.',
+    noPermission: 'Only the professors of the batch and the principal see the live view.',
+    back: 'Back to the practical',
+    placed: 'On a dish',
+    of: (n: number) => `of ${n} in the batch`,
+    handedIn: 'Sheets handed in',
+    noDish: 'No dish yet',
+    places: (taken: number, places: number | null) =>
+      places === null
+        ? `${taken} cooking · no limit`
+        : `${taken} of ${places} ${places === 1 ? 'place' : 'places'}`,
+    notOnMenu: 'From the syllabus',
+    nobody: 'Nobody yet.',
+    status: { draft: 'Writing', submitted: 'Handed in', reviewed: 'Reviewed' } as Record<
+      string,
+      string
+    >,
+    unpriced: (n: number) => (n === 1 ? '1 line without a price' : `${n} lines without a price`),
+    photos: (n: number) => (n === 1 ? '1 photo' : `${n} photos`),
+    sheet: (name: string) => `Open ${name}’s sheet`,
+    notPublished: 'Students do not see this practical yet. Publish it to put them on dishes.',
+    noMenu: 'This practical has no dishes yet.',
+    unplacedTitle: 'No dish yet',
+    unplacedNone: 'Every student is on a dish.',
+    choose: 'Choose a dish',
+    put: 'Put on the dish',
+    putFor: (name: string) => `Put on the dish: ${name}`,
+    putNote: 'You may go past a dish’s places and past the time picking closed.',
+  },
   edit: {
     attendance: 'Take attendance',
     copy: 'Copy to another batch or day',
