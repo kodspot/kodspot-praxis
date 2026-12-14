@@ -154,6 +154,8 @@ export const p = {
     unpriced: (n: number) => (n === 1 ? '1 line without a price' : `${n} lines without a price`),
     photos: (n: number) => (n === 1 ? '1 photo' : `${n} photos`),
     sheet: (name: string) => `Open ${name}’s sheet`,
+    notPublished: 'Students do not see this practical yet. Publish it to put them on dishes.',
+    noMenu: 'This practical has no dishes yet.',
     unplacedTitle: 'No dish yet',
     unplacedNone: 'Every student is on a dish.',
     choose: 'Choose a dish',

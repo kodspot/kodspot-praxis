@@ -28,6 +28,7 @@ let subjectId = '';
 let foreignSubjectId = '';
 let dishes: string[] = [];
 let foreignDish = '';
+let foreignBoss = '';
 
 type Method = 'GET' | 'POST' | 'PATCH' | 'PUT';
 const call = (method: Method, url: string, cookie: string, payload?: object, college = a) =>
@@ -125,7 +126,7 @@ beforeAll(async () => {
     signIn(app, a, student).then((r) => r.cookie),
     signIn(app, a, otherStudent).then((r) => r.cookie),
   ]);
-  const foreignBoss = await strongSession(app, b, foreignPrincipal);
+  foreignBoss = await strongSession(app, b, foreignPrincipal);
 
   const programme = async (code: string) =>
     (
@@ -1089,6 +1090,96 @@ describe('Phase 15f: the professor’s live view', () => {
     // Only the staff who manage it: not a student, not another college.
     expect((await call('GET', `/api/sessions/${id}/live`, pupil)).statusCode).toBe(403);
     expect(body.syllabus).toEqual([]);
+  });
+
+  it('is for the professors of the batch and the principal only (review, 14 Dec 2026)', async () => {
+    const theirs = (
+      await call('POST', '/api/sessions', boss, {
+        kind: 'kitchen_lab',
+        batchId: untaught,
+        scheduledOn: day(0),
+        startTime: '09:30',
+        dishIds: [dishes[0]],
+      })
+    ).json<{ id: string }>().id;
+    expect((await call('GET', `/api/sessions/${theirs}/live`, boss)).statusCode).toBe(200);
+    // A professor who does not teach that batch, and another college, find nothing.
+    expect((await call('GET', `/api/sessions/${theirs}/live`, teacher)).statusCode).toBe(404);
+    expect(
+      (await call('GET', `/api/sessions/${theirs}/live`, foreignBoss, undefined, b)).statusCode,
+    ).toBe(404);
+  });
+
+  it('counts the lines still without a price and the ready dish photos only', async () => {
+    const units = (await call('GET', '/api/catalogue/units', boss)).json<
+      { id: string; code: string }[]
+    >();
+    const grams = units.find((u) => u.code === 'g')?.id;
+    const ingredient = async () =>
+      (
+        await call('POST', '/api/catalogue/ingredients', boss, {
+          name: `Spice ${tag()}`,
+          defaultUnitId: grams,
+        })
+      ).json<{ id: string }>().id;
+    const [x, y, z] = [await ingredient(), await ingredient(), await ingredient()];
+    const masala = (
+      await call('POST', '/api/catalogue/dishes', boss, {
+        code: `MS-${tag()}`,
+        name: `Masala ${tag()}`,
+        basePax: 4,
+        lines: [x, y, z].map((ingredientId) => ({ ingredientId, quantity: 10, unitId: grams })),
+      })
+    ).json<{ id: string }>().id;
+    const [cook] = await classmates(1);
+    const { id } = await plan(teacher, { dishIds: [masala] });
+    const made = await join(cook?.cookie ?? '', id, masala);
+    const recordId = made.json<{ id: string }>().id;
+    const live = async () =>
+      (await call('GET', `/api/sessions/${id}/live`, teacher)).json<{
+        dishes: { students: { unpriced: number; photos: number }[] }[];
+      }>().dishes[0]?.students[0];
+    // Three lines, no college rates: three without a price.
+    expect(await live()).toMatchObject({ unpriced: 3, photos: 0 });
+    // One needs no price (to taste), one removed: one left.
+    await runWithTenant(a.id, async () => {
+      const lines = await db
+        .selectFrom('record_ingredient_lines')
+        .select('id')
+        .where('record_id', '=', recordId)
+        .orderBy('position')
+        .execute();
+      await db
+        .updateTable('record_ingredient_lines')
+        .set({ is_unpriced: true })
+        .where('id', '=', lines[0]?.id ?? '')
+        .execute();
+      await db
+        .updateTable('record_ingredient_lines')
+        .set({ removed_at: new Date() })
+        .where('id', '=', lines[1]?.id ?? '')
+        .execute();
+      // A ready dish photo counts; one still uploading, and another kind, do not.
+      const photo = (status: string, kind: string) => ({
+        kind,
+        status,
+        owner_user_id: cook?.id ?? null,
+        entity_type: 'work_record',
+        entity_id: recordId,
+        object_key: `test/${tag()}`,
+        content_type: 'image/jpeg',
+        byte_size: 1,
+      });
+      await db
+        .insertInto('media')
+        .values([
+          photo('ready', 'dish_photo'),
+          photo('pending', 'dish_photo'),
+          photo('ready', 'share_image'),
+        ])
+        .execute();
+    });
+    expect(await live()).toMatchObject({ unpriced: 1, photos: 1 });
   });
 
   it('offers the syllabus dishes to put a student on, when the practical allows them', async () => {

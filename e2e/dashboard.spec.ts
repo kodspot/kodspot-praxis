@@ -26,6 +26,17 @@ test('the principal sees the college at a glance on the home screen; a professor
   await section.getByText('Show as a table').click();
   await expect(section.getByRole('table')).toBeVisible();
   await expectAccessible(page);
+  // Each number opens the list behind it (Phase 15f); the review queue only for reviewers, which
+  // a principal is not by default.
+  await expect(section.getByRole('button', { name: /^Waiting for review/ })).toHaveCount(0);
+  await section.getByRole('button', { name: /^Attendance, last 30 days/ }).click();
+  await expect(page).toHaveURL(/\/attendance$/);
+  await page.goBack();
+  await page
+    .getByRole('region', { name: 'Your college at a glance' })
+    .getByRole('button', { name: /^Students/ })
+    .click();
+  await expect(page).toHaveURL(/\/people$/);
 
   const professor = await makePerson(request, String(baseURL), 'professor');
   const other = await page
