@@ -127,7 +127,7 @@ test('a principal fills the Excel template, checks it, imports it, and exports t
   const template = await downloaded('Download the template');
   expect(template.name).toBe('catalogue-template.xlsx');
   expect(template.sheets.map((s) => s.sheet)).toEqual(['Ingredients', 'Dishes', 'How to fill']);
-  expect(template.sheets[0]?.data).toEqual([['Name', 'Aliases', 'Unit', 'Category']]);
+  expect(template.sheets[0]?.data).toEqual([['Name', 'Aliases', 'Unit', 'Category', 'Kind']]);
 
   // Filled in, as a person or an AI tool would, with one row that has a problem.
   const t = tag();

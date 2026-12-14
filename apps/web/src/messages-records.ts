@@ -22,6 +22,19 @@ export const r = {
   none: 'None',
   lines: 'Ingredients',
   noLines: 'No ingredients yet. Add the first one.',
+  /** An activity's sheet (ADR-0028): what it asks for, in its own words. */
+  activity: {
+    lines: 'Materials used',
+    noLines: 'No materials listed. Add any you used, or leave it empty.',
+    material: 'Material',
+    add: 'Add a material',
+    covers: 'Covers',
+    coversHint: (base: number) =>
+      `The activity is written for ${base} ${base === 1 ? 'cover' : 'covers'}. Change the covers and the materials follow.`,
+    method: 'Procedure followed',
+    reference: 'Standard procedure',
+    notes: 'Observations',
+  },
   ingredient: (n: number) => `Ingredient ${n}`,
   ingredientHint: 'Pick from the list, or type a new one to request it.',
   quantity: 'Quantity',
@@ -152,7 +165,7 @@ export const r = {
     keepEditing: 'Keep editing',
   },
   photos: {
-    title: 'Dish photos',
+    title: 'Photos',
     add: 'Add a photo',
     adding: 'Adding…',
     count: (n: number) => (n === 1 ? '1 photo' : `${n} photos`),
@@ -222,7 +235,7 @@ export const r = {
     `Pick your dishes by ${time}. A dish takes as many students as it has places; you may cook more than one.`,
   pickClosed: (time: string) =>
     `Picking closed at ${time}. Your dishes are below; ask your professor to put you on another.`,
-  noCourse: 'Other dishes',
+  noCourse: 'Other',
   another: 'Pick another dish',
   anotherTitle: 'Another dish from the syllabus',
   anotherLead: 'This session lets you cook a dish from the subject’s syllabus instead.',

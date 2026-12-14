@@ -50,6 +50,8 @@ const IngredientView = z.object({
   aliases: z.array(z.string()),
   defaultUnitId: z.string(),
   category: z.string().nullable(),
+  /** ingredient, or material for activities (ADR-0028). */
+  kind: z.string(),
   status: z.string(),
   /** Active dishes that use it: shown before archiving. */
   usedBy: z.number(),
@@ -63,10 +65,13 @@ const DishSummary = z.object({
   code: z.string(),
   name: z.string(),
   basePax: z.number(),
+  /** dish, or activity (ADR-0028). */
+  kind: z.string(),
   status: z.string(),
   lines: z.number(),
   courseId: z.string().nullable(),
-  /** complete, or what is missing first: its ingredients, or its method. */
+  /** complete, or what is missing first: its ingredients, or its method. An activity needs only
+   * its procedure: its materials are optional. */
   recipe: z.enum(RECIPE),
   /** Its ingredients that have no college rate yet. */
   unrated: z.number(),
@@ -86,6 +91,7 @@ const DishView = z.object({
   code: z.string(),
   name: z.string(),
   basePax: z.number(),
+  kind: z.string(),
   cookingTimeMin: z.number().nullable(),
   temperatureC: z.number().nullable(),
   portionSize: z.number().nullable(),
@@ -133,6 +139,7 @@ const CatalogueExport = z.object({
       aliases: z.array(z.string()),
       unit: z.string(),
       category: z.string().nullable(),
+      kind: z.string(),
     }),
   ),
   dishes: z.array(
@@ -144,6 +151,7 @@ const CatalogueExport = z.object({
       temperatureC: z.number().nullable(),
       portionSize: z.number().nullable(),
       portionUnit: z.string().nullable(),
+      kind: z.string(),
       lines: z.array(
         z.object({
           ingredient: z.string(),
@@ -216,6 +224,7 @@ export function registerCatalogue(router: Router, db: Db): void {
         'ingredients.aliases',
         'ingredients.default_unit_id',
         'ingredients.category',
+        'ingredients.kind',
         'ingredients.status',
         eb
           .selectFrom('dish_ingredients')
@@ -254,6 +263,7 @@ export function registerCatalogue(router: Router, db: Db): void {
         aliases: r.aliases,
         defaultUnitId: r.default_unit_id,
         category: r.category,
+        kind: r.kind,
         status: r.status,
         usedBy: Number(r.used_by ?? 0),
       }));
@@ -378,6 +388,7 @@ export function registerCatalogue(router: Router, db: Db): void {
         'dishes.code',
         'dishes.name',
         'dishes.base_pax',
+        'dishes.kind',
         'dishes.status',
         'dishes.course_id',
         'dishes.method',
@@ -420,11 +431,12 @@ export function registerCatalogue(router: Router, db: Db): void {
         code: r.code,
         name: r.name,
         basePax: r.base_pax,
+        kind: r.kind,
         status: r.status,
         lines: Number(r.lines ?? 0),
         courseId: r.course_id,
         recipe:
-          Number(r.lines ?? 0) === 0
+          Number(r.lines ?? 0) === 0 && r.kind !== 'activity'
             ? ('no_lines' as const)
             : r.method.trim() === ''
               ? ('no_method' as const)
@@ -579,7 +591,13 @@ export function registerCatalogue(router: Router, db: Db): void {
         db
           .selectFrom('ingredients')
           .innerJoin('units', 'units.id', 'ingredients.default_unit_id')
-          .select(['ingredients.name', 'ingredients.aliases', 'units.code', 'ingredients.category'])
+          .select([
+            'ingredients.name',
+            'ingredients.aliases',
+            'units.code',
+            'ingredients.category',
+            'ingredients.kind',
+          ])
           .where('ingredients.status', '=', ITEM_STATUS.active)
           .orderBy('ingredients.normalized_name')
           .execute(),
@@ -594,6 +612,7 @@ export function registerCatalogue(router: Router, db: Db): void {
             'dishes.cooking_time_min',
             'dishes.temperature_c',
             'dishes.portion_size',
+            'dishes.kind',
             'units.code as portion_unit',
           ])
           .where('dishes.status', '=', ITEM_STATUS.active)
@@ -623,6 +642,7 @@ export function registerCatalogue(router: Router, db: Db): void {
           aliases: i.aliases,
           unit: i.code,
           category: i.category,
+          kind: i.kind,
         })),
         dishes: dishes.map((d) => ({
           code: d.code,
@@ -632,6 +652,7 @@ export function registerCatalogue(router: Router, db: Db): void {
           temperatureC: d.temperature_c,
           portionSize: d.portion_size === null ? null : Number(d.portion_size),
           portionUnit: d.portion_unit,
+          kind: d.kind,
           lines: (linesOf.get(d.id) ?? []).map((l) => ({
             ingredient: l.name,
             quantity: Number(l.quantity),

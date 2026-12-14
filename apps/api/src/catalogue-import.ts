@@ -50,6 +50,7 @@ const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
 const rounded = (n: number | null | undefined, places: number) =>
   n === null || n === undefined ? null : Math.round(n * 10 ** places) / 10 ** places;
 
+// `kind` is optional on both sheets (ADR-0028): left out, an ingredient and a dish.
 const INGREDIENT_COLUMNS = ['name', 'aliases', 'unit', 'category'];
 const DISH_COLUMNS = [
   'dish_code',
@@ -170,6 +171,7 @@ export async function importCatalogue(
           .filter(Boolean),
         defaultUnitId: unitId,
         category: row.get('category') || null,
+        kind: row.get('kind').toLowerCase() || undefined,
       });
       if (!unitId) {
         problem('ingredients', row.line, new Error(`Unknown unit “${row.get('unit')}”.`));
@@ -189,7 +191,7 @@ export async function importCatalogue(
         }
         const current = await trx
           .selectFrom('ingredients')
-          .select(['name', 'aliases', 'default_unit_id', 'category'])
+          .select(['name', 'aliases', 'default_unit_id', 'category', 'kind'])
           .where('id', '=', clash.id)
           .executeTakeFirstOrThrow();
         const wanted = {
@@ -197,6 +199,7 @@ export async function importCatalogue(
           aliases: names.slice(1),
           default_unit_id: parsed.data.defaultUnitId,
           category: parsed.data.category ?? null,
+          kind: parsed.data.kind ?? current.kind,
         };
         if (same(current, wanted)) {
           report.ingredients.existing++;
@@ -281,6 +284,7 @@ export async function importCatalogue(
         temperatureC: numberOr(first.get('temperature_c')),
         portionSize: numberOr(first.get('portion_size')),
         portionUnitId: portionUnit ? (units.get(portionUnit) ?? 'unknown') : null,
+        kind: first.get('kind').toLowerCase() || undefined,
         lines,
       });
       if (!parsed.success) {
@@ -293,6 +297,15 @@ export async function importCatalogue(
         if (exists) {
           const now = await dishView(trx, exists.id);
           if (!now) throw new Error('The dish disappeared during the import.');
+          // A kind is kept: a row that says otherwise is a problem, not a silent skip.
+          if (parsed.data.kind && parsed.data.kind !== now.kind) {
+            problem(
+              'dishes',
+              first.line,
+              new Error(`“${now.name}” is a ${now.kind}: its kind cannot change.`),
+            );
+            continue;
+          }
           if (same(shape(now), shape(parsed.data))) {
             report.dishes.existing++;
             continue;

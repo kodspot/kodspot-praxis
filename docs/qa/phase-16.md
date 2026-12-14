@@ -24,3 +24,25 @@
 The browser accessibility check also found the poster buttons' spoken names did not contain their visible words; fixed ("Print poster of …").
 
 **For Kishan to check.** Print a poster on the college's printer and scan it with an Android phone's camera, an iPhone's camera, and the app's Scan.
+
+## 16b and 16c: Activities beside dishes (ADR-0028)
+
+**What changed (Kishan, 14 Dec 2026).**
+- Catalogue: **Add an activity** beside Add a dish. An activity has covers, a standard procedure and optional materials; no cooking time, temperature, portion or costing. Ingredients gain a kind: **Material** (plates, chairs, napkins) for activities, Ingredient for dishes; each editor offers only its own. A dish stays a dish and an activity an activity.
+- A default course **Service and presentation** (synced to every college) groups activities on a menu. The planner shows "Activity" against them; a menu may hold dishes and activities together.
+- A student's sheet for an activity: covers, materials used (optional), procedure followed, observations, photos; never costed; submitted once the procedure is written. Read views, the PDF journal and the Word file name and lay it out so, with no ingredients or costing table. Food records are unchanged.
+- Migration `20261216100000_activities` (`dishes.kind`, `ingredients.kind`, `work_records.kind` gains `activity`). Docs: ADR-0028, SPEC J2.10 and J4.14, DATA_MODEL.
+
+**Tests run.**
+- Integration: catalogue (an activity with materials, never cooked, complete with only its procedure; a dish refuses materials and an activity ingredients; a kind is kept), records (an activity picked beside a dish on one practical, its own sheet of kind activity, the procedure named when missing, submitted with no materials, listed as an activity).
+- The journal rendered with an activity record and looked at: covers, materials, procedure followed, observations, photos, feedback, no costing.
+
+**Review round 1 (FAIL, 5 findings, all fixed).**
+1. The Excel import and export lost the kind: both sheets now have an optional **Kind** column (ingredient or material; dish or activity), exported and imported; a row that would change an existing item's kind is a problem row.
+2. A wrong kind was permanent: an ingredient's kind can now be changed while no dish or activity uses it (refused after), and approving a student's request asks the kind.
+3. An activity's sheet still showed mise en place, called its lines ingredients and said "the dish is written for": now materials, no mise en place, covers.
+4. A college rate on a material could silently block saving an activity's line (a hidden rate check): no rate is read, checked or sent for an activity.
+5. The printed parts had no test: the PDF journal (integration) and the Word sheet (unit) now check an activity's layout, and the tests name J2.10 and J4.14.
+Also: DATA_MODEL ("Other lab courses", key columns), the dashboard's "done most" label, and the data-export bundle now carries each record's kind.
+
+**Tests run (after round 1).** Unit: the Word sheet, 2 new. Integration: catalogue 22 (Excel with Kind, a kind put right while unused and kept once used), journal 13 (an activity printed with covers, materials, procedure, observations, no costing), records (the activity sheet). Browser: activities, catalogue, records, costing, planner, my-records, journal, picking, recipes (28 passed before round 1).

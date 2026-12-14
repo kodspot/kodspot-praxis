@@ -26,7 +26,7 @@ export const d = {
   byBatchEmpty: 'No attendance taken in the last 30 days.',
   byBatchLead: 'Lowest first.',
   moreBatches: (n: number) => (n === 1 ? 'and 1 more batch' : `and ${n} more batches`),
-  dishesTitle: 'Cooked most, last 90 days',
+  dishesTitle: 'Done most, last 90 days (dishes and activities)',
   dishesEmpty: 'No records in the last 90 days.',
   attentionTitle: 'Needs a word',
   attentionNone: 'Nothing needs a word right now.',

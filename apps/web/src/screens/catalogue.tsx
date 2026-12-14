@@ -50,6 +50,7 @@ interface Ingredient {
   aliases: string[];
   defaultUnitId: string;
   category: string | null;
+  kind?: string;
   status: string;
   usedBy: number;
   /** The college's current rate (Phase 15b). */
@@ -59,6 +60,7 @@ interface DishSummary {
   id: string;
   code: string;
   name: string;
+  kind?: string;
   basePax: number;
   status: string;
   lines: number;
@@ -98,6 +100,7 @@ interface Dish {
   id: string;
   code: string;
   name: string;
+  kind?: string;
   basePax: number;
   cookingTimeMin: number | null;
   temperatureC: number | null;
@@ -444,6 +447,9 @@ function Ingredients({ edit }: { edit: boolean }) {
                           .join(' · ')}
                       </span>
                     </span>
+                    {x.kind === 'material' ? (
+                      <Badge tone="neutral">{c.kinds.materialBadge}</Badge>
+                    ) : null}
                     {x.status === 'archived' ? <Badge tone="neutral">{c.archived}</Badge> : null}
                   </button>
                 </li>
@@ -487,6 +493,7 @@ function IngredientSheet({
         .filter(Boolean),
       defaultUnitId: field(form, 'unit'),
       category: field(form, 'category').trim() || null,
+      kind: field(form, 'kind') || 'ingredient',
     };
     void action.run(async () => {
       await (ingredient
@@ -566,6 +573,16 @@ function IngredientForm({
           defaultValue={ingredient?.defaultUnitId ?? units[0]?.id}
           options={units.map((u) => ({ value: u.id, label: `${u.name} (${u.code})` }))}
           error={action.issues.defaultUnitId}
+        />
+        <SelectField
+          label={c.kinds.label}
+          name="kind"
+          defaultValue={ingredient?.kind ?? 'ingredient'}
+          options={[
+            { value: 'ingredient', label: c.kinds.ingredient },
+            { value: 'material', label: c.kinds.material },
+          ]}
+          error={action.issues.kind}
         />
         <TextField
           label={c.ingredient.category}
@@ -756,10 +773,16 @@ function Dishes({ edit }: { edit: boolean }) {
   });
   const courses = useQuery(coursesQuery);
   const add = edit ? (
-    <Button onClick={() => setOpen('new')}>
-      <Plus aria-hidden className="size-4" />
-      {c.dish.add}
-    </Button>
+    <span className="flex flex-wrap gap-2">
+      <Button onClick={() => setOpen('new')}>
+        <Plus aria-hidden className="size-4" />
+        {c.dish.add}
+      </Button>
+      <Button variant="secondary" onClick={() => setOpen('new-activity')}>
+        <Plus aria-hidden className="size-4" />
+        {c.activity.add}
+      </Button>
+    </span>
   ) : null;
   return (
     <>
@@ -797,12 +820,17 @@ function Dishes({ edit }: { edit: boolean }) {
                         {[
                           courseName(courses.data, x.courseId),
                           x.code,
-                          c.dish.summary(x.basePax, x.lines),
+                          x.kind === 'activity'
+                            ? c.activity.summary(x.basePax, x.lines)
+                            : c.dish.summary(x.basePax, x.lines),
                         ]
                           .filter(Boolean)
                           .join(' · ')}
                       </span>
                     </span>
+                    {x.kind === 'activity' ? (
+                      <Badge tone="neutral">{c.activity.badge}</Badge>
+                    ) : null}
                     {x.status === 'archived' ? (
                       <Badge tone="neutral">{c.archived}</Badge>
                     ) : (
@@ -819,7 +847,8 @@ function Dishes({ edit }: { edit: boolean }) {
       </ListStates>
       {open ? (
         <DishSheet
-          id={open === 'new' ? undefined : open}
+          id={open === 'new' || open === 'new-activity' ? undefined : open}
+          kind={open === 'new-activity' ? 'activity' : 'dish'}
           edit={edit}
           onClose={() => setOpen(undefined)}
         />
@@ -831,10 +860,13 @@ function Dishes({ edit }: { edit: boolean }) {
 /** The recipe editor, also opened from the planner to complete a recipe in place (Phase 15d). */
 export function DishSheet({
   id,
+  kind = 'dish',
   edit,
   onClose,
 }: {
   id: string | undefined;
+  /** For a new one: a dish or an activity (ADR-0028). */
+  kind?: 'dish' | 'activity';
   edit: boolean;
   onClose: () => void;
 }) {
@@ -856,12 +888,13 @@ export function DishSheet({
     <Sheet
       open
       onOpenChange={(next) => (next ? undefined : onClose())}
-      title={id ? (dish.data?.name ?? c.dishes) : c.dish.add}
+      title={id ? (dish.data?.name ?? c.dishes) : kind === 'activity' ? c.activity.add : c.dish.add}
       description={edit ? undefined : c.readOnly}
     >
       {ready ? (
         <DishForm
           dish={dish.data}
+          kind={kind}
           units={units.data}
           ingredients={ingredients.data}
           edit={edit}
@@ -891,12 +924,14 @@ const numberOrNull = (text: string) => (text.trim() === '' ? null : Number(text)
 
 function DishForm({
   dish,
+  kind: newKind,
   units,
-  ingredients,
+  ingredients: everything,
   edit,
   onClose,
 }: {
   dish: Dish | undefined;
+  kind: 'dish' | 'activity';
   units: Unit[];
   ingredients: Ingredient[];
   edit: boolean;
@@ -905,6 +940,11 @@ function DishForm({
   const queryClient = useQueryClient();
   const action = useAction();
   const courses = useQuery(coursesQuery);
+  // An activity lists materials and has a procedure, no cooking fields (ADR-0028).
+  const activity = (dish?.kind ?? newKind) === 'activity';
+  const ingredients = everything.filter(
+    (i) => (i.kind ?? 'ingredient') === (activity ? 'material' : 'ingredient'),
+  );
   const [notice, setNotice] = useState<string>();
   const [lines, setLines] = useState<(DishLine & { key: number })[]>(() =>
     (dish?.lines ?? []).map((line, key) => ({ ...line, key })),
@@ -946,13 +986,14 @@ function DishForm({
     event.preventDefault();
     const form = new FormData(event.currentTarget);
     const body = {
+      ...(dish ? {} : { kind: activity ? 'activity' : 'dish' }),
       code: field(form, 'code'),
       name: field(form, 'name'),
       basePax: Number(field(form, 'basePax')),
-      cookingTimeMin: numberOrNull(field(form, 'time')),
-      temperatureC: numberOrNull(field(form, 'temperature')),
-      portionSize: numberOrNull(field(form, 'portion')),
-      portionUnitId: field(form, 'portionUnit') || null,
+      cookingTimeMin: activity ? null : numberOrNull(field(form, 'time')),
+      temperatureC: activity ? null : numberOrNull(field(form, 'temperature')),
+      portionSize: activity ? null : numberOrNull(field(form, 'portion')),
+      portionUnitId: activity ? null : field(form, 'portionUnit') || null,
       courseId: field(form, 'course') || null,
       prepTimeMin: numberOrNull(field(form, 'prep')),
       method: field(form, 'method'),
@@ -1014,7 +1055,8 @@ function DishForm({
             error={issues.code}
           />
           <TextField
-            label={c.dish.basePax}
+            label={activity ? c.activity.basePax : c.dish.basePax}
+            {...(activity ? { description: c.activity.basePaxHint } : {})}
             name="basePax"
             type="number"
             min={1}
@@ -1031,46 +1073,57 @@ function DishForm({
             defaultValue={dish?.prepTimeMin ?? ''}
             error={issues.prepTimeMin}
           />
-          <TextField
-            label={c.dish.time}
-            name="time"
-            type="number"
-            min={0}
-            defaultValue={dish?.cookingTimeMin ?? ''}
-            error={issues.cookingTimeMin}
-          />
-          <TextField
-            label={c.dish.temperature}
-            name="temperature"
-            type="number"
-            defaultValue={dish?.temperatureC ?? ''}
-            error={issues.temperatureC}
-          />
-          <TextField
-            label={c.dish.portion}
-            name="portion"
-            type="number"
-            min={0}
-            step="any"
-            defaultValue={dish?.portionSize ?? ''}
-            error={issues.portionSize}
-          />
-          <SelectField
-            label={c.dish.portionUnit}
-            name="portionUnit"
-            defaultValue={dish?.portionUnitId ?? ''}
-            options={[{ value: '', label: c.dish.none }, ...unitOptions]}
-            error={issues.portionUnitId}
-          />
+          {activity ? null : (
+            <>
+              <TextField
+                label={c.dish.time}
+                name="time"
+                type="number"
+                min={0}
+                defaultValue={dish?.cookingTimeMin ?? ''}
+                error={issues.cookingTimeMin}
+              />
+              <TextField
+                label={c.dish.temperature}
+                name="temperature"
+                type="number"
+                defaultValue={dish?.temperatureC ?? ''}
+                error={issues.temperatureC}
+              />
+              <TextField
+                label={c.dish.portion}
+                name="portion"
+                type="number"
+                min={0}
+                step="any"
+                defaultValue={dish?.portionSize ?? ''}
+                error={issues.portionSize}
+              />
+              <SelectField
+                label={c.dish.portionUnit}
+                name="portionUnit"
+                defaultValue={dish?.portionUnitId ?? ''}
+                options={[{ value: '', label: c.dish.none }, ...unitOptions]}
+                error={issues.portionUnitId}
+              />
+            </>
+          )}
         </div>
 
-        <h3 className="font-display text-lg font-semibold">{c.dish.lines}</h3>
-        {lines.length === 0 ? <p className="text-text-muted">{c.dish.noLines}</p> : null}
+        <h3 className="font-display text-lg font-semibold">
+          {activity ? c.activity.lines : c.dish.lines}
+        </h3>
+        {lines.length === 0 ? (
+          <p className="text-text-muted">{activity ? c.activity.noLines : c.dish.noLines}</p>
+        ) : null}
+        {activity && edit && ingredients.length === 0 ? (
+          <p className="text-sm text-text-muted">{c.activity.noMaterials}</p>
+        ) : null}
         <ol className="flex flex-col gap-4">
           {lines.map((line, i) => (
             <li key={line.key} className="flex flex-col gap-2 rounded-md border border-border p-3">
               <SelectField
-                label={`${c.dish.ingredient} ${i + 1}`}
+                label={`${activity ? c.activity.material : c.dish.ingredient} ${i + 1}`}
                 value={line.ingredientId}
                 onChange={(e) => {
                   const picked = ingredients.find((x) => x.id === e.target.value);
@@ -1105,12 +1158,14 @@ function DishForm({
                   error={issues[`lines.${i}.unitId`]}
                 />
               </div>
-              <TextField
-                label={c.dish.mise}
-                value={line.miseEnPlace ?? ''}
-                onChange={(e) => change(line.key, { miseEnPlace: e.target.value })}
-                error={issues[`lines.${i}.miseEnPlace`]}
-              />
+              {activity ? null : (
+                <TextField
+                  label={c.dish.mise}
+                  value={line.miseEnPlace ?? ''}
+                  onChange={(e) => change(line.key, { miseEnPlace: e.target.value })}
+                  error={issues[`lines.${i}.miseEnPlace`]}
+                />
+              )}
               {edit ? (
                 <Button
                   variant="ghost"
@@ -1125,15 +1180,15 @@ function DishForm({
         {edit ? (
           <Button variant="secondary" onClick={addLine} disabled={ingredients.length === 0}>
             <Plus aria-hidden className="size-4" />
-            {c.dish.addLine}
+            {activity ? c.activity.addLine : c.dish.addLine}
           </Button>
         ) : null}
         <TextAreaField
-          label={c.dish.method}
+          label={activity ? c.activity.method : c.dish.method}
           mono={false}
           name="method"
           defaultValue={dish?.method ?? ''}
-          description={c.dish.methodHint}
+          description={activity ? c.activity.methodHint : c.dish.methodHint}
           maxLength={20_000}
           error={issues.method}
         />

@@ -111,21 +111,55 @@
     pagebreak()
     heading(level: 2)[Sheet #r.sheet · #r.dish]
     v(4pt)
-    grid(
-      columns: (1fr,) * 6,
-      gutter: 6pt,
-      field("Sheet No.", str(r.sheet)),
-      field("Semester", plain(r.semester)),
-      field("Date", r.date),
-      field("Pax", str(r.pax)),
-      field("Cooking time (min)", plain(r.time)),
-      field("Temperature (°C)", plain(r.temperature)),
-    )
+    // An activity's sheet (ADR-0028): covers, materials, the procedure; nothing cooked or costed.
+    let activity = r.at("kind", default: "food_production") == "activity"
+    if activity {
+      grid(
+        columns: (1fr,) * 6,
+        gutter: 6pt,
+        field("Sheet No.", str(r.sheet)),
+        field("Semester", plain(r.semester)),
+        field("Date", r.date),
+        field("Covers", str(r.pax)),
+      )
+    } else {
+      grid(
+        columns: (1fr,) * 6,
+        gutter: 6pt,
+        field("Sheet No.", str(r.sheet)),
+        field("Semester", plain(r.semester)),
+        field("Date", r.date),
+        field("Pax", str(r.pax)),
+        field("Cooking time (min)", plain(r.time)),
+        field("Temperature (°C)", plain(r.temperature)),
+      )
+    }
     if r.menu.len() > 0 {
       v(6pt)
       text(8.5pt)[#label("Menu") #h(4pt) #r.menu.join(", ")]
     }
 
+    if activity {
+      if r.lines.len() > 0 {
+        section("Materials used")
+        table(
+          columns: (auto, 1fr, auto, auto),
+          stroke: 0.4pt + rule,
+          inset: (x: 5pt, y: 4pt),
+          fill: (x, y) => if y == 0 { style.table-head } else { none },
+          table.header(
+            ..("Sl. No.", "Material", "Quantity", "Unit").map(t => text(weight: 600, size: 8.5pt, t)),
+          ),
+          ..r.lines.map(l => (str(l.no), l.name, l.quantity, l.unit).map(c => [#c])).flatten(),
+        )
+      }
+      section("Procedure followed")
+      typed(r.method)
+      if r.notes != none and r.notes != "" {
+        v(6pt)
+        field("Observations", typed(r.notes))
+      }
+    } else {
     section("Ingredients")
     // With costing (Phase 15b) the table gains the rate and the amount, and a total under it.
     let costed = r.at("costing", default: none) != none
@@ -171,6 +205,7 @@
       field("Portion size", plain(r.portion)),
       field("Additional note", typed(r.notes)),
     )
+    }
 
     if r.photos.len() > 0 {
       section("Photos")

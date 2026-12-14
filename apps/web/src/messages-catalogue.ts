@@ -50,6 +50,29 @@ export const c = {
       short: (rate: string) => `Rate ${rate}`,
     },
   },
+  /** An activity that is not cooking: table setup, napkins, service (ADR-0028). */
+  activity: {
+    add: 'Add an activity',
+    badge: 'Activity',
+    basePax: 'Covers',
+    basePaxHint: 'How many guests or places the materials are for, as a dish has its pax.',
+    lines: 'Materials',
+    noLines: 'No materials listed: none are needed, or add them below.',
+    addLine: 'Add a material',
+    material: 'Material',
+    noMaterials: 'Add materials under Ingredients first (kind: Material).',
+    method: 'Standard procedure',
+    methodHint:
+      'The steps students follow. They see it as their reference and write the procedure they followed.',
+    summary: (covers: number, lines: number) =>
+      `${covers} covers · ${lines === 1 ? '1 material' : `${lines} materials`}`,
+  },
+  kinds: {
+    label: 'Kind',
+    ingredient: 'Ingredient, for dishes',
+    material: 'Material, for activities (plates, chairs, napkins)',
+    materialBadge: 'Material',
+  },
   dish: {
     add: 'Add a dish',
     emptyTitle: 'No dishes yet',
@@ -139,6 +162,10 @@ export const c = {
         ['Aliases', 'Optional. Other names, separated by ; for example jeera; zeera.'],
         ['Unit', 'Required. The usual unit: one of the unit codes at the end of this page.'],
         ['Category', 'Optional. For example spice, dairy or vegetable.'],
+        [
+          'Kind',
+          'Optional. ingredient (for dishes, the default) or material (for activities: plates, chairs, napkins).',
+        ],
       ] as [string, string][],
       dishes: [
         [
@@ -158,6 +185,10 @@ export const c = {
         ['Quantity', 'A number above 0, for the base pax.'],
         ['Unit', 'A unit code.'],
         ['Mise en place', 'Optional. For example washed, soaked.'],
+        [
+          'Kind',
+          'Optional, first row. dish (the default) or activity (table setup, napkin folding: its lines are materials, and it is never cooked).',
+        ],
       ] as [string, string][],
       again: 'Importing again',
       againNotes: [

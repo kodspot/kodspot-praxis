@@ -25,6 +25,11 @@ export const mr = {
     >,
     signed: (name: string, day: string) => `Signed off by ${name} on ${day}`,
     feedback: 'Feedback',
+    /** An activity's sheet (ADR-0028). */
+    covers: (day: string, covers: number) => `${day} · ${covers} covers`,
+    materialColumns: ['Material', 'Quantity', 'Unit'],
+    procedure: 'Procedure followed',
+    observations: 'Observations',
   },
   lead: 'Every record you have started, newest first. Open one to finish it, or to read your marks and feedback.',
   loading: 'Loading your records',

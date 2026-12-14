@@ -40,6 +40,8 @@ export const DEFAULT_COURSES = [
   { key: 'beverages_hot', name: 'Hot', parent: 'beverages' },
   { key: 'beverages_cold', name: 'Cold, non-alcoholic', parent: 'beverages' },
   { key: 'beverages_alcoholic', name: 'Cold, alcoholic', parent: 'beverages', offered: false },
+  // Activities that are not cooking: table setup, napkins, service (ADR-0028, Phase 16b).
+  { key: 'service', name: 'Service and presentation' },
 ] as const satisfies readonly { key: string; name: string; parent?: string; offered?: boolean }[];
 
 /**

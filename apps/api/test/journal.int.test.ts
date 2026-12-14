@@ -339,6 +339,61 @@ describe('J8: the printed journal', () => {
       expect(text.toLowerCase()).toContain(expected.toLowerCase());
   });
 
+  it('prints an activity’s covers, materials, procedure and observations, with no costing (J4.14, ADR-0028)', async () => {
+    const t = tag();
+    const pc = (await call('GET', '/api/catalogue/units', boss))
+      .json<{ id: string; code: string }[]>()
+      .find((u) => u.code === 'pc')?.id;
+    const plate = (
+      await call('POST', '/api/catalogue/ingredients', boss, {
+        name: `Dinner plate ${t}`,
+        defaultUnitId: pc,
+        kind: 'material',
+      })
+    ).json<{ id: string }>().id;
+    const activity = (
+      await call('POST', '/api/catalogue/dishes', boss, {
+        kind: 'activity',
+        code: `TS-${t}`,
+        name: `Table setup ${t}`,
+        basePax: 4,
+        method: 'Cloth, then plates.',
+        lines: [{ ingredientId: plate, quantity: 4, unitId: pc }],
+      })
+    ).json<{ id: string }>().id;
+    const sessionId = (
+      await call('POST', '/api/sessions', boss, {
+        kind: 'kitchen_lab',
+        batchId,
+        scheduledOn: todayIn('Asia/Kolkata'),
+        startTime: '08:00',
+        dishIds: [activity],
+      })
+    ).json<{ id: string }>().id;
+    const id = (
+      await call('POST', '/api/records', classmate, { sessionId, dishId: activity })
+    ).json<{ id: string }>().id;
+    await call('PATCH', `/api/records/${id}`, classmate, {
+      method: 'Laid four covers: cloth, plates, cutlery, glasses.',
+      notes: 'The cloth hung evenly.',
+    });
+    expect((await call('POST', `/api/records/${id}/submit`, classmate)).statusCode).toBe(200);
+    const { text } = await exported([id], 'mise', classmate);
+    for (const expected of [
+      `Table setup ${t}`,
+      'Covers',
+      'Materials used',
+      `Dinner plate ${t}`,
+      'Procedure followed',
+      'Laid four covers',
+      'Observations',
+    ])
+      // Labels print in capitals.
+      expect(text.toLowerCase()).toContain(expected.toLowerCase());
+    for (const absent of ['Ingredient cost', 'Cooking time', 'Mise en place', 'Per portion'])
+      expect(text.toLowerCase()).not.toContain(absent.toLowerCase());
+  });
+
   it('renders each of the three designs', async () => {
     for (const template of ['pass', 'glasshouse']) {
       const { text } = await exported([second], template);

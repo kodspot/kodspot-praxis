@@ -392,7 +392,13 @@ describe('the catalogue in Excel (Kishan, 9 Dec 2026)', () => {
     problems: { file: string; line: number; message: string }[];
   };
   type Export = {
-    ingredients: { name: string; aliases: string[]; unit: string; category: string | null }[];
+    ingredients: {
+      name: string;
+      aliases: string[];
+      unit: string;
+      category: string | null;
+      kind: string;
+    }[];
     dishes: {
       code: string;
       name: string;
@@ -401,6 +407,7 @@ describe('the catalogue in Excel (Kishan, 9 Dec 2026)', () => {
       temperatureC: number | null;
       portionSize: number | null;
       portionUnit: string | null;
+      kind: string;
       lines: { ingredient: string; quantity: number; unit: string; miseEnPlace: string | null }[];
     }[];
   };
@@ -476,6 +483,7 @@ describe('the catalogue in Excel (Kishan, 9 Dec 2026)', () => {
       temperatureC: null,
       portionSize: 150,
       portionUnit: 'g',
+      kind: 'dish',
       lines: [
         { ingredient: `Rice ${t}`, quantity: 300, unit: 'g', miseEnPlace: 'washed' },
         { ingredient: `Ghee ${t}`, quantity: 20, unit: 'ml', miseEnPlace: null },
@@ -729,6 +737,8 @@ describe('Phase 15c: recipes', () => {
       'beverages_hot',
       'beverages_cold',
       'beverages_alcoholic',
+      // Activities that are not cooking (ADR-0028).
+      'service',
     ]);
     const beverages = list.find((c) => c.key === 'beverages');
     expect(list.filter((c) => c.parentId === beverages?.id).map((c) => c.key)).toEqual([
@@ -797,5 +807,148 @@ describe('Phase 15c: recipes', () => {
       courseId: '00000000-0000-7000-8000-000000000000',
     });
     expect(other.statusCode).toBe(400);
+  });
+});
+
+const material = async (name: string) => {
+  const response = await call('POST', '/api/catalogue/ingredients', boss, {
+    name,
+    defaultUnitId: units.pc,
+    kind: 'material',
+  });
+  return response.json<{ id: string }>().id;
+};
+
+describe('Phase 16b: activities and materials (Kishan, 14 Dec 2026; ADR-0028)', () => {
+  it('keeps an activity with a procedure and materials, never cooked, and complete without them', async () => {
+    const t = tag();
+    const plate = await material(`Dinner plate ${t}`);
+    const made = await call('POST', '/api/catalogue/dishes', boss, {
+      kind: 'activity',
+      code: `TS-${t}`,
+      name: `Table setup ${t}`,
+      basePax: 4,
+      cookingTimeMin: 20,
+      temperatureC: 180,
+      method: 'Lay the cloth, then the plates one inch from the edge.',
+      lines: [{ ingredientId: plate, quantity: 4, unitId: units.pc }],
+    });
+    expect(made.statusCode).toBe(200);
+    const id = made.json<{ id: string }>().id;
+    const view = (await call('GET', `/api/catalogue/dishes/${id}`, boss)).json<{
+      kind: string;
+      cookingTimeMin: number | null;
+      temperatureC: number | null;
+      lines: unknown[];
+    }>();
+    expect(view).toMatchObject({ kind: 'activity', cookingTimeMin: null, temperatureC: null });
+    expect(view.lines).toHaveLength(1);
+    // With no materials, a written procedure is enough.
+    const bare = await call('POST', '/api/catalogue/dishes', boss, {
+      kind: 'activity',
+      code: `NF-${t}`,
+      name: `Napkin fold ${t}`,
+      basePax: 1,
+      method: 'Fold into a bishop’s mitre.',
+      lines: [],
+    });
+    const listed = (await call('GET', '/api/catalogue/dishes', boss)).json<
+      { id: string; kind: string; recipe: string }[]
+    >();
+    expect(listed.find((d) => d.id === bare.json<{ id: string }>().id)).toMatchObject({
+      kind: 'activity',
+      recipe: 'complete',
+    });
+    const materials = (await call('GET', '/api/catalogue/ingredients', boss)).json<
+      { id: string; kind: string }[]
+    >();
+    expect(materials.find((i) => i.id === plate)?.kind).toBe('material');
+  });
+
+  it('keeps ingredients for dishes and materials for activities, and a kind once set', async () => {
+    const t = tag();
+    const plate = await material(`Quarter plate ${t}`);
+    const rice = (await addIngredient(`Rice ${t}`)).id;
+    const dishWithPlate = await call('POST', '/api/catalogue/dishes', boss, {
+      code: `D-${t}`,
+      name: `Rice ${t}`,
+      basePax: 4,
+      lines: [{ ingredientId: plate, quantity: 1, unitId: units.pc }],
+    });
+    expect(dishWithPlate.statusCode).toBe(409);
+    const activityWithRice = await call('POST', '/api/catalogue/dishes', boss, {
+      kind: 'activity',
+      code: `A-${t}`,
+      name: `Buffet ${t}`,
+      basePax: 4,
+      lines: [{ ingredientId: rice, quantity: 100, unitId: units.g }],
+    });
+    expect(activityWithRice.statusCode).toBe(409);
+    const dish = (
+      await call('POST', '/api/catalogue/dishes', boss, {
+        code: `K-${t}`,
+        name: `Kheer ${t}`,
+        basePax: 4,
+        lines: [],
+      })
+    ).json<{ id: string }>().id;
+    const changed = await call('PATCH', `/api/catalogue/dishes/${dish}`, boss, {
+      kind: 'activity',
+      code: `K-${t}`,
+      name: `Kheer ${t}`,
+      basePax: 4,
+      lines: [],
+    });
+    expect(changed.statusCode).toBe(409);
+  });
+
+  it('brings activities and materials in and out of Excel with their kind, and corrects a kind not yet used (J2.6, J2.10)', async () => {
+    const t = tag();
+    const files = {
+      ingredients: ['Name,Aliases,Unit,Category,Kind', `Napkin ${t},,pc,linen,material`].join('\n'),
+      dishes: [
+        'Dish code,Dish name,Base pax,Cooking time min,Temperature C,Portion size,Portion unit,Ingredient,Quantity,Unit,Mise en place,Kind',
+        `NF-${t},Napkin fold ${t},4,,,,,Napkin ${t},4,pc,,activity`,
+      ].join('\n'),
+    };
+    const done = await call('POST', '/api/catalogue/import', boss, { ...files, update: false });
+    expect(done.json<{ problems: unknown[] }>().problems).toEqual([]);
+    const exported = (await call('GET', '/api/catalogue/export', boss)).json<{
+      ingredients: { name: string; kind: string }[];
+      dishes: { code: string; kind: string }[];
+    }>();
+    expect(exported.ingredients.find((i) => i.name === `Napkin ${t}`)?.kind).toBe('material');
+    expect(exported.dishes.find((d) => d.code === `NF-${t}`)?.kind).toBe('activity');
+    // The same code as a dish: a problem row, never a silent change of kind.
+    const asDish = await call('POST', '/api/catalogue/import/check', boss, {
+      dishes: files.dishes.replace(',activity', ',dish'),
+      update: true,
+    });
+    expect(asDish.json<{ problems: { message: string }[] }>().problems[0]?.message).toMatch(
+      /cannot change/,
+    );
+    // A material added as an ingredient by mistake is put right while nothing uses it.
+    const wrong = (
+      await call('POST', '/api/catalogue/ingredients', boss, {
+        name: `Wine glass ${t}`,
+        defaultUnitId: units.pc,
+      })
+    ).json<{ id: string }>().id;
+    expect(
+      (await call('PATCH', `/api/catalogue/ingredients/${wrong}`, boss, { kind: 'material' }))
+        .statusCode,
+    ).toBe(200);
+    // Once on an activity, it stays what it is.
+    await call('POST', '/api/catalogue/dishes', boss, {
+      kind: 'activity',
+      code: `GL-${t}`,
+      name: `Glassware ${t}`,
+      basePax: 4,
+      lines: [{ ingredientId: wrong, quantity: 4, unitId: units.pc }],
+    });
+    expect(
+      (await call('PATCH', `/api/catalogue/ingredients/${wrong}`, boss, { kind: 'ingredient' }))
+        .statusCode,
+    ).toBe(409);
   });
 });

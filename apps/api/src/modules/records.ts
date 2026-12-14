@@ -88,6 +88,8 @@ const RecordView = z.object({
   /** How the sheet's amounts were worked out (COSTING_VERSION). */
   costingVersion: z.number(),
   id: z.string(),
+  /** food_production, or activity (ADR-0028): what the sheet asks for and how it is named. */
+  kind: z.string(),
   sessionId: z.string(),
   dishId: z.string(),
   studentId: z.string(),
@@ -211,6 +213,7 @@ async function view(db: Db, user: RequestUser, id: string): Promise<z.input<type
     notesVersion: r.notes_version,
     costingVersion: r.costing_version,
     id: r.id,
+    kind: r.kind,
     sessionId: r.session_id,
     dishId: r.dish_id,
     studentId: r.student_id,
@@ -504,6 +507,7 @@ async function lockDraft(trx: Db, id: string) {
     .selectFrom('work_records')
     .select([
       'status',
+      'kind',
       'pax',
       'base_pax',
       'portion_size',
@@ -651,6 +655,8 @@ async function startSheet(
         session_id: session.id,
         student_id: studentId,
         dish_id: dish.id,
+        // An activity's record is its own kind: no costing, no cooking fields (ADR-0028).
+        kind: dish.kind === 'activity' ? 'activity' : 'food_production',
         sheet_no: next,
         record_on: session.scheduled_on,
         semester_no: session.semester_no,
@@ -684,7 +690,8 @@ async function startSheet(
         where x.ingredient_id = di.ingredient_id
         order by x.created_at desc, x.id desc
         limit 1
-      ) r on true
+      ) r on ${dish.kind !== 'activity'}
+      -- An activity's materials are never costed (ADR-0028): no rate is copied.
       where di.dish_id = ${dish.id}
       order by di.position`.execute(trx);
     if (pax !== dish.base_pax) {
@@ -927,6 +934,7 @@ export function registerRecords(router: Router, db: Db): void {
     response: z.array(
       z.object({
         id: z.string(),
+        kind: z.string(),
         sheetNo: z.number(),
         dishName: z.string(),
         recordOn: z.string(),
@@ -956,6 +964,7 @@ export function registerRecords(router: Router, db: Db): void {
         )
         .select([
           'r.id',
+          'r.kind',
           'r.sheet_no',
           'r.dish_name',
           'r.record_on',
@@ -974,6 +983,7 @@ export function registerRecords(router: Router, db: Db): void {
         .execute();
       return rows.map((r) => ({
         id: r.id,
+        kind: r.kind,
         sheetNo: r.sheet_no,
         dishName: r.dish_name,
         recordOn: r.record_on,
@@ -1177,9 +1187,16 @@ export function registerRecords(router: Router, db: Db): void {
         const current = await lockDraft(trx, record.id);
         const lines = await linesOf(trx, record.id);
         const issues: { path: string; message: string }[] = [];
+        // An activity needs its procedure; its materials are optional (ADR-0028).
+        const activity = current.kind === 'activity';
         if (current.method.trim() === '')
-          issues.push({ path: 'method', message: 'Write the method before submitting.' });
-        if (lines.length === 0)
+          issues.push({
+            path: 'method',
+            message: activity
+              ? 'Write the procedure you followed before submitting.'
+              : 'Write the method before submitting.',
+          });
+        if (lines.length === 0 && !activity)
           issues.push({ path: 'lines', message: 'Add at least one ingredient.' });
         for (const [i, l] of lines.entries())
           if (l.quantity === null)

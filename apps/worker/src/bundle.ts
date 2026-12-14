@@ -46,6 +46,8 @@ async function collect(db: Db, personId: string, now: Date) {
     .select([
       'r.id',
       'r.record_on',
+      // A dish's sheet or an activity's (ADR-0028).
+      'r.kind',
       'r.dish_name',
       'r.sheet_no',
       'r.semester_no',

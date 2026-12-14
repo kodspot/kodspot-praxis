@@ -315,6 +315,7 @@ export interface Dishes {
   course_id: string | null;
   created_at: Generated<Timestamp>;
   id: Generated<string>;
+  kind: Generated<string>;
   method: Generated<string>;
   name: string;
   portion_size: Numeric | null;
@@ -414,6 +415,7 @@ export interface Ingredients {
   created_at: Generated<Timestamp>;
   default_unit_id: string;
   id: Generated<string>;
+  kind: Generated<string>;
   name: string;
   normalized_name: string;
   status: Generated<string>;

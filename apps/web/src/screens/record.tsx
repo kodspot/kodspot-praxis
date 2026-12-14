@@ -69,6 +69,8 @@ import {
 import { dateLabel } from '../dates.ts';
 
 export interface RecordData {
+  /** food_production, or activity (ADR-0028); absent from a copy saved before it existed. */
+  kind?: string;
   id: string;
   sessionId: string;
   dishId: string;
@@ -1060,11 +1062,15 @@ function Editor({
         errors={fieldErrors}
         basePax={record.basePax}
         actions={fieldActions}
+        activity={record.kind === 'activity'}
       />
 
       <Card className="flex flex-col gap-4 p-5">
-        <h2 className="font-display text-lg font-semibold">{r.lines}</h2>
+        <h2 className="font-display text-lg font-semibold">
+          {record.kind === 'activity' ? r.activity.lines : r.lines}
+        </h2>
         <IngredientTable
+          activity={record.kind === 'activity'}
           lines={lines}
           lineErrors={lineErrors}
           paxWaiting={paxWaiting}
@@ -1082,6 +1088,7 @@ function Editor({
       </Card>
 
       <DishCard
+        activity={record.kind === 'activity'}
         recordId={record.id}
         reference={record.referenceMethod ?? ''}
         method={waitingPatch.method ?? record.method}
@@ -1105,7 +1112,7 @@ function Editor({
         description={r.submit.lead(studentName)}
       >
         <div className="flex flex-col gap-3">
-          {missingRates > 0 ? (
+          {missingRates > 0 && record.kind !== 'activity' ? (
             <p className="text-sm font-semibold text-warning">
               {r.costing.submitWarning(missingRates)}
             </p>
@@ -1173,11 +1180,14 @@ const HeaderCard = memo(function HeaderCard({
   errors,
   basePax,
   actions,
+  activity,
 }: {
   header: Header;
   errors: FieldErrors;
   basePax: number;
   actions: FieldActions;
+  /** An activity (ADR-0028): covers, not pax; nothing is cooked. */
+  activity: boolean;
 }) {
   return (
     <Card className="flex flex-col gap-4 p-5">
@@ -1204,7 +1214,7 @@ const HeaderCard = memo(function HeaderCard({
             </Button>
             <TextField
               className="min-w-0 flex-1"
-              label={r.pax}
+              label={activity ? r.activity.covers : r.pax}
               type="number"
               inputMode="numeric"
               min={1}
@@ -1222,35 +1232,42 @@ const HeaderCard = memo(function HeaderCard({
             </Button>
           </div>
         </div>
-        <TextField
-          label={r.time}
-          type="number"
-          inputMode="numeric"
-          min={0}
-          max={1440}
-          step={1}
-          value={header.cookingTimeMin ?? ''}
-          onChange={(e) => actions.set('cookingTimeMin', numberOrNull(e.target.value))}
-          error={errors.cookingTimeMin}
-        />
-        <TextField
-          label={r.temperature}
-          type="number"
-          inputMode="numeric"
-          min={-40}
-          max={400}
-          step={1}
-          value={header.temperatureC ?? ''}
-          onChange={(e) => actions.set('temperatureC', numberOrNull(e.target.value))}
-          error={errors.temperatureC}
-        />
+        {activity ? null : (
+          <>
+            <TextField
+              label={r.time}
+              type="number"
+              inputMode="numeric"
+              min={0}
+              max={1440}
+              step={1}
+              value={header.cookingTimeMin ?? ''}
+              onChange={(e) => actions.set('cookingTimeMin', numberOrNull(e.target.value))}
+              error={errors.cookingTimeMin}
+            />
+            <TextField
+              label={r.temperature}
+              type="number"
+              inputMode="numeric"
+              min={-40}
+              max={400}
+              step={1}
+              value={header.temperatureC ?? ''}
+              onChange={(e) => actions.set('temperatureC', numberOrNull(e.target.value))}
+              error={errors.temperatureC}
+            />
+          </>
+        )}
       </div>
-      <p className="text-sm text-text-muted">{r.paxHint(basePax)}</p>
+      <p className="text-sm text-text-muted">
+        {activity ? r.activity.coversHint(basePax) : r.paxHint(basePax)}
+      </p>
     </Card>
   );
 });
 
 const DishCard = memo(function DishCard({
+  activity,
   recordId,
   reference,
   method,
@@ -1262,6 +1279,7 @@ const DishCard = memo(function DishCard({
   units,
   actions,
 }: {
+  activity: boolean;
   recordId: string;
   reference: string;
   method: string;
@@ -1276,46 +1294,49 @@ const DishCard = memo(function DishCard({
   return (
     <Card className="flex flex-col gap-4 p-5">
       <MethodField
+        activity={activity}
         recordId={recordId}
         initial={method}
         reference={reference}
         onType={(value) => actions.text('method', value)}
       />
-      <div className="grid grid-cols-2 gap-3">
-        <TextField
-          label={r.yield}
-          type="number"
-          inputMode="numeric"
-          min={0}
-          max={5000}
-          step={1}
-          value={yieldPortions ?? ''}
-          onChange={(e) => actions.set('yieldPortions', numberOrNull(e.target.value))}
-          error={errors.yieldPortions}
-        />
-        <TextField
-          label={r.portion}
-          type="number"
-          inputMode="decimal"
-          min={0}
-          step="any"
-          value={portionSize ?? ''}
-          onChange={(e) => actions.set('portionSize', numberOrNull(e.target.value))}
-          error={errors.portionSize}
-        />
-        <SelectField
-          label={r.portionUnit}
-          value={portionUnitId ?? ''}
-          onChange={(e) => actions.set('portionUnitId', e.target.value || null)}
-          error={errors.portionUnitId}
-          options={[
-            { value: '', label: r.none },
-            ...units.map((u) => ({ value: u.id, label: u.code })),
-          ]}
-        />
-      </div>
+      {activity ? null : (
+        <div className="grid grid-cols-2 gap-3">
+          <TextField
+            label={r.yield}
+            type="number"
+            inputMode="numeric"
+            min={0}
+            max={5000}
+            step={1}
+            value={yieldPortions ?? ''}
+            onChange={(e) => actions.set('yieldPortions', numberOrNull(e.target.value))}
+            error={errors.yieldPortions}
+          />
+          <TextField
+            label={r.portion}
+            type="number"
+            inputMode="decimal"
+            min={0}
+            step="any"
+            value={portionSize ?? ''}
+            onChange={(e) => actions.set('portionSize', numberOrNull(e.target.value))}
+            error={errors.portionSize}
+          />
+          <SelectField
+            label={r.portionUnit}
+            value={portionUnitId ?? ''}
+            onChange={(e) => actions.set('portionUnitId', e.target.value || null)}
+            error={errors.portionUnitId}
+            options={[
+              { value: '', label: r.none },
+              ...units.map((u) => ({ value: u.id, label: u.code })),
+            ]}
+          />
+        </div>
+      )}
       <OwnText
-        label={r.notes}
+        label={activity ? r.activity.notes : r.notes}
         initial={notes}
         maxLength={4000}
         onType={(value) => actions.text('notes', value)}
@@ -1330,11 +1351,13 @@ const DishCard = memo(function DishCard({
  * leave. When AI help is unavailable the screen says why and the rest keeps working.
  */
 function MethodField({
+  activity,
   recordId,
   initial,
   reference,
   onType,
 }: {
+  activity: boolean;
   recordId: string;
   initial: string;
   /** The college's standard method, as it was when the sheet was made (Phase 15c). */
@@ -1388,7 +1411,7 @@ function MethodField({
           onToggle={(e) => setReferenceOpen(e.currentTarget.open)}
         >
           <summary className="min-h-11 cursor-pointer py-3 font-semibold">
-            {r.reference.title}
+            {activity ? r.activity.reference : r.reference.title}
           </summary>
           <p className="whitespace-pre-wrap pb-3">{reference}</p>
           {replacing ? (
@@ -1433,7 +1456,7 @@ function MethodField({
       ) : null}
       <TextAreaField
         mono={false}
-        label={r.method}
+        label={activity ? r.activity.method : r.method}
         description={r.methodHint}
         value={value}
         maxLength={20_000}
@@ -1662,7 +1685,7 @@ export function ReadOnly({
     unpriced: l.unpriced ?? false,
     amountPaise: l.amountPaise ?? null,
   }));
-  const costed = lines.some((l) => l.rate !== null || l.unpriced);
+  const costed = record.kind !== 'activity' && lines.some((l) => l.rate !== null || l.unpriced);
   const costUnits = new Map(units.map((u) => [u.id, u]));
   return (
     <div className="flex flex-col gap-5">
@@ -1680,14 +1703,18 @@ export function ReadOnly({
           {r.date}: {dateLabel(record.recordOn)}
         </span>
         <span>
-          {r.pax}: {record.pax}
+          {record.kind === 'activity' ? r.activity.covers : r.pax}: {record.pax}
         </span>
-        <span>
-          {r.time}: {record.cookingTimeMin ?? '–'}
-        </span>
-        <span>
-          {r.temperature}: {record.temperatureC ?? '–'}
-        </span>
+        {record.kind === 'activity' ? null : (
+          <>
+            <span>
+              {r.time}: {record.cookingTimeMin ?? '–'}
+            </span>
+            <span>
+              {r.temperature}: {record.temperatureC ?? '–'}
+            </span>
+          </>
+        )}
       </Card>
       <Card className="px-4">
         <ul>
@@ -1760,13 +1787,17 @@ export function ReadOnly({
       ) : null}
       {record.method ? (
         <Card className="whitespace-pre-wrap p-5">
-          <h2 className="mb-2 font-display text-lg font-semibold">{r.method}</h2>
+          <h2 className="mb-2 font-display text-lg font-semibold">
+            {record.kind === 'activity' ? r.activity.method : r.method}
+          </h2>
           {record.method}
         </Card>
       ) : null}
       {record.notes ? (
         <Card className="whitespace-pre-wrap p-5">
-          <h2 className="mb-2 font-display text-lg font-semibold">{r.notes}</h2>
+          <h2 className="mb-2 font-display text-lg font-semibold">
+            {record.kind === 'activity' ? r.activity.notes : r.notes}
+          </h2>
           {record.notes}
         </Card>
       ) : null}
