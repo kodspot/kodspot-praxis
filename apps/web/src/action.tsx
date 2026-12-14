@@ -93,7 +93,7 @@ export function useAction(recheck?: { ask: (again: Retry) => void }) {
       setBusy(false);
     }
   }
-  return { busy, error, issues, run, setError };
+  return { busy, error, issues, run, setError, setIssues };
 }
 
 /** A success line above a form. */
