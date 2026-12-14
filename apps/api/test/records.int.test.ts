@@ -1013,3 +1013,59 @@ describe('Phase 15c: the reference method', () => {
     );
   });
 });
+
+describe('Phase 16b: an activity’s sheet (Kishan, 14 Dec 2026; ADR-0028)', () => {
+  it('is an activity record, picked beside a dish, that needs its procedure and not ingredients', async () => {
+    const t = tag();
+    const chair = (
+      await call('POST', '/api/catalogue/ingredients', boss, {
+        name: `Chair ${t}`,
+        defaultUnitId: units.pc,
+        kind: 'material',
+      })
+    ).json<{ id: string }>().id;
+    const activity = (
+      await call('POST', '/api/catalogue/dishes', boss, {
+        kind: 'activity',
+        code: `CH-${t}`,
+        name: `Chair arrangement ${t}`,
+        basePax: 4,
+        method: 'Four chairs per table, the seats a hand’s width under the cloth.',
+        lines: [{ ingredientId: chair, quantity: 4, unitId: units.pc }],
+      })
+    ).json<{ id: string }>().id;
+    // A combined practical: a dish and an activity on one menu.
+    const sessionId = (
+      await call('POST', '/api/sessions', boss, {
+        kind: 'kitchen_lab',
+        batchId: taughtBatch,
+        scheduledOn: today(),
+        startTime: '08:00',
+        dishIds: [dish, activity],
+      })
+    ).json<{ id: string }>().id;
+    const { id } = await created(pupil, { sessionId, dishId: activity });
+    const sheet = (await call('GET', `/api/records/${id}`, pupil)).json<{
+      kind: string;
+      lines: { ingredientName: string; quantity: number | null }[];
+    }>();
+    expect(sheet.kind).toBe('activity');
+    expect(sheet.lines.map((l) => l.ingredientName)).toEqual([`Chair ${t}`]);
+    // Its own sheet for the dish too, on the same practical.
+    expect((await created(pupil, { sessionId, dishId: dish })).response.statusCode).toBe(200);
+    // No procedure yet: named.
+    const missing = await submit(pupil, id);
+    expect(missing.statusCode).toBe(400);
+    expect(missing.json<{ issues: { path: string; message: string }[] }>().issues).toEqual([
+      { path: 'method', message: 'Write the procedure you followed before submitting.' },
+    ]);
+    // Written, and the materials left out: submitted.
+    await call('PATCH', `/api/records/${id}`, pupil, { method: 'Set 16 chairs at four tables.' });
+    await put(pupil, id, []);
+    const done = await submit(pupil, id);
+    expect(done.statusCode).toBe(200);
+    expect(
+      (await call('GET', '/api/records/mine', pupil)).json<{ id: string; kind: string }[]>(),
+    ).toEqual(expect.arrayContaining([expect.objectContaining({ id, kind: 'activity' })]));
+  });
+});

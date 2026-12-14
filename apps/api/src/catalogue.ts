@@ -19,6 +19,9 @@ export const IngredientInput = z.object({
   aliases: z.array(Name).max(20).optional(),
   defaultUnitId: z.uuid(),
   category: z.string().trim().min(1).max(60).nullable().optional(),
+  /** An ingredient for dishes, or a material for activities (ADR-0028). Changed only while no
+   * dish or activity uses it. */
+  kind: z.enum(['ingredient', 'material']).optional(),
 });
 export type IngredientInput = z.output<typeof IngredientInput>;
 
@@ -44,6 +47,8 @@ export const DishInput = z
     portionSize: z.number().min(0.01).max(99_999).nullable().optional(),
     portionUnitId: z.uuid().nullable().optional(),
     lines: z.array(Line).max(200),
+    /** A dish, or an activity (ADR-0028): set when added, kept after. Left out: a dish. */
+    kind: z.enum(['dish', 'activity']).optional(),
     /** Phase 15c. Left out (as the Excel import does), what the dish has stays. */
     courseId: z.uuid().nullable().optional(),
     /** The college's standard method: the reference a sheet copies when made. */
@@ -121,7 +126,7 @@ export async function updateIngredient(
   await lockNames(trx);
   const current = await trx
     .selectFrom('ingredients')
-    .select(['name', 'aliases', 'default_unit_id', 'category'])
+    .select(['name', 'aliases', 'default_unit_id', 'category', 'kind'])
     // No row lock: lockNames already lets one change through at a time, and a lock here would
     // hold up students' record lines that use this ingredient for the rest of an import.
     .where('id', '=', id)
@@ -131,6 +136,21 @@ export async function updateIngredient(
   const names = namesOf(name, input.aliases ?? current.aliases);
   const clash = await nameClash(trx, names, id);
   if (clash) throw duplicate(clash);
+  // A wrong kind is put right while nothing uses the item; after that its lines would mismatch.
+  if (input.kind && input.kind !== current.kind) {
+    const used = await trx
+      .selectFrom('dish_ingredients')
+      .select('id')
+      .where('ingredient_id', '=', id)
+      .executeTakeFirst();
+    if (used)
+      throw new HttpError(
+        409,
+        'conflict',
+        'It is on a dish or an activity: its kind cannot change.',
+        [{ path: 'kind', message: 'Take it off every dish and activity first.' }],
+      );
+  }
   if (input.defaultUnitId) {
     const unit = await trx
       .selectFrom('units')
@@ -150,6 +170,7 @@ export async function updateIngredient(
       aliases: names.slice(1),
       default_unit_id: input.defaultUnitId ?? current.default_unit_id,
       category: input.category === undefined ? current.category : input.category,
+      kind: input.kind ?? current.kind,
     })
     .where('id', '=', id)
     .execute();
@@ -157,8 +178,8 @@ export async function updateIngredient(
     action: 'ingredient.updated',
     entityType: 'ingredient',
     entityId: id,
-    before: { name: current.name, aliases: current.aliases },
-    after: { name, aliases: names.slice(1) },
+    before: { name: current.name, aliases: current.aliases, kind: current.kind },
+    after: { name, aliases: names.slice(1), kind: input.kind ?? current.kind },
   });
 }
 
@@ -189,6 +210,7 @@ export async function createIngredient(
       aliases: names.slice(1),
       default_unit_id: input.defaultUnitId,
       category: input.category ?? null,
+      kind: input.kind ?? 'ingredient',
     })
     .returning('id')
     .executeTakeFirstOrThrow();
@@ -202,7 +224,12 @@ export async function createIngredient(
 }
 
 /** Checks a dish's units and ingredients exist; a new line cannot use an archived ingredient. */
-async function checkLines(trx: Db, input: DishInput, dishId?: string): Promise<void> {
+async function checkLines(
+  trx: Db,
+  input: DishInput,
+  kind: 'dish' | 'activity',
+  dishId?: string,
+): Promise<void> {
   const unitIds = [
     ...new Set([
       ...input.lines.map((l) => l.unitId),
@@ -228,7 +255,7 @@ async function checkLines(trx: Db, input: DishInput, dishId?: string): Promise<v
     ingredientIds.length > 0
       ? trx
           .selectFrom('ingredients')
-          .select(['id', 'status'])
+          .select(['id', 'status', 'kind'])
           .where('id', 'in', ingredientIds)
           .execute()
       : [],
@@ -242,6 +269,8 @@ async function checkLines(trx: Db, input: DishInput, dishId?: string): Promise<v
   ]);
   const unitSet = new Set(units.map((u) => u.id));
   const status = new Map(ingredients.map((i) => [i.id, i.status]));
+  const kinds = new Map(ingredients.map((i) => [i.id, i.kind]));
+  const wanted = kind === 'activity' ? 'material' : 'ingredient';
   const already = new Set(kept.map((k) => k.ingredient_id));
   const issues: { path: string; message: string }[] = [];
   for (const [i, line] of input.lines.entries()) {
@@ -250,6 +279,14 @@ async function checkLines(trx: Db, input: DishInput, dishId?: string): Promise<v
       issues.push({ path: `lines.${i}.ingredientId`, message: 'There is no such ingredient.' });
     else if (found !== ITEM_STATUS.active && !already.has(line.ingredientId))
       issues.push({ path: `lines.${i}.ingredientId`, message: 'This ingredient is archived.' });
+    else if (kinds.get(line.ingredientId) !== wanted)
+      issues.push({
+        path: `lines.${i}.ingredientId`,
+        message:
+          wanted === 'material'
+            ? 'An activity lists materials, not ingredients.'
+            : 'A dish lists ingredients, not materials.',
+      });
     if (!unitSet.has(line.unitId))
       issues.push({ path: `lines.${i}.unitId`, message: 'There is no such unit.' });
   }
@@ -269,13 +306,28 @@ export async function saveDish(
   input: DishInput,
   dishId?: string,
 ): Promise<{ id: string }> {
-  await checkLines(trx, input, dishId);
+  // The kind is set when the item is added and kept: its records are of that kind (ADR-0028).
+  const stored = dishId
+    ? await trx.selectFrom('dishes').select('kind').where('id', '=', dishId).executeTakeFirst()
+    : undefined;
+  const kind = stored?.kind === 'activity' ? 'activity' : stored ? 'dish' : (input.kind ?? 'dish');
+  if (stored && input.kind && input.kind !== kind)
+    throw new HttpError(
+      409,
+      'conflict',
+      'A dish cannot become an activity, or the other way round.',
+      [{ path: 'kind', message: 'Add a new one of the other kind instead.' }],
+    );
+  await checkLines(trx, input, kind, dishId);
+  const activity = kind === 'activity';
   const values = {
     code: input.code,
     name: input.name,
     base_pax: input.basePax,
-    cooking_time_min: input.cookingTimeMin ?? null,
-    temperature_c: input.temperatureC ?? null,
+    kind,
+    // An activity is not cooked.
+    cooking_time_min: activity ? null : (input.cookingTimeMin ?? null),
+    temperature_c: activity ? null : (input.temperatureC ?? null),
     portion_size: input.portionSize ?? null,
     portion_unit_id: input.portionUnitId ?? null,
     ...(input.courseId === undefined ? {} : { course_id: input.courseId }),
@@ -362,6 +414,7 @@ export async function dishView(db: Db, id: string) {
     code: dish.code,
     name: dish.name,
     basePax: dish.base_pax,
+    kind: dish.kind,
     cookingTimeMin: dish.cooking_time_min,
     temperatureC: dish.temperature_c,
     portionSize: dish.portion_size === null ? null : Number(dish.portion_size),

@@ -94,6 +94,8 @@ Criteria are numbered `J<journey>.<n>` and referenced from tests.
 - J2.6 The bulk import validates the file, offers a dry run, and is idempotent. It runs from the Catalogue screen with an Excel workbook (Kishan, 9 Dec 2026), or from the super-admin CLI with CSV files. The screen offers a template to fill (a person or an AI tool can fill it) and exports the active catalogue in the same columns; an import brings items already there in line with the file only when asked ("Update what is already there"), so an export edited next year goes back in.
 - J2.7 Every catalogue change writes an audit entry.
 
+- J2.10 Activities (Kishan, 14 Dec 2026; ADR-0028): besides dishes, the catalogue holds activities that are not cooking (table setup, napkin folding, chair arrangement, service), each with a standard procedure, covers and optional materials (plates, chairs, napkins: materials in the ingredient catalogue). An activity has no cooking time, temperature or costing.
+
 ### J3. Lab sessions
 
 - J3.1 A professor or the principal plans a session for a batch: kind (kitchen lab or outside activity), date, start time and an optional end time, the lab it is held in (optional), the practical's pax, up to 40 dishes arranged by course in the college's serving order (each with its own pax if it differs, a team size, and a note for this practical), upload window, whether students may pick another syllabus dish, and when students see it: now, from a set time, or not yet (a draft only staff see). A dish of a course the college does not offer is refused. A practical with no dish can only be a draft (Phase 15d).
@@ -124,6 +126,8 @@ Criteria are numbered `J<journey>.<n>` and referenced from tests.
 - J4.10 Ingredient table (Kishan, 13 Dec 2026): one compact row per ingredient (number, name, mise en place, quantity). A tap opens an editor; nothing on the sheet changes until its Save, and closing with changes asks first. Each row says whether it is saved, waiting, only on this device, or refused and why. A line that took the suggested quantity follows the pax; one changed by hand shows the suggestion beside it.
 - J4.9 My records (Kishan, 9 Dec 2026): a student sees every record they started, newest first, with its sheet number, date, subject, status, lateness and whether it was returned for correction, and the rating and marks once the review is signed off, never before, and only as far as the college shows them (J7.3, J7.4): exactly what the record itself shows. Tabs narrow it to drafts, records waiting for review and reviewed ones; each opens the record. Staff have no such list. On a phone the student's bar shows Today, My records, Attendance and Inbox.
 - J4.13 A student downloads every sheet of theirs as one editable Word file (Phase 15i): each sheet's dish, day, pax, ingredient table with amounts and total, method, notes, feedback once signed off, and sign-off. It is made on the student's device from what the app shows them; changing it changes nothing in the app.
+
+- J4.14 A practical may combine dishes and activities (ADR-0028). A student may take several; each item is its own record. An activity's record asks for the procedure followed, the materials used (optional), observations and photos, and is never costed; it is submitted, reviewed, marked and kept like any record, and printed in the journal and the Word file without an ingredients or costing table.
 
 ### J5. Writing, photos, submit, offline
 

@@ -105,6 +105,7 @@ function Resolve({ request, onClose }: { request: Request; onClose: () => void }
               aliases: name.toLowerCase() === request.name.toLowerCase() ? [] : [request.name],
               defaultUnitId: field(form, 'unit'),
               category: field(form, 'category').trim() || null,
+              kind: field(form, 'kind') || 'ingredient',
             },
           }
         : choice === 'merge'
@@ -164,6 +165,15 @@ function Resolve({ request, onClose }: { request: Request; onClose: () => void }
                 error={issues['ingredient.defaultUnitId']}
               />
               <TextField label={c.ingredient.category} name="category" />
+              <SelectField
+                label={c.kinds.label}
+                name="kind"
+                defaultValue="ingredient"
+                options={[
+                  { value: 'ingredient', label: c.kinds.ingredient },
+                  { value: 'material', label: c.kinds.material },
+                ]}
+              />
             </>
           ) : choice === 'merge' ? (
             <SelectField

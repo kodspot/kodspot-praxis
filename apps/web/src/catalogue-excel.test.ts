@@ -56,7 +56,9 @@ describe('the workbook it writes', () => {
       300,
       'g',
       'washed, soaked',
+      // Its kind (ADR-0028), on the first row only.
+      'dish',
     ]);
-    expect(rows[1]).toEqual(['IND-01', '', '', '', '', '', '', 'Ghee', 20, 'g', '']);
+    expect(rows[1]).toEqual(['IND-01', '', '', '', '', '', '', 'Ghee', 20, 'g', '', '']);
   });
 });

@@ -211,6 +211,7 @@ export async function journalData(db: Db, exportId: string) {
         {
           sheet: r.sheet_no,
           dish: r.dish_name,
+          kind: r.kind,
           date: day(r.record_on),
           semester: r.semester_no,
           pax: r.pax,
@@ -238,10 +239,13 @@ export async function journalData(db: Db, exportId: string) {
             })),
           // The amounts as saved (Phase 15b): the PDF shows what the sheet shows. A sheet from
           // before costing, with no rate anywhere, prints no cost.
-          costing: costingOf(
-            lines.filter((l) => l.record_id === id),
-            r.pax,
-          ),
+          costing:
+            r.kind === 'activity'
+              ? null
+              : costingOf(
+                  lines.filter((l) => l.record_id === id),
+                  r.pax,
+                ),
           method: r.method,
           notes: r.notes,
           portions: r.yield_portions,

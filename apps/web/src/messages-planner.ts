@@ -69,6 +69,7 @@ export const p = {
     title: (course: string) => `Add dishes: ${course}`,
     search: 'Search dishes',
     allCourses: 'All courses',
+    activity: 'Activity',
     thisCourse: 'This course',
     onMenu: 'On the menu',
     none: 'No dish matches. Create it below.',

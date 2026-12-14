@@ -152,6 +152,7 @@ export function IngredientTable({
   max,
   actions,
   onDirty,
+  activity = false,
 }: {
   lines: Line[];
   lineErrors: Record<number, Record<string, string>>;
@@ -169,6 +170,8 @@ export function IngredientTable({
   actions: TableActions;
   /** Whether the open editor holds changes not saved yet: leaving the record asks first. */
   onDirty: (dirty: boolean) => void;
+  /** An activity's materials (ADR-0028): named so, never costed. */
+  activity?: boolean;
 }) {
   // The row being edited, by key; 'new' for a line not added yet.
   const [editing, setEditing] = useState<number | 'new' | null>(null);
@@ -180,7 +183,10 @@ export function IngredientTable({
     () => lines.map((l) => lineCost(costLine(l), costUnits)),
     [lines, costUnits],
   );
-  const amounts = useMemo(() => lineCosts.map(amountOf), [lineCosts]);
+  const amounts = useMemo(
+    () => lineCosts.map((cost) => (activity ? { text: '', tone: '' } : amountOf(cost))),
+    [lineCosts, activity],
+  );
   const costs = useMemo(
     () =>
       lines.map((l, i) => {
@@ -199,7 +205,9 @@ export function IngredientTable({
   return (
     <>
       {datalist}
-      {lines.length === 0 ? <p className="text-text-muted">{r.noLines}</p> : null}
+      {lines.length === 0 ? (
+        <p className="text-text-muted">{activity ? r.activity.noLines : r.noLines}</p>
+      ) : null}
       {lines.length > 0 ? (
         <div className="-mx-2 flex flex-col">
           <div
@@ -207,10 +215,10 @@ export function IngredientTable({
             className="hidden grid-cols-[2rem_minmax(0,1fr)_minmax(0,11rem)_7rem_7rem_9rem] gap-3 px-2 pb-2 text-xs font-semibold uppercase tracking-wide text-text-muted md:grid"
           >
             <span>#</span>
-            <span>{r.table.ingredient}</span>
-            <span>{r.mise}</span>
+            <span>{activity ? r.activity.material : r.table.ingredient}</span>
+            <span>{activity ? '' : r.mise}</span>
             <span className="text-right">{r.quantity}</span>
-            <span className="text-right">{r.costing.amount}</span>
+            <span className="text-right">{activity ? '' : r.costing.amount}</span>
             <span>{r.table.state}</span>
           </div>
           <ol className="flex flex-col divide-y divide-border border-y border-border">
@@ -235,10 +243,10 @@ export function IngredientTable({
           </ol>
         </div>
       ) : null}
-      {lines.length > 0 ? <CostSummary items={costs} pax={pax} /> : null}
+      {lines.length > 0 && !activity ? <CostSummary items={costs} pax={pax} /> : null}
       <Button variant="secondary" onClick={() => setEditing('new')} disabled={lines.length >= max}>
         <Plus aria-hidden className="size-4" />
-        {r.add}
+        {activity ? r.activity.add : r.add}
       </Button>
       {lines.length >= max ? <p className="text-sm text-text-muted">{r.full}</p> : null}
       {editing !== null && (editing === 'new' || line) ? (
@@ -258,6 +266,7 @@ export function IngredientTable({
           onClose={() => setEditing(null)}
           actions={actions}
           onDirty={onDirty}
+          activity={activity}
         />
       ) : null}
     </>
@@ -462,7 +471,9 @@ function LineEditor({
   onClose,
   actions,
   onDirty,
+  activity,
 }: {
+  activity: boolean;
   line: Line | undefined;
   index: number;
   count: number;
@@ -526,13 +537,14 @@ function LineEditor({
     if (quantity !== null && !(quantity >= 0.001 && quantity <= 999_999))
       found.quantity = r.limits.quantity;
     else if (quantity !== null && !draft.unitId) found.unitId = r.limits.unit;
-    const rate = readRate(draft, found);
+    // An activity's materials are never costed: no rate is read or sent (ADR-0028).
+    const rate = activity ? null : readRate(draft, found);
     // The same limit the server keeps: more than ₹1 crore on one line is a slip.
     const cost = lineCost(
       { quantity, unitId: draft.unitId || null, rate, unpriced: draft.unpriced },
       costUnits,
     );
-    if (cost.kind === 'too_much') found.price = r.costing.tooMuch;
+    if (!activity && cost.kind === 'too_much') found.price = r.costing.tooMuch;
     setErrors(found);
     if (Object.keys(found).length > 0) return;
     const full = {
@@ -589,7 +601,7 @@ function LineEditor({
           }}
         >
           <TextField
-            label={r.table.ingredient}
+            label={activity ? r.activity.material : r.table.ingredient}
             list="ingredient-names"
             autoComplete="off"
             autoFocus={!line}
@@ -655,21 +667,25 @@ function LineEditor({
               )}
             </div>
           ) : null}
-          <TextField
-            label={r.mise}
-            maxLength={200}
-            value={draft.mise}
-            onChange={(e) => set({ mise: e.target.value })}
-            error={errors.miseEnPlace}
-          />
-          <RateFields
-            draft={draft}
-            set={set}
-            errors={errors}
-            units={units}
-            costUnits={costUnits}
-            college={lookup(draft.name)?.rate ?? null}
-          />
+          {activity ? null : (
+            <TextField
+              label={r.mise}
+              maxLength={200}
+              value={draft.mise}
+              onChange={(e) => set({ mise: e.target.value })}
+              error={errors.miseEnPlace}
+            />
+          )}
+          {activity ? null : (
+            <RateFields
+              draft={draft}
+              set={set}
+              errors={errors}
+              units={units}
+              costUnits={costUnits}
+              college={lookup(draft.name)?.rate ?? null}
+            />
+          )}
           <div className="flex gap-2">
             <Button variant="secondary" wide onClick={close}>
               {r.table.cancel}

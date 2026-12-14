@@ -31,6 +31,7 @@ One file per significant decision. A decision is changed by adding a new ADR tha
 | [0025](0025-costing.md) | Costing a practical sheet: paise, one shared function, rates copied onto each line, no formula |
 | [0026](0026-lab-screen-sign-in.md) | A lab's own screen, signed in by a one-time pairing code: shows the lab's code and counts, opens nothing else |
 | [0027](0027-lab-attendance-poster.md) | A lab's printed attendance poster: one QR code per lab, printed once; the server finds the student's practical in that lab now |
+| [0028](0028-practical-activities.md) | Practical activities beside dishes: a catalogue item is a dish or an activity; an activity's record has materials and a procedure, never costed |
 
 ## Template
 

@@ -41,6 +41,8 @@ interface DishRow {
   courseId: string | null;
   recipe: 'complete' | 'no_lines' | 'no_method';
   status: string;
+  /** dish, or activity (ADR-0028). */
+  kind?: string;
 }
 interface Course {
   id: string;
@@ -979,7 +981,9 @@ function DishPanel({
                 />
                 <span className="min-w-0 flex-1">
                   <span className="block font-semibold">{d.name}</span>
-                  <span className="block text-xs text-text-muted">{d.code}</span>
+                  <span className="block text-xs text-text-muted">
+                    {d.kind === 'activity' ? `${p.panel.activity} · ${d.code}` : d.code}
+                  </span>
                 </span>
                 {already ? (
                   <Badge tone="neutral">{p.panel.onMenu}</Badge>

@@ -12,7 +12,7 @@ import {
 } from './excel.ts';
 import { c } from './messages-catalogue.ts';
 
-export const INGREDIENT_COLUMNS = ['Name', 'Aliases', 'Unit', 'Category'];
+export const INGREDIENT_COLUMNS = ['Name', 'Aliases', 'Unit', 'Category', 'Kind'];
 export const DISH_COLUMNS = [
   'Dish code',
   'Dish name',
@@ -25,12 +25,20 @@ export const DISH_COLUMNS = [
   'Quantity',
   'Unit',
   'Mise en place',
+  'Kind',
 ];
 /** The most each sheet may send, and the whole request in bytes: the server's limits. */
 export const LIMITS = { ingredients: 400_000, dishes: 500_000, bytes: 1_000_000 };
 
 export interface CatalogueExport {
-  ingredients: { name: string; aliases: string[]; unit: string; category: string | null }[];
+  ingredients: {
+    name: string;
+    aliases: string[];
+    unit: string;
+    category: string | null;
+    /** Absent from an export made before it existed. */
+    kind?: string;
+  }[];
   dishes: {
     code: string;
     name: string;
@@ -39,6 +47,7 @@ export interface CatalogueExport {
     temperatureC: number | null;
     portionSize: number | null;
     portionUnit: string | null;
+    kind?: string;
     lines: { ingredient: string; quantity: number; unit: string; miseEnPlace: string | null }[];
   }[];
 }
@@ -58,7 +67,13 @@ const blank = (value: string | number | null) => value ?? '';
 function ingredientRows(data: CatalogueExport): Cell[][] {
   return [
     INGREDIENT_COLUMNS.map(bold),
-    ...data.ingredients.map((i) => [i.name, i.aliases.join('; '), i.unit, blank(i.category)]),
+    ...data.ingredients.map((i) => [
+      i.name,
+      i.aliases.join('; '),
+      i.unit,
+      blank(i.category),
+      i.kind ?? 'ingredient',
+    ]),
   ];
 }
 
@@ -83,6 +98,7 @@ function dishRows(data: CatalogueExport): Cell[][] {
         l?.quantity ?? '',
         l?.unit ?? '',
         blank(l?.miseEnPlace ?? null),
+        n === 0 ? (d.kind ?? 'dish') : '',
       ]);
     }),
   ];
@@ -152,13 +168,13 @@ export function workbook(
       sheet: c.excel.ingredientsSheet,
       data: ingredientRows(data),
       stickyRowsCount: 1,
-      columns: wide([28, 32, 10, 16]),
+      columns: wide([28, 32, 10, 16, 12]),
     },
     {
       sheet: c.excel.dishesSheet,
       data: dishRows(data),
       stickyRowsCount: 1,
-      columns: wide([12, 28, 10, 16, 14, 12, 12, 28, 10, 8, 28]),
+      columns: wide([12, 28, 10, 16, 14, 12, 12, 28, 10, 8, 28, 10]),
     },
     { sheet: c.excel.howTo.sheet, data: howToRows(units), columns: wide([30, 90]) },
   ];
