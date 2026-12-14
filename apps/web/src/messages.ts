@@ -18,6 +18,7 @@ export const t = {
     offlineStart:
       'You are offline. Connect once to sign in; after that, Praxis opens without a network.',
     offlineAction: 'You are offline. Connect to the internet, then try again.',
+    demoMark: 'Demo',
     retry: 'Try again',
     poweredBy: 'Powered by KodSpot',
   },
