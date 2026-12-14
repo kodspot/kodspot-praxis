@@ -143,7 +143,8 @@ jobs:
 
   e2e:
     # One job per layout: together they passed 15 minutes once the accessibility sweeps came.
-    # The phone run passed 20 minutes with Phase 15 (14 Dec 2026): 30 leaves room to grow.
+    # The phone run passed 20 minutes with Phase 15 (14 Dec 2026): phone and laptop each run in two
+    # halves side by side (Kishan, 15 Dec 2026: faster, nothing left out), 30 minutes a job at most.
     name: Browser tests (${{ matrix.name }})
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -151,10 +152,14 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - name: phone
-            projects: --project=phone
-          - name: laptop
-            projects: --project=laptop
+          - name: phone, half 1
+            projects: --project=phone --shard=1/2
+          - name: phone, half 2
+            projects: --project=phone --shard=2/2
+          - name: laptop, half 1
+            projects: --project=laptop --shard=1/2
+          - name: laptop, half 2
+            projects: --project=laptop --shard=2/2
           - name: offline and performance
             projects: --project=offline --project=performance
     steps:

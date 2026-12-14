@@ -839,6 +839,13 @@ describe('the principal’s attendance settings', () => {
   });
 });
 
+const nowIstPlus = (minutes: number) =>
+  new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Asia/Kolkata',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  }).format(new Date(Date.now() + minutes * 60_000));
 const nowIst = () =>
   new Intl.DateTimeFormat('en-GB', {
     timeZone: 'Asia/Kolkata',
@@ -1013,5 +1020,165 @@ describe('Phase 15g: attendance opening and closing by itself', () => {
     } finally {
       await setting('attendance.auto_minutes', 0);
     }
+  });
+});
+
+const newLab = async () =>
+  (await call('POST', '/api/labs', boss, { name: `Kitchen ${tag()}` })).json<{ id: string }>().id;
+/** The device's cookie from the pairing answer. */
+const deviceCookie = (setCookie: string | string[] | undefined) =>
+  String(Array.isArray(setCookie) ? setCookie[0] : setCookie).split(';')[0] ?? '';
+
+const practical = async (labId: string, startTime: string, endTime: string) =>
+  (
+    await call('POST', '/api/sessions', boss, {
+      kind: 'kitchen_lab',
+      batchId,
+      labId,
+      scheduledOn: todayIn('Asia/Kolkata'),
+      startTime,
+      endTime,
+      dishIds: [dish],
+    })
+  ).json<{ id: string }>().id;
+
+const pairedTo = async (labId: string) => {
+  const { pairCode } = (
+    await call('POST', `/api/labs/${labId}/screens`, boss, { name: `Screen ${tag()}` })
+  ).json<{ pairCode: string }>();
+  return deviceCookie(
+    (await call('POST', '/api/lab-screen/pair', '', { code: pairCode })).headers['set-cookie'],
+  );
+};
+
+describe('Phase 15g: a lab’s own screen, paired once, with no staff account (Kishan, 15 Dec 2026)', () => {
+  type Now = {
+    labName: string;
+    nextStartsAt: string | null;
+    screen: { window: { qr: string; typed: string } | null; present: number; total: number } | null;
+  };
+
+  it('pairs once with the principal’s code, shows only that lab’s code and counts, and can be switched off', async () => {
+    const kitchen = await newLab();
+    // Only the principal registers screens.
+    expect(
+      (await call('POST', `/api/labs/${kitchen}/screens`, teacher, { name: 'Wall tablet' }))
+        .statusCode,
+    ).toBe(403);
+    const made = await call('POST', `/api/labs/${kitchen}/screens`, boss, { name: 'Wall tablet' });
+    expect(made.statusCode).toBe(200);
+    const { id: screenId, pairCode } = made.json<{ id: string; pairCode: string }>();
+    expect(pairCode).toMatch(/^[A-HJ-NP-Z2-9]{4}-[A-HJ-NP-Z2-9]{4}$/);
+    // A wrong code pairs nothing; a device that is not paired sees nothing.
+    expect((await call('POST', '/api/lab-screen/pair', '', { code: 'AAAA-AAAA' })).statusCode).toBe(
+      400,
+    );
+    expect((await call('POST', '/api/lab-screen/now', '')).statusCode).toBe(401);
+    // The device pairs (typed in any case, with or without the dash), once.
+    const paired = await call('POST', '/api/lab-screen/pair', '', {
+      code: pairCode.toLowerCase().replace('-', ''),
+    });
+    expect(paired.statusCode).toBe(200);
+    const cookie = deviceCookie(paired.headers['set-cookie']);
+    expect(String(paired.headers['set-cookie'])).toContain('HttpOnly');
+    expect(String(paired.headers['set-cookie'])).toContain('SameSite=Strict');
+    expect((await call('POST', '/api/lab-screen/pair', '', { code: pairCode })).statusCode).toBe(
+      400,
+    );
+    // Nothing on in the lab yet.
+    const idle = (await call('POST', '/api/lab-screen/now', cookie)).json<Now>();
+    expect(idle.screen).toBeNull();
+    // A practical in the lab now: the screen opens attendance by itself and shows the code.
+    await setting('attendance.auto_minutes', 15);
+    try {
+      await call('POST', '/api/sessions', boss, {
+        kind: 'kitchen_lab',
+        batchId,
+        labId: kitchen,
+        scheduledOn: todayIn('Asia/Kolkata'),
+        startTime: nowIst(),
+        dishIds: [dish],
+      });
+      const on = await call('POST', '/api/lab-screen/now', cookie);
+      expect(on.statusCode).toBe(200);
+      const body = on.json<Now>();
+      expect(body.screen?.window?.typed).toMatch(/^\d{6}$/);
+      expect(body.screen?.present).toBe(0);
+      const text = on.body;
+      expect(text).not.toContain('secret');
+      expect(text).not.toContain('"name":"Synthetic');
+      // The device's cookie opens nothing of the staff app.
+      expect((await call('GET', '/api/sessions?range=today', cookie)).statusCode).toBe(401);
+      // Switched off by the principal, it shows nothing any more.
+      expect((await call('POST', `/api/lab-screens/${screenId}/revoke`, boss)).statusCode).toBe(
+        200,
+      );
+      expect((await call('POST', '/api/lab-screen/now', cookie)).statusCode).toBe(401);
+      const listed = (await call('GET', `/api/labs/${kitchen}/screens`, boss)).json<
+        { id: string; revoked: boolean; paired: boolean }[]
+      >();
+      expect(listed).toEqual([
+        expect.objectContaining({ id: screenId, revoked: true, paired: true }),
+      ]);
+    } finally {
+      await setting('attendance.auto_minutes', 0);
+    }
+  });
+
+  it('opens the next of two practicals back to back on time, and says when the next starts between them (review, 15 Dec 2026)', async () => {
+    const times = [-60, 10, 70, 180, 240].map((m) => nowIstPlus(m));
+    // Late at night the times run into tomorrow: then there is nothing to check.
+    if (times.some((x, i) => i > 0 && x <= (times[i - 1] ?? ''))) return;
+    const [ago = '', soon = '', later = '', evening = '', night = ''] = times;
+    await setting('attendance.auto_minutes', 15);
+    try {
+      const kitchen = await newLab();
+      const cookie = await pairedTo(kitchen);
+      await practical(kitchen, ago, soon);
+      await practical(kitchen, soon, later);
+      // The first is still under way, but the second's attendance time has begun: its code shows.
+      const shown = (await call('POST', '/api/lab-screen/now', cookie)).json<Now>();
+      expect(shown.screen?.window).not.toBeNull();
+      const windows = await runWithTenant(a.id, () =>
+        db
+          .selectFrom('attendance_windows as w')
+          .innerJoin('activity_sessions as s', 's.id', 'w.session_id')
+          .select('s.starts_at')
+          .where('s.lab_id', '=', kitchen)
+          .execute(),
+      );
+      // The window opened is the second practical's.
+      expect(windows).toHaveLength(1);
+      expect(windows[0]?.starts_at.getTime()).toBeGreaterThan(Date.now());
+      // Between practicals: nothing now, and when the next starts.
+      const quiet = await newLab();
+      const quietCookie = await pairedTo(quiet);
+      await practical(quiet, evening, night);
+      const between = (await call('POST', '/api/lab-screen/now', quietCookie)).json<Now>();
+      expect(between.screen).toBeNull();
+      expect(between.nextStartsAt).not.toBeNull();
+    } finally {
+      await setting('attendance.auto_minutes', 0);
+    }
+  });
+
+  it('refuses a code once it has expired', async () => {
+    const kitchen = await newLab();
+    const made = (
+      await call('POST', `/api/labs/${kitchen}/screens`, boss, { name: 'Old phone' })
+    ).json<{
+      id: string;
+      pairCode: string;
+    }>();
+    await runWithTenant(a.id, () =>
+      db
+        .updateTable('lab_screens')
+        .set({ pair_expires_at: new Date(Date.now() - 1000) })
+        .where('id', '=', made.id)
+        .execute(),
+    );
+    expect(
+      (await call('POST', '/api/lab-screen/pair', '', { code: made.pairCode })).statusCode,
+    ).toBe(400);
   });
 });

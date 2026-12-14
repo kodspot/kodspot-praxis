@@ -29,6 +29,7 @@ One file per significant decision. A decision is changed by adding a new ADR tha
 | [0023](0023-product-domain-kodspot-app.md) | The product domain is kodspot.app, with its own SES identity and email forwarding |
 | [0024](0024-themes-per-device.md) | Themes a person chooses for their own device |
 | [0025](0025-costing.md) | Costing a practical sheet: paise, one shared function, rates copied onto each line, no formula |
+| [0026](0026-lab-screen-sign-in.md) | A lab's own screen, signed in by a one-time pairing code: shows the lab's code and counts, opens nothing else |
 
 ## Template
 

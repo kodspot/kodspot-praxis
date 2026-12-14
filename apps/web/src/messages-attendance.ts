@@ -44,6 +44,12 @@ export const at = {
       typed_code: 'You typed the digits; your professor sees that.',
     } as Record<string, string>,
   },
+  /** A lab's own screen, paired once (Phase 15g). */
+  device: {
+    lead: 'Pair this screen with a lab: type the code the principal made for it (Academic, Labs). It then shows that lab’s attendance code, and nothing else.',
+    code: 'Pairing code',
+    pair: 'Pair this screen',
+  },
   /** The lab screen (Phase 15g): the code, big, for a lab's screen or a phone at an outside activity. */
   screen: {
     open: 'Lab screen',

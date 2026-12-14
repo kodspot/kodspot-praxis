@@ -432,6 +432,22 @@ export interface Labs {
   updated_at: Generated<Timestamp>;
 }
 
+export interface LabScreens {
+  created_at: Generated<Timestamp>;
+  created_by: string;
+  id: Generated<string>;
+  lab_id: string;
+  last_seen_at: Timestamp | null;
+  name: string;
+  pair_code_hash: Buffer | null;
+  pair_expires_at: Timestamp | null;
+  paired_at: Timestamp | null;
+  revoked_at: Timestamp | null;
+  tenant_id: Generated<string>;
+  token_hash: Buffer | null;
+  updated_at: Generated<Timestamp>;
+}
+
 export interface Media {
   byte_size: Int8;
   captured_at: Timestamp | null;
@@ -852,6 +868,7 @@ export interface DB {
   ingredient_requests: IngredientRequests;
   ingredients: Ingredients;
   invites: Invites;
+  lab_screens: LabScreens;
   labs: Labs;
   media: Media;
   notifications: Notifications;

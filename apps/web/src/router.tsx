@@ -28,7 +28,7 @@ const SessionsScreen = lazy(() => import('./screens/sessions.tsx'));
 const PlannerScreen = lazy(() => import('./screens/planner.tsx'));
 const LiveScreen = lazy(() => import('./screens/live.tsx'));
 const LabScreen = lazy(() => import('./screens/attendance-screen.tsx'));
-const WholeLabScreen = lazy(() => import('./screens/lab-screen.tsx'));
+const LabDevice = lazy(() => import('./screens/lab-device.tsx'));
 const RecordScreen = lazy(() => import('./screens/record.tsx'));
 const PrivacyScreen = lazy(() => import('./screens/privacy.tsx'));
 // Profiles (Kishan, 9 Dec 2026).
@@ -118,6 +118,13 @@ function Gate({ data, path }: { data: Bootstrap; path: string }) {
       </Suspense>
     );
   }
+  // A lab's screen works signed out: the device has its own token, no staff account (Phase 15g).
+  if (path.startsWith('/lab-screen'))
+    return (
+      <Lazy>
+        <LabDevice />
+      </Lazy>
+    );
   // The invite link works signed out: it is how a new person sets their first password.
   if (path.startsWith('/welcome'))
     return (
@@ -181,8 +188,6 @@ function Gate({ data, path }: { data: Bootstrap; path: string }) {
       <PlannerScreen key={path} data={data} me={me} mode="new" />
     ) : path.startsWith('/sessions/') && path.endsWith('/plan') ? (
       <PlannerScreen key={path} data={data} me={me} mode="edit" id={idIn(path) ?? ''} />
-    ) : path.startsWith('/labs/') && path.endsWith('/screen') ? (
-      <WholeLabScreen key={path} labId={idIn(path) ?? ''} />
     ) : path.startsWith('/sessions/') && path.endsWith('/screen') ? (
       <LabScreen key={path} sessionId={idIn(path) ?? ''} />
     ) : path.startsWith('/sessions/') && path.endsWith('/live') ? (
@@ -288,7 +293,7 @@ const routeTree = rootRoute.addChildren(
     '/sessions/$id/copy',
     '/sessions/$id/live',
     '/sessions/$id/screen',
-    '/labs/$id/screen',
+    '/lab-screen',
     '/announcements',
     '/rights',
     '/audit',

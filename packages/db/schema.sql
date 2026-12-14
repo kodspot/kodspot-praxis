@@ -1387,6 +1387,31 @@ ALTER TABLE ONLY public.invites FORCE ROW LEVEL SECURITY;
 
 
 --
+-- Name: lab_screens; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.lab_screens (
+    id uuid DEFAULT uuidv7() NOT NULL,
+    tenant_id uuid DEFAULT public.current_tenant_id() NOT NULL,
+    lab_id uuid NOT NULL,
+    name text NOT NULL,
+    pair_code_hash bytea,
+    pair_expires_at timestamp with time zone,
+    token_hash bytea,
+    created_by uuid NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    paired_at timestamp with time zone,
+    last_seen_at timestamp with time zone,
+    revoked_at timestamp with time zone,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT lab_screens_check CHECK (((revoked_at IS NULL) OR (token_hash IS NULL))),
+    CONSTRAINT lab_screens_name_check CHECK (((length(name) >= 1) AND (length(name) <= 80)))
+);
+
+ALTER TABLE ONLY public.lab_screens FORCE ROW LEVEL SECURITY;
+
+
+--
 -- Name: labs; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -2784,6 +2809,30 @@ ALTER TABLE ONLY public.invites
 
 
 --
+-- Name: lab_screens lab_screens_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.lab_screens
+    ADD CONSTRAINT lab_screens_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: lab_screens lab_screens_tenant_id_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.lab_screens
+    ADD CONSTRAINT lab_screens_tenant_id_id_key UNIQUE (tenant_id, id);
+
+
+--
+-- Name: lab_screens lab_screens_token_hash_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.lab_screens
+    ADD CONSTRAINT lab_screens_token_hash_key UNIQUE (token_hash);
+
+
+--
 -- Name: labs labs_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -3683,6 +3732,13 @@ CREATE INDEX invites_user ON public.invites USING btree (tenant_id, user_id);
 
 
 --
+-- Name: lab_screens_lab; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX lab_screens_lab ON public.lab_screens USING btree (tenant_id, lab_id);
+
+
+--
 -- Name: labs_name; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -3911,6 +3967,13 @@ CREATE TRIGGER set_updated_at BEFORE UPDATE ON public.email_messages FOR EACH RO
 --
 
 CREATE TRIGGER set_updated_at BEFORE UPDATE ON public.ingredients FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
+
+
+--
+-- Name: lab_screens set_updated_at; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER set_updated_at BEFORE UPDATE ON public.lab_screens FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
 
 
 --
@@ -4722,6 +4785,30 @@ ALTER TABLE ONLY public.invites
 
 ALTER TABLE ONLY public.invites
     ADD CONSTRAINT invites_tenant_id_user_id_fkey FOREIGN KEY (tenant_id, user_id) REFERENCES public.users(tenant_id, id) ON DELETE CASCADE;
+
+
+--
+-- Name: lab_screens lab_screens_tenant_id_created_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.lab_screens
+    ADD CONSTRAINT lab_screens_tenant_id_created_by_fkey FOREIGN KEY (tenant_id, created_by) REFERENCES public.users(tenant_id, id);
+
+
+--
+-- Name: lab_screens lab_screens_tenant_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.lab_screens
+    ADD CONSTRAINT lab_screens_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES public.tenants(id);
+
+
+--
+-- Name: lab_screens lab_screens_tenant_id_lab_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.lab_screens
+    ADD CONSTRAINT lab_screens_tenant_id_lab_id_fkey FOREIGN KEY (tenant_id, lab_id) REFERENCES public.labs(tenant_id, id);
 
 
 --
@@ -5545,6 +5632,12 @@ ALTER TABLE public.ingredients ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.invites ENABLE ROW LEVEL SECURITY;
 
 --
+-- Name: lab_screens; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.lab_screens ENABLE ROW LEVEL SECURITY;
+
+--
 -- Name: labs; Type: ROW SECURITY; Schema: public; Owner: -
 --
 
@@ -5875,6 +5968,13 @@ CREATE POLICY tenant_isolation ON public.invites TO praxis_app USING ((tenant_id
 
 
 --
+-- Name: lab_screens tenant_isolation; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY tenant_isolation ON public.lab_screens TO praxis_app USING ((tenant_id = public.current_tenant_id())) WITH CHECK ((tenant_id = public.current_tenant_id()));
+
+
+--
 -- Name: labs tenant_isolation; Type: POLICY; Schema: public; Owner: -
 --
 
@@ -6191,4 +6291,5 @@ INSERT INTO public.schema_migrations (version) VALUES
     ('20261214090000'),
     ('20261214100000'),
     ('20261214110000'),
-    ('20261214120000');
+    ('20261214120000'),
+    ('20261215090000');

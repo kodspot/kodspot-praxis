@@ -81,7 +81,7 @@ test('attendance opens by itself on the lab screen around the start', async ({
   await expect(teacher.getByRole('button', { name: 'Close attendance' })).toHaveCount(0);
 });
 
-test('a lab’s screen shows the code of the practical under way in that lab, by itself', async ({
+test('a lab’s own screen, paired once with no staff account, shows the code by itself (Kishan, 15 Dec 2026)', async ({
   browser,
   request,
   baseURL,
@@ -89,9 +89,8 @@ test('a lab’s screen shows the code of the practical under way in that lab, by
   test.slow();
   const t = tag();
   const base = String(baseURL);
-  const [principal, professor, student] = await Promise.all([
+  const [principal, student] = await Promise.all([
     makePerson(request, base, 'principal'),
-    makePerson(request, base, 'professor'),
     makePerson(request, base, 'student'),
   ]);
   const head = await (await browser.newContext()).newPage();
@@ -111,9 +110,36 @@ test('a lab’s screen shows the code of the practical under way in that lab, by
       courseEndsOn: '2029-05-31',
     }),
   );
-  await api(head, 'POST', `/api/academic/batches/${batchId}/faculty`, { userId: professor.id });
   await api(head, 'POST', `/api/people/${student.id}/batch`, { batchId });
-  const labId = idOf(await api(head, 'POST', '/api/labs', { name: `Kitchen ${t}` }));
+
+  // The principal adds the lab and a screen for it, on Academic.
+  await head.goto('/academic');
+  const labs = head.getByRole('heading', { name: 'Labs' }).locator('..');
+  await labs.getByLabel('A new lab').fill(`Kitchen ${t}`);
+  await labs.getByRole('button', { name: 'Add lab' }).click();
+  await head.getByRole('button', { name: `Screens of Kitchen ${t}` }).click();
+  const sheet = head.getByRole('dialog');
+  await sheet.getByLabel('Name of the screen (for you)').fill('Wall tablet');
+  await sheet.getByRole('button', { name: 'Add a screen' }).click();
+  const code = (await sheet.locator('.font-mono').textContent())?.trim() ?? '';
+  expect(code).toMatch(/^[A-Z2-9]{4}-[A-Z2-9]{4}$/);
+  await expectAccessible(head);
+
+  // The lab's device: no one signed in. It pairs once with the code.
+  const device = await (await browser.newContext()).newPage();
+  await device.goto('/lab-screen');
+  await device.getByLabel('Pairing code').fill(code);
+  await device.getByRole('button', { name: 'Pair this screen' }).click();
+  await expect(device.getByRole('heading', { name: `Kitchen ${t}: attendance` })).toBeVisible();
+  await expect(device.getByText('Nothing more in this lab today.')).toBeVisible();
+
+  // A practical in the lab now: the device shows its code by itself, and the count.
+  const allLabs = await api(head, 'GET', '/api/labs');
+  const labId = idOf(
+    (Array.isArray(allLabs) ? allLabs : []).find(
+      (l) => Reflect.get(Object(l), 'name') === `Kitchen ${t}`,
+    ),
+  );
   const dishId = idOf(
     await api(head, 'POST', '/api/catalogue/dishes', {
       code: `KH-${t}`,
@@ -130,13 +156,14 @@ test('a lab’s screen shows the code of the practical under way in that lab, by
     startTime: startNow(),
     dishIds: [dishId],
   });
-  // The lab's computer, signed in once, opens the lab's screen and is left alone.
-  const screen = await (await browser.newContext()).newPage();
-  await staff(screen, professor);
-  await screen.goto(`/labs/${labId}/screen`);
-  await expect(screen.getByTestId('typed-code')).toHaveText(/^\d{6}$/);
-  await expect(screen.getByRole('status')).toHaveText('0 of 1 here');
-  // No way from a lab's screen into the staff app (SECURITY.md, "Lab screen").
-  await expect(screen.getByRole('button', { name: 'Leave the lab screen' })).toHaveCount(0);
-  await expectAccessible(screen);
+  await device.reload();
+  await expect(device.getByTestId('typed-code')).toHaveText(/^\d{6}$/);
+  await expect(device.getByRole('status')).toHaveText('0 of 1 here');
+  await expect(device.getByText('Synthetic Tester')).toHaveCount(0);
+  await expectAccessible(device);
+
+  // Switched off by the principal, the device asks for a code again.
+  await sheet.getByRole('button', { name: 'Switch off Wall tablet' }).click();
+  await device.reload();
+  await expect(device.getByLabel('Pairing code')).toBeVisible();
 });

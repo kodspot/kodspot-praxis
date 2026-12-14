@@ -263,3 +263,13 @@ Also: the Word table gets the column grid Word's format asks for.
 **15h review round 3 (FAIL, 1 finding), fixed.** The route for all of a student's sheets costs a few queries per sheet and had only the general limit: it now has its own, 10 an hour per sign-in, like the PDF journal (integration test: the 11th in an hour is refused).
 
 **CI (security scan).** Semgrep's audit rule flagged the Word file's text escaping (four chained replacements, correct but in the shape it warns about): it is now one pass with a character map, as the branding and web modules escape. Unit test unchanged and passing.
+
+## 15j: A lab's own screen, signed in by a pairing code (ADR-0026)
+
+**What changed (Kishan, 15 Dec 2026, "Display-only lab login").**
+- Academic › Labs (new, for the principal): add a lab, archive or restore it (the planner's labs had no screen to add them since 15d), and each lab's screens: add one and its one-time pairing code shows once (8 characters, 15 minutes), with the address to open on the device; each screen shows whether it is paired and when it was last seen; switch one off.
+- `/lab-screen` on the lab's device, signed out: type the code once; from then on it shows that lab's current practical's code (opening attendance by itself around the start), the batch and day, how many are here, or when the next practical starts. Its token is its own (HttpOnly, SameSite=Strict, host-only, stored hashed) and opens nothing else.
+- New table `lab_screens` (migration `20261215090000_lab_screens`), RLS like every tenant table. The staff-session lab screen for a whole lab (`/labs/:id/screen`, `GET /api/labs/:id/now`) is replaced by the device; the practical's own screen for a professor's phone stays.
+- Docs: ADR-0026, SPEC J6.12, DATA_MODEL (table and PII), SECURITY ("Lab screen"), TEST_PLAN.
+
+**Tests run.** Integration: attendance 26 (pairing: only the principal registers, a wrong code and an unpaired device refused, the code works once and in any case, the cookie HttpOnly and SameSite=Strict; the device shows the code and counts with no secret and no names, its cookie opens no staff route, switched off it is refused, the list shows it switched off; an expired code refused; two practicals back to back: the second's window opens on time; between practicals, when the next starts), sessions 37. Browser, local: the principal adds a lab and a screen on Academic, a device with no sign-in pairs and shows the code and count by itself, switched off it asks for a code again.
