@@ -44,6 +44,7 @@ export const s = {
     unreachable: 'The labs could not be loaded.',
     empty: 'No labs yet. Add the first below.',
     archived: 'archived',
+    archivedNote: 'This lab is archived: its screens show nothing until it is restored.',
     newName: 'A new lab',
     add: 'Add lab',
     archive: 'Archive',

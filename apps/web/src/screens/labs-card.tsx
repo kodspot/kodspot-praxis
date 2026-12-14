@@ -71,15 +71,14 @@ export function LabsCard() {
                 {lab.status === 'archived' ? <Badge tone="neutral">{s.labs.archived}</Badge> : null}
               </span>
               <span className="flex flex-wrap gap-1">
-                {lab.status === 'active' ? (
-                  <Button
-                    variant="secondary"
-                    aria-label={s.labs.screensOf(lab.name)}
-                    onClick={() => setOpen(lab)}
-                  >
-                    {s.labs.screens}
-                  </Button>
-                ) : null}
+                {/* An archived lab's screens can still be switched off. */}
+                <Button
+                  variant="secondary"
+                  aria-label={s.labs.screensOf(lab.name)}
+                  onClick={() => setOpen(lab)}
+                >
+                  {s.labs.screens}
+                </Button>
                 <Button
                   variant="ghost"
                   aria-label={
@@ -207,34 +206,38 @@ function Screens({ lab, onClose }: { lab: Lab; onClose: () => void }) {
             ))}
           </ul>
         )}
-        <form
-          className="flex flex-wrap items-end gap-2"
-          onSubmit={(e) => {
-            e.preventDefault();
-            void action.run(async () => {
-              setMade(
-                await apiJson<{ pairCode: string; pairExpiresAt: string }>(
-                  `/api/labs/${lab.id}/screens`,
-                  'POST',
-                  { name },
-                ),
-              );
-              setName('');
-              await refresh();
-            });
-          }}
-        >
-          <TextField
-            className="min-w-48 flex-1"
-            label={s.labs.screenName}
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            error={action.issues.name}
-          />
-          <Button type="submit" loading={action.busy} disabled={!name.trim()}>
-            {s.labs.addScreen}
-          </Button>
-        </form>
+        {lab.status === 'active' ? (
+          <form
+            className="flex flex-wrap items-end gap-2"
+            onSubmit={(e) => {
+              e.preventDefault();
+              void action.run(async () => {
+                setMade(
+                  await apiJson<{ pairCode: string; pairExpiresAt: string }>(
+                    `/api/labs/${lab.id}/screens`,
+                    'POST',
+                    { name },
+                  ),
+                );
+                setName('');
+                await refresh();
+              });
+            }}
+          >
+            <TextField
+              className="min-w-48 flex-1"
+              label={s.labs.screenName}
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              error={action.issues.name}
+            />
+            <Button type="submit" loading={action.busy} disabled={!name.trim()}>
+              {s.labs.addScreen}
+            </Button>
+          </form>
+        ) : (
+          <p className="text-sm text-text-muted">{s.labs.archivedNote}</p>
+        )}
       </div>
     </Sheet>
   );

@@ -917,15 +917,17 @@ CREATE TABLE public.attendance_windows (
     id uuid DEFAULT uuidv7() NOT NULL,
     tenant_id uuid DEFAULT public.current_tenant_id() NOT NULL,
     session_id uuid NOT NULL,
-    opened_by uuid NOT NULL,
+    opened_by uuid,
     opened_at timestamp with time zone DEFAULT now() NOT NULL,
     closes_at timestamp with time zone NOT NULL,
     closed_at timestamp with time zone,
     secret_encrypted bytea,
     step_seconds smallint DEFAULT 5 NOT NULL,
     options jsonb DEFAULT '{}'::jsonb NOT NULL,
+    lab_screen_id uuid,
     CONSTRAINT attendance_windows_check CHECK ((closes_at > opened_at)),
     CONSTRAINT attendance_windows_check1 CHECK (((closed_at IS NULL) = (secret_encrypted IS NOT NULL))),
+    CONSTRAINT attendance_windows_opened_by_someone CHECK (((opened_by IS NOT NULL) OR (lab_screen_id IS NOT NULL))),
     CONSTRAINT attendance_windows_secret_encrypted_check CHECK ((length(secret_encrypted) = 60)),
     CONSTRAINT attendance_windows_step_seconds_check CHECK (((step_seconds >= 2) AND (step_seconds <= 30)))
 );
@@ -1398,13 +1400,18 @@ CREATE TABLE public.lab_screens (
     pair_code_hash bytea,
     pair_expires_at timestamp with time zone,
     token_hash bytea,
+    prev_token_hash bytea,
+    rotated_at timestamp with time zone,
+    next_token_hash bytea,
+    next_offered_at timestamp with time zone,
+    spent_token_hashes bytea[] DEFAULT '{}'::bytea[] NOT NULL,
     created_by uuid NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     paired_at timestamp with time zone,
     last_seen_at timestamp with time zone,
     revoked_at timestamp with time zone,
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
-    CONSTRAINT lab_screens_check CHECK (((revoked_at IS NULL) OR (token_hash IS NULL))),
+    CONSTRAINT lab_screens_check CHECK (((revoked_at IS NULL) OR ((token_hash IS NULL) AND (prev_token_hash IS NULL) AND (next_token_hash IS NULL)))),
     CONSTRAINT lab_screens_name_check CHECK (((length(name) >= 1) AND (length(name) <= 80)))
 );
 
@@ -4321,6 +4328,14 @@ ALTER TABLE ONLY public.attendance_entries
 
 ALTER TABLE ONLY public.attendance_windows
     ADD CONSTRAINT attendance_windows_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES public.tenants(id);
+
+
+--
+-- Name: attendance_windows attendance_windows_tenant_id_lab_screen_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.attendance_windows
+    ADD CONSTRAINT attendance_windows_tenant_id_lab_screen_id_fkey FOREIGN KEY (tenant_id, lab_screen_id) REFERENCES public.lab_screens(tenant_id, id);
 
 
 --

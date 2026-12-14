@@ -5,6 +5,14 @@
 
 import type { ColumnType } from "kysely";
 
+export type ArrayType<T> = ArrayTypeImpl<T> extends (infer U)[]
+  ? U[]
+  : ArrayTypeImpl<T>;
+
+export type ArrayTypeImpl<T> = T extends ColumnType<infer S, infer I, infer U>
+  ? ColumnType<S[], I[], U[]>
+  : T[];
+
 export type Generated<T> = T extends ColumnType<infer S, infer I, infer U>
   ? ColumnType<S, I | undefined, U>
   : ColumnType<T, T | undefined, T>;
@@ -138,8 +146,9 @@ export interface AttendanceWindows {
   closed_at: Timestamp | null;
   closes_at: Timestamp;
   id: Generated<string>;
+  lab_screen_id: string | null;
   opened_at: Generated<Timestamp>;
-  opened_by: string;
+  opened_by: string | null;
   options: Generated<Json>;
   secret_encrypted: Buffer | null;
   session_id: string;
@@ -439,10 +448,15 @@ export interface LabScreens {
   lab_id: string;
   last_seen_at: Timestamp | null;
   name: string;
+  next_offered_at: Timestamp | null;
+  next_token_hash: Buffer | null;
   pair_code_hash: Buffer | null;
   pair_expires_at: Timestamp | null;
   paired_at: Timestamp | null;
+  prev_token_hash: Buffer | null;
   revoked_at: Timestamp | null;
+  rotated_at: Timestamp | null;
+  spent_token_hashes: Generated<ArrayType<Buffer>>;
   tenant_id: Generated<string>;
   token_hash: Buffer | null;
   updated_at: Generated<Timestamp>;

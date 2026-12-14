@@ -32,6 +32,7 @@ import {
   type RequestUser,
 } from '@praxis/shared';
 import { cleanJpeg, keyFor, type Storage } from '@praxis/storage';
+import type { FastifyReply } from 'fastify';
 import { z } from 'zod';
 import { HttpError, type Router } from '../routes.ts';
 import { privacyState } from './privacy.ts';
@@ -90,14 +91,28 @@ function pairCode(): string {
   return out;
 }
 const labCookie = (secure: boolean) => (secure ? '__Host-praxis.lab' : 'praxis.lab');
-/** The lab screen's token from the request's cookies, either name. */
-function labToken(cookie: string | undefined): string | null {
+/** The lab screen's token from the request's cookies: on https only the __Host- one. */
+function labToken(cookie: string | undefined, secure: boolean): string | null {
   for (const part of (cookie ?? '').split(';')) {
     const [name = '', ...rest] = part.trim().split('=');
-    if (name === '__Host-praxis.lab' || name === 'praxis.lab') return rest.join('=') || null;
+    if (name === labCookie(secure)) return rest.join('=') || null;
   }
   return null;
 }
+const notPaired = () => new HttpError(401, 'not_paired', 'This screen is not paired with a lab.');
+/** A new token a minute; the one before it still works this long, for a request on its way. */
+const ROTATE_MS = 60_000;
+const GRACE_MS = 30_000;
+/** Replaced tokens and offers remembered, to know a copied cookie when it comes back. */
+const SPENT_KEPT = 50;
+const SWITCHED_OFF = {
+  revoked_at: sql<Date>`now()`,
+  token_hash: null,
+  prev_token_hash: null,
+  next_token_hash: null,
+  next_offered_at: null,
+  spent_token_hashes: sql<Buffer[]>`'{}'`,
+};
 
 const screenRow = (r: {
   id: string;
@@ -270,6 +285,8 @@ export function registerAttendance(
   db: Db,
   storage: Storage | undefined,
   key: Buffer,
+  /** Served over https (dev and prod): a lab screen's cookie is then __Host- only. */
+  secureCookies = false,
 ): void {
   // The principal's attendance settings (J6, SPEC D15): how long a window stays open, and the
   // three options a scan is checked against. The location check needs the college's place.
@@ -533,7 +550,8 @@ export function registerAttendance(
    * around the start by the server's clock, and only once, so a window closed early stays closed.
    */
   async function openFor(
-    user: { id: string },
+    /** Null when a lab's own screen opens it: the window then names the screen (ADR-0026). */
+    user: { id: string } | null,
     session: { id: string; starts_at: Date },
     requestId: string,
     auto: boolean,
@@ -598,7 +616,8 @@ export function registerAttendance(
           .values({
             id,
             session_id: session.id,
-            opened_by: user.id,
+            opened_by: user?.id ?? null,
+            lab_screen_id: labScreenId ?? null,
             closes_at: closesAt,
             secret_encrypted: seal(key, id, secret),
             step_seconds: STEP_SECONDS,
@@ -606,8 +625,7 @@ export function registerAttendance(
           })
           .returningAll()
           .executeTakeFirstOrThrow();
-        await writeAudit(trx, {
-          actorId: user.id,
+        const details = {
           action: 'attendance.window_opened',
           entityType: 'activity_session',
           entityId: session.id,
@@ -619,7 +637,12 @@ export function registerAttendance(
             ...(labScreenId ? { labScreenId } : {}),
           },
           requestId,
-        });
+        };
+        // A lab's screen is no person: the entry is the system's, naming the screen.
+        await writeAudit(
+          trx,
+          user ? { ...details, actorId: user.id } : { ...details, actorKind: 'system' },
+        );
         return { row, secret };
       })
       .catch(async (error: unknown) => {
@@ -739,6 +762,12 @@ export function registerAttendance(
   });
 
   // ---- A lab's screen (Phase 15g; Kishan, 15 Dec 2026: a display-only sign-in) ----
+  /** Host-only, HttpOnly, never sent to another site; about 400 days (browsers' cap). */
+  const setLabCookie = (reply: FastifyReply, token: string) =>
+    reply.header(
+      'set-cookie',
+      `${labCookie(secureCookies)}=${token}; Path=/; HttpOnly; SameSite=Strict; Max-Age=34560000${secureCookies ? '; Secure' : ''}`,
+    );
   // The principal registers a screen for a lab and gets a one-time code; the lab's device enters
   // it once and from then on shows that lab's code and head count, with a token of its own that
   // opens nothing else. No staff account stays signed in on a shared computer.
@@ -821,12 +850,7 @@ export function registerAttendance(
       await db.transaction().execute(async (trx) => {
         const done = await trx
           .updateTable('lab_screens')
-          .set({
-            revoked_at: new Date(),
-            token_hash: null,
-            pair_code_hash: null,
-            pair_expires_at: null,
-          })
+          .set({ ...SWITCHED_OFF, pair_code_hash: null, pair_expires_at: null })
           .where('id', '=', params.id)
           .where('revoked_at', 'is', null)
           .returning('id')
@@ -849,7 +873,9 @@ export function registerAttendance(
   router.open({
     method: 'POST',
     url: '/api/lab-screen/pair',
-    rateLimit: { max: 20, timeWindow: '15 minutes', per: 'college' },
+    // Per address: a code is one of 31^8, so guessing is hopeless, and nobody elsewhere can use up
+    // the principal's tries.
+    rateLimit: { max: 20, timeWindow: '15 minutes', per: 'ip' },
     body: z.object({ code: z.string().max(20) }),
     response: z.object({ labName: z.string(), name: z.string() }),
     handler: async ({ body, req, reply }) => {
@@ -864,6 +890,7 @@ export function registerAttendance(
             pair_expires_at: null,
             paired_at: new Date(),
             last_seen_at: new Date(),
+            rotated_at: new Date(),
           })
           .where('pair_code_hash', '=', hashOf(code))
           .where('pair_expires_at', '>', new Date())
@@ -888,12 +915,7 @@ export function registerAttendance(
         .select('name')
         .where('id', '=', paired.lab_id)
         .executeTakeFirstOrThrow();
-      const secure = (req.headers.origin ?? '').startsWith('https://');
-      // Host-only, HttpOnly, never sent to another site; about 400 days (browsers' cap).
-      reply.header(
-        'set-cookie',
-        `${labCookie(secure)}=${token}; Path=/; HttpOnly; SameSite=Strict; Max-Age=34560000${secure ? '; Secure' : ''}`,
-      );
+      setLabCookie(reply, token);
       return { labName: lab.name, name: paired.name };
     },
   });
@@ -909,27 +931,107 @@ export function registerAttendance(
       nextStartsAt: z.string().nullable(),
       screen: ScreenView.nullable(),
     }),
-    handler: async ({ req }) => {
-      const token = labToken(req.headers.cookie);
-      const device = token
-        ? await db
-            .selectFrom('lab_screens as d')
-            .innerJoin('labs as l', 'l.id', 'd.lab_id')
-            .select([
-              'd.id',
-              'd.lab_id',
-              'd.name',
-              'd.created_by',
-              'd.last_seen_at',
-              'l.name as lab_name',
-            ])
-            .where('d.token_hash', '=', hashOf(token))
-            .where('d.revoked_at', 'is', null)
-            .executeTakeFirst()
-        : undefined;
-      if (!device) throw new HttpError(401, 'not_paired', 'This screen is not paired with a lab.');
-      // A write a minute at most, though it asks every few seconds.
-      if (!device.last_seen_at || Date.now() - device.last_seen_at.getTime() > 60_000)
+    handler: async ({ req, reply }) => {
+      const token = labToken(req.headers.cookie, secureCookies);
+      if (!token) throw notPaired();
+      const hash = hashOf(token);
+      const device = await db
+        .selectFrom('lab_screens as d')
+        .innerJoin('labs as l', 'l.id', 'd.lab_id')
+        .select([
+          'd.id',
+          'd.lab_id',
+          'd.name',
+          'd.last_seen_at',
+          'd.rotated_at',
+          'd.token_hash',
+          'd.prev_token_hash',
+          'd.next_token_hash',
+          'd.next_offered_at',
+          'l.name as lab_name',
+          'l.status as lab_status',
+        ])
+        .where('d.revoked_at', 'is', null)
+        .where((eb) =>
+          eb.or([
+            eb('d.token_hash', '=', hash),
+            eb('d.next_token_hash', '=', hash),
+            eb('d.prev_token_hash', '=', hash),
+            sql<boolean>`${hash} = any(d.spent_token_hashes)`,
+          ]),
+        )
+        .executeTakeFirst();
+      if (!device) throw notPaired();
+      const now = Date.now();
+      const is = (stored: Buffer | null) => stored?.equals(hash) ?? false;
+      const inGrace =
+        is(device.prev_token_hash) && now - (device.rotated_at?.getTime() ?? 0) <= GRACE_MS;
+      if (!is(device.token_hash) && !is(device.next_token_hash) && !inGrace) {
+        // A replaced token, or a replaced offer, came back: two devices hold this screen's cookie.
+        // The screen is switched off; the principal pairs it again (ADR-0026).
+        await db.transaction().execute(async (trx) => {
+          await trx
+            .updateTable('lab_screens')
+            .set(SWITCHED_OFF)
+            .where('id', '=', device.id)
+            .execute();
+          await writeAudit(trx, {
+            actorKind: 'system',
+            action: 'lab_screen.cloned',
+            entityType: 'lab_screen',
+            entityId: device.id,
+            requestId: req.id,
+          });
+        });
+        throw notPaired();
+      }
+      // An archived lab holds no practicals: its screens show nothing until it is restored.
+      if (device.lab_status !== 'active') throw notPaired();
+      if (is(device.next_token_hash)) {
+        // The device has the offered token: it takes over, and the old one is spent.
+        await db
+          .updateTable('lab_screens')
+          .set({
+            token_hash: sql`next_token_hash`,
+            prev_token_hash: sql`token_hash`,
+            spent_token_hashes: sql`(array_prepend(token_hash, spent_token_hashes))[1:${sql.lit(SPENT_KEPT)}]`,
+            next_token_hash: null,
+            next_offered_at: null,
+            rotated_at: new Date(),
+            last_seen_at: new Date(),
+          })
+          .where('id', '=', device.id)
+          .where('next_token_hash', '=', hash)
+          .execute();
+      } else if (
+        is(device.token_hash) &&
+        now - (device.rotated_at?.getTime() ?? 0) > ROTATE_MS &&
+        (!device.next_offered_at || now - device.next_offered_at.getTime() > GRACE_MS)
+      ) {
+        // Time for a new token: offered, not yet in force. An offer not taken up in time (its answer
+        // was lost) is replaced, and spent.
+        const next = randomBytes(32).toString('base64url');
+        const offered = await db
+          .updateTable('lab_screens')
+          .set({
+            next_token_hash: hashOf(next),
+            next_offered_at: new Date(),
+            spent_token_hashes: sql`case when next_token_hash is null then spent_token_hashes
+              else (array_prepend(next_token_hash, spent_token_hashes))[1:${sql.lit(SPENT_KEPT)}] end`,
+            last_seen_at: new Date(),
+          })
+          .where('id', '=', device.id)
+          .where('token_hash', '=', hash)
+          // Only the offer this request saw: two requests at once make one offer, not two.
+          .where((eb) =>
+            device.next_token_hash
+              ? eb('next_token_hash', '=', device.next_token_hash)
+              : eb('next_token_hash', 'is', null),
+          )
+          .returning('id')
+          .executeTakeFirst();
+        if (offered) setLabCookie(reply, next);
+      } else if (!device.last_seen_at || now - device.last_seen_at.getTime() > 60_000)
         await db
           .updateTable('lab_screens')
           .set({ last_seen_at: new Date() })
@@ -957,8 +1059,8 @@ export function registerAttendance(
         .where('s.id', '=', current.id)
         .executeTakeFirstOrThrow();
       try {
-        // Opened by itself, in the name of whoever registered the screen, noted as by this screen.
-        await openFor({ id: device.created_by }, session, req.id, true, device.id);
+        // Opened by itself, by this screen (no person).
+        await openFor(null, session, req.id, true, device.id);
       } catch (error) {
         if (!(error instanceof HttpError) || error.status !== 409) throw error;
       }

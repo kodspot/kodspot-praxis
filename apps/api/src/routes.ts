@@ -82,7 +82,7 @@ interface RouteBase<P, Q, B, R> {
   /** When given, only the fields it declares leave the server. */
   response?: R;
   /** A limit of its own on top of the app-wide one: per session, or per college. */
-  rateLimit?: { max: number; timeWindow: string; per: 'session' | 'college' };
+  rateLimit?: { max: number; timeWindow: string; per: 'session' | 'college' | 'ip' };
 }
 
 export interface Input<P, Q, B> {
@@ -167,6 +167,8 @@ export function gateFor(
 export function createRouter(
   app: FastifyInstance,
   getUser: (req: FastifyRequest, reply: FastifyReply) => Promise<RequestUser | null>,
+  /** The caller's address as the app reads it (Cloudflare's header behind the tunnel). */
+  clientIp: (req: FastifyRequest) => string = (req) => req.ip,
 ): Router {
   const registered: { method: HTTPMethods | HTTPMethods[]; url: string; access: Access }[] = [];
 
@@ -197,7 +199,9 @@ export function createRouter(
                 timeWindow: def.rateLimit.timeWindow,
                 ...(def.rateLimit.per === 'college'
                   ? { keyGenerator: (req: FastifyRequest) => `college:${req.tenant?.id ?? 'none'}` }
-                  : {}),
+                  : def.rateLimit.per === 'ip'
+                    ? { keyGenerator: (req: FastifyRequest) => `ip:${clientIp(req)}` }
+                    : {}),
               },
             }
           : {}),
