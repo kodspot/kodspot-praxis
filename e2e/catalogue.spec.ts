@@ -235,7 +235,7 @@ test('a recipe’s lines are compact rows: one opens at a time, a refused one op
   await page.getByRole('tab', { name: 'Dishes' }).click();
   await page.getByRole('button', { name: new RegExp(dish) }).click();
   const sheet = page.getByRole('dialog');
-  const row = (name: string) => sheet.getByRole('button', { name: new RegExp(`${name} ${t}`) });
+  const row = (name: string) => sheet.getByRole('button', { name: `${name} ${t}` });
   // Closed rows: no fields until one is opened, and one open at a time.
   await expect(sheet.getByLabel('Quantity')).toHaveCount(0);
   await row('Tomato').click();
