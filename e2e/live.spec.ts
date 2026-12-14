@@ -70,6 +70,15 @@ test('a professor watches a practical live and puts a student on a dish', async 
       { dishId: raita, teamSize: 1 },
     ],
   });
+  // A draft for today too: students do not see it, so it has no live view (review, 14 Dec 2026).
+  await api(head, 'POST', '/api/sessions', {
+    kind: 'kitchen_lab',
+    batchId,
+    scheduledOn: todayInCollege(),
+    startTime: startNow(),
+    publish: 'draft',
+    dishIds: [],
+  });
   const pupil = await (await browser.newContext()).newPage();
   await signIn(pupil, cook);
   await pupil.getByRole('button', { name: `Open Pulao ${t}` }).click();
@@ -78,6 +87,7 @@ test('a professor watches a practical live and puts a student on a dish', async 
   // The professor goes from today's card to the live view.
   const teacher = await (await browser.newContext()).newPage();
   await staff(teacher, professor);
+  await expect(teacher.getByRole('button', { name: 'Live view' })).toHaveCount(1);
   await teacher.getByRole('button', { name: 'Live view' }).click();
   await expect(teacher.getByRole('heading', { name: 'Live view' })).toBeVisible();
   const pulaoCard = teacher.getByRole('region', { name: `Pulao ${t}` });

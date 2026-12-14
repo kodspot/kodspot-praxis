@@ -4,6 +4,7 @@ import {
   Badge,
   Button,
   Card,
+  EmptyState,
   ErrorState,
   LoadingList,
   NoPermissionState,
@@ -88,7 +89,11 @@ export default function LiveScreen({ data, me, id }: { data: Bootstrap; me: Me; 
           retryLabel={t.app.retry}
         />
       ) : session.data && live.data ? (
-        <Board sessionId={id} live={live.data} />
+        <Board
+          sessionId={id}
+          live={live.data}
+          published={session.data.publishState === 'published'}
+        />
       ) : (
         <LoadingList rows={5} label={p.live.loading} />
       )}
@@ -96,7 +101,15 @@ export default function LiveScreen({ data, me, id }: { data: Bootstrap; me: Me; 
   );
 }
 
-function Board({ sessionId, live }: { sessionId: string; live: Live }) {
+function Board({
+  sessionId,
+  live,
+  published,
+}: {
+  sessionId: string;
+  live: Live;
+  published: boolean;
+}) {
   const navigate = useNavigate();
   const all = live.dishes.flatMap((d) => d.students);
   const placed = new Set(all.map((x) => x.studentId)).size;
@@ -109,7 +122,12 @@ function Board({ sessionId, live }: { sessionId: string; live: Live }) {
         <StatTile label={p.live.handedIn} value={String(handedIn)} />
         <StatTile label={p.live.noDish} value={String(live.unplaced.length)} />
       </div>
-      <Unplaced sessionId={sessionId} live={live} />
+      {published ? (
+        <Unplaced sessionId={sessionId} live={live} />
+      ) : (
+        <p className="text-text-muted">{p.live.notPublished}</p>
+      )}
+      {live.dishes.length === 0 ? <EmptyState title={p.live.noMenu} /> : null}
       <div className="grid gap-4 md:grid-cols-2">
         {live.dishes.map((d) => (
           <section key={d.dishId} aria-label={d.name} className="min-w-0">

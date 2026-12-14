@@ -177,6 +177,13 @@ Approved by Kishan on 14 Dec 2026 (`docs/phases/PLAN.md`, Phase 15). Evidence pe
 
 **Not checked.** The phone check used test accounts with little data: a screen with long real data (a long review list, a long journal) may still be wider than a phone; the record editor was checked in 15a.
 
+**15f review round 1 (FAIL, 3 findings), fixed.**
+1. Who may see the live view was tested for a student only: now also a professor of another batch (404), another college (404) and the principal (200); and the counts with a line needing no price, a removed line, and photos still uploading or of another kind (only ready dish photos count).
+2. The clickable dashboard had no test: the browser test now opens Attendance and People from their numbers, and checks the review numbers are not buttons for a principal, who does not review by default.
+3. Today offered "Live view" on a draft, where putting a student on a dish is refused: it is offered on published practicals only (the browser test plans a draft beside it, and failed without the fix); the live view of a practical not yet published says so instead of the put-on-a-dish controls, and an empty menu says it has no dishes.
+
+**Tests run after round 1.** Integration: sessions 33 passed. Browser, local: dashboard and live passed.
+
 ## 15g: Attendance opening and closing by itself, the lab screen, outside activities
 
 **What changed.**

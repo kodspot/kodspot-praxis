@@ -60,7 +60,7 @@ export default function Today({ me, onOpen }: { me: Me; onOpen: () => void }) {
           action={
             x.kind !== 'kitchen_lab' ? undefined : can(me, 'records.write') ? (
               <OpenDish session={x} />
-            ) : x.canManage ? (
+            ) : x.canManage && x.publishState === 'published' ? (
               // The professor's way to today's practical as it happens (Phase 15f).
               <Button
                 variant="secondary"
