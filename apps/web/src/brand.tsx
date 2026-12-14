@@ -28,7 +28,7 @@ export function CollegeMark({ name, className }: { name: string; className?: str
     >
       {initials || 'P'}
       {demo ? (
-        <span className="absolute inset-x-0 bottom-0 bg-text py-px text-center font-sans text-[0.5rem] font-semibold uppercase leading-none tracking-wide text-surface">
+        <span className="absolute inset-x-0 bottom-0 bg-on-accent py-px text-center font-sans text-[0.5rem] font-semibold uppercase leading-none tracking-wide text-accent">
           {t.app.demoMark}
         </span>
       ) : null}

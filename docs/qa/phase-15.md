@@ -301,6 +301,7 @@ Also: the Word table gets the column grid Word's format asks for.
 1. On the VM the admin container has no storage settings: the command now runs in the api container (RUNBOOK), with no change to the compose file.
 2. The biryani photo is a vegetable biryani: it now goes on the vegetable pulao, not the chicken biryani; the plate photo, mostly paneer curry, is dropped.
 3. Android crops a maskable icon to a circle: the DEMO band and the initials now sit inside it.
+CI then found the in-app band failing the contrast check in the Glasshouse dark look (its surface colour is see-through): it now uses the accent pair reversed, which passes in every look (the theme and Glasshouse accessibility tests, phone and laptop, pass locally).
 Also taken from the review: the rows say "Demo photo (CC0)" and name no creator (CC0 needs no credit; the names stay in CREDITS.md).
 
 **Not checked.** The photos on dev or prod: the demo college is on prod (`praxis-demo`), so running `demo:photos` there waits for Kishan's word on the prod release.
