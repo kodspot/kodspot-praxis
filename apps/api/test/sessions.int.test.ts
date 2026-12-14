@@ -368,15 +368,30 @@ describe('J3.4: who sees which sessions', () => {
 });
 
 describe('J3.5: outside activities', () => {
-  it('needs no dishes and takes none', async () => {
+  it('needs no dishes; with none, nothing to record', async () => {
     const { response, id } = await plan(teacher, { kind: 'outside_activity', dishIds: [] });
     expect(response.statusCode).toBe(200);
     expect((await call('GET', `/api/sessions/${id}`, pupil)).json<Summary>()).toMatchObject({
       kind: 'outside_activity',
       dishes: [],
     });
-    const withDish = await plan(teacher, { kind: 'outside_activity', dishIds: [dishes[0]] });
-    expect(withDish.response.statusCode).toBe(400);
+    expect(
+      (await call('POST', '/api/records', pupil, { sessionId: id, dishId: dishes[0] })).statusCode,
+    ).toBe(400);
+  });
+
+  // Kishan, 13 Dec 2026: food cooked at an outside activity is recorded as in a lab (Phase 15h).
+  it('takes dishes the students cook there, and they record them as in a lab', async () => {
+    const { response, id } = await plan(teacher, {
+      kind: 'outside_activity',
+      dishIds: [dishes[0]],
+    });
+    expect(response.statusCode).toBe(200);
+    const made = await call('POST', '/api/records', pupil, { sessionId: id, dishId: dishes[0] });
+    expect(made.statusCode).toBe(200);
+    expect(
+      (await call('POST', '/api/records', pupil, { sessionId: id, dishId: dishes[1] })).statusCode,
+    ).toBe(400);
   });
 });
 
@@ -1137,7 +1152,7 @@ describe('Phase 15f: the professor’s live view', () => {
     const recordId = made.json<{ id: string }>().id;
     const live = async () =>
       (await call('GET', `/api/sessions/${id}/live`, teacher)).json<{
-        dishes: { students: { unpriced: number; photos: number }[] }[];
+        dishes: { students: { unpriced: number; photos: number; photoIds: string[] }[] }[];
       }>().dishes[0]?.students[0];
     // Three lines, no college rates: three without a price.
     expect(await live()).toMatchObject({ unpriced: 3, photos: 0 });
@@ -1180,6 +1195,8 @@ describe('Phase 15f: the professor’s live view', () => {
         .execute();
     });
     expect(await live()).toMatchObject({ unpriced: 1, photos: 1 });
+    // The photo wall gets the ready dish photo's id only (Phase 15h).
+    expect((await live())?.photoIds).toHaveLength(1);
   });
 
   it('offers the syllabus dishes to put a student on, when the practical allows them', async () => {

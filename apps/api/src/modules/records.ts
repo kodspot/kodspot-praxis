@@ -755,8 +755,7 @@ export function registerRecords(router: Router, db: Db): void {
           .where('left_on', 'is', null)
           .executeTakeFirst());
       if (!session || !inBatch) throw new HttpError(404, 'not_found', 'There is no such session.');
-      if (session.kind !== 'kitchen_lab')
-        throw invalid('sessionId', 'An outside activity has no records.');
+      // An outside activity's sheets are for the dishes on its menu, if it has any (Phase 15h).
       const onMenu = await db
         .selectFrom('session_items')
         .select('id')
@@ -844,8 +843,7 @@ export function registerRecords(router: Router, db: Db): void {
         !can(user, 'sessions.manage', { ...(await batchMembers(db, session.batch_id)) })
       )
         throw new HttpError(404, 'not_found', 'There is no such session.');
-      if (session.kind !== 'kitchen_lab')
-        throw invalid('sessionId', 'An outside activity has no records.');
+      // An outside activity's sheets are for the dishes on its menu, if it has any (Phase 15h).
       if (session.published_at === null || session.published_at.getTime() > Date.now())
         throw invalid('sessionId', 'Students do not see this practical yet: publish it first.');
       const student = await db

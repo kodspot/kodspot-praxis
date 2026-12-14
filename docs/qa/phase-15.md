@@ -214,3 +214,12 @@ Approved by Kishan on 14 Dec 2026 (`docs/phases/PLAN.md`, Phase 15). Evidence pe
 3. The rule "by hand around the start: until the end of that time or its own minutes, whichever is later" is now tested (40 minutes).
 
 **Tests run after round 2.** Integration: attendance 23 passed. Browser, local: attendance and lab screen passed.
+
+## 15h: The photo wall, and outside activities with dishes
+
+**What changed.**
+- The live view has a photo wall (a tab beside "Dishes and students"): every ready dish photo of the practical, grouped by course in the college's serving order and by dish, each with its student's name; a photo opens the sheet. The live endpoint returns each sheet's ready dish photo ids (the photos are served by `/api/media/:id`, which checks who may see them, as on the sheet).
+- An outside activity may now have dishes (Kishan, 13 Dec 2026: food cooked at an outside institution is recorded as in a lab, with photos). With none, it takes attendance only, as before. The planner shows the menu for both kinds; Today offers the dishes to students and the live view to staff when an outside activity has some. Non-food work can be recorded by giving the activity a dish of its own name with no recipe. (A record with no dish at all would need a database change across every record path; not done.)
+- SPEC J3.5 changed accordingly (its test now checks an outside activity takes dishes and that its students record them; with none, nothing to record), and J3.10 added.
+
+**Tests run.** Integration: sessions, records, attendance 84 passed (photo ids: only a ready dish photo; outside activity with a dish recorded; without, refused). Browser, local: live (a photo uploaded by the student appears on the wall with its student, loads, opens the sheet), picking (an outside activity's dish opened from Today), sessions, planner passed.

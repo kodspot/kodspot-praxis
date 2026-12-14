@@ -62,7 +62,8 @@ export const p = {
       no_method: 'Method missing',
     } as Record<string, string>,
     completeRecipe: (status: string, dish: string) => `${status}: open the recipe of ${dish}`,
-    outside: 'An outside activity has no menu. Attendance is taken as for a lab.',
+    outside:
+      'Optional for an outside activity: add the dishes students cook there, and they record them as in a lab, with their photos. With none, it takes attendance only.',
   },
   panel: {
     title: (course: string) => `Add dishes: ${course}`,
@@ -156,6 +157,11 @@ export const p = {
     sheet: (name: string) => `Open ${name}’s sheet`,
     notPublished: 'Students do not see this practical yet. Publish it to put them on dishes.',
     noMenu: 'This practical has no dishes yet.',
+    dishesTab: 'Dishes and students',
+    photosTab: 'Photo wall',
+    noPhotos: 'No photos yet. They appear here as students add them to their sheets.',
+    otherDishes: 'Other dishes',
+    photoOf: (dish: string, student: string) => `${dish} by ${student}: open the sheet`,
     unplacedTitle: 'No dish yet',
     unplacedNone: 'Every student is on a dish.',
     choose: 'Choose a dish',

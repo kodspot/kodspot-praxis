@@ -406,8 +406,8 @@ async function checkChanges(
   keepLab: string | null = null,
 ): Promise<{ termId: string | null; courses: Map<string, string | null> }> {
   const menu = menuOf(input);
-  if (kind === 'outside_activity' && menu.length > 0)
-    throw invalid('dishIds', 'An outside activity has no dishes.');
+  // An outside activity may have dishes the students cook there and record as in a lab (Kishan,
+  // 13 Dec 2026); with none, it takes attendance only.
   // A draft may wait for its menu; a practical students see needs one.
   if (kind === 'kitchen_lab' && menu.length === 0 && input.publish !== 'draft')
     throw invalid('dishIds', 'Add at least one dish.');
@@ -1048,6 +1048,8 @@ export function registerSessions(router: Router, db: Db): void {
     /** Lines with no amount that need a price: costing is not complete. */
     unpriced: z.number(),
     photos: z.number(),
+    /** The ready dish photos, oldest first, for the photo wall (Phase 15h). */
+    photoIds: z.array(z.string()),
     updatedAt: z.string(),
   });
   router.guarded({
@@ -1060,6 +1062,8 @@ export function registerSessions(router: Router, db: Db): void {
         z.object({
           dishId: z.string(),
           name: z.string(),
+          /** Its course on this menu, for the photo wall's order (Phase 15h). */
+          courseId: z.string().nullable(),
           teamSize: z.number().nullable(),
           onMenu: z.boolean(),
           students: z.array(LiveStudent),
@@ -1106,12 +1110,14 @@ export function registerSessions(router: Router, db: Db): void {
             (eb) =>
               eb
                 .selectFrom('media as p')
-                .select(sql<number>`count(*)::int`.as('n'))
+                .select(
+                  sql<string[]>`coalesce(array_agg(p.id order by p.created_at), '{}')`.as('ids'),
+                )
                 .where('p.entity_type', '=', 'work_record')
                 .whereRef('p.entity_id', '=', 'r.id')
                 .where('p.kind', '=', 'dish_photo')
                 .where('p.status', '=', 'ready')
-                .as('photos'),
+                .as('photo_ids'),
           ])
           .where('r.session_id', '=', session.id)
           .orderBy('u.name')
@@ -1133,7 +1139,8 @@ export function registerSessions(router: Router, db: Db): void {
         recordId: r.id,
         status: r.status,
         unpriced: r.unpriced ?? 0,
-        photos: r.photos ?? 0,
+        photos: (r.photo_ids ?? []).length,
+        photoIds: r.photo_ids ?? [],
         updatedAt: r.updated_at.toISOString(),
       });
       const menu = new Map(session.items.map((i) => [i.dishId, i]));
@@ -1148,6 +1155,7 @@ export function registerSessions(router: Router, db: Db): void {
           ...session.items.map((i) => ({
             dishId: i.dishId,
             name: names.get(i.dishId) ?? '',
+            courseId: i.courseId,
             teamSize: i.teamSize,
             onMenu: true,
             students: records.filter((r) => r.dish_id === i.dishId).map(view),
@@ -1155,6 +1163,7 @@ export function registerSessions(router: Router, db: Db): void {
           ...others.map((id) => ({
             dishId: id ?? '',
             name: records.find((r) => r.dish_id === id)?.dish_name ?? '',
+            courseId: null,
             teamSize: null,
             onMenu: false,
             students: records.filter((r) => r.dish_id === id).map(view),

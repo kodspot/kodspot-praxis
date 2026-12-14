@@ -11,6 +11,7 @@ import {
   PageHeader,
   SelectField,
   StatTile,
+  Tabs,
 } from '@praxis/ui';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
@@ -30,12 +31,14 @@ interface LiveStudent {
   status: string;
   unpriced: number;
   photos: number;
+  photoIds: string[];
   updatedAt: string;
 }
 interface Live {
   dishes: {
     dishId: string;
     name: string;
+    courseId: string | null;
     teamSize: number | null;
     onMenu: boolean;
     students: LiveStudent[];
@@ -111,6 +114,7 @@ function Board({
   published: boolean;
 }) {
   const navigate = useNavigate();
+  const [view, setView] = useState('dishes');
   const all = live.dishes.flatMap((d) => d.students);
   const placed = new Set(all.map((x) => x.studentId)).size;
   const handedIn = all.filter((x) => x.status !== 'draft').length;
@@ -128,7 +132,16 @@ function Board({
         <p className="text-text-muted">{p.live.notPublished}</p>
       )}
       {live.dishes.length === 0 ? <EmptyState title={p.live.noMenu} /> : null}
-      <div className="grid gap-4 md:grid-cols-2">
+      <Tabs
+        value={view}
+        onValueChange={setView}
+        items={[
+          { value: 'dishes', label: p.live.dishesTab, content: null },
+          { value: 'photos', label: p.live.photosTab, content: null },
+        ]}
+      />
+      {view === 'photos' ? <PhotoWall live={live} /> : null}
+      <div className={`grid gap-4 md:grid-cols-2 ${view === 'photos' ? 'hidden' : ''}`}>
         {live.dishes.map((d) => (
           <section key={d.dishId} aria-label={d.name} className="min-w-0">
             <Card className="flex h-full min-w-0 flex-col gap-2 p-5">
@@ -172,6 +185,75 @@ function Board({
           </section>
         ))}
       </div>
+    </div>
+  );
+}
+
+/**
+ * The photo wall (Phase 15h): every ready dish photo of the practical, by course in the college's
+ * serving order and by dish, each with its student; a photo opens the student's sheet.
+ */
+function PhotoWall({ live }: { live: Live }) {
+  const navigate = useNavigate();
+  const courses = useQuery({
+    queryKey: ['catalogue', 'courses'],
+    queryFn: () =>
+      apiJson<{ id: string; name: string; parentId: string | null }[]>('/api/catalogue/courses'),
+    staleTime: 600_000,
+  });
+  const order = courses.data?.map((c) => c.id) ?? [];
+  const nameOf = (id: string | null) => {
+    const course = courses.data?.find((c) => c.id === id);
+    const parent = courses.data?.find((c) => c.id === course?.parentId);
+    return course ? (parent ? `${parent.name} · ${course.name}` : course.name) : p.live.otherDishes;
+  };
+  const withPhotos = live.dishes.filter((d) => d.students.some((x) => x.photoIds.length > 0));
+  const groupOf = (d: Live['dishes'][number]) =>
+    d.courseId !== null && order.includes(d.courseId) ? d.courseId : null;
+  const groups = [...order, null]
+    .map((courseId) => ({ courseId, dishes: withPhotos.filter((d) => groupOf(d) === courseId) }))
+    .filter((g) => g.dishes.length > 0);
+  if (withPhotos.length === 0) return <EmptyState title={p.live.noPhotos} />;
+  return (
+    <div className="flex flex-col gap-6">
+      {groups.map((g) => (
+        <section
+          key={g.courseId ?? 'none'}
+          aria-label={nameOf(g.courseId)}
+          className="flex flex-col gap-4"
+        >
+          <h2 className="text-sm font-semibold uppercase tracking-wide text-accent-ink">
+            {nameOf(g.courseId)}
+          </h2>
+          {g.dishes.map((d) => (
+            <div key={d.dishId} className="flex flex-col gap-2">
+              <h3 className="font-display text-lg font-semibold">{d.name}</h3>
+              <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
+                {d.students.flatMap((x) =>
+                  x.photoIds.map((photo) => (
+                    <li key={photo}>
+                      <button
+                        type="button"
+                        className="flex w-full flex-col gap-1 text-left"
+                        aria-label={p.live.photoOf(d.name, x.name)}
+                        onClick={() => void navigate({ to: `/records/${x.recordId}` })}
+                      >
+                        <img
+                          src={`/api/media/${photo}?size=thumb`}
+                          alt=""
+                          loading="lazy"
+                          className="aspect-square w-full rounded-md border border-border object-cover"
+                        />
+                        <span className="text-sm font-medium">{x.name}</span>
+                      </button>
+                    </li>
+                  )),
+                )}
+              </ul>
+            </div>
+          ))}
+        </section>
+      ))}
     </div>
   );
 }

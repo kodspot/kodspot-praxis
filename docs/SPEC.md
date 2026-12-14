@@ -99,11 +99,12 @@ Criteria are numbered `J<journey>.<n>` and referenced from tests.
 - J3.2 Students of that batch see it on their home screen on that day. Other batches do not.
 - J3.3 A past session can be copied to another batch and date with its menu, pax, team sizes, notes and lab; never its students, sheets, attendance or photos.
 - J3.4 A professor sees only their own batches' sessions. The principal sees all.
-- J3.5 An outside-activity session needs no dishes. At launch it supports attendance only.
+- J3.5 An outside-activity session needs no dishes; with none it takes attendance only. It may have dishes the students cook there, which they record as in a lab, with their photos (Kishan, 13 Dec 2026; Phase 15h).
 - J3.6 Two sessions in one lab at overlapping times are a clash: the planner says so and books it only when told to ("Book anyway"), which is recorded. A published session stays published, and a dish students have started stays on its menu (Phase 15d).
 - J3.7 The planner reads a pasted menu as a professor writes it ("Course: dish, dish", one course a line, with optional Date and Pax lines) on the device, fixes common misspellings, matches dishes by name and makes the missing ones with no recipe yet; nothing is sent until the professor adds it. Each dish's recipe can be completed from the planner (Phase 15d).
 - J3.8 Students pick their dishes from the menu, shown by course with each dish's places. A dish takes as many students as its team size; the last place goes to one student only, and a student may cook more than one dish. Picking closes a set time after the start (30 minutes by default, the principal's setting; 0 keeps it open); after that, or on a full dish, a professor puts a student on a dish (Phase 15e).
 - J3.9 The professors of the batch and the principal see a practical live (Phase 15f): each dish with its places and its students, how far each sheet has got (writing, handed in, reviewed), lines without a price and photos, and the students with no dish yet, whom they put on a dish. It updates every 15 seconds. A professor reaches it from today's card and from the practical.
+- J3.10 The live view has a photo wall (Phase 15h): every ready dish photo of the practical, by course in the college's serving order and by dish, each with its student; a photo opens the student's sheet. For the staff who see the live view only.
 
 ### J4. Record auto-fill and editing
 
