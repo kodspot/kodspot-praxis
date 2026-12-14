@@ -46,3 +46,12 @@ The browser accessibility check also found the poster buttons' spoken names did 
 Also: DATA_MODEL ("Other lab courses", key columns), the dashboard's "done most" label, and the data-export bundle now carries each record's kind.
 
 **Tests run (after round 1).** Unit: the Word sheet, 2 new. Integration: catalogue 22 (Excel with Kind, a kind put right while unused and kept once used), journal 13 (an activity printed with covers, materials, procedure, observations, no costing), records (the activity sheet). Browser: activities, catalogue, records, costing, planner, my-records, journal, picking, recipes (28 passed before round 1).
+
+## 16d: The compact catalogue
+
+**What changed (Kishan, 14 Dec 2026: "compact and consistent catalogue and information presentation").**
+- A dish's or activity's lines in the catalogue are one compact row each: number, name, mise en place under it, quantity and unit on the right. Editing, a row opens its fields in place (Done closes it); a new line opens by itself, and a line with a problem opens to show it. One line open at a time, no stacked pop-ups.
+- Read only (a student, or anyone without the right to edit): the recipe at a glance, a short summary of its details (course, code, pax or covers, times, portion) and its lines as a numbered list, with the method as text, instead of a form of greyed-out fields.
+- The dish and ingredient lists were already one compact row per item and are unchanged.
+
+**Tests run.** Browser, local: catalogue, recipes, planner and the accessibility sweep, phone and laptop. Screens looked at on a phone: a ten-line recipe while editing (one line open) and read only as a student.

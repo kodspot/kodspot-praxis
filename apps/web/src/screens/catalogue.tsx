@@ -950,6 +950,11 @@ function DishForm({
     (dish?.lines ?? []).map((line, key) => ({ ...line, key })),
   );
   const [nextKey, setNextKey] = useState(lines.length);
+  // One line open at a time: the rest stay one compact row each (Kishan, 14 Dec 2026).
+  const [openLine, setOpenLine] = useState<number | null>(null);
+  const nameOf = (line: DishLine) =>
+    everything.find((x) => x.id === line.ingredientId)?.name ?? line.ingredientName ?? '';
+  const unitOf = (id: string) => units.find((u) => u.id === id)?.code ?? '';
   const refresh = () => queryClient.invalidateQueries({ queryKey: ['catalogue'] });
   const unitOptions = units.map((u) => ({ value: u.id, label: u.code }));
   // An archived ingredient the dish already uses stays choosable for its own line.
@@ -979,6 +984,7 @@ function DishForm({
         miseEnPlace: null,
       },
     ]);
+    setOpenLine(nextKey);
     setNextKey((k) => k + 1);
   };
 
@@ -1025,90 +1031,124 @@ function DishForm({
     <form onSubmit={submit} noValidate>
       <fieldset disabled={!edit} className="flex flex-col gap-4">
         <Notice>{notice}</Notice>
-        <TextField
-          label={c.dish.name}
-          name="name"
-          defaultValue={dish?.name}
-          required
-          error={issues.name}
-        />
-        <SelectField
-          label={c.dish.course}
-          name="course"
-          defaultValue={dish?.courseId ?? ''}
-          options={[
-            { value: '', label: c.dish.noCourse },
-            ...(courses.data ?? []).map((x) => ({
-              value: x.id,
-              label: `${courseName(courses.data, x.id) ?? x.name}${x.isOffered ? '' : ` (${c.dish.notOffered})`}`,
-            })),
-          ]}
-          error={issues.courseId}
-        />
-        <div className="grid grid-cols-2 gap-3">
-          <TextField
-            label={c.dish.code}
-            name="code"
-            defaultValue={dish?.code}
-            description={c.dish.codeHint}
-            required
-            error={issues.code}
-          />
-          <TextField
-            label={activity ? c.activity.basePax : c.dish.basePax}
-            {...(activity ? { description: c.activity.basePaxHint } : {})}
-            name="basePax"
-            type="number"
-            min={1}
-            max={500}
-            defaultValue={dish?.basePax ?? 4}
-            required
-            error={issues.basePax}
-          />
-          <TextField
-            label={c.dish.prep}
-            name="prep"
-            type="number"
-            min={0}
-            defaultValue={dish?.prepTimeMin ?? ''}
-            error={issues.prepTimeMin}
-          />
-          {activity ? null : (
-            <>
+        {edit ? (
+          <>
+            <TextField
+              label={c.dish.name}
+              name="name"
+              defaultValue={dish?.name}
+              required
+              error={issues.name}
+            />
+            <SelectField
+              label={c.dish.course}
+              name="course"
+              defaultValue={dish?.courseId ?? ''}
+              options={[
+                { value: '', label: c.dish.noCourse },
+                ...(courses.data ?? []).map((x) => ({
+                  value: x.id,
+                  label: `${courseName(courses.data, x.id) ?? x.name}${x.isOffered ? '' : ` (${c.dish.notOffered})`}`,
+                })),
+              ]}
+              error={issues.courseId}
+            />
+            <div className="grid grid-cols-2 gap-3">
               <TextField
-                label={c.dish.time}
-                name="time"
+                label={c.dish.code}
+                name="code"
+                defaultValue={dish?.code}
+                description={c.dish.codeHint}
+                required
+                error={issues.code}
+              />
+              <TextField
+                label={activity ? c.activity.basePax : c.dish.basePax}
+                {...(activity ? { description: c.activity.basePaxHint } : {})}
+                name="basePax"
+                type="number"
+                min={1}
+                max={500}
+                defaultValue={dish?.basePax ?? 4}
+                required
+                error={issues.basePax}
+              />
+              <TextField
+                label={c.dish.prep}
+                name="prep"
                 type="number"
                 min={0}
-                defaultValue={dish?.cookingTimeMin ?? ''}
-                error={issues.cookingTimeMin}
+                defaultValue={dish?.prepTimeMin ?? ''}
+                error={issues.prepTimeMin}
               />
-              <TextField
-                label={c.dish.temperature}
-                name="temperature"
-                type="number"
-                defaultValue={dish?.temperatureC ?? ''}
-                error={issues.temperatureC}
-              />
-              <TextField
-                label={c.dish.portion}
-                name="portion"
-                type="number"
-                min={0}
-                step="any"
-                defaultValue={dish?.portionSize ?? ''}
-                error={issues.portionSize}
-              />
-              <SelectField
-                label={c.dish.portionUnit}
-                name="portionUnit"
-                defaultValue={dish?.portionUnitId ?? ''}
-                options={[{ value: '', label: c.dish.none }, ...unitOptions]}
-                error={issues.portionUnitId}
-              />
-            </>
-          )}
-        </div>
+              {activity ? null : (
+                <>
+                  <TextField
+                    label={c.dish.time}
+                    name="time"
+                    type="number"
+                    min={0}
+                    defaultValue={dish?.cookingTimeMin ?? ''}
+                    error={issues.cookingTimeMin}
+                  />
+                  <TextField
+                    label={c.dish.temperature}
+                    name="temperature"
+                    type="number"
+                    defaultValue={dish?.temperatureC ?? ''}
+                    error={issues.temperatureC}
+                  />
+                  <TextField
+                    label={c.dish.portion}
+                    name="portion"
+                    type="number"
+                    min={0}
+                    step="any"
+                    defaultValue={dish?.portionSize ?? ''}
+                    error={issues.portionSize}
+                  />
+                  <SelectField
+                    label={c.dish.portionUnit}
+                    name="portionUnit"
+                    defaultValue={dish?.portionUnitId ?? ''}
+                    options={[{ value: '', label: c.dish.none }, ...unitOptions]}
+                    error={issues.portionUnitId}
+                  />
+                </>
+              )}
+            </div>
+          </>
+        ) : (
+          // Read only (a student, or staff without the right to edit): the recipe at a glance,
+          // not a form of greyed-out fields (Kishan, 14 Dec 2026).
+          <dl className="grid grid-cols-2 gap-x-4 gap-y-2 text-sm sm:grid-cols-3">
+            {[
+              [c.dish.course, courseName(courses.data, dish?.courseId ?? null)],
+              [c.dish.code, dish?.code],
+              [activity ? c.activity.basePax : c.dish.basePax, dish?.basePax],
+              [c.dish.prep, dish?.prepTimeMin],
+              ...(activity
+                ? []
+                : [
+                    [c.dish.time, dish?.cookingTimeMin],
+                    [c.dish.temperature, dish?.temperatureC],
+                    [
+                      c.dish.portion,
+                      dish?.portionSize == null
+                        ? null
+                        : `${dish.portionSize} ${dish.portionUnitId ? (units.find((u) => u.id === dish.portionUnitId)?.code ?? '') : ''}`,
+                    ],
+                  ]),
+            ]
+              .filter(([, value]) => value !== null && value !== undefined && value !== '')
+              .map(([label, value]) => (
+                <div key={String(label)}>
+                  <dt className="text-text-muted">{label}</dt>
+                  <dd className="font-semibold">{value}</dd>
+                </div>
+              ))}
+          </dl>
+        )}
 
         <h3 className="font-display text-lg font-semibold">
           {activity ? c.activity.lines : c.dish.lines}
@@ -1119,63 +1159,102 @@ function DishForm({
         {activity && edit && ingredients.length === 0 ? (
           <p className="text-sm text-text-muted">{c.activity.noMaterials}</p>
         ) : null}
-        <ol className="flex flex-col gap-4">
-          {lines.map((line, i) => (
-            <li key={line.key} className="flex flex-col gap-2 rounded-md border border-border p-3">
-              <SelectField
-                label={`${activity ? c.activity.material : c.dish.ingredient} ${i + 1}`}
-                value={line.ingredientId}
-                onChange={(e) => {
-                  const picked = ingredients.find((x) => x.id === e.target.value);
-                  change(line.key, {
-                    ingredientId: e.target.value,
-                    ...(picked ? { unitId: picked.defaultUnitId } : {}),
-                  });
-                }}
-                options={optionsFor(line)}
-                error={issues[`lines.${i}.ingredientId`]}
-              />
-              <div className="grid grid-cols-2 gap-3">
-                <TextField
-                  label={c.dish.quantity}
-                  type="number"
-                  min={0}
-                  step="any"
-                  value={line.quantity}
-                  onChange={(e) =>
-                    change(line.key, {
-                      quantity: e.target.value === '' ? '' : Number(e.target.value),
-                    })
-                  }
-                  required
-                  error={issues[`lines.${i}.quantity`]}
-                />
-                <SelectField
-                  label={c.dish.unit}
-                  value={line.unitId}
-                  onChange={(e) => change(line.key, { unitId: e.target.value })}
-                  options={unitOptions}
-                  error={issues[`lines.${i}.unitId`]}
-                />
-              </div>
-              {activity ? null : (
-                <TextField
-                  label={c.dish.mise}
-                  value={line.miseEnPlace ?? ''}
-                  onChange={(e) => change(line.key, { miseEnPlace: e.target.value })}
-                  error={issues[`lines.${i}.miseEnPlace`]}
-                />
-              )}
-              {edit ? (
-                <Button
-                  variant="ghost"
-                  onClick={() => setLines((all) => all.filter((l) => l.key !== line.key))}
-                >
-                  {c.dish.removeLine}
-                </Button>
-              ) : null}
-            </li>
-          ))}
+        <ol className="flex flex-col divide-y divide-border rounded-md border border-border">
+          {lines.map((line, i) => {
+            const hasProblem = Object.keys(issues).some((k) => k.startsWith(`lines.${i}.`));
+            const open = edit && (openLine === line.key || hasProblem);
+            const summary = (
+              <>
+                <span className="w-6 shrink-0 text-sm text-text-muted">{i + 1}</span>
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate font-medium">{nameOf(line)}</span>
+                  {line.miseEnPlace ? (
+                    <span className="block truncate text-sm text-text-muted">
+                      {line.miseEnPlace}
+                    </span>
+                  ) : null}
+                </span>
+                <span className="tabular shrink-0 font-semibold">
+                  {line.quantity === '' ? '–' : `${line.quantity} ${unitOf(line.unitId)}`}
+                </span>
+              </>
+            );
+            return (
+              <li key={line.key} className="px-3">
+                {edit ? (
+                  <button
+                    type="button"
+                    aria-expanded={open}
+                    onClick={() => setOpenLine(open ? null : line.key)}
+                    className="flex min-h-12 w-full items-center gap-3 py-2 text-left"
+                  >
+                    {summary}
+                  </button>
+                ) : (
+                  <div className="flex min-h-11 items-center gap-3 py-2">{summary}</div>
+                )}
+                {open ? (
+                  <div className="flex flex-col gap-2 pb-3">
+                    <SelectField
+                      label={`${activity ? c.activity.material : c.dish.ingredient} ${i + 1}`}
+                      value={line.ingredientId}
+                      onChange={(e) => {
+                        const picked = ingredients.find((x) => x.id === e.target.value);
+                        change(line.key, {
+                          ingredientId: e.target.value,
+                          ...(picked ? { unitId: picked.defaultUnitId } : {}),
+                        });
+                      }}
+                      options={optionsFor(line)}
+                      error={issues[`lines.${i}.ingredientId`]}
+                    />
+                    <div className="grid grid-cols-2 gap-3">
+                      <TextField
+                        label={c.dish.quantity}
+                        type="number"
+                        min={0}
+                        step="any"
+                        value={line.quantity}
+                        onChange={(e) =>
+                          change(line.key, {
+                            quantity: e.target.value === '' ? '' : Number(e.target.value),
+                          })
+                        }
+                        required
+                        error={issues[`lines.${i}.quantity`]}
+                      />
+                      <SelectField
+                        label={c.dish.unit}
+                        value={line.unitId}
+                        onChange={(e) => change(line.key, { unitId: e.target.value })}
+                        options={unitOptions}
+                        error={issues[`lines.${i}.unitId`]}
+                      />
+                    </div>
+                    {activity ? null : (
+                      <TextField
+                        label={c.dish.mise}
+                        value={line.miseEnPlace ?? ''}
+                        onChange={(e) => change(line.key, { miseEnPlace: e.target.value })}
+                        error={issues[`lines.${i}.miseEnPlace`]}
+                      />
+                    )}
+                    <div className="flex flex-wrap gap-2">
+                      <Button variant="secondary" onClick={() => setOpenLine(null)}>
+                        {c.dish.doneLine}
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        onClick={() => setLines((all) => all.filter((l) => l.key !== line.key))}
+                      >
+                        {c.dish.removeLine}
+                      </Button>
+                    </div>
+                  </div>
+                ) : null}
+              </li>
+            );
+          })}
         </ol>
         {edit ? (
           <Button variant="secondary" onClick={addLine} disabled={ingredients.length === 0}>
@@ -1183,15 +1262,24 @@ function DishForm({
             {activity ? c.activity.addLine : c.dish.addLine}
           </Button>
         ) : null}
-        <TextAreaField
-          label={activity ? c.activity.method : c.dish.method}
-          mono={false}
-          name="method"
-          defaultValue={dish?.method ?? ''}
-          description={activity ? c.activity.methodHint : c.dish.methodHint}
-          maxLength={20_000}
-          error={issues.method}
-        />
+        {edit ? (
+          <TextAreaField
+            label={activity ? c.activity.method : c.dish.method}
+            mono={false}
+            name="method"
+            defaultValue={dish?.method ?? ''}
+            description={activity ? c.activity.methodHint : c.dish.methodHint}
+            maxLength={20_000}
+            error={issues.method}
+          />
+        ) : dish?.method ? (
+          <section className="flex flex-col gap-1">
+            <h3 className="font-display text-lg font-semibold">
+              {activity ? c.activity.method : c.dish.method}
+            </h3>
+            <p className="whitespace-pre-wrap">{dish.method}</p>
+          </section>
+        ) : null}
         {edit ? (
           <>
             <Problem>{action.error}</Problem>
