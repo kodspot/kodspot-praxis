@@ -396,8 +396,10 @@ function PracticalsCard() {
             loading={action.busy}
             onClick={() =>
               void action.run(async () => {
+                // Blank is not "never closes": the server refuses it and says so.
+                const typed = (minutes ?? String(query.data.pickingMinutes)).trim();
                 await apiJson('/api/settings/practicals', 'PUT', {
-                  pickingMinutes: Number(minutes ?? query.data.pickingMinutes),
+                  pickingMinutes: typed === '' ? null : Number(typed),
                 });
                 setNotice(m.settings.saved);
                 await queryClient.invalidateQueries({ queryKey: ['settings', 'practicals'] });

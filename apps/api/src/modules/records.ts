@@ -598,14 +598,14 @@ async function startSheet(
     await sql`select pg_advisory_xact_lock(hashtext(${`sheet:${studentId}`}))`.execute(trx);
     // Not while the menu is being replaced; and the dish must still be on it once it is.
     await sql`select 1 from activity_sessions where id = ${session.id} for share`.execute(trx);
-    const item = o.onMenu
-      ? await trx
-          .selectFrom('session_items')
-          .select(['pax', 'team_size'])
-          .where('session_id', '=', session.id)
-          .where('dish_id', '=', o.dishId)
-          .executeTakeFirst()
-      : undefined;
+    // Read again under the lock: a change may have taken the dish off the menu, or put a dish
+    // picked from the syllabus on it, with its places (review, 14 Dec 2026).
+    const item = await trx
+      .selectFrom('session_items')
+      .select(['pax', 'team_size'])
+      .where('session_id', '=', session.id)
+      .where('dish_id', '=', o.dishId)
+      .executeTakeFirst();
     if (o.onMenu && !item) throw invalid('dishId', 'This dish is no longer on the menu.');
     const again = await trx
       .selectFrom('work_records')
@@ -831,6 +831,8 @@ export function registerRecords(router: Router, db: Db): void {
           's.scheduled_on',
           's.pax',
           's.published_at',
+          's.allow_alternate_dish',
+          's.subject_id',
           't.semester_no',
         ])
         .where('s.id', '=', body.sessionId)
@@ -861,12 +863,30 @@ export function registerRecords(router: Router, db: Db): void {
         .where('session_id', '=', session.id)
         .where('dish_id', '=', body.dishId)
         .executeTakeFirst();
-      if (!onMenu) throw invalid('dishId', 'Pick a dish from the practical’s menu.');
+      // A dish from the subject's syllabus too, when the practical allows one (J4.5).
+      const inSyllabus =
+        !onMenu && session.allow_alternate_dish && session.subject_id
+          ? await db
+              .selectFrom('syllabus_items as i')
+              .innerJoin('dishes as d', 'd.id', 'i.dish_id')
+              .select('i.id')
+              .where('i.subject_id', '=', session.subject_id)
+              .where('i.dish_id', '=', body.dishId)
+              .where('d.status', '=', ITEM_STATUS.active)
+              .executeTakeFirst()
+          : undefined;
+      if (!onMenu && !inSyllabus)
+        throw invalid(
+          'dishId',
+          session.allow_alternate_dish
+            ? 'Pick a dish from the menu or the subject’s syllabus.'
+            : 'Pick a dish from the practical’s menu.',
+        );
       return startSheet(db, {
         session,
         dishId: body.dishId,
         studentId: body.studentId,
-        onMenu: true,
+        onMenu: !!onMenu,
         takesPlace: false,
         actorId: user.id,
         action: 'record.assigned',

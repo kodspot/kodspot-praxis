@@ -163,6 +163,17 @@ export async function mailMatching(
 /** Today in the test college, which keeps the default time zone. */
 export const todayInCollege = () =>
   new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date());
+/**
+ * The college's time now, as "HH:MM": a practical that starts now is open for picking for the
+ * college's 30 minutes, as on a real day (Phase 15e).
+ */
+export const nowInCollege = () =>
+  new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Asia/Kolkata',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  }).format(new Date());
 
 /** Staff sign in and add a passkey, which also counts as a fresh check for sensitive actions. */
 export async function staffWithPasskey(page: Page, person: TestPerson): Promise<void> {

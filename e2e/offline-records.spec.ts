@@ -10,6 +10,7 @@ import {
   signIn,
   staffWithPasskey as staff,
   tag,
+  nowInCollege as startNow,
   todayInCollege as today,
 } from './support.ts';
 import { editLine, expectLine, ingredientRow } from './ingredient-table.ts';
@@ -76,7 +77,7 @@ test('a record is edited, photographed and submitted offline, then syncs once', 
       kind: 'kitchen_lab',
       batchId,
       scheduledOn: today(),
-      startTime: '09:30',
+      startTime: startNow(),
       dishIds: [dishId],
     }),
   );

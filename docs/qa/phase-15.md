@@ -140,7 +140,7 @@ Approved by Kishan on 14 Dec 2026 (`docs/phases/PLAN.md`, Phase 15). Evidence pe
 - Picking is open from when a practical is published until 30 minutes after its start: the principal's new setting `practical.picking_minutes` (Settings, "Practicals"; 0 keeps it open), as Kishan decided on 14 Dec 2026, adjustable. A sheet already made always opens.
 - After picking has closed, or on a full dish, a professor puts a student on a dish (`POST /api/records/assign`, audited `record.assigned`); staff are not stopped by the places. Its screen comes with the professor's live view (15f).
 - Students see today's menu by course, each dish with its places taken ("1 of 2 places taken"), a full dish greyed with the reason, and the time picking closes. Sessions now carry the places taken per dish (a count, never who) and when picking closes.
-- Test colleges (the integration tests' and the local seed's, which CI uses) keep picking open (0), because the tests plan practicals at set times of any day; the tests of picking set 30 themselves.
+- The integration tests' throwaway colleges keep picking open (0), because they plan practicals at set times of any day; the tests of picking set 30 themselves. The browser tests run with the college default: their practicals start now (`nowInCollege()`), as on a real day, locally, on CI and on live dev alike.
 - The security field tables now list the planner's fields from 15d too.
 
 **For Kishan (a change of an existing rule).** Before, a student could open a sheet for any practical of their batch on any later day, to catch up on a missed lab. With picking closing 30 minutes in, a student who missed it is put on a dish by the professor. Set 0 in Settings to keep the old way.
@@ -148,3 +148,12 @@ Approved by Kishan on 14 Dec 2026 (`docs/phases/PLAN.md`, Phase 15). Evidence pe
 **Tests run.**
 - Integration: sessions and records 55 passed (places and the last place raced by two students; a full dish; more than one dish each; picking closed on yesterday's practical and open with 0; the professor putting students on a dish past the places, audited; only a student of the batch and a dish on the menu; the setting is the principal's, 0 to 1440).
 - Browser, local: `picking.spec.ts` passed (laptop). Rendered and inspected: the student's board on a laptop (Chromium) and an iPhone 13 (WebKit).
+
+**15e review round 1 (FAIL, 5 findings), all fixed.**
+1. The browser tests planned practicals at 09:30 and only passed because the seed turned picking off; on live dev (the college default, 30 minutes) most would fail after 10:00. They now start their practical now, and the seed sets nothing; the local demo colleges' setting was taken back to the default. 11 specs changed; all passed locally with the real rule.
+2. After picking closed, a dish from the syllabus could no longer be had: the professor can now put a student on a syllabus dish when the practical allows one (test seen failing first).
+3. A blank picking field in Settings saved 0, "never closes": a blank is now sent as nothing, and refused.
+4. A phone whose clock ran ahead greyed the dishes out before the college's time: the note still says when picking closes, but only the server's answer stops a student.
+5. A dish put on the menu between a student's two reads (picked from the syllabus a moment before) could skip its places: the sheet now always reads the menu row under the lock and counts places whenever the dish is on it.
+
+**Tests run after round 1.** Integration: sessions and records 56 passed. Browser, local, with the real 30 minutes: costing, journal, my-records, picking, recipes, records, reviews, showcase, two-phones (laptop), offline-records and performance: 15 passed.
