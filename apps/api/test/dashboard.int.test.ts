@@ -462,26 +462,87 @@ describe('the principal’s dashboard', () => {
   });
 });
 
+const one = <T extends { id: string }>(q: { executeTakeFirstOrThrow(): Promise<T> }) =>
+  q.executeTakeFirstOrThrow().then((r) => r.id);
+
 // Review of 0B-s, round 1.
 describe('the dashboard’s weeks, on a fixed clock', () => {
   it('puts a submission in the college’s own week, around midnight in India', async () => {
     const c = await newCollege();
     // Wednesday 9 Dec 2026, 11:30 in India. Monday 7 Dec begins at 18:30 UTC on Sunday 6 Dec.
     const now = new Date('2026-12-09T06:00:00Z');
-    await runWithTenant(c.id, () =>
-      db
-        .insertInto('status_events')
-        .values(
-          ['2026-12-06T18:00:00Z', '2026-12-06T19:00:00Z'].map((at) => ({
+    const pupil = await newPerson(c, 'student');
+    await runWithTenant(c.id, async () => {
+      // The dashboard counts only records that still exist, so each event has its record.
+      const programmeId = await one(
+        db
+          .insertInto('programmes')
+          .values({ name: 'BHM', code: 'BHM', duration_semesters: 8 })
+          .returning('id'),
+      );
+      const batchId = await one(
+        db
+          .insertInto('batches')
+          .values({
+            programme_id: programmeId,
+            name: '2026',
+            start_year: 2026,
+            course_ends_on: '2030-05-31',
+          })
+          .returning('id'),
+      );
+      const sessionId = await one(
+        db
+          .insertInto('activity_sessions')
+          .values({
+            kind: 'kitchen_lab',
+            batch_id: batchId,
+            scheduled_on: '2026-12-06',
+            starts_at: new Date('2026-12-06T04:00:00Z'),
+            created_by: pupil.id,
+          })
+          .returning('id'),
+      );
+      const dishIds = await Promise.all(
+        ['D1', 'D2'].map((code) =>
+          one(
+            db
+              .insertInto('dishes')
+              .values({ code, name: `Jeera rice ${code}`, base_pax: 4 })
+              .returning('id'),
+          ),
+        ),
+      );
+      for (const [sheet, at] of ['2026-12-06T18:00:00Z', '2026-12-06T19:00:00Z'].entries()) {
+        const recordId = await one(
+          db
+            .insertInto('work_records')
+            .values({
+              session_id: sessionId,
+              student_id: pupil.id,
+              dish_id: dishIds[sheet] ?? '',
+              sheet_no: sheet + 1,
+              record_on: '2026-12-06',
+              base_pax: 4,
+              pax: 4,
+              dish_name: 'Jeera rice',
+              status: 'submitted',
+              submitted_at: new Date(at),
+            })
+            .returning('id'),
+        );
+        await db
+          .insertInto('status_events')
+          .values({
             entity_type: 'work_record',
-            entity_id: crypto.randomUUID(),
+            entity_id: recordId,
             from_status: 'draft',
             to_status: 'submitted',
             at: new Date(at),
-          })),
-        )
-        .execute(),
-    );
+          })
+          .execute();
+      }
+    });
     const { records } = await runWithTenant(c.id, () => dashboard(db, now));
     expect(records.weeks.slice(-2)).toEqual([
       { weekOf: '2026-11-30', submitted: 1 },

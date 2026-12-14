@@ -115,6 +115,8 @@ export async function dashboard(db: Db, now = new Date()): Promise<z.input<typeo
       from status_events
       where entity_type = 'work_record' and to_status = ${RECORD_STATUS.submitted}
         and (at at time zone ${timezone})::date >= ${firstWeek}::date
+        -- Records that still exist: an erased person's, or a refreshed demo's, are gone.
+        and entity_id in (select id from work_records)
       group by 1`.execute(c);
     const waiting = await sql<{ n: string; overdue: string; oldest: Date | null }>`
       select count(*) as n,
@@ -134,6 +136,7 @@ export async function dashboard(db: Db, now = new Date()): Promise<z.input<typeo
           and s.to_status = ${RECORD_STATUS.submitted} and s.at <= rv.at
       ) sb
       where rv.entity_type = 'work_record' and rv.to_status = ${RECORD_STATUS.reviewed}
+        and rv.entity_id in (select id from work_records)
         and rv.at >= ${new Date(now.getTime() - 30 * DAY)} and sb.at is not null`.execute(c);
     // Sessions whose attendance is taken: a closed window, or entries marked by hand; never one
     // whose window is still open (those not yet scanned are not absent yet).

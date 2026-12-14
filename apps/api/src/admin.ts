@@ -3,8 +3,8 @@
 //                            [--app-name "…"] [--principal-email principal@college.edu --principal-name "…"]
 //   pnpm admin catalogue:import --host praxis.kodspot.app [--ingredients ingredients.csv]
 //                               [--dishes dishes.csv] [--dry-run] [--update]
+//   pnpm admin demo:reset --host praxis-demo.kodspot.app [--confirm]
 //   pnpm admin demo:fill --host praxis-demo.kodspot.app [--professor-email …] [--student-email …]
-//   pnpm admin demo:photos --host praxis-demo.kodspot.app
 //   pnpm admin account:lock --host praxis.kodspot.app --email … --reason "…"
 //   pnpm admin account:reopen --host praxis.kodspot.app --email … --reason "…"
 import { randomBytes } from 'node:crypto';
@@ -15,8 +15,7 @@ import { createPerson } from '@praxis/auth';
 import { createDb, createQueue, runWithTenant, sql, writeAudit } from '@praxis/db';
 import { storageFor } from '@praxis/storage';
 import { importCatalogue } from './catalogue-import.ts';
-import { fillDemo, masked } from './demo-fill.ts';
-import { fillDemoPhotos } from './demo-photos.ts';
+import { fillAcademy, masked, resetDemo } from './demo-refresh.ts';
 import { lockAccount, reopenAccount } from './incident.ts';
 import { invitePrincipal, PrincipalInput } from './people.ts';
 import { assignRole, createCollege } from './colleges.ts';
@@ -71,19 +70,24 @@ if (command === 'catalogue:import') {
   process.exit();
 }
 
-if (command === 'demo:fill') {
-  // A demo college's fictional academy (demo-fill.ts): the app role, in that college's context.
+if (command === 'demo:reset' || command === 'demo:fill') {
+  // A demo college refreshed (demo-refresh.ts): the app role, in that college's context. Run in
+  // the api container on the VM, which holds the files bucket's settings (RUNBOOK).
   const appUrl = process.env.DATABASE_URL_APP;
   if (!appUrl) throw new Error('DATABASE_URL_APP is not set');
   const { values } = parseArgs({
     args: rest,
     options: {
       host: { type: 'string' },
+      confirm: { type: 'boolean' },
       'professor-email': { type: 'string' },
       'student-email': { type: 'string' },
     },
   });
   if (!values.host) throw new Error('--host is required');
+  // No guessing: without APP_ENV there is no storage, and a reset with files refuses to run.
+  const appEnv = process.env.APP_ENV;
+  const storage = appEnv ? storageFor({ ...process.env, APP_ENV: appEnv }) : undefined;
   const appDb = createDb(appUrl, { max: 2 });
   const queue = createQueue(appDb, 'sender');
   try {
@@ -93,41 +97,33 @@ if (command === 'demo:fill') {
     }>`select resolve_tenant(${values.host.toLowerCase()}) as id`.execute(appDb);
     const tenantId = rows[0]?.id;
     if (!tenantId) throw new Error(`There is no college at ${values.host}.`);
-    const report = await runWithTenant(tenantId, () =>
-      fillDemo(appDb, queue, {
-        ...(values['professor-email'] ? { professorEmail: values['professor-email'] } : {}),
-        ...(values['student-email'] ? { studentEmail: values['student-email'] } : {}),
-      }),
-    );
-    console.log(
-      `Filled: ${report.ingredients} ingredients, ${report.dishes} dishes, ${report.professors} professors, ${report.students} students, ${report.sessions} sessions, ${report.records} records.`,
-    );
-    for (const email of report.invited) console.log(`  Invite sent to ${masked(email)}`);
+    if (command === 'demo:reset') {
+      // A dry run unless --confirm: it says what would go, and changes nothing.
+      const { counts, files, notRemoved } = await runWithTenant(tenantId, () =>
+        resetDemo(appDb, storage, { dryRun: !values.confirm }),
+      );
+      console.log(values.confirm ? 'Removed:' : 'Would remove (dry run; add --confirm):');
+      for (const [table, n] of Object.entries(counts)) if (n > 0) console.log(`  ${table}: ${n}`);
+      console.log(`  files: ${files - notRemoved.length}`);
+      if (notRemoved.length > 0) {
+        console.log(`Not removed (${notRemoved.length}); remove them from the bucket by hand:`);
+        for (const key of notRemoved) console.log(`  ${key}`);
+      }
+    } else {
+      if (!storage) throw new Error('File storage is not set up here: photos need it.');
+      const report = await runWithTenant(tenantId, () =>
+        fillAcademy(appDb, queue, storage, {
+          ...(values['professor-email'] ? { professorEmail: values['professor-email'] } : {}),
+          ...(values['student-email'] ? { studentEmail: values['student-email'] } : {}),
+        }),
+      );
+      console.log(
+        `Filled: ${report.students} students, ${report.dishes} dishes, ${report.activities} activities, ${report.practicals} practicals, ${report.records} records, ${report.photos} photos.`,
+      );
+      for (const email of report.invited) console.log(`  Invite sent to ${masked(email)}`);
+    }
   } finally {
     await queue.stop({ graceful: true });
-    await appDb.destroy();
-  }
-  process.exit();
-}
-
-if (command === 'demo:photos') {
-  // Free photos on a demo college's records (demo-photos.ts): the app role, in that college.
-  const appUrl = process.env.DATABASE_URL_APP;
-  if (!appUrl) throw new Error('DATABASE_URL_APP is not set');
-  const { values } = parseArgs({ args: rest, options: { host: { type: 'string' } } });
-  if (!values.host) throw new Error('--host is required');
-  const storage = storageFor({ ...process.env, APP_ENV: process.env.APP_ENV ?? 'local' });
-  if (!storage) throw new Error('File storage is not set up here.');
-  const appDb = createDb(appUrl, { max: 2 });
-  try {
-    const { rows } = await sql<{
-      id: string | null;
-    }>`select resolve_tenant(${values.host.toLowerCase()}) as id`.execute(appDb);
-    const tenantId = rows[0]?.id;
-    if (!tenantId) throw new Error(`There is no college at ${values.host}.`);
-    const added = await runWithTenant(tenantId, () => fillDemoPhotos(appDb, storage));
-    console.log(`Demo photos: ${added} added.`);
-  } finally {
     await appDb.destroy();
   }
   process.exit();
@@ -212,7 +208,7 @@ if (!url) throw new Error('DATABASE_URL_PLATFORM is not set');
 
 if (command !== 'tenant:create') {
   console.error(
-    'Usage: pnpm admin tenant:create … [--invite-principal] | principal:invite --host … --email … [--name …] | catalogue:import --host … [--ingredients …] [--dishes …] [--dry-run] [--update] | demo:fill --host … [--professor-email …] [--student-email …] | demo:photos --host … | account:lock|account:reopen --host … --email … --reason …',
+    'Usage: pnpm admin tenant:create … [--invite-principal] | principal:invite --host … --email … [--name …] | catalogue:import --host … [--ingredients …] [--dishes …] [--dry-run] [--update] | demo:reset --host … [--confirm] | demo:fill --host … [--professor-email …] [--student-email …] | account:lock|account:reopen --host … --email … --reason …',
   );
   process.exit(1);
 }
