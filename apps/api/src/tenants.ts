@@ -3,7 +3,7 @@ import { runWithTenant, sql, type Db } from '@praxis/db';
 export interface Tenant {
   id: string;
   name: string;
-  /** Its slug: a demo college's ends in "demo" (demo-fill.ts). */
+  /** Its slug: a demo college's ends in "demo" (demo-refresh.ts). */
   slug: string;
   shortName: string;
   appName: string;
