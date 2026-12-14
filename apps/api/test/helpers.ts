@@ -159,12 +159,16 @@ export async function newCollege(): Promise<College> {
     slug,
     hosts: [host],
   });
-  // Tests plan practicals at set times of any day, so picking stays open in a test college; the
-  // tests of picking set the college default back (Phase 15e).
+  // Tests plan practicals at set times of any day, so picking stays open in a test college and
+  // attendance opens only by hand; the tests of picking (Phase 15e) and of attendance opening by
+  // itself (Phase 15g) set the college default back.
   await runWithTenant(id, () =>
     platformDb
       .insertInto('tenant_settings')
-      .values({ key: 'practical.picking_minutes', value: JSON.stringify(0), updated_by: null })
+      .values([
+        { key: 'practical.picking_minutes', value: JSON.stringify(0), updated_by: null },
+        { key: 'attendance.auto_minutes', value: JSON.stringify(0), updated_by: null },
+      ])
       .execute(),
   );
   return { id, host };

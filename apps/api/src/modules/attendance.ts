@@ -234,6 +234,7 @@ export function registerAttendance(
   // What is stored, as it is: the answer is never refused for a value set before these rules.
   const StoredAttendanceSettings = z.object({
     windowMinutes: z.number(),
+    autoMinutes: z.number(),
     userVerification: z.boolean(),
     location: z.boolean(),
     latitude: z.number(),
@@ -244,6 +245,8 @@ export function registerAttendance(
   const AttendanceSettings = z
     .object({
       windowMinutes: z.number().int().min(1).max(120),
+      /** Phase 15g; left out (a screen from before), it stays as it is. */
+      autoMinutes: z.number().int().min(0).max(60).optional(),
       userVerification: z.boolean(),
       location: z.boolean(),
       latitude: z.number().min(-90).max(90),
@@ -259,17 +262,35 @@ export function registerAttendance(
         ctx.addIssue({ code: 'custom', path: ['latitude'], message: "Set the college's place." });
     });
   const readSettings = async () => {
-    const [windowMinutes, userVerification, location, latitude, longitude, radiusM, selfie] =
-      await Promise.all([
-        setting(db, 'attendance.window_minutes'),
-        setting(db, 'attendance.user_verification'),
-        setting(db, 'attendance.location'),
-        setting(db, 'attendance.latitude'),
-        setting(db, 'attendance.longitude'),
-        setting(db, 'attendance.radius_m'),
-        setting(db, 'attendance.selfie'),
-      ]);
-    return { windowMinutes, userVerification, location, latitude, longitude, radiusM, selfie };
+    const [
+      windowMinutes,
+      autoMinutes,
+      userVerification,
+      location,
+      latitude,
+      longitude,
+      radiusM,
+      selfie,
+    ] = await Promise.all([
+      setting(db, 'attendance.window_minutes'),
+      setting(db, 'attendance.auto_minutes'),
+      setting(db, 'attendance.user_verification'),
+      setting(db, 'attendance.location'),
+      setting(db, 'attendance.latitude'),
+      setting(db, 'attendance.longitude'),
+      setting(db, 'attendance.radius_m'),
+      setting(db, 'attendance.selfie'),
+    ]);
+    return {
+      windowMinutes,
+      autoMinutes,
+      userVerification,
+      location,
+      latitude,
+      longitude,
+      radiusM,
+      selfie,
+    };
   };
   router.guarded({
     method: 'GET',
@@ -291,12 +312,14 @@ export function registerAttendance(
       // holds the same.
       const saved = {
         ...body,
+        autoMinutes: body.autoMinutes ?? before.autoMinutes,
         latitude: Math.round(body.latitude * 1e4) / 1e4,
         longitude: Math.round(body.longitude * 1e4) / 1e4,
       };
       await db.transaction().execute(async (trx) => {
         await setSettings(trx, user.id, {
           'attendance.window_minutes': saved.windowMinutes,
+          'attendance.auto_minutes': saved.autoMinutes,
           'attendance.user_verification': saved.userVerification,
           'attendance.location': saved.location,
           'attendance.latitude': saved.latitude,
@@ -480,12 +503,21 @@ export function registerAttendance(
         .executeTakeFirst();
       const current = open ? await secretOf(db, key, open) : null;
       if (open && current) return windowView(open, current);
-      const [minutes, userVerification, location, selfie] = await Promise.all([
+      const [minutes, auto, userVerification, location, selfie] = await Promise.all([
         setting(db, 'attendance.window_minutes'),
+        setting(db, 'attendance.auto_minutes'),
         setting(db, 'attendance.user_verification'),
         setting(db, 'attendance.location'),
         setting(db, 'attendance.selfie'),
       ]);
+      // Around the start (Phase 15g), it stays open until the set time after the start, however
+      // early it was opened; at any other time, for the window's own minutes.
+      const now = Date.now();
+      const start = session.starts_at.getTime();
+      const around = auto > 0 && now >= start - auto * 60_000 && now < start + auto * 60_000;
+      const closesAt = around
+        ? new Date(Math.max(start + auto * 60_000, now + 60_000))
+        : new Date(now + Math.max(1, minutes) * 60_000);
       const secret = randomBytes(32);
       const created = await db
         .transaction()
@@ -497,7 +529,7 @@ export function registerAttendance(
               id,
               session_id: session.id,
               opened_by: user.id,
-              closes_at: new Date(Date.now() + Math.max(1, minutes) * 60_000),
+              closes_at: closesAt,
               secret_encrypted: seal(key, id, secret),
               step_seconds: STEP_SECONDS,
               options: JSON.stringify({ userVerification, location, selfie }),
@@ -509,7 +541,7 @@ export function registerAttendance(
             action: 'attendance.window_opened',
             entityType: 'activity_session',
             entityId: session.id,
-            after: { windowId: row.id, minutes },
+            after: { windowId: row.id, minutes, around },
             requestId: req.id,
           });
           return row;
@@ -580,6 +612,10 @@ export function registerAttendance(
         kind: z.string(),
         scheduledOn: z.string(),
         batchName: z.string(),
+        startsAt: z.string(),
+        /** When attendance opens and closes by itself (Phase 15g); null when it does not. */
+        autoOpensAt: z.string().nullable(),
+        autoClosesAt: z.string().nullable(),
       }),
       window: WindowView.nullable(),
       students: z.array(z.object({ id: z.string(), name: z.string(), urn: z.string().nullable() })),
@@ -588,6 +624,11 @@ export function registerAttendance(
     handler: async ({ user, params }) => {
       const session = await sessionFor(db, user, params.id);
       await closeExpired(db);
+      const auto = await setting(db, 'attendance.auto_minutes');
+      const around = (sign: number) =>
+        auto > 0
+          ? new Date(session.starts_at.getTime() + sign * auto * 60_000).toISOString()
+          : null;
       const [open, students, entries] = await Promise.all([
         db
           .selectFrom('attendance_windows')
@@ -612,6 +653,9 @@ export function registerAttendance(
           kind: session.kind,
           scheduledOn: session.scheduled_on,
           batchName: session.batch_name,
+          startsAt: session.starts_at.toISOString(),
+          autoOpensAt: around(-1),
+          autoClosesAt: around(1),
         },
         window: open && secret ? windowView(open, secret) : null,
         students,

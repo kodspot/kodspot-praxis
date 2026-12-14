@@ -176,3 +176,17 @@ Approved by Kishan on 14 Dec 2026 (`docs/phases/PLAN.md`, Phase 15). Evidence pe
 - Browser, local: `live.spec.ts` passed (laptop). Rendered and inspected: the live view on a laptop and an iPhone 13.
 
 **Not checked.** The phone check used test accounts with little data: a screen with long real data (a long review list, a long journal) may still be wider than a phone; the record editor was checked in 15a.
+
+## 15g: Attendance opening and closing by itself, the lab screen, outside activities
+
+**What changed.**
+- A new setting, `attendance.auto_minutes` (15 by default, Kishan's reversible default; Settings › Attendance; 0 is by hand only). From that long before a session starts until that long after, the professor's attendance page and the lab screen open the window by themselves; a window opened in that time stays open until its end, however early it was opened. At any other time a window is opened by hand for `attendance.window_minutes`, as before. Closed by hand, it stays closed for that visit.
+- The roster tells the screen the session's start and the two times. The settings form sends the new field; a screen from before that leaves it out keeps it as it is, and a blank is refused.
+- The lab screen (`/sessions/:id/screen`, "Lab screen" on the attendance page): the code large, the batch and day, how many are here (never who), when it closes, and the way back. It refreshes every 5 seconds, so a window that closes at its time goes from the screen too. On a wide screen the code and the count are side by side. For an outside activity, the professor's phone at the venue is the screen.
+- The integration tests' throwaway colleges open attendance by hand only (0), like picking; the tests of this slice set 15. The browser test of attendance by hand starts its session three hours from now, so it never opens by itself under the test.
+
+**Tests run.**
+- Integration: attendance 20 passed (a window opened at the start closes 15 minutes after it; yesterday's opens for its own minutes; 0 gives no times; the setting kept when left out; 61 refused).
+- Browser, local: `lab-screen.spec.ts` and `attendance.spec.ts` passed (laptop). Rendered and inspected: the lab screen on a laptop (side by side) and an iPhone 13.
+
+**Not checked.** A real lab TV and a real scan from a phone at a distance; the code's size was chosen to fill most of a screen's height.

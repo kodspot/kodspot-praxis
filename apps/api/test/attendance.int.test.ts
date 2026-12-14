@@ -713,6 +713,8 @@ describe('J6: attendance', () => {
 describe('the principal’s attendance settings', () => {
   const defaults = {
     windowMinutes: 10,
+    // A test college opens attendance by hand only (helpers.ts).
+    autoMinutes: 0,
     userVerification: true,
     location: false,
     latitude: 0,
@@ -755,6 +757,7 @@ describe('the principal’s attendance settings', () => {
 
       const chosen = {
         windowMinutes: 15,
+        autoMinutes: 0,
         userVerification: false,
         location: true,
         latitude: 15.8497,
@@ -833,5 +836,77 @@ describe('the principal’s attendance settings', () => {
         'attendance.selfie',
       );
     }
+  });
+});
+
+const nowIst = () =>
+  new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Asia/Kolkata',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  }).format(new Date());
+const planAt = async (scheduledOn: string, startTime: string) =>
+  (
+    await call('POST', '/api/sessions', boss, {
+      kind: 'kitchen_lab',
+      batchId,
+      scheduledOn,
+      startTime,
+      dishIds: [dish],
+    })
+  ).json<{ id: string }>().id;
+
+describe('Phase 15g: attendance opening and closing by itself', () => {
+  it('keeps a window opened around the start until 15 minutes after it, and says when', async () => {
+    await setting('attendance.auto_minutes', 15);
+    try {
+      const id = await planAt(todayIn('Asia/Kolkata'), nowIst());
+      const roster = (await call('GET', `/api/sessions/${id}/attendance`, teacher)).json<{
+        session: { startsAt: string; autoOpensAt: string; autoClosesAt: string };
+      }>();
+      const start = Date.parse(roster.session.startsAt);
+      expect(Date.parse(roster.session.autoOpensAt)).toBe(start - 15 * 60_000);
+      expect(Date.parse(roster.session.autoClosesAt)).toBe(start + 15 * 60_000);
+      const { response } = await open(id);
+      const window = response.json<{ closesAt: string }>();
+      expect(Date.parse(window.closesAt)).toBe(start + 15 * 60_000);
+      // Away from its start (yesterday's), a window is open for its usual minutes.
+      const other = await planAt(
+        todayIn('Asia/Kolkata', new Date(Date.now() - 86_400_000)),
+        '08:00',
+      );
+      const late = (await open(other)).response.json<{ closesAt: string; serverTime: number }>();
+      const minutes = (Date.parse(late.closesAt) - late.serverTime) / 60_000;
+      expect(minutes).toBeGreaterThan(9.9);
+      expect(minutes).toBeLessThanOrEqual(10);
+    } finally {
+      await setting('attendance.auto_minutes', 0);
+    }
+    // Off (0): no times to open by itself.
+    const id = await planAt(todayIn('Asia/Kolkata'), nowIst());
+    const roster = (await call('GET', `/api/sessions/${id}/attendance`, teacher)).json<{
+      session: { autoOpensAt: string | null };
+    }>();
+    expect(roster.session.autoOpensAt).toBeNull();
+  });
+
+  it('keeps the setting when a screen from before leaves it out, and audits a change', async () => {
+    const before = (await call('GET', '/api/settings/attendance', boss)).json<{
+      autoMinutes: number;
+    }>();
+    expect(before.autoMinutes).toBe(0);
+    const older = Object.fromEntries(
+      Object.entries(before).filter(([key]) => key !== 'autoMinutes'),
+    );
+    expect((await call('PUT', '/api/settings/attendance', boss, older)).statusCode).toBe(200);
+    expect(
+      (await call('GET', '/api/settings/attendance', boss)).json<{ autoMinutes: number }>()
+        .autoMinutes,
+    ).toBe(0);
+    expect(
+      (await call('PUT', '/api/settings/attendance', boss, { ...before, autoMinutes: 61 }))
+        .statusCode,
+    ).toBe(400);
   });
 });
