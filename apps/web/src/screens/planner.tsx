@@ -301,15 +301,13 @@ function Planner({
       endTime: end || null,
       uploadWindowMinutes: windowMinutes,
       allowAlternateDish: lab && alternate,
-      items: lab
-        ? items.map((i) => ({
-            dishId: i.dishId,
-            courseId: courseOf(i),
-            pax: i.pax,
-            teamSize: i.teamSize,
-            note: i.note.trim() || null,
-          }))
-        : [],
+      items: items.map((i) => ({
+        dishId: i.dishId,
+        courseId: courseOf(i),
+        pax: i.pax,
+        teamSize: i.teamSize,
+        note: i.note.trim() || null,
+      })),
       labId: labId || null,
       pax,
       publish,
@@ -526,9 +524,8 @@ function Planner({
                 </span>
               ) : null}
             </div>
-            {!lab ? (
-              <p className="text-text-muted">{p.menu.outside}</p>
-            ) : (
+            {!lab ? <p className="text-text-muted">{p.menu.outside}</p> : null}
+            {
               <>
                 {items.length === 0 ? <p className="text-text-muted">{p.menu.empty}</p> : null}
                 {groups.map((g) => (
@@ -589,12 +586,12 @@ function Planner({
                   </div>
                 </div>
               </>
-            )}
+            }
           </Card>
         </div>
 
         <div className="flex min-w-0 flex-col gap-5">
-          {lab ? (
+          {lab || items.length > 0 || kind === 'outside_activity' ? (
             <StartFrom
               courses={courses}
               dishes={dishes}
@@ -606,7 +603,7 @@ function Planner({
           ) : null}
           <Card className="flex flex-col gap-3 p-5">
             <h2 className="font-display text-lg font-semibold">{p.publish.title}</h2>
-            {lab && batch ? (
+            {batch && (lab || items.length > 0) ? (
               <>
                 <p className="font-semibold">{p.publish.places(places, batch.students)}</p>
                 <ul className="flex flex-col gap-1.5 text-sm">
@@ -684,7 +681,8 @@ function Planner({
           {editing ? (
             <Card className="flex flex-col gap-3 p-5">
               <UploadWindow session={editing} />
-              {editing.kind === 'kitchen_lab' && editing.publishState === 'published' ? (
+              {(editing.kind === 'kitchen_lab' || editing.items.length > 0) &&
+              editing.publishState === 'published' ? (
                 <Button
                   variant="secondary"
                   onClick={() => void navigate({ to: `/sessions/${editing.id}/live` })}

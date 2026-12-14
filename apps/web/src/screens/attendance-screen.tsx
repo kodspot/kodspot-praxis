@@ -15,6 +15,7 @@ import { autoNote, Shown, time } from './attendance-window.tsx';
 interface Screen {
   batchName: string;
   scheduledOn: string;
+  labId: string | null;
   serverTime: number;
   autoOpensAt: string | null;
   autoClosesAt: string | null;
@@ -26,7 +27,14 @@ interface Screen {
 const screenOf = (sessionId: string, open = false) =>
   apiJson<Screen>(`/api/sessions/${sessionId}/attendance/screen${open ? '?open=1' : ''}`, 'POST');
 
-export default function AttendanceScreen({ sessionId }: { sessionId: string }) {
+export default function AttendanceScreen({
+  sessionId,
+  inLab = false,
+}: {
+  sessionId: string;
+  /** Shown by a lab's screen, which follows the lab's practicals by itself. */
+  inLab?: boolean;
+}) {
   const screen = useQuery({
     queryKey: ['attendance', 'screen', sessionId],
     queryFn: () => screenOf(sessionId),
@@ -46,7 +54,14 @@ export default function AttendanceScreen({ sessionId }: { sessionId: string }) {
   else if (screen.error instanceof ApiError && screen.error.status === 403)
     body = <NoPermissionState title={at.window.noPermission} />;
   else if (screen.data)
-    body = <Showing sessionId={sessionId} screen={screen.data} fetchedAt={screen.dataUpdatedAt} />;
+    body = (
+      <Showing
+        sessionId={sessionId}
+        screen={screen.data}
+        fetchedAt={screen.dataUpdatedAt}
+        inLab={inLab}
+      />
+    );
   else if (screen.error)
     body = (
       <ErrorState
@@ -68,10 +83,12 @@ function Showing({
   sessionId,
   screen,
   fetchedAt,
+  inLab,
 }: {
   sessionId: string;
   screen: Screen;
   fetchedAt: number;
+  inLab: boolean;
 }) {
   const navigate = useNavigate();
   // A code is accepted for about 10 seconds after its step begins: one more than 5 seconds old
@@ -126,12 +143,15 @@ function Showing({
           {at.screen.here(screen.present, screen.total)}
         </p>
         {stale ? <p className="text-sm text-warning">{at.screen.stale}</p> : null}
-        <Button
-          variant="ghost"
-          onClick={() => void navigate({ to: `/sessions/${sessionId}/attendance` })}
-        >
-          {at.screen.leave}
-        </Button>
+        {/* On a lab's screen, no way into the staff app (SECURITY.md, "Lab screen"). */}
+        {inLab ? null : (
+          <Button
+            variant="ghost"
+            onClick={() => void navigate({ to: `/sessions/${sessionId}/attendance` })}
+          >
+            {at.screen.leave}
+          </Button>
+        )}
       </div>
     </div>
   );

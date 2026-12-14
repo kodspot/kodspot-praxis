@@ -100,3 +100,55 @@ test('students pick dishes with places; a full dish is closed to the rest', asyn
   await one.getByRole('button', { name: `Open Kheer ${t}` }).click();
   await expect(one).toHaveURL(/\/records\//);
 });
+
+// Kishan, 13 Dec 2026: food cooked at an outside activity is recorded as in a lab (Phase 15h).
+test('a student records a dish cooked at an outside activity', async ({
+  browser,
+  request,
+  baseURL,
+}) => {
+  const t = tag();
+  const base = String(baseURL);
+  const [principal, student] = await Promise.all([
+    makePerson(request, base, 'principal'),
+    makePerson(request, base, 'student'),
+  ]);
+  const boss = await (await browser.newContext()).newPage();
+  await staff(boss, principal);
+  const programmeId = idOf(
+    await api(boss, 'POST', '/api/academic/programmes', {
+      name: `Programme ${t}`,
+      code: `P-${t}`,
+      durationSemesters: 6,
+    }),
+  );
+  const batchId = idOf(
+    await api(boss, 'POST', '/api/academic/batches', {
+      programmeId,
+      name: `Outing ${t}`,
+      startYear: 2026,
+      courseEndsOn: '2029-05-31',
+    }),
+  );
+  await api(boss, 'POST', `/api/people/${student.id}/batch`, { batchId });
+  const buffet = idOf(
+    await api(boss, 'POST', '/api/catalogue/dishes', {
+      code: `BF-${t}`,
+      name: `Buffet biryani ${t}`,
+      basePax: 50,
+      lines: [],
+    }),
+  );
+  await api(boss, 'POST', '/api/sessions', {
+    kind: 'outside_activity',
+    batchId,
+    scheduledOn: todayInCollege(),
+    startTime: startNow(),
+    dishIds: [buffet],
+  });
+  const pupil = await (await browser.newContext()).newPage();
+  await signIn(pupil, student);
+  await expect(pupil.getByRole('heading', { name: 'Outside activity' })).toBeVisible();
+  await pupil.getByRole('button', { name: `Open Buffet biryani ${t}` }).click();
+  await expect(pupil).toHaveURL(/\/records\//);
+});

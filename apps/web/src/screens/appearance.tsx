@@ -2,15 +2,18 @@
 // styles.css, in light, dark or the phone's own setting. Each card is drawn in its own theme, and
 // choosing one changes every screen at once. Nothing is sent to the server, so it works offline
 // and needs no loading, error or permission states.
-import { PageHeader, cn } from '@praxis/ui';
+import { Button, Card, PageHeader, SelectField, cn } from '@praxis/ui';
+import { useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
 import { Check, Monitor, Moon, Palette, Sun } from 'lucide-react';
 import { useState, useSyncExternalStore, type ReactNode } from 'react';
-import type { Bootstrap, Me } from '../api.ts';
+import { Notice, Problem, useAction } from '../action.tsx';
+import { apiJson, can, type Bootstrap, type Me } from '../api.ts';
 import { ap } from '../messages-appearance.ts';
 import { Shell } from '../shell.tsx';
 import {
   chooseLook,
+  chooseMode,
   LOOK_CHANGED,
   savedLook,
   THEMES,
@@ -63,7 +66,11 @@ export default function AppearanceScreen({ data, me }: { data: Bootstrap; me: Me
                 name="mode"
                 className="sr-only"
                 checked={look.mode === m.value}
-                onChange={() => pick(look.theme, m.value)}
+                onChange={() => {
+                  // Light or dark alone keeps the look as it is (the college's, if none chosen).
+                  chooseMode(m.value);
+                  setLook((l) => ({ ...l, mode: m.value }));
+                }}
               />
               {m.icon}
               {ap.modes[m.value]}
@@ -175,6 +182,42 @@ export default function AppearanceScreen({ data, me }: { data: Bootstrap; me: Me
           {ap.preview}
         </button>
       ) : null}
+      {can(me, 'settings.manage') ? <CollegeLook current={data.defaultTheme ?? 'mise'} /> : null}
     </Shell>
+  );
+}
+
+/** The principal sets the college's default look (Kishan, 13 Dec 2026). */
+function CollegeLook({ current }: { current: string }) {
+  const queryClient = useQueryClient();
+  const action = useAction();
+  const [theme, setTheme] = useState(current);
+  const [notice, setNotice] = useState<string>();
+  return (
+    <Card className="mt-8 flex max-w-xl flex-col gap-3 p-5">
+      <h2 className="font-display text-lg font-semibold">{ap.college.title}</h2>
+      <p className="text-sm text-text-muted">{ap.college.lead}</p>
+      <Notice>{notice}</Notice>
+      <Problem>{action.error}</Problem>
+      <SelectField
+        label={ap.college.label}
+        value={theme}
+        onChange={(e) => setTheme(e.target.value)}
+        options={THEMES.map((x) => ({ value: x.key, label: x.name }))}
+      />
+      <Button
+        className="self-start"
+        loading={action.busy}
+        onClick={() =>
+          void action.run(async () => {
+            await apiJson('/api/settings/appearance', 'PUT', { defaultTheme: theme });
+            setNotice(ap.college.saved);
+            await queryClient.invalidateQueries({ queryKey: ['bootstrap'] });
+          })
+        }
+      >
+        {ap.college.save}
+      </Button>
+    </Card>
   );
 }

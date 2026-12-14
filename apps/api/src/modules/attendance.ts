@@ -148,6 +148,7 @@ async function sessionFor(db: Db, user: RequestUser, id: string) {
       's.batch_id',
       's.scheduled_on',
       's.starts_at',
+      's.lab_id',
       'b.name as batch_name',
     ])
     .where('s.id', '=', id)
@@ -616,6 +617,8 @@ export function registerAttendance(
     response: z.object({
       batchName: z.string(),
       scheduledOn: z.string(),
+      /** The lab it is in, so a lab's screen can follow the lab all day (Phase 15g). */
+      labId: z.string().nullable(),
       serverTime: z.number(),
       autoOpensAt: z.string().nullable(),
       autoClosesAt: z.string().nullable(),
@@ -657,6 +660,7 @@ export function registerAttendance(
       return {
         batchName: session.batch_name,
         scheduledOn: session.scheduled_on,
+        labId: session.lab_id,
         serverTime: Date.now(),
         autoOpensAt: around(-1),
         autoClosesAt: around(1),

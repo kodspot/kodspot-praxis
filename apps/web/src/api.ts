@@ -27,6 +27,8 @@ export interface Bootstrap {
   designPreview: boolean;
   /** Absent from a copy saved before it existed. */
   captchaSiteKey?: string | null;
+  /** The college's look for anyone who has not chosen one (Phase 15h); absent from an old copy. */
+  defaultTheme?: string;
 }
 
 import { claimDevice, clearAll } from './offline/store.ts';

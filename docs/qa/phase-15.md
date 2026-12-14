@@ -214,3 +214,52 @@ Approved by Kishan on 14 Dec 2026 (`docs/phases/PLAN.md`, Phase 15). Evidence pe
 3. The rule "by hand around the start: until the end of that time or its own minutes, whichever is later" is now tested (40 minutes).
 
 **Tests run after round 2.** Integration: attendance 23 passed. Browser, local: attendance and lab screen passed.
+
+## 15h: The photo wall, and outside activities with dishes
+
+**What changed.**
+- The live view has a photo wall (a tab beside "Dishes and students"): every ready dish photo of the practical, grouped by course in the college's serving order and by dish, each with its student's name; a photo opens the sheet. The live endpoint returns each sheet's ready dish photo ids (the photos are served by `/api/media/:id`, which checks who may see them, as on the sheet).
+- An outside activity may now have dishes (Kishan, 13 Dec 2026: food cooked at an outside institution is recorded as in a lab, with photos). With none, it takes attendance only, as before. The planner shows the menu for both kinds; Today offers the dishes to students and the live view to staff when an outside activity has some. Non-food work can be recorded by giving the activity a dish of its own name with no recipe. (A record with no dish at all would need a database change across every record path; not done.)
+- SPEC J3.5 changed accordingly (its test now checks an outside activity takes dishes and that its students record them; with none, nothing to record), and J3.10 added.
+
+**Tests run.** Integration: sessions, records, attendance 84 passed (photo ids: only a ready dish photo; outside activity with a dish recorded; without, refused). Browser, local: live (a photo uploaded by the student appears on the wall with its student, loads, opens the sheet), picking (an outside activity's dish opened from Today), sessions, planner passed.
+
+## 15i: The editable Word record
+
+**What changed.**
+- "Download as Word" on My records: every sheet of the student's in one .docx (J4.13), made on their device from what the app shows them: each sheet's dish, day, pax, cooking time and temperature, status, the ingredient table with amounts and the total, the method, notes, feedback once signed off, and the sign-off. Changing the file changes nothing in the app. Photos are not in the Word file (the PDF journal has them).
+- `packages/shared/src/word.ts` writes the file with no library: a .docx is a zip of three XML parts, stored here uncompressed; text is escaped and characters XML refuses are dropped.
+
+**Tests run.** Unit: `word.test.ts` 2 passed (the three parts, each CRC checked against Node's own, escaping, page breaks, the zip's directory). Browser, local: `my-records.spec.ts` downloads the file and finds the submitted sheet's dish and method in it.
+
+**Not checked.** Opening the file in Microsoft Word itself (the file follows the Office Open XML parts Word needs; checked here by structure only), and LibreOffice or Google Docs.
+
+## 15h (continued): The college's default look
+
+**What changed.** The principal chooses the college's default look on Appearance ("The college's look"; `PUT /api/settings/appearance`, `settings.manage`, audited; setting `appearance.default_theme`, Mise unless chosen). The start-up answer carries it; a device with no look of its own shows it at once and keeps it for its next visit (also read before the first paint by `public/theme.js`); a look chosen on the device still wins (J1.14).
+
+**Tests run.** Integration: the principal sets it, a professor cannot, a theme name of the wrong shape is refused, every visitor of the college gets it, another college keeps its own, the change is audited. Browser, local: with the college's look sent as Saffron, a student's device shows Saffron and keeps it; with Nordic chosen on the device, Nordic stays. (The browser test changes the start-up answer it receives rather than the shared test college, which other tests use at the same time.)
+
+## 15g (continued): A lab's screen that follows the lab
+
+**What changed.** As agreed in the prototype review (a lab's screen, signed in once, showing the code during each practical's window with no professor involved): `/labs/:id/screen` asks `GET /api/labs/:id/now` once a minute which of today's published practicals in that lab is around its start or under way (of those the signed-in staff take attendance for), shows that practical's lab screen, and moves to the next by itself; between practicals it says when the next one starts. A practical's lab screen in a lab offers "Follow this lab all day". The same staff-session caveat as the practical's lab screen applies (SECURITY.md, "Lab screen").
+
+**Tests run.** Integration: the lab shows the practical under way, to its professor and the principal; a student is refused; an unknown lab is 404. Browser, local: a professor's computer on the lab's screen shows the code by itself, the count, and no "follow" link (it already follows).
+
+**15h review round 1 (FAIL, 7 findings), fixed.**
+1. Back to back in one lab, the lab's screen kept showing the first practical through the second's attendance time: it now prefers the practical whose time around its start covers now, then one under way (integration test with two back to back, seen failing first; also another batch's practical in another lab is the principal's to see, not the professor's).
+2. "Follow this lab all day" made leaving a staff session open on a lab computer the intended use, against SECURITY.md's interim rule: the link is gone, a lab's screen offers no way into the staff app, and the per-lab screen waits for Kishan's decision (SPEC J6.12, SECURITY.md).
+3. Choosing only light or dark stored a look of the device's own, so the college's look never reached that device: light or dark now keeps the look as it is; "mise" kept that way before this change no longer counts as a choice (a theme card now marks a real choice); the note on Appearance corrected. Browser test.
+4. The Word download asked for every sheet at once (a long course could pass the rate limit of 300 a minute): it now asks once, `GET /api/records/mine/full`, which returns the student's own sheets, each exactly as the sheet's own route shows it to them (round 2 found six at a time still passed the limit over a minute).
+5. Dates in the Word file were the UTC day: the device's own day.
+6. DATA_MODEL, SPEC section 9 and the ASVS note still said outside activities have no dishes: corrected.
+7. The lab's screen never said when the next practical starts (it showed the next one's closed screen hours early): between practicals it now says when the next one starts.
+Also: the Word table gets the column grid Word's format asks for.
+
+**Tests run after round 1.** Unit 2 (Word). Integration: sessions 37 passed. Browser, local: appearance 4, lab screen 2, live, my records passed. (The new appearance test waits for the session cookie before loading a page: it arrives a moment after the home screen.)
+
+**15h review round 2 (FAIL, 1 finding), fixed.** Six at a time still sent more than 300 requests a minute for a long course: one route now returns all of the student's sheets (integration test: their own, as their list has them, none of another student's; a professor is refused). Browser: the Word download passed.
+
+**15h review round 3 (FAIL, 1 finding), fixed.** The route for all of a student's sheets costs a few queries per sheet and had only the general limit: it now has its own, 10 an hour per sign-in, like the PDF journal (integration test: the 11th in an hour is refused).
+
+**CI (security scan).** Semgrep's audit rule flagged the Word file's text escaping (four chained replacements, correct but in the shape it warns about): it is now one pass with a character map, as the branding and web modules escape. Unit test unchanged and passing.

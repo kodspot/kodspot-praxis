@@ -368,15 +368,30 @@ describe('J3.4: who sees which sessions', () => {
 });
 
 describe('J3.5: outside activities', () => {
-  it('needs no dishes and takes none', async () => {
+  it('needs no dishes; with none, nothing to record', async () => {
     const { response, id } = await plan(teacher, { kind: 'outside_activity', dishIds: [] });
     expect(response.statusCode).toBe(200);
     expect((await call('GET', `/api/sessions/${id}`, pupil)).json<Summary>()).toMatchObject({
       kind: 'outside_activity',
       dishes: [],
     });
-    const withDish = await plan(teacher, { kind: 'outside_activity', dishIds: [dishes[0]] });
-    expect(withDish.response.statusCode).toBe(400);
+    expect(
+      (await call('POST', '/api/records', pupil, { sessionId: id, dishId: dishes[0] })).statusCode,
+    ).toBe(400);
+  });
+
+  // Kishan, 13 Dec 2026: food cooked at an outside activity is recorded as in a lab (Phase 15h).
+  it('takes dishes the students cook there, and they record them as in a lab', async () => {
+    const { response, id } = await plan(teacher, {
+      kind: 'outside_activity',
+      dishIds: [dishes[0]],
+    });
+    expect(response.statusCode).toBe(200);
+    const made = await call('POST', '/api/records', pupil, { sessionId: id, dishId: dishes[0] });
+    expect(made.statusCode).toBe(200);
+    expect(
+      (await call('POST', '/api/records', pupil, { sessionId: id, dishId: dishes[1] })).statusCode,
+    ).toBe(400);
   });
 });
 
@@ -1137,7 +1152,7 @@ describe('Phase 15f: the professor’s live view', () => {
     const recordId = made.json<{ id: string }>().id;
     const live = async () =>
       (await call('GET', `/api/sessions/${id}/live`, teacher)).json<{
-        dishes: { students: { unpriced: number; photos: number }[] }[];
+        dishes: { students: { unpriced: number; photos: number; photoIds: string[] }[] }[];
       }>().dishes[0]?.students[0];
     // Three lines, no college rates: three without a price.
     expect(await live()).toMatchObject({ unpriced: 3, photos: 0 });
@@ -1180,6 +1195,8 @@ describe('Phase 15f: the professor’s live view', () => {
         .execute();
     });
     expect(await live()).toMatchObject({ unpriced: 1, photos: 1 });
+    // The photo wall gets the ready dish photo's id only (Phase 15h).
+    expect((await live())?.photoIds).toHaveLength(1);
   });
 
   it('offers the syllabus dishes to put a student on, when the practical allows them', async () => {
@@ -1192,5 +1209,167 @@ describe('Phase 15f: the professor’s live view', () => {
     }>();
     // dishes[0] is on the menu already.
     expect(body.syllabus.map((d) => d.dishId)).toEqual([dishes[6]]);
+  });
+});
+
+describe('Phase 15h: the college’s default look', () => {
+  it('is the principal’s to choose, audited, and every visitor of the college gets it', async () => {
+    const look = async () =>
+      (await call('GET', '/api/bootstrap', pupil)).json<{ defaultTheme: string }>().defaultTheme;
+    expect(await look()).toBe('mise');
+    expect(
+      (await call('PUT', '/api/settings/appearance', teacher, { defaultTheme: 'saffron' }))
+        .statusCode,
+    ).toBe(403);
+    expect(
+      (await call('PUT', '/api/settings/appearance', boss, { defaultTheme: '<script>' }))
+        .statusCode,
+    ).toBe(400);
+    expect(
+      (await call('PUT', '/api/settings/appearance', boss, { defaultTheme: 'saffron' })).statusCode,
+    ).toBe(200);
+    expect(await look()).toBe('saffron');
+    // Another college keeps its own.
+    expect(
+      (await call('GET', '/api/bootstrap', '', undefined, b)).json<{ defaultTheme: string }>()
+        .defaultTheme,
+    ).toBe('mise');
+    const audited = await runWithTenant(a.id, () =>
+      db
+        .selectFrom('audit_log')
+        .select('after')
+        .where('action', '=', 'settings.appearance_changed')
+        .executeTakeFirstOrThrow(),
+    );
+    expect(audited.after).toEqual({ defaultTheme: 'saffron' });
+  });
+});
+
+const ist = (minutesFromNow: number) =>
+  new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Asia/Kolkata',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  }).format(new Date(Date.now() + minutesFromNow * 60_000));
+
+describe('Phase 15g: a lab’s screen follows the lab’s practicals', () => {
+  it('shows the practical under way, else the next today, of those the staff take attendance for', async () => {
+    // Late in the day there may be no "later today": then only the under-way case is checked.
+    const kitchen = await newLab(`Kitchen ${tag()}`);
+    const now = (await call('GET', `/api/labs/${kitchen}/now`, teacher)).json<{
+      sessionId: string | null;
+    }>();
+    expect(now.sessionId).toBeNull();
+    const start = ist(0);
+    const end = ist(90);
+    const sameDay = end > start;
+    const { id } = await plan(teacher, {
+      labId: kitchen,
+      scheduledOn: day(0),
+      startTime: start,
+      ...(sameDay ? { endTime: end } : {}),
+    });
+    const shown = (await call('GET', `/api/labs/${kitchen}/now`, teacher)).json<{
+      labName: string;
+      sessionId: string | null;
+    }>();
+    expect(shown.sessionId).toBe(id);
+    // A student has no attendance right.
+    expect((await call('GET', `/api/labs/${kitchen}/now`, pupil)).statusCode).toBe(403);
+    // The principal does.
+    expect(
+      (await call('GET', `/api/labs/${kitchen}/now`, boss)).json<{ sessionId: string | null }>()
+        .sessionId,
+    ).toBe(id);
+    expect((await call('GET', `/api/labs/${randomUUID()}/now`, teacher)).statusCode).toBe(404);
+  });
+});
+
+const autoMinutes = (value: number) =>
+  runWithTenant(a.id, () =>
+    db
+      .insertInto('tenant_settings')
+      .values({ key: 'attendance.auto_minutes', value: JSON.stringify(value) })
+      .onConflict((oc) =>
+        oc.columns(['tenant_id', 'key']).doUpdateSet({ value: JSON.stringify(value) }),
+      )
+      .execute(),
+  );
+
+describe('Phase 15g: a lab’s screen with practicals back to back (review, 15 Dec 2026)', () => {
+  type Now = { sessionId: string | null; startsAt: string | null };
+
+  it('opens the next of two on time, shows only the staff’s own, and between them the next time', async () => {
+    const times = [-60, 10, 70, 180, 240].map(ist);
+    // Late at night the times run into tomorrow: then there is nothing to check.
+    if (times.some((x, i) => i > 0 && x <= (times[i - 1] ?? ''))) return;
+    const [ago = '', soon = '', later = '', evening = '', night = ''] = times;
+    await autoMinutes(15);
+    try {
+      const kitchen = await newLab(`Kitchen ${tag()}`);
+      await plan(teacher, { labId: kitchen, startTime: ago, endTime: soon });
+      const { id: next } = await plan(teacher, { labId: kitchen, startTime: soon, endTime: later });
+      // The first is still under way, but the second's attendance time has begun: it is shown.
+      const shown = (await call('GET', `/api/labs/${kitchen}/now`, teacher)).json<Now>();
+      expect(shown.sessionId).toBe(next);
+
+      // Another batch's practical in another lab: not the professor's to show; the principal's.
+      const theirLab = await newLab(`Kitchen ${tag()}`);
+      const theirs = (
+        await call('POST', '/api/sessions', boss, {
+          kind: 'kitchen_lab',
+          batchId: untaught,
+          labId: theirLab,
+          scheduledOn: day(0),
+          startTime: ist(0),
+          dishIds: [dishes[0]],
+        })
+      ).json<{ id: string }>().id;
+      expect(
+        (await call('GET', `/api/labs/${theirLab}/now`, teacher)).json<Now>().sessionId,
+      ).toBeNull();
+      expect((await call('GET', `/api/labs/${theirLab}/now`, boss)).json<Now>().sessionId).toBe(
+        theirs,
+      );
+
+      // Between practicals: none now, and when the next starts.
+      const quiet = await newLab(`Kitchen ${tag()}`);
+      await plan(teacher, { labId: quiet, startTime: evening, endTime: night });
+      const between = (await call('GET', `/api/labs/${quiet}/now`, teacher)).json<Now>();
+      expect(between.sessionId).toBeNull();
+      expect(between.startsAt).not.toBeNull();
+    } finally {
+      await autoMinutes(0);
+    }
+  });
+});
+
+describe('Phase 15i: every sheet of the student’s in one answer', () => {
+  it('gives the student their own sheets in full, as their list has them, and nobody else', async () => {
+    const { id } = await plan(teacher, {});
+    expect((await join(pupil, id, dishes[0] ?? '')).statusCode).toBe(200);
+    const mine = (await call('GET', '/api/records/mine', pupil)).json<{ id: string }[]>();
+    expect(mine.length).toBeGreaterThan(0);
+    const full = await call('GET', '/api/records/mine/full', pupil);
+    expect(full.statusCode).toBe(200);
+    const sheets = full.json<{ id: string; lines: unknown[]; method: string }[]>();
+    expect(sheets.map((s) => s.id).toSorted()).toEqual(mine.map((s) => s.id).toSorted());
+    expect(sheets.every((s) => Array.isArray(s.lines))).toBe(true);
+    // Another student's answer holds none of these; staff have no sheets to ask for.
+    const theirs = (await call('GET', '/api/records/mine/full', otherPupil)).json<
+      { id: string }[]
+    >();
+    expect(theirs.some((s) => mine.some((m) => m.id === s.id))).toBe(false);
+    expect((await call('GET', '/api/records/mine/full', teacher)).statusCode).toBe(403);
+  });
+
+  it('is limited to 10 an hour for one sign-in: each costs a few queries per sheet', async () => {
+    const [student] = await classmates(1);
+    const codes: number[] = [];
+    for (let n = 0; n < 11; n += 1)
+      codes.push((await call('GET', '/api/records/mine/full', student?.cookie ?? '')).statusCode);
+    expect(codes.slice(0, 10).every((c) => c === 200)).toBe(true);
+    expect(codes[10]).toBe(429);
   });
 });

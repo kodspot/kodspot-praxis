@@ -58,7 +58,11 @@ export default function Today({ me, onOpen }: { me: Me; onOpen: () => void }) {
           status="open"
           statusLabel={x.kind === 'outside_activity' ? s.kinds.outside_activity : s.today}
           action={
-            x.kind !== 'kitchen_lab' ? undefined : can(me, 'records.write') ? (
+            // A lab, or an outside activity with dishes to record (Phase 15h).
+            x.kind !== 'kitchen_lab' && x.dishes.length === 0 ? undefined : can(
+                me,
+                'records.write',
+              ) ? (
               <OpenDish session={x} />
             ) : x.canManage && x.publishState === 'published' ? (
               // The professor's way to today's practical as it happens (Phase 15f).

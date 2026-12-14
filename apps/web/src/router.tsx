@@ -7,9 +7,10 @@ import {
   Outlet,
   useRouterState,
 } from '@tanstack/react-router';
-import { lazy, Suspense, type ReactNode } from 'react';
+import { lazy, Suspense, useEffect, type ReactNode } from 'react';
 import { ApiError, bootstrapQuery, type Bootstrap, type Me } from './api.ts';
 import { t } from './messages.ts';
+import { rememberCollegeLook } from './themes.ts';
 import { ChangePasswordScreen, SignInScreen, StepUpScreen } from './screens/auth.tsx';
 import { HomeScreen } from './screens/home.tsx';
 
@@ -27,6 +28,7 @@ const SessionsScreen = lazy(() => import('./screens/sessions.tsx'));
 const PlannerScreen = lazy(() => import('./screens/planner.tsx'));
 const LiveScreen = lazy(() => import('./screens/live.tsx'));
 const LabScreen = lazy(() => import('./screens/attendance-screen.tsx'));
+const WholeLabScreen = lazy(() => import('./screens/lab-screen.tsx'));
 const RecordScreen = lazy(() => import('./screens/record.tsx'));
 const PrivacyScreen = lazy(() => import('./screens/privacy.tsx'));
 // Profiles (Kishan, 9 Dec 2026).
@@ -179,6 +181,8 @@ function Gate({ data, path }: { data: Bootstrap; path: string }) {
       <PlannerScreen key={path} data={data} me={me} mode="new" />
     ) : path.startsWith('/sessions/') && path.endsWith('/plan') ? (
       <PlannerScreen key={path} data={data} me={me} mode="edit" id={idIn(path) ?? ''} />
+    ) : path.startsWith('/labs/') && path.endsWith('/screen') ? (
+      <WholeLabScreen key={path} labId={idIn(path) ?? ''} />
     ) : path.startsWith('/sessions/') && path.endsWith('/screen') ? (
       <LabScreen key={path} sessionId={idIn(path) ?? ''} />
     ) : path.startsWith('/sessions/') && path.endsWith('/live') ? (
@@ -224,6 +228,8 @@ function Gate({ data, path }: { data: Bootstrap; path: string }) {
 function Root() {
   const path = useRouterState({ select: (s) => s.location.pathname });
   const { data, error, refetch, isPending } = useQuery(bootstrapQuery);
+  // The college's default look, for whoever has not chosen one (Phase 15h).
+  useEffect(() => rememberCollegeLook(data?.defaultTheme), [data?.defaultTheme]);
   if (isPending) {
     return (
       <FullPage>
@@ -282,6 +288,7 @@ const routeTree = rootRoute.addChildren(
     '/sessions/$id/copy',
     '/sessions/$id/live',
     '/sessions/$id/screen',
+    '/labs/$id/screen',
     '/announcements',
     '/rights',
     '/audit',

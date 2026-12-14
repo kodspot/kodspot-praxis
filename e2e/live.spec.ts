@@ -83,6 +83,25 @@ test('a professor watches a practical live and puts a student on a dish', async 
   await signIn(pupil, cook);
   await pupil.getByRole('button', { name: `Open Pulao ${t}` }).click();
   await expect(pupil).toHaveURL(/\/records\//);
+  // A photo of the pulao, for the photo wall (Phase 15h).
+  const jpeg = await pupil.evaluate(async () => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 640;
+    canvas.height = 480;
+    const context = canvas.getContext('2d');
+    if (context) {
+      context.fillStyle = '#d9a441';
+      context.fillRect(0, 0, 640, 480);
+    }
+    const blob = await new Promise<Blob | null>((done) => canvas.toBlob(done, 'image/jpeg', 0.9));
+    return Array.from(new Uint8Array((await blob?.arrayBuffer()) ?? new ArrayBuffer(0)));
+  });
+  await pupil.locator('input[type="file"]').setInputFiles({
+    name: 'pulao.jpg',
+    mimeType: 'image/jpeg',
+    buffer: Buffer.from(jpeg),
+  });
+  await expect(pupil.getByRole('img', { name: 'Photo 1' })).toBeVisible();
 
   // The professor goes from today's card to the live view.
   const teacher = await (await browser.newContext()).newPage();
@@ -104,4 +123,17 @@ test('a professor watches a practical live and puts a student on a dish', async 
   await expect(teacher.getByText('Every student is on a dish.')).toBeVisible();
   await expect(raitaCard).toContainText('1 of 1 place');
   await expect(raitaCard.getByRole('button', { name: /’s sheet$/ })).toHaveCount(1);
+
+  // The photo wall: the pulao's photo with its student, by course; it opens the sheet.
+  await teacher.getByRole('tab', { name: 'Photo wall' }).click();
+  const photo = teacher.getByRole('button', {
+    name: new RegExp(`^Pulao ${t} by .+: open the sheet$`),
+  });
+  await expect(photo).toHaveCount(1);
+  await expect
+    .poll(() => photo.locator('img').evaluate((img: HTMLImageElement) => img.naturalWidth))
+    .toBeGreaterThan(0);
+  await expectAccessible(teacher);
+  await photo.click();
+  await expect(teacher).toHaveURL(/\/records\//);
 });

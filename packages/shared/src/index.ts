@@ -72,3 +72,4 @@ export {
 export { isPushEndpoint } from './push.ts';
 export * from './sharing.ts';
 export * from './costing.ts';
+export * from './word.ts';

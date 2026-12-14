@@ -98,6 +98,10 @@ export type ThemeKey = (typeof THEMES)[number]['key'];
 export type ModeChoice = 'light' | 'dark' | 'auto';
 
 const THEME_KEY = 'praxis.direction';
+/** Set when a theme card is chosen (Phase 15h): a theme kept by a light or dark choice alone is not. */
+const OWN_KEY = 'praxis.ownLook';
+/** The college's default look, kept so the next visit opens in it before the server answers. */
+const COLLEGE_KEY = 'praxis.collegeDirection';
 const MODE_KEY = 'praxis.mode';
 
 export const isTheme = (value: unknown): value is ThemeKey => THEMES.some((t) => t.key === value);
@@ -123,8 +127,30 @@ function store(key: string, value: string): void {
 export function savedLook(): { theme: ThemeKey; mode: ModeChoice } {
   const theme = stored(THEME_KEY);
   const mode = stored(MODE_KEY);
-  // Nothing chosen: the device's own light or dark setting, as public/theme.js reads it.
-  return { theme: isTheme(theme) ? theme : 'mise', mode: isMode(mode) ? mode : 'auto' };
+  const college = stored(COLLEGE_KEY);
+  const own = hasOwnLook();
+  // Nothing chosen: the college's look (else Mise), and the device's own light or dark setting,
+  // as public/theme.js reads it.
+  return {
+    theme: own && isTheme(theme) ? theme : isTheme(college) ? college : 'mise',
+    mode: isMode(mode) ? mode : 'auto',
+  };
+}
+
+/**
+ * Whether this device has a look of its own, rather than the college's. Before Phase 15h a light
+ * or dark choice also kept "mise": that alone is not a choice of look.
+ */
+export const hasOwnLook = () => {
+  const theme = stored(THEME_KEY);
+  return isTheme(theme) && (theme !== 'mise' || stored(OWN_KEY) === '1');
+};
+
+/** The college's default look (Phase 15h): kept, and shown at once where no look was chosen. */
+export function rememberCollegeLook(theme: string | undefined): void {
+  if (!isTheme(theme)) return;
+  store(COLLEGE_KEY, theme);
+  if (!hasOwnLook()) applyLook(theme, savedLook().mode);
 }
 
 /** Sent on window when the look on the page changes, so Appearance's cards keep in step. */
@@ -155,6 +181,13 @@ export function applyLook(theme: ThemeKey, mode: ModeChoice): void {
 /** Chooses a look for this device: applied at once and kept for the next visit. */
 export function chooseLook(theme: ThemeKey, mode: ModeChoice): void {
   store(THEME_KEY, theme);
+  store(OWN_KEY, '1');
   store(MODE_KEY, mode);
   applyLook(theme, mode);
+}
+
+/** Light, dark or the device's own setting, for this device: the look itself stays as it is. */
+export function chooseMode(mode: ModeChoice): void {
+  store(MODE_KEY, mode);
+  applyLook(savedLook().theme, mode);
 }
