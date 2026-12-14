@@ -1067,11 +1067,13 @@ export function registerSessions(router: Router, db: Db): void {
       ),
       unplaced: z.array(z.object({ studentId: z.string(), name: z.string() })),
       students: z.number(),
+      /** Dishes from the subject's syllabus a student may be put on, when the practical allows. */
+      syllabus: z.array(z.object({ dishId: z.string(), name: z.string() })),
     }),
     handler: async ({ user, params, req }) => {
       const session = await visibleSession(db, user, zoneOf(req), params.id);
       if (!session.canManage) throw notFound();
-      const [students, records] = await Promise.all([
+      const [students, records, syllabus] = await Promise.all([
         db
           .selectFrom('batch_members as m')
           .innerJoin('users as u', 'u.id', 'm.user_id')
@@ -1114,6 +1116,16 @@ export function registerSessions(router: Router, db: Db): void {
           .where('r.session_id', '=', session.id)
           .orderBy('u.name')
           .execute(),
+        session.allowAlternateDish && session.subjectId
+          ? db
+              .selectFrom('syllabus_items as i')
+              .innerJoin('dishes as d', 'd.id', 'i.dish_id')
+              .select(['d.id', 'd.name'])
+              .where('i.subject_id', '=', session.subjectId)
+              .where('d.status', '=', ITEM_STATUS.active)
+              .orderBy('d.name')
+              .execute()
+          : [],
       ]);
       const view = (r: (typeof records)[number]) => ({
         studentId: r.student_id,
@@ -1152,6 +1164,9 @@ export function registerSessions(router: Router, db: Db): void {
           .filter((x) => !placed.has(x.id))
           .map((x) => ({ studentId: x.id, name: x.name })),
         students: students.length,
+        syllabus: syllabus
+          .filter((d) => !menu.has(d.id))
+          .map((d) => ({ dishId: d.id, name: d.name })),
       };
     },
   });

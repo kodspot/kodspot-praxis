@@ -1062,6 +1062,7 @@ describe('Phase 15f: the professor’s live view', () => {
     }[];
     unplaced: { studentId: string }[];
     students: number;
+    syllabus: { dishId: string }[];
   }
   it('shows who is on which dish, how far each sheet is, and who has no dish yet', async () => {
     const [cook, idle] = await classmates(2);
@@ -1087,5 +1088,18 @@ describe('Phase 15f: the professor’s live view', () => {
     expect(body.unplaced.map((x) => x.studentId)).not.toContain(cook?.id);
     // Only the staff who manage it: not a student, not another college.
     expect((await call('GET', `/api/sessions/${id}/live`, pupil)).statusCode).toBe(403);
+    expect(body.syllabus).toEqual([]);
+  });
+
+  it('offers the syllabus dishes to put a student on, when the practical allows them', async () => {
+    await call('PUT', `/api/academic/subjects/${subjectId}/syllabus`, boss, {
+      dishIds: [dishes[0], dishes[6]],
+    });
+    const { id } = await plan(teacher, { subjectId, allowAlternateDish: true });
+    const body = (await call('GET', `/api/sessions/${id}/live`, teacher)).json<{
+      syllabus: { dishId: string }[];
+    }>();
+    // dishes[0] is on the menu already.
+    expect(body.syllabus.map((d) => d.dishId)).toEqual([dishes[6]]);
   });
 });

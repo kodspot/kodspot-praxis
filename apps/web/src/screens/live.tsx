@@ -41,6 +41,7 @@ interface Live {
   }[];
   unplaced: { studentId: string; name: string }[];
   students: number;
+  syllabus: { dishId: string; name: string }[];
 }
 
 export default function LiveScreen({ data, me, id }: { data: Bootstrap; me: Me; id: string }) {
@@ -185,6 +186,10 @@ function Unplaced({ sessionId, live }: { sessionId: string; live: Live }) {
                     ...menu.map((d) => ({
                       value: d.dishId,
                       label: `${d.name} · ${p.live.places(d.students.length, d.teamSize)}`,
+                    })),
+                    ...live.syllabus.map((d) => ({
+                      value: d.dishId,
+                      label: `${d.name} · ${p.live.notOnMenu}`,
                     })),
                   ]}
                 />

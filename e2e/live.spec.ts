@@ -10,6 +10,7 @@ import {
   signIn,
   staffWithPasskey as staff,
   tag,
+  nowInCollege as startNow,
   todayInCollege,
 } from './support.ts';
 
@@ -63,7 +64,7 @@ test('a professor watches a practical live and puts a student on a dish', async 
     kind: 'kitchen_lab',
     batchId,
     scheduledOn: todayInCollege(),
-    startTime: '09:30',
+    startTime: startNow(),
     items: [
       { dishId: pulao, teamSize: 2 },
       { dishId: raita, teamSize: 1 },
