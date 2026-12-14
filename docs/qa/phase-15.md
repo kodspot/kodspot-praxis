@@ -207,3 +207,10 @@ Approved by Kishan on 14 Dec 2026 (`docs/phases/PLAN.md`, Phase 15). Evidence pe
 6. The lab screen showed "not for you" for a session that does not exist, and a failed refresh hid a working code: it now shows "no such session", and keeps the code with a note while the server cannot be reached.
 
 **Tests run after round 1.** Integration: attendance 21 passed. Browser, local (run alone, one at a time): attendance, lab screen and live passed; the phone accessibility sweep 15 passed; offline states 3 passed (a first run with a slow start failed one screen not touched here, and passed alone).
+
+**15g review round 2 (FAIL, 2 findings and a missing test), fixed.**
+1. A window opened by hand before the time around the start, then closed early inside it, could be opened again by a screen: a window closed by hand inside that time (before its own end) now counts too; one that ran out at its time does not. Integration test, seen failing first.
+2. When the connection stalled, the lab screen kept showing a code the server would soon refuse: a code more than 5 seconds old is replaced by "Reconnecting…" until the server answers again.
+3. The rule "by hand around the start: until the end of that time or its own minutes, whichever is later" is now tested (40 minutes).
+
+**Tests run after round 2.** Integration: attendance 23 passed. Browser, local: attendance and lab screen passed.

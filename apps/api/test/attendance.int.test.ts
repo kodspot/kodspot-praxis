@@ -921,6 +921,51 @@ describe('Phase 15g: attendance opening and closing by itself', () => {
     }
   });
 
+  it('keeps closed a window opened by hand before the start time and closed early in it; one that ran out does not count (review, 14 Dec 2026)', async () => {
+    await setting('attendance.auto_minutes', 15);
+    try {
+      const id = await planAt(todayIn('Asia/Kolkata'), nowIst());
+      const backdate = (windowId: string, patch: { opened_at?: Date; closes_at?: Date }) =>
+        runWithTenant(a.id, () =>
+          db.updateTable('attendance_windows').set(patch).where('id', '=', windowId).execute(),
+        );
+      // Opened by hand 25 minutes ago (before the time around the start), closed early now.
+      const early = (await open(id)).window.id;
+      await backdate(early, { opened_at: new Date(Date.now() - 25 * 60_000) });
+      await call('POST', `/api/attendance/windows/${early}/close`, teacher);
+      const refused = await call('POST', `/api/sessions/${id}/attendance/window?auto=1`, teacher);
+      expect(refused.json<{ error: string }>().error).toBe('already_opened');
+
+      // Another practical: its earlier window ran out at its time, inside the time around the start.
+      const other = await planAt(todayIn('Asia/Kolkata'), nowIst());
+      const ran = (await open(other)).window.id;
+      await backdate(ran, {
+        opened_at: new Date(Date.now() - 25 * 60_000),
+        closes_at: new Date(Date.now() - 1_000),
+      });
+      const opened = await call('POST', `/api/sessions/${other}/attendance/window?auto=1`, teacher);
+      expect(opened.statusCode).toBe(200);
+      expect(opened.json<{ id: string }>().id).not.toBe(ran);
+    } finally {
+      await setting('attendance.auto_minutes', 0);
+    }
+  });
+
+  it('opened by hand around the start, lasts its own minutes when they run later', async () => {
+    await setting('attendance.auto_minutes', 15);
+    await setting('attendance.window_minutes', 40);
+    try {
+      const id = await planAt(todayIn('Asia/Kolkata'), nowIst());
+      const w = (await open(id)).response.json<{ closesAt: string; serverTime: number }>();
+      const minutes = (Date.parse(w.closesAt) - w.serverTime) / 60_000;
+      expect(minutes).toBeGreaterThan(39.9);
+      expect(minutes).toBeLessThanOrEqual(40);
+    } finally {
+      await setting('attendance.auto_minutes', 0);
+      await clear('attendance.window_minutes');
+    }
+  });
+
   it('opens by itself only around the start and only once, so closing early holds (review, 14 Dec 2026)', async () => {
     await setting('attendance.auto_minutes', 15);
     try {

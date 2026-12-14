@@ -52,7 +52,8 @@ export const at = {
     unreachable: 'The lab screen could not be loaded.',
     here: (present: number, all: number) => `${present} of ${all} here`,
     leave: 'Leave the lab screen',
-    stale: 'Not reaching the server: the count may be behind.',
+    stale: 'Not reaching the server: the code is paused and the count may be behind.',
+    reconnecting: 'Reconnecting… the code comes back when the server answers.',
   },
   window: {
     title: 'Attendance',

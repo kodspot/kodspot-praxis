@@ -5,7 +5,7 @@
 import { Button, EmptyState, ErrorState, LoadingList, NoPermissionState } from '@praxis/ui';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { ApiError, apiJson } from '../api.ts';
 import { dateLabel } from '../dates.ts';
 import { at } from '../messages-attendance.ts';
@@ -46,7 +46,7 @@ export default function AttendanceScreen({ sessionId }: { sessionId: string }) {
   else if (screen.error instanceof ApiError && screen.error.status === 403)
     body = <NoPermissionState title={at.window.noPermission} />;
   else if (screen.data)
-    body = <Showing sessionId={sessionId} screen={screen.data} stale={!!screen.error} />;
+    body = <Showing sessionId={sessionId} screen={screen.data} fetchedAt={screen.dataUpdatedAt} />;
   else if (screen.error)
     body = (
       <ErrorState
@@ -67,13 +67,21 @@ export default function AttendanceScreen({ sessionId }: { sessionId: string }) {
 function Showing({
   sessionId,
   screen,
-  stale,
+  fetchedAt,
 }: {
   sessionId: string;
   screen: Screen;
-  stale: boolean;
+  fetchedAt: number;
 }) {
   const navigate = useNavigate();
+  // A code is accepted for about 10 seconds after its step begins: one more than 5 seconds old
+  // may be refused, so it is not shown until the server answers again (review, 14 Dec 2026).
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 1_000);
+    return () => clearInterval(timer);
+  }, []);
+  const stale = now - fetchedAt > 5_000;
   const queryClient = useQueryClient();
   const [failed, setFailed] = useState<string>();
   const offset = screen.serverTime - Date.now();
@@ -82,7 +90,11 @@ function Showing({
   return (
     // On a wide screen (a lab's TV) the code and the count sit side by side, both in view.
     <div className="flex w-full max-w-6xl flex-col items-center gap-5 lg:flex-row lg:justify-center lg:gap-12">
-      {window ? (
+      {window && stale ? (
+        <p className="text-2xl font-semibold text-warning" role="alert">
+          {at.screen.reconnecting}
+        </p>
+      ) : window ? (
         <div className="flex w-full flex-col items-center gap-3 lg:w-auto">
           <Shown qr={window.qr} typed={window.typed} large />
           <p className="text-text-muted">{at.window.closesAt(time(window.closesAt))}</p>

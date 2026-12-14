@@ -522,11 +522,21 @@ export function registerAttendance(
     if (auto) {
       if (!around)
         throw new HttpError(409, 'not_now', 'Attendance opens by itself only around the start.');
+      // Opened around this start, or closed by hand in it (closed before its time): either way the
+      // professor has had their say. A window that ran out at its time does not count.
       const before = await db
         .selectFrom('attendance_windows')
         .select('id')
         .where('session_id', '=', session.id)
-        .where('opened_at', '>=', new Date(from))
+        .where((eb) =>
+          eb.or([
+            eb('opened_at', '>=', new Date(from)),
+            eb.and([
+              eb('closed_at', '>=', new Date(from)),
+              eb('closed_at', '<', eb.ref('closes_at')),
+            ]),
+          ]),
+        )
         .executeTakeFirst();
       if (before)
         throw new HttpError(
