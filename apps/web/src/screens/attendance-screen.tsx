@@ -143,20 +143,15 @@ function Showing({
           {at.screen.here(screen.present, screen.total)}
         </p>
         {stale ? <p className="text-sm text-warning">{at.screen.stale}</p> : null}
-        {screen.labId && !inLab ? (
+        {/* On a lab's screen, no way into the staff app (SECURITY.md, "Lab screen"). */}
+        {inLab ? null : (
           <Button
-            variant="secondary"
-            onClick={() => void navigate({ to: `/labs/${screen.labId}/screen` })}
+            variant="ghost"
+            onClick={() => void navigate({ to: `/sessions/${sessionId}/attendance` })}
           >
-            {at.screen.follow}
+            {at.screen.leave}
           </Button>
-        ) : null}
-        <Button
-          variant="ghost"
-          onClick={() => void navigate({ to: `/sessions/${sessionId}/attendance` })}
-        >
-          {at.screen.leave}
-        </Button>
+        )}
       </div>
     </div>
   );

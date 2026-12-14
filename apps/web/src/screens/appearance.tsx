@@ -13,6 +13,7 @@ import { ap } from '../messages-appearance.ts';
 import { Shell } from '../shell.tsx';
 import {
   chooseLook,
+  chooseMode,
   LOOK_CHANGED,
   savedLook,
   THEMES,
@@ -65,7 +66,11 @@ export default function AppearanceScreen({ data, me }: { data: Bootstrap; me: Me
                 name="mode"
                 className="sr-only"
                 checked={look.mode === m.value}
-                onChange={() => pick(look.theme, m.value)}
+                onChange={() => {
+                  // Light or dark alone keeps the look as it is (the college's, if none chosen).
+                  chooseMode(m.value);
+                  setLook((l) => ({ ...l, mode: m.value }));
+                }}
               />
               {m.icon}
               {ap.modes[m.value]}

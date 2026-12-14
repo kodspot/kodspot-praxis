@@ -719,14 +719,21 @@ export function registerSessions(router: Router, db: Db): void {
         can(user, 'attendance.manage', { facultyIds: members.get(r.batch_id)?.facultyIds ?? [] }),
       );
       const now = Date.now();
-      const current = mine.find(
-        (r) => now >= r.starts_at.getTime() - auto * 60_000 && now < r.ends_at.getTime(),
+      // The practical whose attendance time around its start covers now comes first, so the next
+      // of two back to back opens on time; then one under way; between them, none, and the next.
+      const aroundStart = mine.find(
+        (r) =>
+          auto > 0 &&
+          now >= r.starts_at.getTime() - auto * 60_000 &&
+          now < r.starts_at.getTime() + auto * 60_000,
       );
-      const next = current ?? mine.find((r) => r.starts_at.getTime() > now);
+      const underWay = mine.find((r) => now >= r.starts_at.getTime() && now < r.ends_at.getTime());
+      const current = aroundStart ?? underWay;
+      const next = mine.find((r) => r.starts_at.getTime() > now && r.id !== current?.id);
       return {
         labName: lab.name,
-        sessionId: next?.id ?? null,
-        startsAt: next?.starts_at.toISOString() ?? null,
+        sessionId: current?.id ?? null,
+        startsAt: current ? null : (next?.starts_at.toISOString() ?? null),
       };
     },
   });

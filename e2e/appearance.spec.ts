@@ -142,17 +142,20 @@ test('the college’s look shows until a look is chosen on the device (Phase 15h
 }) => {
   const student = await makePerson(request, String(baseURL), 'student');
   // The college's choice, as the server would send it (the shared test college keeps its own).
-  await page.route('**/api/bootstrap', async (route) => {
-    // Node does not resolve *.localhost as browsers do: the loopback address, the college's host.
-    const url = new URL(route.request().url());
-    const host = url.host;
-    if (url.hostname.endsWith('.localhost')) url.hostname = '127.0.0.1';
-    const response = await route.fetch({
-      url: url.toString(),
-      headers: { ...route.request().headers(), host },
-    });
-    const body: unknown = await response.json();
-    await route.fulfill({ response, json: { ...Object(body), defaultTheme: 'saffron' } });
+  // The college's choice, as the server would send it, added in the page itself to the start-up
+  // answer (the shared test college keeps its own look, which other tests see at the same time).
+  await page.addInitScript(() => {
+    const real = globalThis.fetch.bind(globalThis);
+    globalThis.fetch = async (input, init) => {
+      const response = await real(input, init);
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      if (!url.endsWith('/api/bootstrap')) return response;
+      const body: unknown = await response.clone().json();
+      return new Response(JSON.stringify({ ...Object(body), defaultTheme: 'saffron' }), {
+        status: response.status,
+        headers: response.headers,
+      });
+    };
   });
   await signIn(page, student);
   await expect(page.locator('html')).toHaveAttribute('data-direction', 'saffron');
@@ -160,6 +163,23 @@ test('the college’s look shows until a look is chosen on the device (Phase 15h
   expect(await page.evaluate(() => localStorage.getItem('praxis.collegeDirection'))).toBe(
     'saffron',
   );
+  // Choosing only light or dark keeps the college's look (review, 15 Dec 2026). The session cookie
+  // arrives a moment after the home screen; a page load before it would be signed out.
+  await expect
+    .poll(async () =>
+      (await page.context().cookies()).some((c) => c.name.endsWith('session_token')),
+    )
+    .toBe(true);
+  await page.goto('/appearance');
+  // A person taps the label; the radio itself is for screen readers and keys.
+  await page.getByText('Dark', { exact: true }).click();
+  await expect(page.getByRole('radio', { name: 'Dark', exact: true })).toBeChecked();
+  await expect(page.locator('html')).toHaveAttribute('data-direction', 'saffron');
+  await expect(page.locator('html')).toHaveAttribute('data-mode', 'dark');
+  // "mise" kept by a light or dark choice before this change is not a look of one's own either.
+  await page.evaluate(() => localStorage.setItem('praxis.direction', 'mise'));
+  await page.reload();
+  await expect(page.locator('html')).toHaveAttribute('data-direction', 'saffron');
   // A look chosen on the device wins over the college's.
   await page.evaluate(() => localStorage.setItem('praxis.direction', 'nordic'));
   await page.reload();

@@ -24,6 +24,7 @@ export const ap = {
   sampleLine: 'Sheet 12 · Today',
   sampleAction: 'Submit',
   sampleBadge: 'Reviewed',
-  defaultNote: 'Mise is the college’s own look. Any other choice stays on this device only.',
+  defaultNote:
+    'Until you choose a theme, you see the college’s look. Any choice here stays on this device only.',
   preview: 'See every theme on sample screens, phone and laptop',
 };

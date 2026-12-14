@@ -245,3 +245,15 @@ Approved by Kishan on 14 Dec 2026 (`docs/phases/PLAN.md`, Phase 15). Evidence pe
 **What changed.** As agreed in the prototype review (a lab's screen, signed in once, showing the code during each practical's window with no professor involved): `/labs/:id/screen` asks `GET /api/labs/:id/now` once a minute which of today's published practicals in that lab is around its start or under way (of those the signed-in staff take attendance for), shows that practical's lab screen, and moves to the next by itself; between practicals it says when the next one starts. A practical's lab screen in a lab offers "Follow this lab all day". The same staff-session caveat as the practical's lab screen applies (SECURITY.md, "Lab screen").
 
 **Tests run.** Integration: the lab shows the practical under way, to its professor and the principal; a student is refused; an unknown lab is 404. Browser, local: a professor's computer on the lab's screen shows the code by itself, the count, and no "follow" link (it already follows).
+
+**15h review round 1 (FAIL, 7 findings), fixed.**
+1. Back to back in one lab, the lab's screen kept showing the first practical through the second's attendance time: it now prefers the practical whose time around its start covers now, then one under way (integration test with two back to back, seen failing first; also another batch's practical in another lab is the principal's to see, not the professor's).
+2. "Follow this lab all day" made leaving a staff session open on a lab computer the intended use, against SECURITY.md's interim rule: the link is gone, a lab's screen offers no way into the staff app, and the per-lab screen waits for Kishan's decision (SPEC J6.12, SECURITY.md).
+3. Choosing only light or dark stored a look of the device's own, so the college's look never reached that device: light or dark now keeps the look as it is; "mise" kept that way before this change no longer counts as a choice (a theme card now marks a real choice); the note on Appearance corrected. Browser test.
+4. The Word download asked for every sheet at once (a long course could pass the rate limit): six at a time.
+5. Dates in the Word file were the UTC day: the device's own day.
+6. DATA_MODEL, SPEC section 9 and the ASVS note still said outside activities have no dishes: corrected.
+7. The lab's screen never said when the next practical starts (it showed the next one's closed screen hours early): between practicals it now says when the next one starts.
+Also: the Word table gets the column grid Word's format asks for.
+
+**Tests run after round 1.** Unit 2 (Word). Integration: sessions 37 passed. Browser, local: appearance 4, lab screen 2, live, my records passed. (The new appearance test waits for the session cookie before loading a page: it arrives a moment after the home screen.)

@@ -136,6 +136,7 @@ test('a lab’s screen shows the code of the practical under way in that lab, by
   await screen.goto(`/labs/${labId}/screen`);
   await expect(screen.getByTestId('typed-code')).toHaveText(/^\d{6}$/);
   await expect(screen.getByRole('status')).toHaveText('0 of 1 here');
-  await expect(screen.getByRole('button', { name: 'Follow this lab all day' })).toHaveCount(0);
+  // No way from a lab's screen into the staff app (SECURITY.md, "Lab screen").
+  await expect(screen.getByRole('button', { name: 'Leave the lab screen' })).toHaveCount(0);
   await expectAccessible(screen);
 });

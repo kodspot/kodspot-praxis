@@ -296,7 +296,7 @@
     },
     "V2.1.2": {
       "status": "Met",
-      "note": "SPEC.md acceptance criteria define the combined rules: J1.1 and J1.3 (a student needs a URN and date of birth), J3.1 and J3.5 (1 to 6 dishes for a kitchen lab, none for an outside activity), J4.5 (another dish only when the session allows it, and only from the syllabus), J5.5 (what submit needs) and J9 (the share gate). The tests cite these by number."
+      "note": "SPEC.md acceptance criteria define the combined rules: J1.1 and J1.3 (a student needs a URN and date of birth), J3.1 and J3.5 (1 to 40 dishes for a kitchen lab; an outside activity may have dishes or none), J4.5 (another dish only when the session allows it, and only from the syllabus), J5.5 (what submit needs) and J9 (the share gate). The tests cite these by number."
     },
     "V2.1.3": {
       "status": "Met",

@@ -116,6 +116,17 @@ export default function MyRecordsScreen({ data, me }: { data: Bootstrap; me: Me 
   );
 }
 
+/** This device's day for an instant, as YYYY-MM-DD (not the UTC day). */
+const localDay = (iso: string) => new Date(iso).toLocaleDateString('en-CA');
+
+/** Each item fetched, six at a time: a long course has hundreds of sheets (review, 15 Dec 2026). */
+async function inSixes<T, R>(items: T[], fetchOne: (item: T) => Promise<R>): Promise<R[]> {
+  const out: R[] = [];
+  for (let at = 0; at < items.length; at += 6)
+    out.push(...(await Promise.all(items.slice(at, at + 6).map(fetchOne))));
+  return out;
+}
+
 /**
  * Every sheet of the student's as one editable Word file (Phase 15i), made on this device from
  * the records the app already shows them: a copy to change as they like, the sheets unchanged.
@@ -131,14 +142,14 @@ function WordDownload({ records, name }: { records: Mine[]; name: string }) {
           void action.run(async () => {
             const [units, sheets] = await Promise.all([
               apiJson<{ id: string; code: string }[]>('/api/catalogue/units'),
-              Promise.all(records.map((r) => apiJson<RecordData>(`/api/records/${r.id}`))),
+              inSixes(records, (r) => apiJson<RecordData>(`/api/records/${r.id}`)),
             ]);
             const code = new Map(units.map((u) => [u.id, u.code]));
             const blocks: WordBlock[] = [
               { kind: 'heading', text: mr.word.title(name), level: 1 },
               {
                 kind: 'para',
-                text: mr.word.made(dateLabel(new Date().toISOString())),
+                text: mr.word.made(dateLabel(localDay(new Date().toISOString()))),
                 muted: true,
               },
             ];
@@ -187,7 +198,7 @@ function WordDownload({ records, name }: { records: Mine[]; name: string }) {
               if (r.signoffName && r.submittedAt)
                 blocks.push({
                   kind: 'para',
-                  text: mr.word.signed(r.signoffName, dateLabel(r.submittedAt)),
+                  text: mr.word.signed(r.signoffName, dateLabel(localDay(r.submittedAt))),
                   muted: true,
                 });
             }
@@ -198,7 +209,7 @@ function WordDownload({ records, name }: { records: Mine[]; name: string }) {
             );
             const link = document.createElement('a');
             link.href = url;
-            link.download = `lab-records-${new Date().toISOString().slice(0, 10)}.docx`;
+            link.download = `lab-records-${localDay(new Date().toISOString())}.docx`;
             link.click();
             setTimeout(() => URL.revokeObjectURL(url), 10_000);
           })

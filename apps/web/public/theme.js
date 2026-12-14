@@ -19,6 +19,8 @@
   try {
     // This device's own look, else the college's default as last seen (Phase 15h).
     var direction = localStorage.getItem('praxis.direction');
+    // "mise" kept by a light or dark choice alone is not a look of one's own (themes.ts).
+    if (direction === 'mise' && localStorage.getItem('praxis.ownLook') !== '1') direction = null;
     if (THEMES.indexOf(direction) < 0) direction = localStorage.getItem('praxis.collegeDirection');
     if (THEMES.indexOf(direction) >= 0) root.dataset.direction = direction;
     var mode = localStorage.getItem('praxis.mode');

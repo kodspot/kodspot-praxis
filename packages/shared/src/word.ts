@@ -41,7 +41,7 @@ function blockXml(block: WordBlock): string {
     const lines = block.text.split(/\r?\n/);
     return lines.map((line) => para(line, block.muted ? '<w:color w:val="666666"/>' : '')).join('');
   }
-  return `<w:tbl><w:tblPr><w:tblW w:w="5000" w:type="pct"/><w:tblBorders>${['top', 'left', 'bottom', 'right', 'insideH', 'insideV'].map(border).join('')}</w:tblBorders></w:tblPr>${row(block.header, true)}${block.rows.map((r) => row(r, false)).join('')}</w:tbl><w:p/>`;
+  return `<w:tbl><w:tblPr><w:tblW w:w="5000" w:type="pct"/><w:tblBorders>${['top', 'left', 'bottom', 'right', 'insideH', 'insideV'].map(border).join('')}</w:tblBorders></w:tblPr><w:tblGrid>${block.header.map(() => '<w:gridCol/>').join('')}</w:tblGrid>${row(block.header, true)}${block.rows.map((r) => row(r, false)).join('')}</w:tbl><w:p/>`;
 }
 
 const PARTS = {

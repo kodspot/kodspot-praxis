@@ -1285,3 +1285,62 @@ describe('Phase 15g: a lab’s screen follows the lab’s practicals', () => {
     expect((await call('GET', `/api/labs/${randomUUID()}/now`, teacher)).statusCode).toBe(404);
   });
 });
+
+const autoMinutes = (value: number) =>
+  runWithTenant(a.id, () =>
+    db
+      .insertInto('tenant_settings')
+      .values({ key: 'attendance.auto_minutes', value: JSON.stringify(value) })
+      .onConflict((oc) =>
+        oc.columns(['tenant_id', 'key']).doUpdateSet({ value: JSON.stringify(value) }),
+      )
+      .execute(),
+  );
+
+describe('Phase 15g: a lab’s screen with practicals back to back (review, 15 Dec 2026)', () => {
+  type Now = { sessionId: string | null; startsAt: string | null };
+
+  it('opens the next of two on time, shows only the staff’s own, and between them the next time', async () => {
+    const times = [-60, 10, 70, 180, 240].map(ist);
+    // Late at night the times run into tomorrow: then there is nothing to check.
+    if (times.some((x, i) => i > 0 && x <= (times[i - 1] ?? ''))) return;
+    const [ago = '', soon = '', later = '', evening = '', night = ''] = times;
+    await autoMinutes(15);
+    try {
+      const kitchen = await newLab(`Kitchen ${tag()}`);
+      await plan(teacher, { labId: kitchen, startTime: ago, endTime: soon });
+      const { id: next } = await plan(teacher, { labId: kitchen, startTime: soon, endTime: later });
+      // The first is still under way, but the second's attendance time has begun: it is shown.
+      const shown = (await call('GET', `/api/labs/${kitchen}/now`, teacher)).json<Now>();
+      expect(shown.sessionId).toBe(next);
+
+      // Another batch's practical in another lab: not the professor's to show; the principal's.
+      const theirLab = await newLab(`Kitchen ${tag()}`);
+      const theirs = (
+        await call('POST', '/api/sessions', boss, {
+          kind: 'kitchen_lab',
+          batchId: untaught,
+          labId: theirLab,
+          scheduledOn: day(0),
+          startTime: ist(0),
+          dishIds: [dishes[0]],
+        })
+      ).json<{ id: string }>().id;
+      expect(
+        (await call('GET', `/api/labs/${theirLab}/now`, teacher)).json<Now>().sessionId,
+      ).toBeNull();
+      expect((await call('GET', `/api/labs/${theirLab}/now`, boss)).json<Now>().sessionId).toBe(
+        theirs,
+      );
+
+      // Between practicals: none now, and when the next starts.
+      const quiet = await newLab(`Kitchen ${tag()}`);
+      await plan(teacher, { labId: quiet, startTime: evening, endTime: night });
+      const between = (await call('GET', `/api/labs/${quiet}/now`, teacher)).json<Now>();
+      expect(between.sessionId).toBeNull();
+      expect(between.startsAt).not.toBeNull();
+    } finally {
+      await autoMinutes(0);
+    }
+  });
+});

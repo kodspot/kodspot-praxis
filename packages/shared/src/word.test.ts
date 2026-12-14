@@ -39,6 +39,8 @@ describe('J4.13: an editable Word file of a student’s sheets', () => {
     expect(xml).toContain('Temper with ghee &amp; jeera &lt;hot&gt;.');
     expect(xml).toContain('<w:t xml:space="preserve">Boil the dal.</w:t>');
     expect(xml).toContain('Toor dal');
+    // Word wants a table's grid: one column each.
+    expect(xml).toContain('<w:tblGrid><w:gridCol/><w:gridCol/></w:tblGrid>');
     expect(xml).toContain('<w:br w:type="page"/>');
     // The end of the zip says where its directory is.
     const view = new DataView(file.buffer, file.byteOffset, file.byteLength);
