@@ -266,7 +266,7 @@ Also: the Word table gets the column grid Word's format asks for.
 
 ## 15j: A lab's own screen, signed in by a pairing code (ADR-0026)
 
-**What changed (Kishan, 15 Dec 2026, "Display-only lab login").**
+**What changed (Kishan, 14 Dec 2026, "Display-only lab login").**
 - Academic › Labs (new, for the principal): add a lab, archive or restore it (the planner's labs had no screen to add them since 15d), and each lab's screens: add one and its one-time pairing code shows once (8 characters, 15 minutes), with the address to open on the device; each screen shows whether it is paired and when it was last seen; switch one off.
 - `/lab-screen` on the lab's device, signed out: type the code once; from then on it shows that lab's current practical's code (opening attendance by itself around the start), the batch and day, how many are here, or when the next practical starts. Its token is its own (HttpOnly, SameSite=Strict, host-only, stored hashed) and opens nothing else.
 - New table `lab_screens` (migration `20261215090000_lab_screens`), RLS like every tenant table. The staff-session lab screen for a whole lab (`/labs/:id/screen`, `GET /api/labs/:id/now`) is replaced by the device; the practical's own screen for a professor's phone stays.
@@ -288,7 +288,7 @@ Also: the Word table gets the column grid Word's format asks for.
 
 ## 15k: Demo photos and the demo mark
 
-**What changed (Kishan, 15 Dec 2026, "Free stock photos": CC0 food photos and a temporary logo marked demo).**
+**What changed (Kishan, 14 Dec 2026, "Free stock photos": CC0 food photos and a temporary logo marked demo).**
 - `pnpm admin demo:photos --host …` (RUNBOOK): only a demo college (slug ending in `demo`). Each record of a dish one of three bundled CC0 photos shows (dal tadka, palak paneer, and a vegetable biryani for the vegetable pulao) gets one, compressed like any upload and marked "Demo photo (CC0)" (CC0 needs no credit, so no creator's name goes into a college's data). Run again, it adds nothing. Creators, sources and licences: `apps/api/demo-photos/CREDITS.md`. Photos of dishes the demo does not cook (gulab jamun, kheer, samosa) or mostly of another dish are left out: a wrong dish's photo is worse than none. On the VM it runs in the api container (RUNBOOK), which holds the files bucket's settings.
 - The college has no logo upload (its mark is a monogram from its name), so the temporary logo is that monogram with a DEMO band, on a demo college only: in the app (sign-in, header) and on the home-screen icon. Bootstrap carries `demo`. When the college's own logo arrives, a logo upload is a separate piece of work.
 
@@ -305,3 +305,7 @@ CI then found the in-app band failing the contrast check in the Glasshouse dark 
 Also taken from the review: the rows say "Demo photo (CC0)" and name no creator (CC0 needs no credit; the names stay in CREDITS.md).
 
 **Not checked.** The photos on dev or prod: the demo college is on prod (`praxis-demo`), so running `demo:photos` there waits for Kishan's word on the prod release.
+
+## Release
+
+v0.2.0 (commit dbb23a1, the image dev ran) released to prod on 14 Dec 2026 with Kishan's word ("release to prod") and his approval of the production deployment: backup, migrations, every service healthy. Checked from outside: `/healthz`, `/readyz` and `/version` (digest `sha256:780efa7e…`) on `praxis-kle` and `praxis-demo`; the demo college's bootstrap says demo and its icon carries DEMO. `demo:photos` on `praxis-demo` (in the api container through SSM): 39 added, then 0.

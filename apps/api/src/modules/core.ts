@@ -64,7 +64,7 @@ const Bootstrap = z.object({
    * see every theme on sample screens (Kishan, 10 Dec 2026). It shows synthetic content only.
    */
   designPreview: z.boolean(),
-  /** A demo college (slug ending in "demo"): its mark says so (Kishan, 15 Dec 2026). */
+  /** A demo college (slug ending in "demo"): its mark says so (Kishan, 14 Dec 2026). */
   demo: z.boolean(),
   /** Turnstile's public site key for sign-in and reset requests; null where it is off (the PC). */
   captchaSiteKey: z.string().nullable(),

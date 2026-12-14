@@ -1,5 +1,5 @@
 // Free photos (CC0) on the demo college's records, so the photo wall, records and journal have
-// pictures (Kishan, 15 Dec 2026: "Free stock photos"). Only a demo college; run again, it adds
+// pictures (Kishan, 14 Dec 2026: "Free stock photos"). Only a demo college; run again, it adds
 // nothing. The files, their creators and sources: apps/api/demo-photos/CREDITS.md (CC0 needs no
 // credit, so the app's rows name no one: no real personal data in a college's data).
 import { createHash } from 'node:crypto';

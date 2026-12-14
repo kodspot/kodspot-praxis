@@ -16,7 +16,7 @@ export function CollegeMark({ name, className }: { name: string; className?: str
     .slice(0, 2)
     .map((w) => w[0]?.toUpperCase())
     .join('');
-  // A demo college's mark says so, until the college's own logo (Kishan, 15 Dec 2026).
+  // A demo college's mark says so, until the college's own logo (Kishan, 14 Dec 2026).
   const demo = useQuery(bootstrapQuery).data?.demo ?? false;
   return (
     <span
