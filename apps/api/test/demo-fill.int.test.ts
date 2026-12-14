@@ -199,7 +199,7 @@ describe('filling a demo college', () => {
   });
 });
 
-describe('demo photos (Kishan, 15 Dec 2026: free stock photos)', () => {
+describe('demo photos (Kishan, 14 Dec 2026: free stock photos)', () => {
   it('refuses a college that is not a demo', async () => {
     const real = await newCollege();
     const storage = createDiskStorage(await mkdtemp(join(tmpdir(), 'praxis-files-')));

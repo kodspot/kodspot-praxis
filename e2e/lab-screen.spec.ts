@@ -81,7 +81,7 @@ test('attendance opens by itself on the lab screen around the start', async ({
   await expect(teacher.getByRole('button', { name: 'Close attendance' })).toHaveCount(0);
 });
 
-test('a lab’s own screen, paired once with no staff account, shows the code by itself (Kishan, 15 Dec 2026)', async ({
+test('a lab’s own screen, paired once with no staff account, shows the code by itself (Kishan, 14 Dec 2026)', async ({
   browser,
   request,
   baseURL,

@@ -52,7 +52,7 @@ export function registerBranding(router: Router): void {
       if (!tenant) throw new Error('icon without a college');
       const fill = tenant.accentColor ?? '#a84b1c';
       reply.type('image/svg+xml').header('cache-control', 'public, max-age=3600');
-      // A demo college's icon says so, until the college's own logo (Kishan, 15 Dec 2026).
+      // A demo college's icon says so, until the college's own logo (Kishan, 14 Dec 2026).
       const demo = tenant.slug.endsWith('demo')
         ? // Inside the circle a maskable icon keeps (radius 40% of the side), so no launcher cuts it.
           '<rect y="342" width="512" height="88" fill="#1c1917"/><text x="256" y="408" text-anchor="middle" font-family="system-ui, sans-serif" font-size="60" font-weight="700" letter-spacing="8" fill="#ffffff">DEMO</text>'

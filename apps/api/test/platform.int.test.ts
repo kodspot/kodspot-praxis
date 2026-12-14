@@ -78,7 +78,7 @@ describe('platform', () => {
     expect(body.tenant.shortName).toBe(a.host.split('.')[0]);
   });
 
-  it('marks a demo college as a demo, in its bootstrap and its icon (Kishan, 15 Dec 2026)', async () => {
+  it('marks a demo college as a demo, in its bootstrap and its icon (Kishan, 14 Dec 2026)', async () => {
     const slug = `d-${randomUUID().slice(0, 8)}-demo`;
     const host = `${slug}.test.localhost`;
     await createCollege(platformDb, {

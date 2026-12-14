@@ -1,4 +1,4 @@
-// A lab's screen (Phase 15g; Kishan, 15 Dec 2026): a device in the lab, paired once with a code from
+// A lab's screen (Phase 15g; Kishan, 14 Dec 2026): a device in the lab, paired once with a code from
 // the principal, with no staff account on it. It shows the attendance code of the lab's current
 // practical and how many are here, never who, and moves on to the next practical by itself.
 import { Button, EmptyState, ErrorState, LoadingList, TextField } from '@praxis/ui';

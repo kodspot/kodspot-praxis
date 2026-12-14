@@ -132,7 +132,7 @@ function WordDownload({ name }: { name: string }) {
           void action.run(async () => {
             const [units, sheets] = await Promise.all([
               apiJson<{ id: string; code: string }[]>('/api/catalogue/units'),
-              // One request for all of them: a long course has hundreds (review, 15 Dec 2026).
+              // One request for all of them: a long course has hundreds (review, 14 Dec 2026).
               apiJson<RecordData[]>('/api/records/mine/full'),
             ]);
             const code = new Map(units.map((u) => [u.id, u.code]));

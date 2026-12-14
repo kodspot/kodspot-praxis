@@ -1070,7 +1070,7 @@ const pairedTo = async (labId: string) => {
   );
 };
 
-describe('Phase 15g: a lab’s own screen, paired once, with no staff account (Kishan, 15 Dec 2026)', () => {
+describe('Phase 15g: a lab’s own screen, paired once, with no staff account (Kishan, 14 Dec 2026)', () => {
   type Now = {
     labName: string;
     nextStartsAt: string | null;
@@ -1144,7 +1144,7 @@ describe('Phase 15g: a lab’s own screen, paired once, with no staff account (K
     }
   });
 
-  it('opens the next of two practicals back to back on time, and says when the next starts between them (review, 15 Dec 2026)', async () => {
+  it('opens the next of two practicals back to back on time, and says when the next starts between them (review, 14 Dec 2026)', async () => {
     const times = [-60, 10, 70, 180, 240].map((m) => nowIstPlus(m));
     // Late at night the times run into tomorrow: then there is nothing to check.
     if (times.some((x, i) => i > 0 && x <= (times[i - 1] ?? ''))) return;
@@ -1181,7 +1181,7 @@ describe('Phase 15g: a lab’s own screen, paired once, with no staff account (K
     }
   });
 
-  it('names the screen, not a person, on the windows it opens; an archived lab’s screen shows nothing (review, 15 Dec 2026)', async () => {
+  it('names the screen, not a person, on the windows it opens; an archived lab’s screen shows nothing (review, 14 Dec 2026)', async () => {
     const kitchen = await newLab();
     const cookie = await pairedTo(kitchen);
     await setting('attendance.auto_minutes', 15);
@@ -1218,7 +1218,7 @@ describe('Phase 15g: a lab’s own screen, paired once, with no staff account (K
     expect((await call('POST', '/api/lab-screen/now', cookie)).statusCode).toBe(401);
   });
 
-  it('keeps a screen whose answer with a new token was lost (review round 2, 15 Dec 2026)', async () => {
+  it('keeps a screen whose answer with a new token was lost (review round 2, 14 Dec 2026)', async () => {
     const kitchen = await newLab();
     const first = await pairedTo(kitchen);
     await ageScreen(kitchen, { rotated_at: msAgo(2 * 60_000) });
@@ -1240,7 +1240,7 @@ describe('Phase 15g: a lab’s own screen, paired once, with no staff account (K
     expect(await screenActions(kitchen)).not.toContain('lab_screen.cloned');
   });
 
-  it('refuses a copy of the token before while the screen uses its new one (review, 15 Dec 2026)', async () => {
+  it('refuses a copy of the token before while the screen uses its new one (review, 14 Dec 2026)', async () => {
     const kitchen = await newLab();
     const first = await pairedTo(kitchen);
     await ageScreen(kitchen, { rotated_at: msAgo(2 * 60_000) });
@@ -1258,7 +1258,7 @@ describe('Phase 15g: a lab’s own screen, paired once, with no staff account (K
     // it comes back, the screen is switched off (the restart test below).
   });
 
-  it('takes back a device that fell back to its previous token after a restart (review round 3, 15 Dec 2026)', async () => {
+  it('takes back a device that fell back to its previous token after a restart (review round 3, 14 Dec 2026)', async () => {
     const kitchen = await newLab();
     const first = await pairedTo(kitchen);
     await ageScreen(kitchen, { rotated_at: msAgo(2 * 60_000) });
@@ -1282,7 +1282,7 @@ describe('Phase 15g: a lab’s own screen, paired once, with no staff account (K
     expect(await screenActions(kitchen)).toContain('lab_screen.cloned');
   });
 
-  it('switches a screen off when a copy took over its offer (review round 2, 15 Dec 2026)', async () => {
+  it('switches a screen off when a copy took over its offer (review round 2, 14 Dec 2026)', async () => {
     const kitchen = await newLab();
     const first = await pairedTo(kitchen);
     await ageScreen(kitchen, { rotated_at: msAgo(2 * 60_000) });
@@ -1348,7 +1348,7 @@ const pairFromOneAddress = () =>
     remoteAddress: '203.0.113.77',
     payload: { code: 'ZZZZ-ZZZZ' },
   });
-describe('Phase 15g: pairing tries are limited per address (review, 15 Dec 2026)', () => {
+describe('Phase 15g: pairing tries are limited per address (review, 14 Dec 2026)', () => {
   it('refuses further tries from one address after 20 in 15 minutes', async () => {
     const codes: number[] = [];
     for (let n = 0; n < 22; n += 1) codes.push((await pairFromOneAddress()).statusCode);

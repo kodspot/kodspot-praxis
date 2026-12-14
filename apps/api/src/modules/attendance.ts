@@ -770,7 +770,7 @@ export function registerAttendance(
     },
   });
 
-  // ---- A lab's screen (Phase 15g; Kishan, 15 Dec 2026: a display-only sign-in) ----
+  // ---- A lab's screen (Phase 15g; Kishan, 14 Dec 2026: a display-only sign-in) ----
   /** Host-only, HttpOnly, never sent to another site; about 400 days (browsers' cap). */
   const setLabCookie = (reply: FastifyReply, token: string) =>
     reply.header(

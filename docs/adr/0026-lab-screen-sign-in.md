@@ -1,6 +1,6 @@
 # ADR-0026: A lab's own screen, signed in by a pairing code
 
-Status: Accepted (Kishan, 15 Dec 2026: "Display-only lab login").
+Status: Accepted (Kishan, 14 Dec 2026: "Display-only lab login").
 
 ## Context
 

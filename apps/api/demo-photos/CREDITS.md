@@ -1,6 +1,6 @@
 # Demo photos
 
-Free photos for the demo college only (Kishan, 15 Dec 2026: "Free stock photos"). Each is CC0 (public domain dedication), which needs no credit; the app shows "Demo photo (CC0)" and names no one, and the creators are credited here. `pnpm admin demo:photos` puts them on the demo's records; no real college gets them.
+Free photos for the demo college only (Kishan, 14 Dec 2026: "Free stock photos"). Each is CC0 (public domain dedication), which needs no credit; the app shows "Demo photo (CC0)" and names no one, and the creators are credited here. `pnpm admin demo:photos` puts them on the demo's records; no real college gets them.
 
 | File | Shows | Creator | Source | Licence |
 |---|---|---|---|---|

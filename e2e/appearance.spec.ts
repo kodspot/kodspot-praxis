@@ -163,7 +163,7 @@ test('the college’s look shows until a look is chosen on the device (Phase 15h
   expect(await page.evaluate(() => localStorage.getItem('praxis.collegeDirection'))).toBe(
     'saffron',
   );
-  // Choosing only light or dark keeps the college's look (review, 15 Dec 2026). The session cookie
+  // Choosing only light or dark keeps the college's look (review, 14 Dec 2026). The session cookie
   // arrives a moment after the home screen; a page load before it would be signed out.
   await expect
     .poll(async () =>
