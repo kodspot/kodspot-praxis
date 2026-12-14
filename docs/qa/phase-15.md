@@ -223,3 +223,13 @@ Approved by Kishan on 14 Dec 2026 (`docs/phases/PLAN.md`, Phase 15). Evidence pe
 - SPEC J3.5 changed accordingly (its test now checks an outside activity takes dishes and that its students record them; with none, nothing to record), and J3.10 added.
 
 **Tests run.** Integration: sessions, records, attendance 84 passed (photo ids: only a ready dish photo; outside activity with a dish recorded; without, refused). Browser, local: live (a photo uploaded by the student appears on the wall with its student, loads, opens the sheet), picking (an outside activity's dish opened from Today), sessions, planner passed.
+
+## 15i: The editable Word record
+
+**What changed.**
+- "Download as Word" on My records: every sheet of the student's in one .docx (J4.13), made on their device from what the app shows them: each sheet's dish, day, pax, cooking time and temperature, status, the ingredient table with amounts and the total, the method, notes, feedback once signed off, and the sign-off. Changing the file changes nothing in the app. Photos are not in the Word file (the PDF journal has them).
+- `packages/shared/src/word.ts` writes the file with no library: a .docx is a zip of three XML parts, stored here uncompressed; text is escaped and characters XML refuses are dropped.
+
+**Tests run.** Unit: `word.test.ts` 2 passed (the three parts, each CRC checked against Node's own, escaping, page breaks, the zip's directory). Browser, local: `my-records.spec.ts` downloads the file and finds the submitted sheet's dish and method in it.
+
+**Not checked.** Opening the file in Microsoft Word itself (the file follows the Office Open XML parts Word needs; checked here by structure only), and LibreOffice or Google Docs.

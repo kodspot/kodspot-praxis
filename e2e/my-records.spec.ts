@@ -1,5 +1,6 @@
 // My records in the browser (Kishan, 9 Dec 2026): a student finds every record they started, narrows
 // the list to what waits for review, and opens one.
+import { readFile } from 'node:fs/promises';
 import {
   expect,
   test,
@@ -110,6 +111,19 @@ test('a student lists their records, narrows them, and opens one (J4.9)', async 
   await expect(row(lemon)).toContainText('Draft');
   await expect(row(jeera)).toContainText('Submitted');
   await expectAccessible(pupil);
+
+  // Every sheet as one editable Word file (Phase 15i): a zip whose document holds them.
+  const [download] = await Promise.all([
+    pupil.waitForEvent('download'),
+    pupil.getByRole('button', { name: 'Download as Word' }).click(),
+  ]);
+  expect(download.suggestedFilename()).toMatch(/^lab-records-\d{4}-\d{2}-\d{2}\.docx$/);
+  const bytes = await readFile(await download.path());
+  expect(bytes.subarray(0, 4)).toEqual(Buffer.from([0x50, 0x4b, 0x03, 0x04]));
+  const text = bytes.toString('utf8');
+  expect(text).toContain('word/document.xml');
+  expect(text).toContain(jeera);
+  expect(text).toContain('Wash, cook, temper.');
 
   await pupil.getByRole('tab', { name: 'Waiting for review' }).click();
   await expect(row(lemon)).toHaveCount(0);

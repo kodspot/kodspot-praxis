@@ -1,16 +1,19 @@
 // My records (Kishan, 9 Dec 2026): every record of the student's, newest first, with its status
 // and, once signed off, its rating and marks. A tab narrows it to what needs doing. Opens offline
 // from the last copy. Loaded when first opened.
-import { Badge, Card, EmptyState, PageHeader, StatusPill, Tabs } from '@praxis/ui';
+import { Badge, Button, Card, EmptyState, PageHeader, StatusPill, Tabs } from '@praxis/ui';
+import { formatRupees, wordDocument, type WordBlock } from '@praxis/shared';
 import { useQuery } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
 import { useState } from 'react';
-import type { Bootstrap, Me } from '../api.ts';
+import { Problem, useAction } from '../action.tsx';
+import { apiJson, type Bootstrap, type Me } from '../api.ts';
 import { dateLabel } from '../dates.ts';
 import { ListStates } from '../list-states.tsx';
 import { mr } from '../messages-my-records.ts';
 import { offlineFirst } from '../offline/sync.ts';
 import { Shell } from '../shell.tsx';
+import type { RecordData } from './record.tsx';
 
 export type RecordStatus = 'draft' | 'submitted' | 'reviewed';
 export type Filter = 'all' | 'toFinish' | 'waiting' | 'reviewed';
@@ -97,6 +100,9 @@ export default function MyRecordsScreen({ data, me }: { data: Bootstrap; me: Me 
   return (
     <Shell data={data} me={me} active="records">
       <PageHeader title={mr.title}>{mr.lead}</PageHeader>
+      {query.data && query.data.length > 0 ? (
+        <WordDownload records={query.data} name={me.name} />
+      ) : null}
       <Tabs
         value={filter}
         onValueChange={(value) => setFilter(isFilter(value) ? value : 'all')}
@@ -107,5 +113,100 @@ export default function MyRecordsScreen({ data, me }: { data: Bootstrap; me: Me 
         }))}
       />
     </Shell>
+  );
+}
+
+/**
+ * Every sheet of the student's as one editable Word file (Phase 15i), made on this device from
+ * the records the app already shows them: a copy to change as they like, the sheets unchanged.
+ */
+function WordDownload({ records, name }: { records: Mine[]; name: string }) {
+  const action = useAction();
+  return (
+    <div className="mb-4 flex flex-col items-start gap-2">
+      <Button
+        variant="secondary"
+        loading={action.busy}
+        onClick={() =>
+          void action.run(async () => {
+            const [units, sheets] = await Promise.all([
+              apiJson<{ id: string; code: string }[]>('/api/catalogue/units'),
+              Promise.all(records.map((r) => apiJson<RecordData>(`/api/records/${r.id}`))),
+            ]);
+            const code = new Map(units.map((u) => [u.id, u.code]));
+            const blocks: WordBlock[] = [
+              { kind: 'heading', text: mr.word.title(name), level: 1 },
+              {
+                kind: 'para',
+                text: mr.word.made(dateLabel(new Date().toISOString())),
+                muted: true,
+              },
+            ];
+            for (const [n, r] of sheets.toSorted((x, y) => x.sheetNo - y.sheetNo).entries()) {
+              if (n > 0) blocks.push({ kind: 'page' });
+              const total = r.lines.reduce((sum, l) => sum + (l.amountPaise ?? 0), 0);
+              blocks.push(
+                { kind: 'heading', text: mr.word.sheet(r.sheetNo, r.dishName), level: 2 },
+                {
+                  kind: 'para',
+                  text: [
+                    mr.word.meta(dateLabel(r.recordOn), r.pax),
+                    r.cookingTimeMin ? mr.word.cooking(r.cookingTimeMin) : '',
+                    r.temperatureC ? mr.word.temperature(r.temperatureC) : '',
+                    mr.word.status[r.status] ?? r.status,
+                  ]
+                    .filter(Boolean)
+                    .join(' · '),
+                  muted: true,
+                },
+                {
+                  kind: 'table',
+                  header: mr.word.columns,
+                  rows: r.lines.map((l) => [
+                    l.ingredientName,
+                    l.quantity === null ? '' : String(l.quantity),
+                    l.unitId ? (code.get(l.unitId) ?? '') : '',
+                    l.miseEnPlace ?? '',
+                    l.amountPaise === null ? '' : formatRupees(l.amountPaise),
+                  ]),
+                },
+                { kind: 'para', text: mr.word.total(formatRupees(total)) },
+                { kind: 'heading', text: mr.word.method, level: 3 },
+                { kind: 'para', text: r.method },
+              );
+              if (r.notes)
+                blocks.push(
+                  { kind: 'heading', text: mr.word.notes, level: 3 },
+                  { kind: 'para', text: r.notes },
+                );
+              if (r.review?.feedback)
+                blocks.push(
+                  { kind: 'heading', text: mr.word.feedback, level: 3 },
+                  { kind: 'para', text: r.review.feedback },
+                );
+              if (r.signoffName && r.submittedAt)
+                blocks.push({
+                  kind: 'para',
+                  text: mr.word.signed(r.signoffName, dateLabel(r.submittedAt)),
+                  muted: true,
+                });
+            }
+            const url = URL.createObjectURL(
+              new Blob([new Uint8Array(wordDocument(blocks))], {
+                type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+              }),
+            );
+            const link = document.createElement('a');
+            link.href = url;
+            link.download = `lab-records-${new Date().toISOString().slice(0, 10)}.docx`;
+            link.click();
+            setTimeout(() => URL.revokeObjectURL(url), 10_000);
+          })
+        }
+      >
+        {mr.word.download}
+      </Button>
+      <Problem>{action.error}</Problem>
+    </div>
   );
 }
