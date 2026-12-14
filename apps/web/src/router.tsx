@@ -7,9 +7,10 @@ import {
   Outlet,
   useRouterState,
 } from '@tanstack/react-router';
-import { lazy, Suspense, type ReactNode } from 'react';
+import { lazy, Suspense, useEffect, type ReactNode } from 'react';
 import { ApiError, bootstrapQuery, type Bootstrap, type Me } from './api.ts';
 import { t } from './messages.ts';
+import { rememberCollegeLook } from './themes.ts';
 import { ChangePasswordScreen, SignInScreen, StepUpScreen } from './screens/auth.tsx';
 import { HomeScreen } from './screens/home.tsx';
 
@@ -224,6 +225,8 @@ function Gate({ data, path }: { data: Bootstrap; path: string }) {
 function Root() {
   const path = useRouterState({ select: (s) => s.location.pathname });
   const { data, error, refetch, isPending } = useQuery(bootstrapQuery);
+  // The college's default look, for whoever has not chosen one (Phase 15h).
+  useEffect(() => rememberCollegeLook(data?.defaultTheme), [data?.defaultTheme]);
   if (isPending) {
     return (
       <FullPage>

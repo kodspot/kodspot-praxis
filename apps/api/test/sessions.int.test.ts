@@ -1211,3 +1211,36 @@ describe('Phase 15f: the professor’s live view', () => {
     expect(body.syllabus.map((d) => d.dishId)).toEqual([dishes[6]]);
   });
 });
+
+describe('Phase 15h: the college’s default look', () => {
+  it('is the principal’s to choose, audited, and every visitor of the college gets it', async () => {
+    const look = async () =>
+      (await call('GET', '/api/bootstrap', pupil)).json<{ defaultTheme: string }>().defaultTheme;
+    expect(await look()).toBe('mise');
+    expect(
+      (await call('PUT', '/api/settings/appearance', teacher, { defaultTheme: 'saffron' }))
+        .statusCode,
+    ).toBe(403);
+    expect(
+      (await call('PUT', '/api/settings/appearance', boss, { defaultTheme: '<script>' }))
+        .statusCode,
+    ).toBe(400);
+    expect(
+      (await call('PUT', '/api/settings/appearance', boss, { defaultTheme: 'saffron' })).statusCode,
+    ).toBe(200);
+    expect(await look()).toBe('saffron');
+    // Another college keeps its own.
+    expect(
+      (await call('GET', '/api/bootstrap', '', undefined, b)).json<{ defaultTheme: string }>()
+        .defaultTheme,
+    ).toBe('mise');
+    const audited = await runWithTenant(a.id, () =>
+      db
+        .selectFrom('audit_log')
+        .select('after')
+        .where('action', '=', 'settings.appearance_changed')
+        .executeTakeFirstOrThrow(),
+    );
+    expect(audited.after).toEqual({ defaultTheme: 'saffron' });
+  });
+});

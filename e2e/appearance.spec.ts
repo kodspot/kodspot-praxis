@@ -133,3 +133,35 @@ test('every theme, light and dark, passes the accessibility check on Today; its 
     await test.step(`the theme cards in ${mode}`, () => expectAccessible(page));
   }
 });
+
+// Kishan, 13 Dec 2026: the principal's default look for the college, until a person chooses one.
+test('the college’s look shows until a look is chosen on the device (Phase 15h)', async ({
+  page,
+  request,
+  baseURL,
+}) => {
+  const student = await makePerson(request, String(baseURL), 'student');
+  // The college's choice, as the server would send it (the shared test college keeps its own).
+  await page.route('**/api/bootstrap', async (route) => {
+    // Node does not resolve *.localhost as browsers do: the loopback address, the college's host.
+    const url = new URL(route.request().url());
+    const host = url.host;
+    if (url.hostname.endsWith('.localhost')) url.hostname = '127.0.0.1';
+    const response = await route.fetch({
+      url: url.toString(),
+      headers: { ...route.request().headers(), host },
+    });
+    const body: unknown = await response.json();
+    await route.fulfill({ response, json: { ...Object(body), defaultTheme: 'saffron' } });
+  });
+  await signIn(page, student);
+  await expect(page.locator('html')).toHaveAttribute('data-direction', 'saffron');
+  // Kept for the next visit, before the server answers.
+  expect(await page.evaluate(() => localStorage.getItem('praxis.collegeDirection'))).toBe(
+    'saffron',
+  );
+  // A look chosen on the device wins over the college's.
+  await page.evaluate(() => localStorage.setItem('praxis.direction', 'nordic'));
+  await page.reload();
+  await expect(page.locator('html')).toHaveAttribute('data-direction', 'nordic');
+});

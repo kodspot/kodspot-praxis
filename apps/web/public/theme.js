@@ -17,7 +17,9 @@
   ];
   var root = document.documentElement;
   try {
+    // This device's own look, else the college's default as last seen (Phase 15h).
     var direction = localStorage.getItem('praxis.direction');
+    if (THEMES.indexOf(direction) < 0) direction = localStorage.getItem('praxis.collegeDirection');
     if (THEMES.indexOf(direction) >= 0) root.dataset.direction = direction;
     var mode = localStorage.getItem('praxis.mode');
     if (mode === 'light' || mode === 'dark') root.dataset.mode = mode;

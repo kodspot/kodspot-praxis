@@ -233,3 +233,9 @@ Approved by Kishan on 14 Dec 2026 (`docs/phases/PLAN.md`, Phase 15). Evidence pe
 **Tests run.** Unit: `word.test.ts` 2 passed (the three parts, each CRC checked against Node's own, escaping, page breaks, the zip's directory). Browser, local: `my-records.spec.ts` downloads the file and finds the submitted sheet's dish and method in it.
 
 **Not checked.** Opening the file in Microsoft Word itself (the file follows the Office Open XML parts Word needs; checked here by structure only), and LibreOffice or Google Docs.
+
+## 15h (continued): The college's default look
+
+**What changed.** The principal chooses the college's default look on Appearance ("The college's look"; `PUT /api/settings/appearance`, `settings.manage`, audited; setting `appearance.default_theme`, Mise unless chosen). The start-up answer carries it; a device with no look of its own shows it at once and keeps it for its next visit (also read before the first paint by `public/theme.js`); a look chosen on the device still wins (J1.14).
+
+**Tests run.** Integration: the principal sets it, a professor cannot, a theme name of the wrong shape is refused, every visitor of the college gets it, another college keeps its own, the change is audited. Browser, local: with the college's look sent as Saffron, a student's device shows Saffron and keeps it; with Nordic chosen on the device, Nordic stays. (The browser test changes the start-up answer it receives rather than the shared test college, which other tests use at the same time.)

@@ -1,10 +1,11 @@
 // Health checks, the start-up bootstrap for the web app, and the signed-in person's own view.
-import { sql, type Db } from '@praxis/db';
+import { sql, writeAudit, type Db } from '@praxis/db';
 import type { RequestUser } from '@praxis/shared';
 import { z } from 'zod';
 import { pictureOf } from '../pictures.ts';
 import { missingFor } from '../profiles.ts';
 import { HttpError, type Router } from '../routes.ts';
+import { setSettings, setting } from '../settings.ts';
 import { noticeAccepted } from './privacy.ts';
 
 export const MeView = z.object({
@@ -65,7 +66,11 @@ const Bootstrap = z.object({
   designPreview: z.boolean(),
   /** Turnstile's public site key for sign-in and reset requests; null where it is off (the PC). */
   captchaSiteKey: z.string().nullable(),
+  /** The college's look for anyone who has not chosen one (Phase 15h). */
+  defaultTheme: z.string(),
 });
+/** A theme's key: the web knows the themes; here, the shape only (it only names a CSS look). */
+const ThemeKey = z.string().regex(/^[a-z]{2,20}$/, 'A theme of the app');
 
 /** Dev tools, or a demo college: its slug ends in "demo", the rule demo:fill keeps too. */
 export const showsDesignPreview = (devTools: boolean, slug: string): boolean =>
@@ -120,7 +125,32 @@ export function registerCore(
         user: user ? await meView(db, user) : null,
         designPreview,
         captchaSiteKey,
+        defaultTheme: await setting(db, 'appearance.default_theme'),
       };
+    },
+  });
+
+  // The principal chooses the college's default look (Kishan, 13 Dec 2026); audited.
+  router.guarded({
+    method: 'PUT',
+    url: '/api/settings/appearance',
+    permission: 'settings.manage',
+    body: z.object({ defaultTheme: ThemeKey }),
+    response: z.object({ defaultTheme: z.string() }),
+    handler: async ({ user, body, req }) => {
+      const before = { defaultTheme: await setting(db, 'appearance.default_theme') };
+      await db.transaction().execute(async (trx) => {
+        await setSettings(trx, user.id, { 'appearance.default_theme': body.defaultTheme });
+        await writeAudit(trx, {
+          actorId: user.id,
+          action: 'settings.appearance_changed',
+          entityType: 'tenant_settings',
+          before,
+          after: body,
+          requestId: req.id,
+        });
+      });
+      return { defaultTheme: body.defaultTheme };
     },
   });
 

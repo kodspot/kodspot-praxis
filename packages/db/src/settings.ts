@@ -37,6 +37,9 @@ export const SETTING_DEFAULTS = {
   'journal.per_hour': 10,
   // J11.1: how many records of a dish a batch may have in the showcase.
   'showcase.picks_per_dish': 3,
+  // The college's look for anyone who has not chosen their own (Kishan, 13 Dec 2026): the
+  // principal chooses it; each person may still pick a look for their own device.
+  'appearance.default_theme': 'mise',
   // Phase 15e (Kishan, 14 Dec 2026, adjustable): students pick their dishes from when a practical
   // is published until this many minutes after its start; then their professor puts them on one.
   // 0: picking never closes.

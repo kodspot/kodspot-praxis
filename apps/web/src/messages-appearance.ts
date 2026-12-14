@@ -3,6 +3,14 @@ import type { ModeChoice } from './themes.ts';
 
 export const ap = {
   title: 'Appearance',
+  /** The principal's choice of the college's look (Phase 15h). */
+  college: {
+    title: 'The college’s look',
+    lead: 'What everyone sees until they choose a look of their own on their device. Your own choice above is for this device only.',
+    label: 'Default look',
+    save: 'Save the college’s look',
+    saved: 'Saved. Everyone who has not chosen a look sees it from their next visit.',
+  },
   lead: 'Choose how Praxis looks on this device. It changes every screen at once, for you only.',
   mode: 'Light or dark',
   modes: {
