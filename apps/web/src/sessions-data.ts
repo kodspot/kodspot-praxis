@@ -17,7 +17,13 @@ export interface Session {
   allowAlternateDish: boolean;
   copiedFromSessionId: string | null;
   status: string;
-  dishes: { id: string; code: string; name: string; archived: boolean }[];
+  dishes: {
+    id: string;
+    code: string;
+    name: string;
+    archived: boolean;
+    kind?: 'dish' | 'activity';
+  }[];
   canManage: boolean;
   /** Phase 15d: the lab, the end, the pax, when students see it, and the menu's settings. */
   labId: string | null;

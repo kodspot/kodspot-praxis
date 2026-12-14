@@ -28,7 +28,10 @@ export type IngredientInput = z.output<typeof IngredientInput>;
 const Line = z.object({
   ingredientId: z.uuid(),
   // numeric(12,3): anything smaller would round to zero.
-  quantity: z.number().min(0.001).max(999_999),
+  quantity: z
+    .number('Give a quantity.')
+    .min(0.001, 'Give a quantity above zero.')
+    .max(999_999, 'At most 999999.'),
   unitId: z.uuid(),
   miseEnPlace: z.string().trim().min(1).max(200).nullable().optional(),
 });

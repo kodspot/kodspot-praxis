@@ -34,6 +34,15 @@ export const r = {
     method: 'Procedure followed',
     reference: 'Standard procedure',
     notes: 'Observations',
+    /** The material rows' own words, in place of the ingredient ones (16f acceptance). */
+    table: {
+      rowLabel: (n: number) => `Material ${n}:`,
+      editTitle: (n: number) => `Material ${n}`,
+      newTitle: 'New material',
+      nameNeeded: 'Name the material.',
+      unnamed: 'Unnamed material',
+      discardAsk: 'Your changes to this material are not saved. Leave them?',
+    },
   },
   ingredient: (n: number) => `Ingredient ${n}`,
   ingredientHint: 'Pick from the list, or type a new one to request it.',
@@ -233,6 +242,11 @@ export const r = {
       : `${taken} of ${places} ${places === 1 ? 'place' : 'places'} taken`,
   pickUntil: (time: string) =>
     `Pick your dishes by ${time}. A dish takes as many students as it has places; you may cook more than one.`,
+  /** A practical with activities (ADR-0028): not only dishes to cook (16f acceptance). */
+  pickUntilMixed: (time: string) =>
+    `Pick what you will do by ${time}. Each dish or activity takes as many students as it has places; you may take more than one.`,
+  pickClosedMixed: (time: string) =>
+    `Picking closed at ${time}. What you took is below; ask your professor to move you to another.`,
   pickClosed: (time: string) =>
     `Picking closed at ${time}. Your dishes are below; ask your professor to put you on another.`,
   noCourse: 'Other',

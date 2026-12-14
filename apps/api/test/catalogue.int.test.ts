@@ -250,6 +250,8 @@ describe('values the columns cannot hold', () => {
     const tiny = await dish({ lines: [{ ingredientId: salt, quantity: 0.0004, unitId: units.g }] });
     expect(tiny.statusCode).toBe(400);
     expect(tiny.json().issues[0].path).toBe('lines.0.quantity');
+    // In plain words, not the validator's (16f acceptance).
+    expect(tiny.json().issues[0].message).toBe('Give a quantity above zero.');
     const portion = await dish({ portionSize: 0.004, portionUnitId: units.g });
     expect(portion.statusCode).toBe(400);
     expect(portion.json().issues[0].path).toBe('portionSize');

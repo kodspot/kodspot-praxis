@@ -3,6 +3,7 @@ export const at = {
   scan: {
     title: 'Attendance',
     lead: 'Scan the code on your professor’s screen to be marked present.',
+    posterLead: 'You opened the attendance poster of a lab.',
     loading: 'Getting ready',
     unreachable: 'Attendance could not be opened.',
     noPermission: 'Scanning attendance is for students.',
@@ -11,6 +12,9 @@ export const at = {
     setUp:
       'Your attendance is marked from one phone. Set up this one: it makes a key that never leaves the phone.',
     setUpAction: 'Set up this phone',
+    /** On a computer (no touch screen): set up the phone brought to the lab instead (16f). */
+    setUpComputer:
+      'This looks like a computer. Set up the phone you bring to the lab instead: only one device can mark your attendance.',
     otherPhoneTitle: 'This is not your attendance phone',
     otherPhone:
       'Your account is set up on another phone. Scan from that one, or ask your professor to release it if it is lost.',
@@ -34,6 +38,8 @@ export const at = {
       'You scanned the attendance poster of a lab. Mark yourself present for your practical there.',
     posterSending: 'Marking you for your practical…',
     goToday: 'Go to today’s practical',
+    /** After a refused poster: the professor's code is still there (16f review). */
+    useCode: 'Scan your professor’s code instead',
     marking: 'Marking you present…',
     present: (time: string) => `You are marked present at ${time}.`,
     late: (time: string) =>

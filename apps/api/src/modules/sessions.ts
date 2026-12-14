@@ -127,6 +127,8 @@ const Dish = z.object({
   code: z.string(),
   name: z.string(),
   archived: z.boolean(),
+  /** A dish or an activity (ADR-0028): the student's screen names it so. */
+  kind: z.enum(['dish', 'activity']),
 });
 const Summary = z.object({
   id: z.string(),
@@ -289,6 +291,7 @@ async function present(
             'd.code',
             'd.name',
             'd.status',
+            'd.kind',
             'i.course_id',
             'i.pax',
             'i.team_size',
@@ -339,6 +342,7 @@ async function present(
             code: d.code,
             name: d.name,
             archived: d.status === ITEM_STATUS.archived,
+            kind: d.kind === 'activity' ? ('activity' as const) : ('dish' as const),
           })),
           canManage: can(user, 'sessions.manage', { ...members.get(r.batch_id) }),
           labId: r.lab_id,

@@ -140,7 +140,7 @@ export default function AttendanceScreen({
   }
   return (
     <Shell data={data} me={me} active="attendance">
-      <PageHeader title={at.scan.title}>{at.scan.lead}</PageHeader>
+      <PageHeader title={at.scan.title}>{poster ? at.scan.posterLead : at.scan.lead}</PageHeader>
       {body}
     </Shell>
   );
@@ -153,6 +153,9 @@ function SetUp({ existing }: { existing: DeviceKey | null }) {
     <Card className="flex flex-col gap-3 p-5">
       <h2 className="font-display text-lg font-semibold">{at.scan.setUpTitle}</h2>
       <p className="text-text-muted">{at.scan.setUp}</p>
+      {matchMedia('(pointer: coarse)').matches ? null : (
+        <p className="text-sm text-warning">{at.scan.setUpComputer}</p>
+      )}
       <Problem>{action.error}</Problem>
       <Button
         size="lg"
@@ -264,6 +267,33 @@ function Scanner({
     // oxlint-disable-next-line react-hooks/exhaustive-deps
   }, [scanning]);
 
+  // A refused poster leaves the professor's code as the way in (16f review).
+  const [useCode, setUseCode] = useState(false);
+  // What the last scan did, or why it was refused: shown in the card that was used.
+  const outcome = (
+    <>
+      <Notice>
+        {marked
+          ? marked.already
+            ? at.scan.already(
+                at.window.statuses[marked.status] ?? marked.status,
+                time(marked.markedAt),
+              )
+            : marked.status === 'late'
+              ? at.scan.late(time(marked.markedAt))
+              : at.scan.present(time(marked.markedAt))
+          : undefined}
+      </Notice>
+      {marked && marked.flags.length > 0 ? (
+        <ul className="list-disc pl-5 text-sm text-text-muted">
+          {marked.flags.map((flag) => (
+            <li key={flag}>{at.scan.notes[flag] ?? flag}</li>
+          ))}
+        </ul>
+      ) : null}
+      <Problem>{action.error}</Problem>
+    </>
+  );
   return (
     <div className="flex flex-col gap-4">
       {device.userVerification ? (
@@ -323,6 +353,7 @@ function Scanner({
       {poster ? (
         <Card className="flex flex-col gap-2 p-5">
           <h2 className="font-display text-lg font-semibold">{at.scan.posterTitle}</h2>
+          {useCode ? null : outcome}
           {marked ? (
             <Button variant="secondary" onClick={() => void navigate({ to: '/' })}>
               {at.scan.goToday}
@@ -333,77 +364,65 @@ function Scanner({
               <Button size="lg" loading={action.busy} onClick={() => void send(poster)}>
                 {action.busy ? at.scan.posterSending : at.scan.send}
               </Button>
+              {action.error && !useCode ? (
+                <Button variant="secondary" onClick={() => setUseCode(true)}>
+                  {at.scan.useCode}
+                </Button>
+              ) : null}
             </>
           )}
         </Card>
       ) : null}
-      <Card className="flex flex-col gap-3 p-5">
-        <Notice>
-          {marked
-            ? marked.already
-              ? at.scan.already(
-                  at.window.statuses[marked.status] ?? marked.status,
-                  time(marked.markedAt),
-                )
-              : marked.status === 'late'
-                ? at.scan.late(time(marked.markedAt))
-                : at.scan.present(time(marked.markedAt))
-            : undefined}
-        </Notice>
-        {marked && marked.flags.length > 0 ? (
-          <ul className="list-disc pl-5 text-sm text-text-muted">
-            {marked.flags.map((flag) => (
-              <li key={flag}>{at.scan.notes[flag] ?? flag}</li>
-            ))}
-          </ul>
-        ) : null}
-        <Problem>{action.error}</Problem>
-        {scanning ? (
-          <>
-            <p className="text-sm text-text-muted">{at.scan.camera}</p>
-            <video
-              ref={video}
-              className="aspect-square w-full rounded-md bg-black object-cover"
-              muted
-              playsInline
-            />
-            <Button variant="secondary" onClick={() => setScanning(false)}>
-              {at.scan.stop}
+      {!poster || useCode ? (
+        <Card className="flex flex-col gap-3 p-5">
+          {outcome}
+          {scanning ? (
+            <>
+              <p className="text-sm text-text-muted">{at.scan.camera}</p>
+              <video
+                ref={video}
+                className="aspect-square w-full rounded-md bg-black object-cover"
+                muted
+                playsInline
+              />
+              <Button variant="secondary" onClick={() => setScanning(false)}>
+                {at.scan.stop}
+              </Button>
+            </>
+          ) : (
+            <Button size="lg" loading={action.busy} onClick={() => setScanning(true)}>
+              {at.scan.start}
             </Button>
-          </>
-        ) : (
-          <Button size="lg" loading={action.busy} onClick={() => setScanning(true)}>
-            {at.scan.start}
-          </Button>
-        )}
-        {cameraFailed ? <p className="text-sm text-danger">{at.scan.noCamera}</p> : null}
-        <form
-          className="flex items-end gap-2"
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (/^\d{6}$/.test(typed)) void send(typed);
-          }}
-        >
-          <TextField
-            className="min-w-0 flex-1"
-            label={at.scan.typed}
-            inputMode="numeric"
-            autoComplete="one-time-code"
-            pattern="\d{6}"
-            maxLength={6}
-            value={typed}
-            onChange={(e) => setTyped(e.target.value.replaceAll(/\D/g, ''))}
-          />
-          <Button
-            type="submit"
-            variant="secondary"
-            disabled={!/^\d{6}$/.test(typed)}
-            loading={action.busy}
+          )}
+          {cameraFailed ? <p className="text-sm text-danger">{at.scan.noCamera}</p> : null}
+          <form
+            className="flex items-end gap-2"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (/^\d{6}$/.test(typed)) void send(typed);
+            }}
           >
-            {at.scan.send}
-          </Button>
-        </form>
-      </Card>
+            <TextField
+              className="min-w-0 flex-1"
+              label={at.scan.typed}
+              inputMode="numeric"
+              autoComplete="one-time-code"
+              pattern="\d{6}"
+              maxLength={6}
+              value={typed}
+              onChange={(e) => setTyped(e.target.value.replaceAll(/\D/g, ''))}
+            />
+            <Button
+              type="submit"
+              variant="secondary"
+              disabled={!/^\d{6}$/.test(typed)}
+              loading={action.busy}
+            >
+              {at.scan.send}
+            </Button>
+          </form>
+        </Card>
+      ) : null}
     </div>
   );
 }

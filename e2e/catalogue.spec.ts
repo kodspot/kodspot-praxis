@@ -249,6 +249,18 @@ test('a recipe’s lines are compact rows: one opens at a time, a refused one op
   await sheet.getByRole('button', { name: 'Done' }).click();
   await expect(row('Paneer')).toContainText('260 g');
   await expect(row('Paneer')).toBeFocused();
+  // Escape with a change not saved asks first, and keeping on loses nothing (16f acceptance).
+  await page.keyboard.press('Escape');
+  await expect(page.getByText('Your changes are not saved. Leave them?')).toBeVisible();
+  await page.getByRole('button', { name: 'Keep editing' }).click();
+  await expect(row('Paneer')).toContainText('260 g');
+  await expect(row('Paneer')).toBeFocused();
+  // Escape twice: the second is "no, go back", and the keyboard returns to the row.
+  await page.keyboard.press('Escape');
+  await expect(page.getByText('Your changes are not saved. Leave them?')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByText('Your changes are not saved. Leave them?')).toHaveCount(0);
+  await expect(row('Paneer')).toBeFocused();
   // A line the server refuses opens by itself with its message; the others stay closed.
   await row('Onion').click();
   await sheet.getByLabel('Quantity').fill('');
@@ -256,6 +268,9 @@ test('a recipe’s lines are compact rows: one opens at a time, a refused one op
   await sheet.getByRole('button', { name: 'Save' }).click();
   await expect(row('Onion')).toHaveAttribute('aria-expanded', 'true');
   await expect(sheet.getByLabel('Quantity')).toHaveCount(1);
+  // In plain words, and the keyboard is taken to it (16f acceptance).
+  await expect(sheet.getByText('Give a quantity above zero.')).toBeVisible();
+  await expect(sheet.getByLabel('Quantity')).toBeFocused();
   await sheet.getByLabel('Quantity').fill('120');
   await sheet.getByRole('button', { name: 'Save' }).click();
   await expect(sheet.getByText('Saved.')).toBeVisible();

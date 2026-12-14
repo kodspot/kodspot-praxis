@@ -14,6 +14,10 @@ export const c = {
   noMatch: 'Nothing matches that search.',
   save: 'Save',
   saved: 'Saved.',
+  // Closing the editor with changes not saved (16f acceptance).
+  discardAsk: 'Your changes are not saved. Leave them?',
+  discard: 'Leave them',
+  keepEditing: 'Keep editing',
   archive: 'Archive',
   restore: 'Restore',
   readOnly: 'You can read the catalogue but not change it. The principal and professors change it.',
@@ -66,6 +70,14 @@ export const c = {
       'The steps students follow. They see it as their reference and write the procedure they followed.',
     summary: (covers: number, lines: number) =>
       `${covers} covers · ${lines === 1 ? '1 material' : `${lines} materials`}`,
+    /** An activity's own words for the recipe badge and history (16f acceptance). */
+    recipe: {
+      complete: 'Procedure ready',
+      no_lines: 'No procedure yet',
+      no_method: 'Procedure missing',
+    },
+    historyRow: (on: string, by: string, lines: number, method: boolean) =>
+      `${on} · ${by} · ${lines === 1 ? '1 material' : `${lines} materials`}${method ? '' : ' · no procedure'}`,
   },
   kinds: {
     label: 'Kind',
