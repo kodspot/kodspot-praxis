@@ -111,7 +111,7 @@ export const p = {
       `Places for ${places}, ${students} in the batch: raise team sizes or add dishes, so nobody is left without a dish.`,
     enough: 'Every student in the batch can get a dish.',
     recipes: (names: string[]) =>
-      `${names.length === 1 ? 'One dish has' : `${names.length} dishes have`} no complete recipe yet: ${names.join(', ')}. Students can still pick them; their sheets start without suggested quantities.`,
+      `${names.length === 1 ? 'One dish has' : `${names.length} dishes have`} no complete recipe yet: ${names.join(', ')}. Students can still pick them; their sheets start from what the recipe has so far.`,
     noMenu: 'Add at least one dish before students see it.',
     group: 'When students see it',
     now: 'Publish now',

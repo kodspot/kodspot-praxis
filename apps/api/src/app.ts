@@ -224,9 +224,10 @@ export async function buildApp(
       receiving += chunk.length;
       if (size > MAX_UPLOAD_BYTES || receiving > RECEIVING_BUDGET) {
         payload.destroy();
-        const statusCode = size > MAX_UPLOAD_BYTES ? 413 : 503;
         finish(
-          Object.assign(new Error(statusCode === 413 ? 'Photo too large' : 'Busy'), { statusCode }),
+          size > MAX_UPLOAD_BYTES
+            ? Object.assign(new Error('Photo too large'), { statusCode: 413 })
+            : new HttpError(503, 'busy', 'The server is busy. Try again in a moment.'),
         );
         return;
       }
@@ -291,45 +292,13 @@ export async function buildApp(
     return pending;
   };
 
-  const router = createRouter(app, getUser, clientIp);
-  // Turnstile is off on the PC (server.ts), so the page shows no widget there.
-  registerCore(
-    router,
-    o.db,
-    o.version ?? 'local',
-    o.env.APP_ENV !== 'prod',
-    o.env.APP_ENV === 'local' ? null : (o.env.TURNSTILE_SITE_KEY ?? null),
-  );
-  registerEmailEvents(router, o.db, o.env.SES_EVENTS_TOPIC_ARN, o.snsFetch);
-  registerAuth(router, { authFor, originOf, clientIp, logKey: o.env.AUTH_SECRET });
-  registerBranding(router);
-  registerPeople(router, o.db, o.queue, o.storage);
-  registerProfiles(router, o.db);
-  registerPictures(router, o.db, o.storage);
-  registerDashboard(router, o.db);
-  registerAcademic(router, o.db);
-  registerCatalogue(router, o.db);
-  registerSessions(router, o.db);
-  registerRecords(router, o.db);
-  registerMarking(router, o.db);
-  registerJournal(router, o.db, o.queue, o.storage);
-  registerAttendance(router, o.db, o.storage, windowKey(o.env), secure);
-  registerAnnouncements(router, o.db, o.queue, vapidKeys(o.env)?.publicKey ?? null);
-  registerSharing(router, o.db, o.storage, o.typst);
-  registerShowcase(router, o.db, o.storage);
-  registerRemoval(router, o.db, o.queue);
-  registerRights(router, o.db, o.queue, o.storage);
-  registerAudit(router, o.db);
-  registerPhotos(router, o.db, o.storage, o.env.AUTH_SECRET);
-  registerWriting(router, o.db, o.writing);
-  registerInvites(router, o.db, o.breachCheck);
-  registerPrivacy(router, o.db);
-  if (o.env.TEST_API_SECRET && o.env.APP_ENV !== 'prod')
-    registerTestApi(router, o.db, o.env.TEST_API_SECRET);
-  if (o.webDist) await registerWeb(app, router, o.webDist);
-
+  // Before any route: an awaited plugin (the web build's) settles the routes declared so far with
+  // the handler of that moment, and the app reads an error's code from `error` (acceptance, 14 Dec
+  // 2026: on dev and prod every refusal came in Fastify's own shape).
   app.setErrorHandler((error, req, reply) => {
     if (error instanceof HttpError) {
+      // Busy, not broken: the phone tries again a moment later.
+      if (error.status === 503) void reply.header('retry-after', '5');
       return reply.code(error.status).send({
         error: error.code,
         message: error.message,
@@ -379,6 +348,43 @@ export async function buildApp(
     return reply.code(500).send({ error: 'server_error', requestId: req.id });
   });
   app.setNotFoundHandler((_req, reply) => reply.code(404).send({ error: 'not_found' }));
+
+  const router = createRouter(app, getUser, clientIp);
+  // Turnstile is off on the PC (server.ts), so the page shows no widget there.
+  registerCore(
+    router,
+    o.db,
+    o.version ?? 'local',
+    o.env.APP_ENV !== 'prod',
+    o.env.APP_ENV === 'local' ? null : (o.env.TURNSTILE_SITE_KEY ?? null),
+  );
+  registerEmailEvents(router, o.db, o.env.SES_EVENTS_TOPIC_ARN, o.snsFetch);
+  registerAuth(router, { authFor, originOf, clientIp, logKey: o.env.AUTH_SECRET });
+  registerBranding(router);
+  registerPeople(router, o.db, o.queue, o.storage);
+  registerProfiles(router, o.db);
+  registerPictures(router, o.db, o.storage);
+  registerDashboard(router, o.db);
+  registerAcademic(router, o.db);
+  registerCatalogue(router, o.db);
+  registerSessions(router, o.db);
+  registerRecords(router, o.db);
+  registerMarking(router, o.db);
+  registerJournal(router, o.db, o.queue, o.storage);
+  registerAttendance(router, o.db, o.storage, windowKey(o.env), secure);
+  registerAnnouncements(router, o.db, o.queue, vapidKeys(o.env)?.publicKey ?? null);
+  registerSharing(router, o.db, o.storage, o.typst);
+  registerShowcase(router, o.db, o.storage);
+  registerRemoval(router, o.db, o.queue);
+  registerRights(router, o.db, o.queue, o.storage);
+  registerAudit(router, o.db);
+  registerPhotos(router, o.db, o.storage, o.env.AUTH_SECRET);
+  registerWriting(router, o.db, o.writing);
+  registerInvites(router, o.db, o.breachCheck);
+  registerPrivacy(router, o.db);
+  if (o.env.TEST_API_SECRET && o.env.APP_ENV !== 'prod')
+    registerTestApi(router, o.db, o.env.TEST_API_SECRET);
+  if (o.webDist) await registerWeb(app, router, o.webDist);
 
   return { app, router };
 }

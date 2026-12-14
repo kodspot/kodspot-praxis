@@ -29,9 +29,12 @@ test('the principal sees the college at a glance on the home screen; a professor
   // Each number opens the list behind it (Phase 15f); the review queue only for reviewers, which
   // a principal is not by default.
   await expect(section.getByRole('button', { name: /^Waiting for review/ })).toHaveCount(0);
+  // Attendance opens the attendance by batch on this page: /attendance is the students' scanner,
+  // which refused the principal (acceptance, 14 Dec 2026).
   await section.getByRole('button', { name: /^Attendance, last 30 days/ }).click();
-  await expect(page).toHaveURL(/\/attendance$/);
-  await page.goBack();
+  await expect(page.locator('#attendance-by-batch')).toBeFocused();
+  await expect(page.locator('#attendance-by-batch')).toContainText('Attendance by batch');
+  await expect(page).toHaveURL(/\/$|\/dashboard$/);
   await page
     .getByRole('region', { name: 'Your college at a glance' })
     .getByRole('button', { name: /^Students/ })

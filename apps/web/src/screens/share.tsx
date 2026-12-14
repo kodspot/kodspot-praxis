@@ -248,6 +248,7 @@ function Composer({ facts }: { facts: ShareFacts }) {
           {facts.collegeShown ? sh.collegeNamed : sh.collegeNotNamed}
         </p>
         <TextAreaField
+          mono={false}
           label={sh.text}
           description={sh.textHint}
           value={text}

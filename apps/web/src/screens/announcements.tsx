@@ -17,7 +17,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
 import { useState } from 'react';
 import { Problem, useAction } from '../action.tsx';
-import { ApiError, apiJson, type Bootstrap, type Me } from '../api.ts';
+import { ApiError, apiJson, can, type Bootstrap, type Me } from '../api.ts';
 import { ListStates } from '../list-states.tsx';
 import { an } from '../messages-announcements.ts';
 import { t } from '../messages.ts';
@@ -52,12 +52,12 @@ export default function AnnouncementsScreen({
 }) {
   return (
     <Shell data={data} me={me} active="announcements">
-      {id ? <One id={id} /> : <All />}
+      {id ? <One id={id} /> : <All me={me} />}
     </Shell>
   );
 }
 
-function All() {
+function All({ me }: { me: Me }) {
   const navigate = useNavigate();
   const [writing, setWriting] = useState(false);
   const list = useQuery({
@@ -68,7 +68,12 @@ function All() {
     <>
       <PageHeader
         title={an.list.title}
-        action={<Button onClick={() => setWriting(true)}>{an.list.write}</Button>}
+        action={
+          // Only for those who may publish (acceptance, 14 Dec 2026: a student saw it).
+          can(me, 'announcements.publish') ? (
+            <Button onClick={() => setWriting(true)}>{an.list.write}</Button>
+          ) : undefined
+        }
       >
         {an.list.lead}
       </PageHeader>
@@ -144,6 +149,7 @@ function Compose({ onClose }: { onClose: () => void }) {
               onChange={(e) => setTitle(e.target.value)}
             />
             <TextAreaField
+              mono={false}
               label={an.compose.body}
               description={an.compose.bodyHint}
               value={body}

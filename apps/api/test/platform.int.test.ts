@@ -7,7 +7,9 @@ import { brotliCompressSync, brotliDecompressSync, gunzipSync, gzipSync } from '
 import { join } from 'node:path';
 import { runWithTenant } from '@praxis/db';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { z } from 'zod';
 import { loggedUrl } from '../src/app.ts';
+import { HttpError } from '../src/routes.ts';
 import { createCollege } from '../src/colleges.ts';
 import {
   closeDbs,
@@ -274,6 +276,59 @@ describe('platform', () => {
 });
 
 describe('web app', () => {
+  it('answers a reply that breaks its own schema as a server fault, and a busy server as retry (review, 14 Dec 2026)', async () => {
+    const web = await startApp({});
+    // A server bug, not the phone's: 500, which the phone's sync retries, never a final 400.
+    web.router.open({
+      method: 'GET',
+      url: '/api/test-broken-reply',
+      // A schema no reply can meet, as a reply that does not match it would.
+      response: z.object({ ok: z.literal(true) }).refine(() => false),
+      handler: async () => ({ ok: true as const }),
+    });
+    web.router.open({
+      method: 'GET',
+      url: '/api/test-busy',
+      handler: async () => {
+        throw new HttpError(503, 'busy', 'The server is busy. Try again in a moment.');
+      },
+    });
+    try {
+      const broken = await web.inject(a.host, { method: 'GET', url: '/api/test-broken-reply' });
+      expect(broken.statusCode).toBe(500);
+      expect(broken.json().error).toBe('server_error');
+      const busy = await web.inject(a.host, { method: 'GET', url: '/api/test-busy' });
+      expect(busy.statusCode).toBe(503);
+      expect(busy.headers['retry-after']).toBe('5');
+      expect(busy.json().error).toBe('busy');
+    } finally {
+      await web.close();
+    }
+  });
+
+  it("answers errors in the app's own shape when it serves the build too (acceptance, 14 Dec 2026)", async () => {
+    // On dev and prod the build is served: an error's code must still be in `error`, where the
+    // app reads it (the passkey check before signing off a review never opened without it).
+    const dist = join(mkdtempSync(join(tmpdir(), 'praxis-web-')), 'dist');
+    mkdirSync(dist, { recursive: true });
+    writeFileSync(join(dist, 'index.html'), '<html><head><title>Praxis</title></head></html>');
+    const web = await startApp({ webDist: dist });
+    try {
+      const refused = await web.inject(a.host, {
+        method: 'POST',
+        url: '/api/lab-screen/pair',
+        payload: { code: 'ZZZZ-ZZZZ' },
+      });
+      expect(refused.statusCode).toBe(400);
+      expect(refused.json()).toEqual({
+        error: 'invalid_code',
+        message: 'That code is not right, or it has expired.',
+      });
+    } finally {
+      await web.close();
+    }
+  });
+
   it("serves the built app with the college's name, caches hashed files, and keeps paths inside the build", async () => {
     const root = mkdtempSync(join(tmpdir(), 'praxis-web-'));
     const dist = join(root, 'dist');

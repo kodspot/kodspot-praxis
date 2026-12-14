@@ -1432,6 +1432,7 @@ function MethodField({
         </details>
       ) : null}
       <TextAreaField
+        mono={false}
         label={r.method}
         description={r.methodHint}
         value={value}
@@ -1573,6 +1574,7 @@ function OwnText({
   const [value, setValue] = useState(initial);
   return (
     <TextAreaField
+      mono={false}
       label={label}
       description={description}
       value={value}

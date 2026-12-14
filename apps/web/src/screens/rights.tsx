@@ -106,6 +106,7 @@ function RaiseForm({ personId, onDone }: { personId?: string; onDone?: () => voi
         options={KINDS.map((k) => ({ value: k, label: rr.types[k] }))}
       />
       <TextAreaField
+        mono={false}
         label={rr.own.details}
         description={rr.own.detailsHint}
         value={details}
@@ -336,6 +337,7 @@ function Answer({ item, onClose }: { item: RightsItem; onClose: () => void }) {
               </Button>
             ) : null}
             <TextAreaField
+              mono={false}
               label={rr.answer.resolution}
               description={rr.answer.resolutionHint}
               value={resolution}

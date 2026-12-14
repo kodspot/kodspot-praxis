@@ -164,6 +164,7 @@ test('a lab’s own screen, paired once with no staff account, shows the code by
 
   // Switched off by the principal, the device asks for a code again.
   await sheet.getByRole('button', { name: 'Switch off Wall tablet' }).click();
-  await device.reload();
-  await expect(device.getByLabel('Pairing code')).toBeVisible();
+  // By itself, at its next question: the pairing form under the plain title, not the lab's.
+  await expect(device.getByLabel('Pairing code')).toBeVisible({ timeout: 10_000 });
+  await expect(device.getByRole('heading', { level: 1 })).toHaveText('Attendance');
 });

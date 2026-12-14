@@ -221,7 +221,15 @@ export function createRouter(
             admitted,
           );
           if (reply.sent) return reply;
-          return def.response ? def.response.parse(result) : result;
+          if (!def.response) return result;
+          // A reply that breaks its own schema is our bug: a logged 500, which phones retry, never
+          // a 400 the offline sync would take as final (review, 14 Dec 2026).
+          const checked = def.response.safeParse(result);
+          if (!checked.success)
+            throw new Error(`The reply of ${String(def.method)} ${def.url} broke its schema`, {
+              cause: checked.error,
+            });
+          return checked.data;
         };
         return req.tenant ? runWithTenant(req.tenant.id, work) : work();
       },

@@ -24,18 +24,28 @@ interface Now {
   } | null;
 }
 
+const unpaired = (error: unknown) => error instanceof ApiError && error.status === 401;
+
 export default function LabDevice() {
   const now = useQuery({
     queryKey: ['lab-screen'],
     queryFn: () => apiJson<Now>('/api/lab-screen/now', 'POST'),
     // Every 2 seconds while a practical is on (codes change every 5), every 15 after a refusal or
     // failure, else once a minute.
+    // Not paired (or switched off): nothing to ask until a code is typed, which asks again.
     refetchInterval: (query) =>
-      query.state.data?.screen ? 2_000 : query.state.error ? 15_000 : 60_000,
+      unpaired(query.state.error)
+        ? false
+        : query.state.data?.screen
+          ? 2_000
+          : query.state.error
+            ? 15_000
+            : 60_000,
     retry: (count, error) => !(error instanceof ApiError && error.status === 401) && count < 2,
   });
+  const paired = !unpaired(now.error);
   let body;
-  if (now.error instanceof ApiError && now.error.status === 401) body = <Pair />;
+  if (!paired) body = <Pair />;
   // After a restart this device may hold the token before the current one: it is taken back once
   // the current one goes quiet (ADR-0026), so it keeps asking.
   else if (now.error instanceof ApiError && now.error.status === 409)
@@ -53,7 +63,7 @@ export default function LabDevice() {
   return (
     <main className="flex min-h-dvh flex-col items-center justify-center gap-5 bg-surface p-6 text-center">
       <h1 className="font-display text-4xl font-semibold">
-        {now.data ? at.screen.labTitle(now.data.labName) : at.screen.title}
+        {paired && now.data ? at.screen.labTitle(now.data.labName) : at.screen.title}
       </h1>
       {body}
     </main>

@@ -121,7 +121,12 @@ export function DashboardSection({ me }: { me: Me }) {
         <StatTile
           label={d.attendance}
           value={v.attendance.rate === null ? '—' : percent(v.attendance.rate)}
-          onOpen={() => void navigate({ to: '/attendance' })}
+          // Attendance by batch, further down this page; /attendance is the students' scanner.
+          onOpen={() => {
+            const card = document.getElementById('attendance-by-batch');
+            card?.scrollIntoView({ block: 'start' });
+            card?.focus();
+          }}
           note={v.attendance.rate === null ? d.noAttendance : undefined}
         />
         <StatTile
@@ -179,7 +184,11 @@ export function DashboardSection({ me }: { me: Me }) {
             </Button>
           </div>
         </Card>
-        <Card className="flex flex-col gap-3 p-5">
+        <Card
+          id="attendance-by-batch"
+          tabIndex={-1}
+          className="flex scroll-mt-4 flex-col gap-3 p-5 outline-none"
+        >
           <h3 className="font-display text-lg font-semibold">{d.byBatchTitle}</h3>
           <p className="text-sm text-text-muted">{d.byBatchLead}</p>
           {batches.length === 0 ? (

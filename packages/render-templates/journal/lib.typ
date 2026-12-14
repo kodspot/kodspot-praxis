@@ -24,11 +24,9 @@
     fill: style.panel-fill,
     body,
   )
-  let section(title) = {
-    v(8pt)
-    text(font: style.heading, weight: 600, size: 10.5pt, fill: style.heading-fill, title)
-    v(3pt)
-  }
+  // Sticky: a section's title never ends a page alone (acceptance, 14 Dec 2026).
+  let section(title) = block(sticky: true, above: 8pt + 0.65em, below: 3pt + 0.65em,
+    text(font: style.heading, weight: 600, size: 10.5pt, fill: style.heading-fill, title))
 
   set document(title: "Food Production Journal", author: data.student.name)
   set text(font: style.body, size: style.size, lang: "en")

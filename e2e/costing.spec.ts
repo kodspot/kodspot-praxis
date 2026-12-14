@@ -152,4 +152,9 @@ test('a sheet is costed from the college rate and the student’s own rates', as
     '₹55.50',
   );
   await expect(pupil.getByText(/₹650\.00 for 1 l · Blinkit/)).toBeVisible();
+
+  // Handed in, Today offers to see it, not to continue it (acceptance, 14 Dec 2026).
+  await pupil.getByRole('link', { name: 'Today' }).first().click();
+  await expect(pupil.getByRole('button', { name: `See your ${dishName}` })).toBeVisible();
+  await expect(pupil.getByRole('button', { name: `Continue ${dishName}` })).toHaveCount(0);
 });

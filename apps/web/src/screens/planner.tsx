@@ -1013,7 +1013,15 @@ function DishPanel({
           disabled={picked.length === 0}
           onClick={() =>
             onAdd(
-              picked.map((d) => ({ dishId: d, courseId: scope === 'course' ? courseId : null })),
+              // From "All courses", a dish keeps its own course; one with none goes in the course
+              // the panel was opened for, not under "No course" (acceptance, 14 Dec 2026).
+              picked.map((d) => ({
+                dishId: d,
+                courseId:
+                  scope === 'course'
+                    ? courseId
+                    : (dishes.find((x) => x.id === d)?.courseId ?? courseId),
+              })),
             )
           }
         >
