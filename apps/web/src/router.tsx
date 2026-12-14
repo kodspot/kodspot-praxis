@@ -28,6 +28,7 @@ const SessionsScreen = lazy(() => import('./screens/sessions.tsx'));
 const PlannerScreen = lazy(() => import('./screens/planner.tsx'));
 const LiveScreen = lazy(() => import('./screens/live.tsx'));
 const LabScreen = lazy(() => import('./screens/attendance-screen.tsx'));
+const WholeLabScreen = lazy(() => import('./screens/lab-screen.tsx'));
 const RecordScreen = lazy(() => import('./screens/record.tsx'));
 const PrivacyScreen = lazy(() => import('./screens/privacy.tsx'));
 // Profiles (Kishan, 9 Dec 2026).
@@ -180,6 +181,8 @@ function Gate({ data, path }: { data: Bootstrap; path: string }) {
       <PlannerScreen key={path} data={data} me={me} mode="new" />
     ) : path.startsWith('/sessions/') && path.endsWith('/plan') ? (
       <PlannerScreen key={path} data={data} me={me} mode="edit" id={idIn(path) ?? ''} />
+    ) : path.startsWith('/labs/') && path.endsWith('/screen') ? (
+      <WholeLabScreen key={path} labId={idIn(path) ?? ''} />
     ) : path.startsWith('/sessions/') && path.endsWith('/screen') ? (
       <LabScreen key={path} sessionId={idIn(path) ?? ''} />
     ) : path.startsWith('/sessions/') && path.endsWith('/live') ? (
@@ -285,6 +288,7 @@ const routeTree = rootRoute.addChildren(
     '/sessions/$id/copy',
     '/sessions/$id/live',
     '/sessions/$id/screen',
+    '/labs/$id/screen',
     '/announcements',
     '/rights',
     '/audit',

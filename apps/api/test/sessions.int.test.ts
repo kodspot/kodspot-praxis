@@ -1244,3 +1244,44 @@ describe('Phase 15h: the college’s default look', () => {
     expect(audited.after).toEqual({ defaultTheme: 'saffron' });
   });
 });
+
+const ist = (minutesFromNow: number) =>
+  new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Asia/Kolkata',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  }).format(new Date(Date.now() + minutesFromNow * 60_000));
+
+describe('Phase 15g: a lab’s screen follows the lab’s practicals', () => {
+  it('shows the practical under way, else the next today, of those the staff take attendance for', async () => {
+    // Late in the day there may be no "later today": then only the under-way case is checked.
+    const kitchen = await newLab(`Kitchen ${tag()}`);
+    const now = (await call('GET', `/api/labs/${kitchen}/now`, teacher)).json<{
+      sessionId: string | null;
+    }>();
+    expect(now.sessionId).toBeNull();
+    const start = ist(0);
+    const end = ist(90);
+    const sameDay = end > start;
+    const { id } = await plan(teacher, {
+      labId: kitchen,
+      scheduledOn: day(0),
+      startTime: start,
+      ...(sameDay ? { endTime: end } : {}),
+    });
+    const shown = (await call('GET', `/api/labs/${kitchen}/now`, teacher)).json<{
+      labName: string;
+      sessionId: string | null;
+    }>();
+    expect(shown.sessionId).toBe(id);
+    // A student has no attendance right.
+    expect((await call('GET', `/api/labs/${kitchen}/now`, pupil)).statusCode).toBe(403);
+    // The principal does.
+    expect(
+      (await call('GET', `/api/labs/${kitchen}/now`, boss)).json<{ sessionId: string | null }>()
+        .sessionId,
+    ).toBe(id);
+    expect((await call('GET', `/api/labs/${randomUUID()}/now`, teacher)).statusCode).toBe(404);
+  });
+});

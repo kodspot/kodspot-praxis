@@ -674,6 +674,62 @@ export function registerSessions(router: Router, db: Db): void {
         return { id };
       }),
   });
+  // A lab's screen (Phase 15g): which of today's practicals in this lab it shows now, of those the
+  // signed-in staff may take attendance for. The one whose time around the start or whose hours
+  // cover now; else the next one today; else none. The screen then shows that practical's code.
+  router.guarded({
+    method: 'GET',
+    url: '/api/labs/:id/now',
+    permission: 'attendance.manage',
+    params: IdParams,
+    response: z.object({
+      labName: z.string(),
+      sessionId: z.string().nullable(),
+      startsAt: z.string().nullable(),
+    }),
+    handler: async ({ user, params, req }) => {
+      const lab = await db
+        .selectFrom('labs')
+        .select('name')
+        .where('id', '=', params.id)
+        .executeTakeFirst();
+      if (!lab) throw new HttpError(404, 'not_found', 'There is no such lab.');
+      const auto = await setting(db, 'attendance.auto_minutes');
+      const rows = await db
+        .selectFrom('activity_sessions as s')
+        .select([
+          's.id',
+          's.batch_id',
+          's.starts_at',
+          sql<Date>`coalesce(s.ends_at, s.starts_at + make_interval(mins => s.upload_window_minutes::int))`.as(
+            'ends_at',
+          ),
+        ])
+        .where('s.lab_id', '=', params.id)
+        .where('s.status', '!=', SESSION_STATUS.archived)
+        .where('s.published_at', '<=', sql<Date>`now()`)
+        .where('s.scheduled_on', '=', todayIn(zoneOf(req)))
+        .orderBy('s.starts_at')
+        .execute();
+      const members = await membersOf(
+        db,
+        rows.map((r) => r.batch_id),
+      );
+      const mine = rows.filter((r) =>
+        can(user, 'attendance.manage', { facultyIds: members.get(r.batch_id)?.facultyIds ?? [] }),
+      );
+      const now = Date.now();
+      const current = mine.find(
+        (r) => now >= r.starts_at.getTime() - auto * 60_000 && now < r.ends_at.getTime(),
+      );
+      const next = current ?? mine.find((r) => r.starts_at.getTime() > now);
+      return {
+        labName: lab.name,
+        sessionId: next?.id ?? null,
+        startsAt: next?.starts_at.toISOString() ?? null,
+      };
+    },
+  });
   router.guarded({
     method: 'PATCH',
     url: '/api/labs/:id',

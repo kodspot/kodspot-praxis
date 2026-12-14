@@ -148,6 +148,7 @@ Criteria are numbered `J<journey>.<n>` and referenced from tests.
 - J6.9 Attendance works for outside-activity sessions.
 - J6.10 Attendance opens by itself (Phase 15g): from a set time before a session starts until the same time after it (15 minutes by default, the principal's setting; 0 opens it by hand only), on the professor's attendance page or the lab screen while one is open, by the server's clock. A screen opens it once a start: closed early by the professor, it stays closed, and only the professor opens it again. A window opened that way stays open until the end of that time; one opened by hand in it stays open until then or for the window's own minutes, whichever is later; at any other time, for the window's own minutes.
 - J6.11 The lab screen shows the code large, for a lab's screen or a professor's phone at an outside activity, with how many are here and never who. The server makes each code, so the screen never holds the window's secret, nor any student's name. On a wide screen the code and the count are side by side.
+- J6.12 A lab's screen (`/labs/:id/screen`, Phase 15g): left open on the lab's computer by a signed-in professor or the principal, it shows the code of whichever of today's practicals in that lab is around its start or under way, of those they take attendance for, and moves to the next one by itself; between practicals it says when the next one starts.
 
 ### J7. Review and marking
 

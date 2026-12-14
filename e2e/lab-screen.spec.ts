@@ -80,3 +80,62 @@ test('attendance opens by itself on the lab screen around the start', async ({
   await expect(teacher.getByText('Attendance is closed.')).toBeVisible();
   await expect(teacher.getByRole('button', { name: 'Close attendance' })).toHaveCount(0);
 });
+
+test('a lab’s screen shows the code of the practical under way in that lab, by itself', async ({
+  browser,
+  request,
+  baseURL,
+}) => {
+  test.slow();
+  const t = tag();
+  const base = String(baseURL);
+  const [principal, professor, student] = await Promise.all([
+    makePerson(request, base, 'principal'),
+    makePerson(request, base, 'professor'),
+    makePerson(request, base, 'student'),
+  ]);
+  const head = await (await browser.newContext()).newPage();
+  await staff(head, principal);
+  const programmeId = idOf(
+    await api(head, 'POST', '/api/academic/programmes', {
+      name: `Programme ${t}`,
+      code: `P-${t}`,
+      durationSemesters: 6,
+    }),
+  );
+  const batchId = idOf(
+    await api(head, 'POST', '/api/academic/batches', {
+      programmeId,
+      name: `Lab ${t}`,
+      startYear: 2026,
+      courseEndsOn: '2029-05-31',
+    }),
+  );
+  await api(head, 'POST', `/api/academic/batches/${batchId}/faculty`, { userId: professor.id });
+  await api(head, 'POST', `/api/people/${student.id}/batch`, { batchId });
+  const labId = idOf(await api(head, 'POST', '/api/labs', { name: `Kitchen ${t}` }));
+  const dishId = idOf(
+    await api(head, 'POST', '/api/catalogue/dishes', {
+      code: `KH-${t}`,
+      name: `Khichdi ${t}`,
+      basePax: 4,
+      lines: [],
+    }),
+  );
+  await api(head, 'POST', '/api/sessions', {
+    kind: 'kitchen_lab',
+    batchId,
+    labId,
+    scheduledOn: today(),
+    startTime: startNow(),
+    dishIds: [dishId],
+  });
+  // The lab's computer, signed in once, opens the lab's screen and is left alone.
+  const screen = await (await browser.newContext()).newPage();
+  await staff(screen, professor);
+  await screen.goto(`/labs/${labId}/screen`);
+  await expect(screen.getByTestId('typed-code')).toHaveText(/^\d{6}$/);
+  await expect(screen.getByRole('status')).toHaveText('0 of 1 here');
+  await expect(screen.getByRole('button', { name: 'Follow this lab all day' })).toHaveCount(0);
+  await expectAccessible(screen);
+});
