@@ -157,3 +157,5 @@ Approved by Kishan on 14 Dec 2026 (`docs/phases/PLAN.md`, Phase 15). Evidence pe
 5. A dish put on the menu between a student's two reads (picked from the syllabus a moment before) could skip its places: the sheet now always reads the menu row under the lock and counts places whenever the dish is on it.
 
 **Tests run after round 1.** Integration: sessions and records 56 passed. Browser, local, with the real 30 minutes: costing, journal, my-records, picking, recipes, records, reviews, showcase, two-phones (laptop), offline-records and performance: 15 passed.
+
+**15e review round 2 (FAIL, 2 findings), fixed.** `sharing.spec.ts` also planned at set times (08:00 and 14:00) and was missed: its two practicals now start now. The SECURITY row for "put on a dish" now says a syllabus dish too.
