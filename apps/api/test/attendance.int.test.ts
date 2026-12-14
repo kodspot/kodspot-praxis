@@ -37,6 +37,7 @@ type Method = 'GET' | 'POST' | 'PATCH' | 'PUT';
 const call = (method: Method, url: string, cookie: string, payload?: object) =>
   app.inject(a.host, { method, url, cookie, ...(payload ? { payload } : {}) });
 const tag = () => randomBytes(3).toString('hex');
+const msAgo = (ms: number) => new Date(Date.now() - ms);
 
 /** A phone: an ECDSA P-256 key, as the app makes it with Web Crypto. */
 async function phone() {
@@ -839,6 +840,13 @@ describe('the principal’s attendance settings', () => {
   });
 });
 
+const nowIstPlus = (minutes: number) =>
+  new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Asia/Kolkata',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  }).format(new Date(Date.now() + minutes * 60_000));
 const nowIst = () =>
   new Intl.DateTimeFormat('en-GB', {
     timeZone: 'Asia/Kolkata',
@@ -1013,5 +1021,342 @@ describe('Phase 15g: attendance opening and closing by itself', () => {
     } finally {
       await setting('attendance.auto_minutes', 0);
     }
+  });
+});
+
+const newLab = async () =>
+  (await call('POST', '/api/labs', boss, { name: `Kitchen ${tag()}` })).json<{ id: string }>().id;
+/** The device's cookie from the pairing answer. */
+const deviceCookie = (setCookie: string | string[] | undefined) =>
+  String(Array.isArray(setCookie) ? setCookie[0] : setCookie).split(';')[0] ?? '';
+
+const practical = async (labId: string, startTime: string, endTime: string) =>
+  (
+    await call('POST', '/api/sessions', boss, {
+      kind: 'kitchen_lab',
+      batchId,
+      labId,
+      scheduledOn: todayIn('Asia/Kolkata'),
+      startTime,
+      endTime,
+      dishIds: [dish],
+    })
+  ).json<{ id: string }>().id;
+
+const ageScreen = (
+  labId: string,
+  times: { rotated_at?: Date; next_offered_at?: Date; token_used_at?: Date },
+) =>
+  runWithTenant(a.id, () =>
+    db.updateTable('lab_screens').set(times).where('lab_id', '=', labId).execute(),
+  );
+const screenActions = async (labId: string) =>
+  (
+    await runWithTenant(a.id, () =>
+      db
+        .selectFrom('lab_screens as d')
+        .innerJoin('audit_log as l', 'l.entity_id', 'd.id')
+        .select('l.action')
+        .where('d.lab_id', '=', labId)
+        .execute(),
+    )
+  ).map((x) => x.action);
+const pairedTo = async (labId: string) => {
+  const { pairCode } = (
+    await call('POST', `/api/labs/${labId}/screens`, boss, { name: `Screen ${tag()}` })
+  ).json<{ pairCode: string }>();
+  return deviceCookie(
+    (await call('POST', '/api/lab-screen/pair', '', { code: pairCode })).headers['set-cookie'],
+  );
+};
+
+describe('Phase 15g: a lab’s own screen, paired once, with no staff account (Kishan, 15 Dec 2026)', () => {
+  type Now = {
+    labName: string;
+    nextStartsAt: string | null;
+    screen: { window: { qr: string; typed: string } | null; present: number; total: number } | null;
+  };
+
+  it('pairs once with the principal’s code, shows only that lab’s code and counts, and can be switched off', async () => {
+    const kitchen = await newLab();
+    // Only the principal registers screens.
+    expect(
+      (await call('POST', `/api/labs/${kitchen}/screens`, teacher, { name: 'Wall tablet' }))
+        .statusCode,
+    ).toBe(403);
+    const made = await call('POST', `/api/labs/${kitchen}/screens`, boss, { name: 'Wall tablet' });
+    expect(made.statusCode).toBe(200);
+    const { id: screenId, pairCode } = made.json<{ id: string; pairCode: string }>();
+    expect(pairCode).toMatch(/^[A-HJ-NP-Z2-9]{4}-[A-HJ-NP-Z2-9]{4}$/);
+    // A wrong code pairs nothing; a device that is not paired sees nothing.
+    expect((await call('POST', '/api/lab-screen/pair', '', { code: 'AAAA-AAAA' })).statusCode).toBe(
+      400,
+    );
+    expect((await call('POST', '/api/lab-screen/now', '')).statusCode).toBe(401);
+    // The device pairs (typed in any case, with or without the dash), once.
+    const paired = await call('POST', '/api/lab-screen/pair', '', {
+      code: pairCode.toLowerCase().replace('-', ''),
+    });
+    expect(paired.statusCode).toBe(200);
+    const cookie = deviceCookie(paired.headers['set-cookie']);
+    expect(String(paired.headers['set-cookie'])).toContain('HttpOnly');
+    expect(String(paired.headers['set-cookie'])).toContain('SameSite=Strict');
+    expect((await call('POST', '/api/lab-screen/pair', '', { code: pairCode })).statusCode).toBe(
+      400,
+    );
+    // Nothing on in the lab yet.
+    const idle = (await call('POST', '/api/lab-screen/now', cookie)).json<Now>();
+    expect(idle.screen).toBeNull();
+    // A practical in the lab now: the screen opens attendance by itself and shows the code.
+    await setting('attendance.auto_minutes', 15);
+    try {
+      await call('POST', '/api/sessions', boss, {
+        kind: 'kitchen_lab',
+        batchId,
+        labId: kitchen,
+        scheduledOn: todayIn('Asia/Kolkata'),
+        startTime: nowIst(),
+        dishIds: [dish],
+      });
+      const on = await call('POST', '/api/lab-screen/now', cookie);
+      expect(on.statusCode).toBe(200);
+      const body = on.json<Now>();
+      expect(body.screen?.window?.typed).toMatch(/^\d{6}$/);
+      expect(body.screen?.present).toBe(0);
+      const text = on.body;
+      expect(text).not.toContain('secret');
+      expect(text).not.toContain('"name":"Synthetic');
+      // The device's cookie opens nothing of the staff app.
+      expect((await call('GET', '/api/sessions?range=today', cookie)).statusCode).toBe(401);
+      // Switched off by the principal, it shows nothing any more.
+      expect((await call('POST', `/api/lab-screens/${screenId}/revoke`, boss)).statusCode).toBe(
+        200,
+      );
+      expect((await call('POST', '/api/lab-screen/now', cookie)).statusCode).toBe(401);
+      const listed = (await call('GET', `/api/labs/${kitchen}/screens`, boss)).json<
+        { id: string; revoked: boolean; paired: boolean }[]
+      >();
+      expect(listed).toEqual([
+        expect.objectContaining({ id: screenId, revoked: true, paired: true }),
+      ]);
+    } finally {
+      await setting('attendance.auto_minutes', 0);
+    }
+  });
+
+  it('opens the next of two practicals back to back on time, and says when the next starts between them (review, 15 Dec 2026)', async () => {
+    const times = [-60, 10, 70, 180, 240].map((m) => nowIstPlus(m));
+    // Late at night the times run into tomorrow: then there is nothing to check.
+    if (times.some((x, i) => i > 0 && x <= (times[i - 1] ?? ''))) return;
+    const [ago = '', soon = '', later = '', evening = '', night = ''] = times;
+    await setting('attendance.auto_minutes', 15);
+    try {
+      const kitchen = await newLab();
+      const cookie = await pairedTo(kitchen);
+      await practical(kitchen, ago, soon);
+      await practical(kitchen, soon, later);
+      // The first is still under way, but the second's attendance time has begun: its code shows.
+      const shown = (await call('POST', '/api/lab-screen/now', cookie)).json<Now>();
+      expect(shown.screen?.window).not.toBeNull();
+      const windows = await runWithTenant(a.id, () =>
+        db
+          .selectFrom('attendance_windows as w')
+          .innerJoin('activity_sessions as s', 's.id', 'w.session_id')
+          .select('s.starts_at')
+          .where('s.lab_id', '=', kitchen)
+          .execute(),
+      );
+      // The window opened is the second practical's.
+      expect(windows).toHaveLength(1);
+      expect(windows[0]?.starts_at.getTime()).toBeGreaterThan(Date.now());
+      // Between practicals: nothing now, and when the next starts.
+      const quiet = await newLab();
+      const quietCookie = await pairedTo(quiet);
+      await practical(quiet, evening, night);
+      const between = (await call('POST', '/api/lab-screen/now', quietCookie)).json<Now>();
+      expect(between.screen).toBeNull();
+      expect(between.nextStartsAt).not.toBeNull();
+    } finally {
+      await setting('attendance.auto_minutes', 0);
+    }
+  });
+
+  it('names the screen, not a person, on the windows it opens; an archived lab’s screen shows nothing (review, 15 Dec 2026)', async () => {
+    const kitchen = await newLab();
+    const cookie = await pairedTo(kitchen);
+    await setting('attendance.auto_minutes', 15);
+    try {
+      await practical(kitchen, nowIst(), nowIstPlus(60) > nowIst() ? nowIstPlus(60) : '23:59');
+      expect(
+        (await call('POST', '/api/lab-screen/now', cookie)).json<Now>().screen?.window,
+      ).not.toBeNull();
+      const opened = await runWithTenant(a.id, () =>
+        db
+          .selectFrom('attendance_windows as w')
+          .innerJoin('activity_sessions as s', 's.id', 'w.session_id')
+          .select(['w.id', 'w.opened_by', 'w.lab_screen_id'])
+          .where('s.lab_id', '=', kitchen)
+          .executeTakeFirstOrThrow(),
+      );
+      expect(opened.opened_by).toBeNull();
+      expect(opened.lab_screen_id).not.toBeNull();
+      const audit = await runWithTenant(a.id, () =>
+        db
+          .selectFrom('audit_log')
+          .select(['actor_kind', 'actor_id', 'after'])
+          .where('action', '=', 'attendance.window_opened')
+          .where('after', '@>', JSON.stringify({ windowId: opened.id }))
+          .executeTakeFirstOrThrow(),
+      );
+      expect(audit).toMatchObject({ actor_kind: 'system', actor_id: null });
+      expect(audit.after).toMatchObject({ labScreenId: opened.lab_screen_id });
+    } finally {
+      await setting('attendance.auto_minutes', 0);
+    }
+    // Archived, the lab's screen shows nothing.
+    await call('PATCH', `/api/labs/${kitchen}`, boss, { status: 'archived' });
+    expect((await call('POST', '/api/lab-screen/now', cookie)).statusCode).toBe(401);
+  });
+
+  it('keeps a screen whose answer with a new token was lost (review round 2, 15 Dec 2026)', async () => {
+    const kitchen = await newLab();
+    const first = await pairedTo(kitchen);
+    await ageScreen(kitchen, { rotated_at: msAgo(2 * 60_000) });
+    // The answer offering a new token never reaches the device (Wi-Fi drops, the screen sleeps).
+    const lost = await call('POST', '/api/lab-screen/now', first);
+    expect(lost.statusCode).toBe(200);
+    expect(deviceCookie(lost.headers['set-cookie'])).not.toBe(first);
+    // It keeps asking with the token it has: at once, and minutes later.
+    const again = await call('POST', '/api/lab-screen/now', first);
+    expect(again.statusCode).toBe(200);
+    expect(again.headers['set-cookie']).toBeUndefined();
+    await ageScreen(kitchen, { rotated_at: msAgo(5 * 60_000), next_offered_at: msAgo(3 * 60_000) });
+    const later = await call('POST', '/api/lab-screen/now', first);
+    expect(later.statusCode).toBe(200);
+    // A fresh offer, which this time arrives and takes over.
+    const second = deviceCookie(later.headers['set-cookie']);
+    expect(second).not.toBe(first);
+    expect((await call('POST', '/api/lab-screen/now', second)).statusCode).toBe(200);
+    expect(await screenActions(kitchen)).not.toContain('lab_screen.cloned');
+  });
+
+  it('refuses a copy of the token before while the screen uses its new one (review, 15 Dec 2026)', async () => {
+    const kitchen = await newLab();
+    const first = await pairedTo(kitchen);
+    await ageScreen(kitchen, { rotated_at: msAgo(2 * 60_000) });
+    const offered = await call('POST', '/api/lab-screen/now', first);
+    const second = deviceCookie(offered.headers['set-cookie']);
+    // The device sends the new token back: it takes over.
+    expect((await call('POST', '/api/lab-screen/now', second)).statusCode).toBe(200);
+    // The old one still works for a moment (a request on its way)...
+    expect((await call('POST', '/api/lab-screen/now', first)).statusCode).toBe(200);
+    // ...but not later, while the screen uses the new one: a copy gets nothing.
+    await ageScreen(kitchen, { rotated_at: msAgo(5 * 60_000) });
+    expect((await call('POST', '/api/lab-screen/now', first)).statusCode).toBe(409);
+    expect((await call('POST', '/api/lab-screen/now', second)).statusCode).toBe(200);
+    // If the screen goes quiet and the copy takes it over, the screen's own token is spent: when
+    // it comes back, the screen is switched off (the restart test below).
+  });
+
+  it('takes back a device that fell back to its previous token after a restart (review round 3, 15 Dec 2026)', async () => {
+    const kitchen = await newLab();
+    const first = await pairedTo(kitchen);
+    await ageScreen(kitchen, { rotated_at: msAgo(2 * 60_000) });
+    const second = deviceCookie(
+      (await call('POST', '/api/lab-screen/now', first)).headers['set-cookie'],
+    );
+    expect((await call('POST', '/api/lab-screen/now', second)).statusCode).toBe(200);
+    // While the new token is in use, the old one is refused but nothing is switched off.
+    await ageScreen(kitchen, { rotated_at: msAgo(60_000) });
+    const busy = await call('POST', '/api/lab-screen/now', first);
+    expect(busy.statusCode).toBe(409);
+    expect((await call('POST', '/api/lab-screen/now', second)).statusCode).toBe(200);
+    // The power fails; the browser restarts from its cookie file, which still had the old token.
+    // Minutes on, the new one has gone quiet: the old one is this screen again.
+    await ageScreen(kitchen, { rotated_at: msAgo(3 * 60_000), token_used_at: msAgo(3 * 60_000) });
+    expect((await call('POST', '/api/lab-screen/now', first)).statusCode).toBe(200);
+    expect((await call('POST', '/api/lab-screen/now', first)).statusCode).toBe(200);
+    expect(await screenActions(kitchen)).not.toContain('lab_screen.cloned');
+    // The token it dropped is spent: if it comes back, two devices held the screen.
+    expect((await call('POST', '/api/lab-screen/now', second)).statusCode).toBe(401);
+    expect(await screenActions(kitchen)).toContain('lab_screen.cloned');
+  });
+
+  it('switches a screen off when a copy took over its offer (review round 2, 15 Dec 2026)', async () => {
+    const kitchen = await newLab();
+    const first = await pairedTo(kitchen);
+    await ageScreen(kitchen, { rotated_at: msAgo(2 * 60_000) });
+    // The real screen is offered a new token and keeps it...
+    const real = deviceCookie(
+      (await call('POST', '/api/lab-screen/now', first)).headers['set-cookie'],
+    );
+    // ...while a copy of the old cookie asks after the offer has gone stale, and gets its own.
+    await ageScreen(kitchen, { next_offered_at: msAgo(2 * 60_000) });
+    const copy = deviceCookie(
+      (await call('POST', '/api/lab-screen/now', first)).headers['set-cookie'],
+    );
+    expect(copy).not.toBe(real);
+    // The replaced offer comes back: two devices hold this screen.
+    expect((await call('POST', '/api/lab-screen/now', real)).statusCode).toBe(401);
+    expect((await call('POST', '/api/lab-screen/now', copy)).statusCode).toBe(401);
+    expect(await screenActions(kitchen)).toContain('lab_screen.cloned');
+  });
+
+  it('works on its own college’s host only', async () => {
+    const kitchen = await newLab();
+    const { pairCode } = (
+      await call('POST', `/api/labs/${kitchen}/screens`, boss, { name: 'Wall tablet' })
+    ).json<{ pairCode: string }>();
+    const other = await newCollege();
+    const elsewhere = (url: string, cookie: string, payload?: object) =>
+      app.inject(other.host, { method: 'POST', url, cookie, ...(payload ? { payload } : {}) });
+    expect((await elsewhere('/api/lab-screen/pair', '', { code: pairCode })).statusCode).toBe(400);
+    const cookie = deviceCookie(
+      (await call('POST', '/api/lab-screen/pair', '', { code: pairCode })).headers['set-cookie'],
+    );
+    expect((await elsewhere('/api/lab-screen/now', cookie)).statusCode).toBe(401);
+    expect((await call('POST', '/api/lab-screen/now', cookie)).statusCode).toBe(200);
+  });
+
+  it('refuses a code once it has expired', async () => {
+    const kitchen = await newLab();
+    const made = (
+      await call('POST', `/api/labs/${kitchen}/screens`, boss, { name: 'Old phone' })
+    ).json<{
+      id: string;
+      pairCode: string;
+    }>();
+    await runWithTenant(a.id, () =>
+      db
+        .updateTable('lab_screens')
+        .set({ pair_expires_at: new Date(Date.now() - 1000) })
+        .where('id', '=', made.id)
+        .execute(),
+    );
+    expect(
+      (await call('POST', '/api/lab-screen/pair', '', { code: made.pairCode })).statusCode,
+    ).toBe(400);
+  });
+});
+
+// Last in the file: it uses up this address's pairing tries for 15 minutes.
+// One fixed address: the helper otherwise gives every request a new one.
+const pairFromOneAddress = () =>
+  app.inject(a.host, {
+    method: 'POST',
+    url: '/api/lab-screen/pair',
+    remoteAddress: '203.0.113.77',
+    payload: { code: 'ZZZZ-ZZZZ' },
+  });
+describe('Phase 15g: pairing tries are limited per address (review, 15 Dec 2026)', () => {
+  it('refuses further tries from one address after 20 in 15 minutes', async () => {
+    const codes: number[] = [];
+    for (let n = 0; n < 22; n += 1) codes.push((await pairFromOneAddress()).statusCode);
+    expect(codes.slice(0, 20).every((c) => c === 400)).toBe(true);
+    expect(codes.slice(20)).toEqual([429, 429]);
+    // Another address still gets its own tries.
+    expect((await call('POST', '/api/lab-screen/pair', '', { code: 'ZZZZ-ZZZZ' })).statusCode).toBe(
+      400,
+    );
   });
 });

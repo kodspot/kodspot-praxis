@@ -21,6 +21,7 @@ import { s as sy } from '../messages-sessions.ts';
 import { t } from '../messages.ts';
 import { Shell } from '../shell.tsx';
 import { academicQuery, peopleQuery } from './people.tsx';
+import { LabsCard } from './labs-card.tsx';
 import { SyllabusSheet } from './syllabus.tsx';
 import { dateLabel } from '../dates.ts';
 
@@ -200,6 +201,7 @@ export default function AcademicScreen({ data, me }: { data: Bootstrap; me: Me }
         </p>
       ) : null}
       {body}
+      {manage ? <LabsCard /> : null}
       {form ? <FormSheet form={form} onClose={() => setForm(undefined)} /> : null}
       {syllabus ? (
         <SyllabusSheet subject={syllabus} onClose={() => setSyllabus(undefined)} />

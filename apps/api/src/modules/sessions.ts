@@ -592,6 +592,53 @@ function refuseClash(clashes: { message: string }[], bookAnyway: boolean): void 
     );
 }
 
+/**
+ * Today's practical in a lab now (Phase 15g), for a lab's screen: the one whose attendance time
+ * around its start covers now comes first, so the next of two back to back opens on time; then one
+ * under way. With none, when the next one today starts. Published, not cancelled practicals only.
+ */
+export async function labNow(
+  db: Db,
+  labId: string,
+  zone: string,
+): Promise<{ current: { id: string; startsAt: Date } | null; nextStartsAt: Date | null }> {
+  const auto = await setting(db, 'attendance.auto_minutes');
+  const rows = await db
+    .selectFrom('activity_sessions as s')
+    .select([
+      's.id',
+      's.starts_at',
+      sql<Date>`coalesce(s.ends_at, s.starts_at + make_interval(mins => s.upload_window_minutes::int))`.as(
+        'ends_at',
+      ),
+    ])
+    .where('s.lab_id', '=', labId)
+    .where('s.status', '!=', SESSION_STATUS.archived)
+    .where('s.published_at', '<=', sql<Date>`now()`)
+    .where('s.scheduled_on', '=', todayIn(zone))
+    .orderBy('s.starts_at')
+    .execute();
+  const now = Date.now();
+  const aroundStart = rows.find(
+    (r) =>
+      auto > 0 &&
+      now >= r.starts_at.getTime() - auto * 60_000 &&
+      now < r.starts_at.getTime() + auto * 60_000,
+  );
+  const underWay = rows.find((r) => now >= r.starts_at.getTime() && now < r.ends_at.getTime());
+  const current = aroundStart ?? underWay;
+  const next = rows.find((r) => r.starts_at.getTime() > now && r.id !== current?.id);
+  return {
+    current: current ? { id: current.id, startsAt: current.starts_at } : null,
+    nextStartsAt: current ? null : (next?.starts_at ?? null),
+  };
+}
+
+/** The college's time zone for a request (its own, else India's). */
+export function zoneFor(req: FastifyRequest): string {
+  return zoneOf(req);
+}
+
 export function registerSessions(router: Router, db: Db): void {
   // The principal's choice (Phase 15e): how long after a practical's start students may still pick
   // a dish. 0: picking never closes.
@@ -673,69 +720,6 @@ export function registerSessions(router: Router, db: Db): void {
         });
         return { id };
       }),
-  });
-  // A lab's screen (Phase 15g): which of today's practicals in this lab it shows now, of those the
-  // signed-in staff may take attendance for. The one whose time around the start or whose hours
-  // cover now; else the next one today; else none. The screen then shows that practical's code.
-  router.guarded({
-    method: 'GET',
-    url: '/api/labs/:id/now',
-    permission: 'attendance.manage',
-    params: IdParams,
-    response: z.object({
-      labName: z.string(),
-      sessionId: z.string().nullable(),
-      startsAt: z.string().nullable(),
-    }),
-    handler: async ({ user, params, req }) => {
-      const lab = await db
-        .selectFrom('labs')
-        .select('name')
-        .where('id', '=', params.id)
-        .executeTakeFirst();
-      if (!lab) throw new HttpError(404, 'not_found', 'There is no such lab.');
-      const auto = await setting(db, 'attendance.auto_minutes');
-      const rows = await db
-        .selectFrom('activity_sessions as s')
-        .select([
-          's.id',
-          's.batch_id',
-          's.starts_at',
-          sql<Date>`coalesce(s.ends_at, s.starts_at + make_interval(mins => s.upload_window_minutes::int))`.as(
-            'ends_at',
-          ),
-        ])
-        .where('s.lab_id', '=', params.id)
-        .where('s.status', '!=', SESSION_STATUS.archived)
-        .where('s.published_at', '<=', sql<Date>`now()`)
-        .where('s.scheduled_on', '=', todayIn(zoneOf(req)))
-        .orderBy('s.starts_at')
-        .execute();
-      const members = await membersOf(
-        db,
-        rows.map((r) => r.batch_id),
-      );
-      const mine = rows.filter((r) =>
-        can(user, 'attendance.manage', { facultyIds: members.get(r.batch_id)?.facultyIds ?? [] }),
-      );
-      const now = Date.now();
-      // The practical whose attendance time around its start covers now comes first, so the next
-      // of two back to back opens on time; then one under way; between them, none, and the next.
-      const aroundStart = mine.find(
-        (r) =>
-          auto > 0 &&
-          now >= r.starts_at.getTime() - auto * 60_000 &&
-          now < r.starts_at.getTime() + auto * 60_000,
-      );
-      const underWay = mine.find((r) => now >= r.starts_at.getTime() && now < r.ends_at.getTime());
-      const current = aroundStart ?? underWay;
-      const next = mine.find((r) => r.starts_at.getTime() > now && r.id !== current?.id);
-      return {
-        labName: lab.name,
-        sessionId: current?.id ?? null,
-        startsAt: current ? null : (next?.starts_at.toISOString() ?? null),
-      };
-    },
   });
   router.guarded({
     method: 'PATCH',

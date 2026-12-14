@@ -291,7 +291,7 @@ export async function buildApp(
     return pending;
   };
 
-  const router = createRouter(app, getUser);
+  const router = createRouter(app, getUser, clientIp);
   // Turnstile is off on the PC (server.ts), so the page shows no widget there.
   registerCore(
     router,
@@ -313,7 +313,7 @@ export async function buildApp(
   registerRecords(router, o.db);
   registerMarking(router, o.db);
   registerJournal(router, o.db, o.queue, o.storage);
-  registerAttendance(router, o.db, o.storage, windowKey(o.env));
+  registerAttendance(router, o.db, o.storage, windowKey(o.env), secure);
   registerAnnouncements(router, o.db, o.queue, vapidKeys(o.env)?.publicKey ?? null);
   registerSharing(router, o.db, o.storage, o.typst);
   registerShowcase(router, o.db, o.storage);

@@ -32,10 +32,11 @@ import {
   type RequestUser,
 } from '@praxis/shared';
 import { cleanJpeg, keyFor, type Storage } from '@praxis/storage';
+import type { FastifyReply } from 'fastify';
 import { z } from 'zod';
 import { HttpError, type Router } from '../routes.ts';
 import { privacyState } from './privacy.ts';
-import { batchMembers } from './sessions.ts';
+import { batchMembers, labNow, zoneFor } from './sessions.ts';
 
 setResourceRule(
   'attendance.manage',
@@ -76,6 +77,68 @@ export const windowKey = (env: { AUTH_SECRET: string; DATA_ENCRYPTION_KEY?: stri
 
 /** The window's secret, or null. One sealed under an earlier key (a rotated DATA_ENCRYPTION_KEY)
  * cannot be opened: the window is closed, so it can be opened again and blocks nothing else. */
+// A lab's screen (Phase 15g): its one-time pairing code and its token, both kept hashed.
+const PAIR_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+const PAIR_MINUTES = 15;
+const hashOf = (text: string) => createHash('sha256').update(text).digest();
+/** 8 letters and digits, none that read alike (0 and O, 1 and I and L). */
+function pairCode(): string {
+  // Rejection keeps each letter equally likely: 248 is the largest multiple of 31 below 256.
+  let out = '';
+  while (out.length < 8)
+    for (const b of randomBytes(16))
+      if (b < 248 && out.length < 8) out += PAIR_ALPHABET[b % PAIR_ALPHABET.length];
+  return out;
+}
+const labCookie = (secure: boolean) => (secure ? '__Host-praxis.lab' : 'praxis.lab');
+/** The lab screen's token from the request's cookies: on https only the __Host- one. */
+function labToken(cookie: string | undefined, secure: boolean): string | null {
+  for (const part of (cookie ?? '').split(';')) {
+    const [name = '', ...rest] = part.trim().split('=');
+    if (name === labCookie(secure)) return rest.join('=') || null;
+  }
+  return null;
+}
+const notPaired = () => new HttpError(401, 'not_paired', 'This screen is not paired with a lab.');
+/** A new token a minute; the one before it still works this long, for a request on its way. */
+const ROTATE_MS = 60_000;
+const GRACE_MS = 30_000;
+/** Replaced tokens and offers remembered, to know a copied cookie when it comes back. */
+const SPENT_KEPT = 50;
+/** How often the current token's use is written down, and how long unused it counts as quiet. */
+const USED_EVERY_MS = 15_000;
+const QUIET_MS = 90_000;
+const screenInUse = () =>
+  new HttpError(
+    409,
+    'screen_in_use',
+    'This screen is showing on another device. It carries on here once that one stops.',
+  );
+const SWITCHED_OFF = {
+  revoked_at: sql<Date>`now()`,
+  token_hash: null,
+  prev_token_hash: null,
+  next_token_hash: null,
+  next_offered_at: null,
+  spent_token_hashes: sql<Buffer[]>`'{}'`,
+};
+
+const screenRow = (r: {
+  id: string;
+  name: string;
+  paired_at: Date | null;
+  pair_expires_at: Date | null;
+  last_seen_at: Date | null;
+  revoked_at: Date | null;
+}) => ({
+  id: r.id,
+  name: r.name,
+  paired: r.paired_at !== null,
+  pairExpiresAt: r.pair_expires_at?.toISOString() ?? null,
+  lastSeenAt: r.last_seen_at?.toISOString() ?? null,
+  revoked: r.revoked_at !== null,
+});
+
 async function secretOf(
   db: Db,
   key: Buffer,
@@ -231,6 +294,8 @@ export function registerAttendance(
   db: Db,
   storage: Storage | undefined,
   key: Buffer,
+  /** Served over https (dev and prod): a lab screen's cookie is then __Host- only. */
+  secureCookies = false,
 ): void {
   // The principal's attendance settings (J6, SPEC D15): how long a window stays open, and the
   // three options a scan is checked against. The location check needs the college's place.
@@ -494,10 +559,12 @@ export function registerAttendance(
    * around the start by the server's clock, and only once, so a window closed early stays closed.
    */
   async function openFor(
-    user: RequestUser,
+    /** Null when a lab's own screen opens it: the window then names the screen (ADR-0026). */
+    user: { id: string } | null,
     session: { id: string; starts_at: Date },
     requestId: string,
     auto: boolean,
+    labScreenId?: string,
   ) {
     // A window past its time is closed before a new one opens.
     await closeExpired(db);
@@ -558,7 +625,8 @@ export function registerAttendance(
           .values({
             id,
             session_id: session.id,
-            opened_by: user.id,
+            opened_by: user?.id ?? null,
+            lab_screen_id: labScreenId ?? null,
             closes_at: closesAt,
             secret_encrypted: seal(key, id, secret),
             step_seconds: STEP_SECONDS,
@@ -566,14 +634,24 @@ export function registerAttendance(
           })
           .returningAll()
           .executeTakeFirstOrThrow();
-        await writeAudit(trx, {
-          actorId: user.id,
+        const details = {
           action: 'attendance.window_opened',
           entityType: 'activity_session',
           entityId: session.id,
-          after: { windowId: row.id, minutes, around, auto },
+          after: {
+            windowId: row.id,
+            minutes,
+            around,
+            auto,
+            ...(labScreenId ? { labScreenId } : {}),
+          },
           requestId,
-        });
+        };
+        // A lab's screen is no person: the entry is the system's, naming the screen.
+        await writeAudit(
+          trx,
+          user ? { ...details, actorId: user.id } : { ...details, actorKind: 'system' },
+        );
         return { row, secret };
       })
       .catch(async (error: unknown) => {
@@ -589,6 +667,71 @@ export function registerAttendance(
         if (!theirSecret) throw error;
         return { row: theirs, secret: theirSecret };
       });
+  }
+
+  /**
+   * What a lab screen shows of a session (Phase 15g): the code the server makes for this step and
+   * the counts; never the window's secret, nor anyone's name.
+   */
+  const ScreenView = z.object({
+    batchName: z.string(),
+    scheduledOn: z.string(),
+    /** The lab it is in, so a lab's screen can follow the lab all day (Phase 15g). */
+    labId: z.string().nullable(),
+    serverTime: z.number(),
+    autoOpensAt: z.string().nullable(),
+    autoClosesAt: z.string().nullable(),
+    window: z.object({ closesAt: z.string(), qr: z.string(), typed: z.string() }).nullable(),
+    present: z.number(),
+    total: z.number(),
+  });
+  async function screenOf(session: {
+    id: string;
+    starts_at: Date;
+    batch_name: string;
+    scheduled_on: string;
+    lab_id: string | null;
+    members: { studentIds: string[] };
+  }): Promise<z.input<typeof ScreenView>> {
+    const open = await db
+      .selectFrom('attendance_windows')
+      .selectAll()
+      .where('session_id', '=', session.id)
+      .where('closed_at', 'is', null)
+      .executeTakeFirst();
+    const secret = open ? await secretOf(db, key, open) : null;
+    const code =
+      open && secret
+        ? await attendanceCode(
+            new Uint8Array(secret),
+            open.id,
+            stepAt(Date.now(), open.step_seconds),
+          )
+        : null;
+    const [autoMinutes, entries] = await Promise.all([
+      setting(db, 'attendance.auto_minutes'),
+      entriesOf(db, session.id),
+    ]);
+    const around = (sign: number) =>
+      autoMinutes > 0
+        ? new Date(session.starts_at.getTime() + sign * autoMinutes * 60_000).toISOString()
+        : null;
+    return {
+      batchName: session.batch_name,
+      scheduledOn: session.scheduled_on,
+      labId: session.lab_id,
+      serverTime: Date.now(),
+      autoOpensAt: around(-1),
+      autoClosesAt: around(1),
+      window:
+        open && code
+          ? { closesAt: open.closes_at.toISOString(), qr: code.qr, typed: code.typed }
+          : null,
+      present: entries.filter(
+        (e) => e.status === ATTENDANCE_STATUS.present || e.status === ATTENDANCE_STATUS.late,
+      ).length,
+      total: session.members.studentIds.length,
+    };
   }
 
   router.guarded({
@@ -614,18 +757,7 @@ export function registerAttendance(
     permission: 'attendance.manage',
     params: IdParams,
     query: z.object({ open: z.literal('1').optional() }),
-    response: z.object({
-      batchName: z.string(),
-      scheduledOn: z.string(),
-      /** The lab it is in, so a lab's screen can follow the lab all day (Phase 15g). */
-      labId: z.string().nullable(),
-      serverTime: z.number(),
-      autoOpensAt: z.string().nullable(),
-      autoClosesAt: z.string().nullable(),
-      window: z.object({ closesAt: z.string(), qr: z.string(), typed: z.string() }).nullable(),
-      present: z.number(),
-      total: z.number(),
-    }),
+    response: ScreenView,
     handler: async ({ user, params, query, req }) => {
       const session = await sessionFor(db, user, params.id);
       try {
@@ -634,44 +766,362 @@ export function registerAttendance(
         // Not around the start, or opened once already: the screen shows it closed.
         if (!(error instanceof HttpError) || error.status !== 409) throw error;
       }
-      const open = await db
-        .selectFrom('attendance_windows')
-        .selectAll()
-        .where('session_id', '=', session.id)
-        .where('closed_at', 'is', null)
+      return screenOf(session);
+    },
+  });
+
+  // ---- A lab's screen (Phase 15g; Kishan, 15 Dec 2026: a display-only sign-in) ----
+  /** Host-only, HttpOnly, never sent to another site; about 400 days (browsers' cap). */
+  const setLabCookie = (reply: FastifyReply, token: string) =>
+    reply.header(
+      'set-cookie',
+      `${labCookie(secureCookies)}=${token}; Path=/; HttpOnly; SameSite=Strict; Max-Age=34560000${secureCookies ? '; Secure' : ''}`,
+    );
+  // The principal registers a screen for a lab and gets a one-time code; the lab's device enters
+  // it once and from then on shows that lab's code and head count, with a token of its own that
+  // opens nothing else. No staff account stays signed in on a shared computer.
+  const LabScreenView = z.object({
+    id: z.string(),
+    name: z.string(),
+    paired: z.boolean(),
+    pairExpiresAt: z.string().nullable(),
+    lastSeenAt: z.string().nullable(),
+    revoked: z.boolean(),
+  });
+  router.guarded({
+    method: 'GET',
+    url: '/api/labs/:id/screens',
+    permission: 'academic.manage',
+    params: IdParams,
+    response: z.array(LabScreenView),
+    handler: async ({ params }) =>
+      (
+        await db
+          .selectFrom('lab_screens')
+          .select(['id', 'name', 'paired_at', 'pair_expires_at', 'last_seen_at', 'revoked_at'])
+          .where('lab_id', '=', params.id)
+          .orderBy('created_at')
+          .execute()
+      ).map(screenRow),
+  });
+  router.guarded({
+    method: 'POST',
+    url: '/api/labs/:id/screens',
+    permission: 'academic.manage',
+    params: IdParams,
+    body: z.object({ name: z.string().trim().min(1).max(80) }),
+    response: z.object({ id: z.string(), pairCode: z.string(), pairExpiresAt: z.string() }),
+    handler: async ({ user, params, body, req }) => {
+      const lab = await db
+        .selectFrom('labs')
+        .select('status')
+        .where('id', '=', params.id)
         .executeTakeFirst();
-      const secret = open ? await secretOf(db, key, open) : null;
-      const code =
-        open && secret
-          ? await attendanceCode(
-              new Uint8Array(secret),
-              open.id,
-              stepAt(Date.now(), open.step_seconds),
-            )
-          : null;
-      const [autoMinutes, entries] = await Promise.all([
-        setting(db, 'attendance.auto_minutes'),
-        entriesOf(db, session.id),
-      ]);
-      const around = (sign: number) =>
-        autoMinutes > 0
-          ? new Date(session.starts_at.getTime() + sign * autoMinutes * 60_000).toISOString()
-          : null;
+      if (!lab || lab.status !== 'active')
+        throw new HttpError(404, 'not_found', 'There is no such lab.');
+      const code = pairCode();
+      const expires = new Date(Date.now() + PAIR_MINUTES * 60_000);
+      return db.transaction().execute(async (trx) => {
+        const { id } = await trx
+          .insertInto('lab_screens')
+          .values({
+            lab_id: params.id,
+            name: body.name,
+            pair_code_hash: hashOf(code),
+            pair_expires_at: expires,
+            created_by: user.id,
+          })
+          .returning('id')
+          .executeTakeFirstOrThrow();
+        await writeAudit(trx, {
+          actorId: user.id,
+          action: 'lab_screen.created',
+          entityType: 'lab_screen',
+          entityId: id,
+          after: { labId: params.id, name: body.name },
+          requestId: req.id,
+        });
+        return {
+          id,
+          pairCode: `${code.slice(0, 4)}-${code.slice(4)}`,
+          pairExpiresAt: expires.toISOString(),
+        };
+      });
+    },
+  });
+  router.guarded({
+    method: 'POST',
+    url: '/api/lab-screens/:id/revoke',
+    permission: 'academic.manage',
+    params: IdParams,
+    response: z.object({ ok: z.literal(true) }),
+    handler: async ({ user, params, req }) => {
+      await db.transaction().execute(async (trx) => {
+        const done = await trx
+          .updateTable('lab_screens')
+          .set({ ...SWITCHED_OFF, pair_code_hash: null, pair_expires_at: null })
+          .where('id', '=', params.id)
+          .where('revoked_at', 'is', null)
+          .returning('id')
+          .executeTakeFirst();
+        if (!done) throw new HttpError(404, 'not_found', 'There is no such screen.');
+        await writeAudit(trx, {
+          actorId: user.id,
+          action: 'lab_screen.revoked',
+          entityType: 'lab_screen',
+          entityId: params.id,
+          requestId: req.id,
+        });
+      });
+      return { ok: true as const };
+    },
+  });
+
+  // The device enters the code once (no staff account). Few tries a college: a code is 8 letters
+  // and digits from 31 and lives 15 minutes.
+  router.open({
+    method: 'POST',
+    url: '/api/lab-screen/pair',
+    // Per address: a code is one of 31^8, so guessing is hopeless, and nobody elsewhere can use up
+    // the principal's tries.
+    rateLimit: { max: 20, timeWindow: '15 minutes', per: 'ip' },
+    body: z.object({ code: z.string().max(20) }),
+    response: z.object({ labName: z.string(), name: z.string() }),
+    handler: async ({ body, req, reply }) => {
+      const code = body.code.toUpperCase().replace(/[^A-Z0-9]/g, '');
+      const token = randomBytes(32).toString('base64url');
+      const paired = await db.transaction().execute(async (trx) => {
+        const row = await trx
+          .updateTable('lab_screens')
+          .set({
+            token_hash: hashOf(token),
+            pair_code_hash: null,
+            pair_expires_at: null,
+            paired_at: new Date(),
+            last_seen_at: new Date(),
+            rotated_at: new Date(),
+          })
+          .where('pair_code_hash', '=', hashOf(code))
+          .where('pair_expires_at', '>', new Date())
+          .where('revoked_at', 'is', null)
+          .returning(['id', 'lab_id', 'name'])
+          .executeTakeFirst();
+        if (!row) return null;
+        // By the device itself: no person is signed in to it.
+        await writeAudit(trx, {
+          actorKind: 'system',
+          action: 'lab_screen.paired',
+          entityType: 'lab_screen',
+          entityId: row.id,
+          requestId: req.id,
+        });
+        return row;
+      });
+      if (!paired)
+        throw new HttpError(400, 'invalid_code', 'That code is not right, or it has expired.');
+      const lab = await db
+        .selectFrom('labs')
+        .select('name')
+        .where('id', '=', paired.lab_id)
+        .executeTakeFirstOrThrow();
+      setLabCookie(reply, token);
+      return { labName: lab.name, name: paired.name };
+    },
+  });
+
+  // What the lab's device shows now: that lab's current practical's code and counts (opening its
+  // attendance by itself around the start, once), or when the next one starts.
+  router.open({
+    method: 'POST',
+    url: '/api/lab-screen/now',
+    response: z.object({
+      labName: z.string(),
+      name: z.string(),
+      nextStartsAt: z.string().nullable(),
+      screen: ScreenView.nullable(),
+    }),
+    handler: async ({ req, reply }) => {
+      const token = labToken(req.headers.cookie, secureCookies);
+      if (!token) throw notPaired();
+      const hash = hashOf(token);
+      const device = await db
+        .selectFrom('lab_screens as d')
+        .innerJoin('labs as l', 'l.id', 'd.lab_id')
+        .select([
+          'd.id',
+          'd.lab_id',
+          'd.name',
+          'd.last_seen_at',
+          'd.rotated_at',
+          'd.token_hash',
+          'd.prev_token_hash',
+          'd.next_token_hash',
+          'd.next_offered_at',
+          'd.token_used_at',
+          'l.name as lab_name',
+          'l.status as lab_status',
+        ])
+        .where('d.revoked_at', 'is', null)
+        .where((eb) =>
+          eb.or([
+            eb('d.token_hash', '=', hash),
+            eb('d.next_token_hash', '=', hash),
+            eb('d.prev_token_hash', '=', hash),
+            sql<boolean>`${hash} = any(d.spent_token_hashes)`,
+          ]),
+        )
+        .executeTakeFirst();
+      if (!device) throw notPaired();
+      const now = Date.now();
+      const is = (stored: Buffer | null) => stored?.equals(hash) ?? false;
+      const previous = is(device.prev_token_hash);
+      const inGrace = previous && now - (device.rotated_at?.getTime() ?? 0) <= GRACE_MS;
+      if (!is(device.token_hash) && !is(device.next_token_hash) && !previous) {
+        // A spent token (one replaced twice, or an offer replaced) came back: two devices hold this
+        // screen's cookie. The screen is switched off; the principal pairs it again (ADR-0026).
+        await db.transaction().execute(async (trx) => {
+          await trx
+            .updateTable('lab_screens')
+            .set(SWITCHED_OFF)
+            .where('id', '=', device.id)
+            .execute();
+          await writeAudit(trx, {
+            actorKind: 'system',
+            action: 'lab_screen.cloned',
+            entityType: 'lab_screen',
+            entityId: device.id,
+            requestId: req.id,
+          });
+        });
+        throw notPaired();
+      }
+      // An archived lab holds no practicals: its screens show nothing until it is restored.
+      if (device.lab_status !== 'active') throw notPaired();
+      if (previous && !inGrace) {
+        // The token before the current one, late. A browser restarting after a power cut can come
+        // back with it (it writes cookies to disk every 30 seconds or so). While the current token
+        // is in use, this is a second device: refused, nothing switched off. Once the current one
+        // has gone quiet, this is the screen again, and the token it dropped is spent: if that
+        // comes back, two devices held the screen.
+        if (device.token_used_at && now - device.token_used_at.getTime() <= QUIET_MS)
+          throw screenInUse();
+        const taken = await db.transaction().execute(async (trx) => {
+          const row = await trx
+            .updateTable('lab_screens')
+            .set({
+              token_hash: hash,
+              prev_token_hash: null,
+              spent_token_hashes: sql`(array_remove(array[token_hash, next_token_hash], null)
+                || spent_token_hashes)[1:${sql.lit(SPENT_KEPT)}]`,
+              next_token_hash: null,
+              next_offered_at: null,
+              rotated_at: null,
+              token_used_at: new Date(),
+              last_seen_at: new Date(),
+            })
+            .where('id', '=', device.id)
+            .where('prev_token_hash', '=', hash)
+            .returning('id')
+            .executeTakeFirst();
+          if (row)
+            await writeAudit(trx, {
+              actorKind: 'system',
+              action: 'lab_screen.fell_back',
+              entityType: 'lab_screen',
+              entityId: device.id,
+              requestId: req.id,
+            });
+          return row;
+        });
+        if (!taken) throw screenInUse();
+      } else if (is(device.next_token_hash)) {
+        // The device has the offered token: it takes over, and the old one is spent.
+        await db
+          .updateTable('lab_screens')
+          .set({
+            token_hash: sql`next_token_hash`,
+            prev_token_hash: sql`token_hash`,
+            spent_token_hashes: sql`(array_prepend(token_hash, spent_token_hashes))[1:${sql.lit(SPENT_KEPT)}]`,
+            next_token_hash: null,
+            next_offered_at: null,
+            rotated_at: new Date(),
+            token_used_at: new Date(),
+            last_seen_at: new Date(),
+          })
+          .where('id', '=', device.id)
+          .where('next_token_hash', '=', hash)
+          .execute();
+      } else if (
+        is(device.token_hash) &&
+        now - (device.rotated_at?.getTime() ?? 0) > ROTATE_MS &&
+        (!device.next_offered_at || now - device.next_offered_at.getTime() > GRACE_MS)
+      ) {
+        // Time for a new token: offered, not yet in force. An offer not taken up in time (its answer
+        // was lost) is replaced, and spent.
+        const next = randomBytes(32).toString('base64url');
+        const offered = await db
+          .updateTable('lab_screens')
+          .set({
+            next_token_hash: hashOf(next),
+            next_offered_at: new Date(),
+            token_used_at: new Date(),
+            spent_token_hashes: sql`case when next_token_hash is null then spent_token_hashes
+              else (array_prepend(next_token_hash, spent_token_hashes))[1:${sql.lit(SPENT_KEPT)}] end`,
+            last_seen_at: new Date(),
+          })
+          .where('id', '=', device.id)
+          .where('token_hash', '=', hash)
+          // Only the offer this request saw: two requests at once make one offer, not two.
+          .where((eb) =>
+            device.next_token_hash
+              ? eb('next_token_hash', '=', device.next_token_hash)
+              : eb('next_token_hash', 'is', null),
+          )
+          .returning('id')
+          .executeTakeFirst();
+        if (offered) setLabCookie(reply, next);
+      } else if (
+        is(device.token_hash) &&
+        (!device.token_used_at || now - device.token_used_at.getTime() > USED_EVERY_MS)
+      )
+        await db
+          .updateTable('lab_screens')
+          .set({ token_used_at: new Date(), last_seen_at: new Date() })
+          .where('id', '=', device.id)
+          .execute();
+      const { current, nextStartsAt } = await labNow(db, device.lab_id, zoneFor(req));
+      if (!current)
+        return {
+          labName: device.lab_name,
+          name: device.name,
+          nextStartsAt: nextStartsAt?.toISOString() ?? null,
+          screen: null,
+        };
+      const session = await db
+        .selectFrom('activity_sessions as s')
+        .innerJoin('batches as b', 'b.id', 's.batch_id')
+        .select([
+          's.id',
+          's.starts_at',
+          's.scheduled_on',
+          's.lab_id',
+          's.batch_id',
+          'b.name as batch_name',
+        ])
+        .where('s.id', '=', current.id)
+        .executeTakeFirstOrThrow();
+      try {
+        // Opened by itself, by this screen (no person).
+        await openFor(null, session, req.id, true, device.id);
+      } catch (error) {
+        if (!(error instanceof HttpError) || error.status !== 409) throw error;
+      }
+      const members = await batchMembers(db, session.batch_id);
       return {
-        batchName: session.batch_name,
-        scheduledOn: session.scheduled_on,
-        labId: session.lab_id,
-        serverTime: Date.now(),
-        autoOpensAt: around(-1),
-        autoClosesAt: around(1),
-        window:
-          open && code
-            ? { closesAt: open.closes_at.toISOString(), qr: code.qr, typed: code.typed }
-            : null,
-        present: entries.filter(
-          (e) => e.status === ATTENDANCE_STATUS.present || e.status === ATTENDANCE_STATUS.late,
-        ).length,
-        total: session.members.studentIds.length,
+        labName: device.lab_name,
+        name: device.name,
+        nextStartsAt: null,
+        screen: await screenOf({ ...session, members }),
       };
     },
   });
