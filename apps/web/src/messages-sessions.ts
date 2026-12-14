@@ -39,7 +39,7 @@ export const s = {
   /** The college's labs and their screens (Phase 15d/15g). */
   labs: {
     title: 'Labs',
-    lead: 'The kitchens and labs where practicals are held. Each can have a screen of its own (an old phone, a tablet or the lab’s computer) that shows the attendance code by itself, with no staff account signed in on it.',
+    lead: 'The kitchens and labs where practicals are held. Print each lab’s attendance poster once and put it up in the lab: students scan it with their phones and are marked for the practical held there at that time. A screen in the lab is optional: it shows a code that changes every few seconds instead.',
     loading: 'Loading the labs',
     unreachable: 'The labs could not be loaded.',
     empty: 'No labs yet. Add the first below.',
@@ -52,6 +52,17 @@ export const s = {
     archiveOf: (lab: string) => `Archive ${lab}`,
     restoreOf: (lab: string) => `Restore ${lab}`,
     screens: 'Screens',
+    poster: 'Print poster',
+    posterOf: (lab: string) => `Print poster of ${lab}`,
+    posterNotSaved: 'The poster could not be made. Try again in a moment.',
+    replace: 'Replace poster',
+    replaceOf: (lab: string) => `Replace poster of ${lab}`,
+    replaceTitle: (lab: string) => `Replace the poster of ${lab}?`,
+    replaceLead:
+      'Only if the poster is lost or someone misuses it: the printed one stops working at once, and you print the new one and put it up.',
+    replaceAction: 'Replace and stop the old one',
+    replaced: (lab: string) => `The poster of ${lab} is replaced. Print the new one now.`,
+    cancel: 'Cancel',
     screensOf: (lab: string) => `Screens of ${lab}`,
     screensLead:
       'A screen is paired once with a code and then shows only this lab’s attendance code and head count. Switch it off if the device is lost or replaced.',

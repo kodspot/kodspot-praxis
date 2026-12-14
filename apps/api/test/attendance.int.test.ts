@@ -5,7 +5,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { runWithTenant, seal } from '@praxis/db';
 import { attendanceCode, fromBase64url, stepAt } from '@praxis/shared';
 import sharp from 'sharp';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { todayIn } from '../src/modules/sessions.ts';
 import {
   closeDbs,
@@ -91,6 +91,21 @@ async function scan(cookie: string, device: Phone, code: string, extra: object =
     signature: await device.sign(`${code}|${signedAt}`),
     signedAt,
     ...extra,
+  });
+}
+
+/** A scan of a lab's poster: signed at the moment the server gives (ADR-0027). */
+async function scanPoster(cookie: string, device: Phone, code: string) {
+  const { at, proof } = (await call('GET', '/api/attendance/challenge', cookie)).json<{
+    at: number;
+    proof: string;
+  }>();
+  return call('POST', '/api/attendance/scan', cookie, {
+    code,
+    thumbprint: device.thumbprint,
+    signature: await device.sign(`${code}|${at}`),
+    signedAt: at,
+    challenge: proof,
   });
 }
 
@@ -1336,6 +1351,255 @@ describe('Phase 15g: a lab’s own screen, paired once, with no staff account (K
     expect(
       (await call('POST', '/api/lab-screen/pair', '', { code: made.pairCode })).statusCode,
     ).toBe(400);
+  });
+});
+
+const codeOf = async (labId: string) =>
+  (
+    await runWithTenant(a.id, () =>
+      db.selectFrom('labs').select('poster_code').where('id', '=', labId).executeTakeFirstOrThrow(),
+    )
+  ).poster_code ?? '';
+const entryOf = async (studentId: string, sessionId: string) =>
+  runWithTenant(a.id, () =>
+    db
+      .selectFrom('attendance_entries')
+      .select(['status', 'method', 'window_id'])
+      .where('student_id', '=', studentId)
+      .where('session_id', '=', sessionId)
+      .executeTakeFirst(),
+  );
+
+/** The lab's poster, printed: what its QR code holds. */
+const printed = async (labId: string) => {
+  expect((await call('GET', `/api/labs/${labId}/poster`, boss)).statusCode).toBe(200);
+  return `http://${a.host}/scan/${await codeOf(labId)}`;
+};
+it('is printed by the principal as a PDF, with the same code every time', async () => {
+  const lab = await newLab();
+  const first = await call('GET', `/api/labs/${lab}/poster`, boss);
+  expect(first.statusCode).toBe(200);
+  expect(first.headers['content-type']).toBe('application/pdf');
+  expect(first.rawPayload.subarray(0, 5).toString()).toBe('%PDF-');
+  const code = await codeOf(lab);
+  expect(code).toMatch(/^[A-Za-z0-9_-]{22}$/);
+  expect((await call('GET', `/api/labs/${lab}/poster`, boss)).statusCode).toBe(200);
+  expect(await codeOf(lab)).toBe(code);
+  expect((await call('GET', `/api/labs/${lab}/poster`, teacher)).statusCode).toBe(403);
+  expect((await call('GET', `/api/labs/${lab}/poster`, pupil)).statusCode).toBe(403);
+});
+
+describe('Phase 16a: a lab’s printed attendance poster (Kishan, 14 Dec 2026; ADR-0027)', () => {
+  it('marks a student of the class present for the practical in that lab now, once', async () => {
+    const lab = await newLab();
+    const sessionId = await practical(lab, nowIstPlus(-5), nowIstPlus(60));
+    const poster = await printed(lab);
+    const s = await freshStudent();
+    const marked = await scanPoster(s.cookie, s.device, poster);
+    expect(marked.statusCode).toBe(200);
+    expect(marked.json()).toMatchObject({ status: 'present', already: false });
+    // Read from the poster, not typed: no "typed" note for the professor.
+    expect(marked.json<{ flags: string[] }>().flags).not.toContain('typed_code');
+    // Again: nothing more.
+    expect((await scanPoster(s.cookie, s.device, poster)).json()).toMatchObject({ already: true });
+    expect(await entryOf(s.person.id, sessionId)).toEqual({
+      status: 'present',
+      method: 'poster',
+      window_id: null,
+    });
+    // The professor's roster counts them.
+    const roster = await call('GET', `/api/sessions/${sessionId}/attendance`, teacher);
+    expect(JSON.stringify(roster.json())).toContain(s.person.id);
+  });
+
+  it('marks late after the first 15 minutes, and opens 15 minutes before the start', async () => {
+    const late = await newLab();
+    await practical(late, nowIstPlus(-30), nowIstPlus(60));
+    const s = await freshStudent();
+    expect((await scanPoster(s.cookie, s.device, await printed(late))).json()).toMatchObject({
+      status: 'late',
+    });
+    const early = await newLab();
+    await practical(early, nowIstPlus(40), nowIstPlus(100));
+    const t = await freshStudent();
+    const refused = await scanPoster(t.cookie, t.device, await printed(early));
+    expect(refused.statusCode).toBe(409);
+    expect(refused.json<{ error: string; message: string }>()).toMatchObject({
+      error: 'too_early',
+      message: expect.stringMatching(/opens at/),
+    });
+  });
+
+  it('refuses another class, a lab with nothing now, a cancelled practical and one closed by hand', async () => {
+    const lab = await newLab();
+    const sessionId = await practical(lab, nowIstPlus(-5), nowIstPlus(60));
+    const poster = await printed(lab);
+    // A student of another class.
+    const stranger = await newPerson(a, 'student');
+    const cookie = (await signIn(app, a, stranger)).cookie;
+    const device = await phone();
+    await call('POST', '/api/attendance/device', cookie, { publicKey: device.publicKey });
+    expect((await scanPoster(cookie, device, poster)).json<{ error: string }>().error).toBe(
+      'not_in_class',
+    );
+    // A lab with no practical now.
+    const s = await freshStudent();
+    expect(
+      (await scanPoster(s.cookie, s.device, await printed(await newLab()))).json<{
+        error: string;
+      }>().error,
+    ).toBe('no_practical');
+    // Closed by the professor's hand: no more scans, even from the poster.
+    const { window } = await open(sessionId);
+    await call('POST', `/api/attendance/windows/${window.id}/close`, teacher);
+    expect((await scanPoster(s.cookie, s.device, poster)).json<{ error: string }>().error).toBe(
+      'closed',
+    );
+    // Cancelled.
+    const other = await newLab();
+    const cancelled = await practical(other, nowIstPlus(-5), nowIstPlus(60));
+    await call('POST', `/api/sessions/${cancelled}/cancel`, boss);
+    expect(
+      (await scanPoster(s.cookie, s.device, await printed(other))).json<{ error: string }>().error,
+    ).toBe('no_practical');
+  });
+
+  it('takes the practical around its start when two follow each other', async () => {
+    const lab = await newLab();
+    await practical(lab, nowIstPlus(-60), nowIstPlus(5));
+    const next = await practical(lab, nowIstPlus(5), nowIstPlus(65));
+    const s = await freshStudent();
+    expect((await scanPoster(s.cookie, s.device, await printed(lab))).statusCode).toBe(200);
+    expect((await entryOf(s.person.id, next))?.status).toBe('present');
+  });
+
+  it('stops working once replaced, and an archived lab’s poster is refused', async () => {
+    const lab = await newLab();
+    await practical(lab, nowIstPlus(-5), nowIstPlus(60));
+    const old = await printed(lab);
+    expect((await call('POST', `/api/labs/${lab}/poster/replace`, boss)).statusCode).toBe(200);
+    const s = await freshStudent();
+    expect((await scanPoster(s.cookie, s.device, old)).json<{ error: string }>().error).toBe(
+      'unknown_poster',
+    );
+    const now = await printed(lab);
+    expect(now).not.toBe(old);
+    expect((await scanPoster(s.cookie, s.device, now)).statusCode).toBe(200);
+    await call('PATCH', `/api/labs/${lab}`, boss, { status: 'archived' });
+    expect((await call('GET', `/api/labs/${lab}/poster`, boss)).statusCode).toBe(409);
+  });
+
+  it('needs a fresh moment from the server: an old or another student’s signature is refused (review)', async () => {
+    const lab = await newLab();
+    await practical(lab, nowIstPlus(-5), nowIstPlus(60));
+    const poster = await printed(lab);
+    const s = await freshStudent();
+    const other = await freshStudent();
+    // Another student's moment.
+    const otherMoment = (await call('GET', '/api/attendance/challenge', other.cookie)).json<{
+      at: number;
+      proof: string;
+    }>();
+    const borrowed = await call('POST', '/api/attendance/scan', s.cookie, {
+      code: poster,
+      thumbprint: s.device.thumbprint,
+      signature: await s.device.sign(`${poster}|${otherMoment.at}`),
+      signedAt: otherMoment.at,
+      challenge: otherMoment.proof,
+    });
+    expect(borrowed.json<{ error: string }>().error).toBe('stale_scan');
+    // None at all, signed by the phone's own clock.
+    expect((await scan(s.cookie, s.device, poster)).json<{ error: string }>().error).toBe(
+      'stale_scan',
+    );
+    // Kept and sent three minutes later.
+    const myMoment = (await call('GET', '/api/attendance/challenge', s.cookie)).json<{
+      at: number;
+      proof: string;
+    }>();
+    const signature = await s.device.sign(`${poster}|${myMoment.at}`);
+    const later = vi.spyOn(Date, 'now').mockReturnValue(myMoment.at + 3 * 60_000);
+    try {
+      const replayed = await call('POST', '/api/attendance/scan', s.cookie, {
+        code: poster,
+        thumbprint: s.device.thumbprint,
+        signature,
+        signedAt: myMoment.at,
+        challenge: myMoment.proof,
+      });
+      expect(replayed.json<{ error: string }>().error).toBe('stale_scan');
+    } finally {
+      later.mockRestore();
+    }
+  });
+
+  it('works again once the professor reopens attendance they closed (review)', async () => {
+    const lab = await newLab();
+    const sessionId = await practical(lab, nowIstPlus(-5), nowIstPlus(60));
+    const poster = await printed(lab);
+    const first = await open(sessionId);
+    await call('POST', `/api/attendance/windows/${first.window.id}/close`, teacher);
+    const s = await freshStudent();
+    expect((await scanPoster(s.cookie, s.device, poster)).json<{ error: string }>().error).toBe(
+      'closed',
+    );
+    await open(sessionId);
+    expect((await scanPoster(s.cookie, s.device, poster)).statusCode).toBe(200);
+  });
+
+  it('refuses a draft practical and another college’s student, and records a late scan’s status (review)', async () => {
+    const lab = await newLab();
+    await call('POST', '/api/sessions', boss, {
+      kind: 'kitchen_lab',
+      batchId,
+      labId: lab,
+      scheduledOn: todayIn('Asia/Kolkata'),
+      startTime: nowIstPlus(-5),
+      endTime: nowIstPlus(60),
+      dishIds: [dish],
+      publish: 'draft',
+    });
+    const poster = await printed(lab);
+    const s = await freshStudent();
+    expect((await scanPoster(s.cookie, s.device, poster)).json<{ error: string }>().error).toBe(
+      'no_practical',
+    );
+    // A student of another college: the code means nothing there.
+    const elsewhere = await newCollege();
+    const outsiderPerson = await newPerson(elsewhere, 'student');
+    const cookie = (await signIn(app, elsewhere, outsiderPerson)).cookie;
+    const device = await phone();
+    const set = (url: string, payload?: object) =>
+      app.inject(elsewhere.host, { method: 'POST', url, cookie, ...(payload ? { payload } : {}) });
+    await set('/api/attendance/device', { publicKey: device.publicKey });
+    const { at, proof } = (
+      await app.inject(elsewhere.host, { method: 'GET', url: '/api/attendance/challenge', cookie })
+    ).json<{ at: number; proof: string }>();
+    const foreign = await set('/api/attendance/scan', {
+      code: poster,
+      thumbprint: device.thumbprint,
+      signature: await device.sign(`${poster}|${at}`),
+      signedAt: at,
+      challenge: proof,
+    });
+    expect(foreign.json<{ error: string }>().error).toBe('unknown_poster');
+    // Late: its history says so.
+    const lateLab = await newLab();
+    const lateSession = await practical(lateLab, nowIstPlus(-30), nowIstPlus(60));
+    const t = await freshStudent();
+    expect((await scanPoster(t.cookie, t.device, await printed(lateLab))).json()).toMatchObject({
+      status: 'late',
+    });
+    const history = await runWithTenant(a.id, () =>
+      db
+        .selectFrom('status_events as e')
+        .innerJoin('attendance_entries as x', 'x.id', 'e.entity_id')
+        .select('e.to_status')
+        .where('x.session_id', '=', lateSession)
+        .where('x.student_id', '=', t.person.id)
+        .execute(),
+    );
+    expect(history.map((h) => h.to_status)).toEqual(['late']);
   });
 });
 

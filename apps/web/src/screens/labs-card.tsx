@@ -13,10 +13,11 @@ import {
 } from '@praxis/ui';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
-import { Problem, useAction } from '../action.tsx';
+import { Notice, Problem, useAction, useRecheck } from '../action.tsx';
 import { apiJson } from '../api.ts';
 import { s } from '../messages-sessions.ts';
 import { t } from '../messages.ts';
+import { saveFile } from '../save-file.ts';
 
 interface Lab {
   id: string;
@@ -39,9 +40,12 @@ const time = (iso: string) =>
 
 export function LabsCard() {
   const queryClient = useQueryClient();
-  const action = useAction();
+  const recheck = useRecheck();
+  const action = useAction(recheck);
   const [name, setName] = useState('');
   const [open, setOpen] = useState<Lab>();
+  const [replacing, setReplacing] = useState<Lab>();
+  const [notice, setNotice] = useState<string>();
   const labs = useQuery({
     queryKey: ['labs', 'all'],
     queryFn: () => apiJson<Lab[]>('/api/labs?archived=include'),
@@ -51,6 +55,7 @@ export function LabsCard() {
     <Card className="mt-6 flex flex-col gap-4 p-5">
       <h2 className="font-display text-lg font-semibold">{s.labs.title}</h2>
       <p className="text-sm text-text-muted">{s.labs.lead}</p>
+      <Notice>{notice}</Notice>
       <Problem>{action.error}</Problem>
       {labs.error ? (
         <ErrorState
@@ -71,6 +76,32 @@ export function LabsCard() {
                 {lab.status === 'archived' ? <Badge tone="neutral">{s.labs.archived}</Badge> : null}
               </span>
               <span className="flex flex-wrap gap-1">
+                {lab.status === 'active' ? (
+                  <>
+                    <Button
+                      aria-label={s.labs.posterOf(lab.name)}
+                      loading={action.busy}
+                      onClick={() =>
+                        void action.run(() =>
+                          saveFile(
+                            `/api/labs/${lab.id}/poster`,
+                            `attendance-poster-${lab.name}.pdf`,
+                            s.labs.posterNotSaved,
+                          ),
+                        )
+                      }
+                    >
+                      {s.labs.poster}
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      aria-label={s.labs.replaceOf(lab.name)}
+                      onClick={() => setReplacing(lab)}
+                    >
+                      {s.labs.replace}
+                    </Button>
+                  </>
+                ) : null}
                 {/* An archived lab's screens can still be switched off. */}
                 <Button
                   variant="secondary"
@@ -125,6 +156,34 @@ export function LabsCard() {
         </Button>
       </form>
       {open ? <Screens lab={open} onClose={() => setOpen(undefined)} /> : null}
+      {recheck.sheet}
+      <Sheet
+        open={!!replacing}
+        onOpenChange={(o) => (o ? undefined : setReplacing(undefined))}
+        title={replacing ? s.labs.replaceTitle(replacing.name) : ''}
+        description={s.labs.replaceLead}
+      >
+        <div className="flex flex-wrap gap-2">
+          <Button
+            variant="danger"
+            loading={action.busy}
+            onClick={() =>
+              void action.run(async () => {
+                const lab = replacing;
+                if (!lab) return;
+                await apiJson(`/api/labs/${lab.id}/poster/replace`, 'POST');
+                setReplacing(undefined);
+                setNotice(s.labs.replaced(lab.name));
+              })
+            }
+          >
+            {s.labs.replaceAction}
+          </Button>
+          <Button variant="ghost" onClick={() => setReplacing(undefined)}>
+            {s.labs.cancel}
+          </Button>
+        </div>
+      </Sheet>
     </Card>
   );
 }

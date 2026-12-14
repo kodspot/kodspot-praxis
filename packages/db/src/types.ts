@@ -436,6 +436,7 @@ export interface Labs {
   created_at: Generated<Timestamp>;
   id: Generated<string>;
   name: string;
+  poster_code: string | null;
   status: Generated<string>;
   tenant_id: Generated<string>;
   updated_at: Generated<Timestamp>;

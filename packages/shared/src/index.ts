@@ -63,6 +63,7 @@ export {
   attendanceCode,
   codeMatches,
   fromBase64url,
+  parsePoster,
   parseQr,
   STEP_SECONDS,
   STEPS_ACCEPTED,

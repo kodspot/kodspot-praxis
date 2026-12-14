@@ -11,7 +11,9 @@ import {
   PageHeader,
   TextField,
 } from '@praxis/ui';
+import { parsePoster } from '@praxis/shared';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useNavigate } from '@tanstack/react-router';
 import { useEffect, useRef, useState } from 'react';
 import { auth } from '../auth-client.ts';
 import { Notice, Problem, useAction } from '../action.tsx';
@@ -71,7 +73,16 @@ const asBase64 = (blob: Blob) =>
     reader.readAsDataURL(blob);
   });
 
-export default function AttendanceScreen({ data, me }: { data: Bootstrap; me: Me }) {
+export default function AttendanceScreen({
+  data,
+  me,
+  poster,
+}: {
+  data: Bootstrap;
+  me: Me;
+  /** A lab poster's code, from its address (/scan/<code>), to send as soon as the phone is ready. */
+  poster?: string;
+}) {
   const online = useOnline();
   const device = useQuery({
     queryKey: ['attendance', 'device'],
@@ -123,6 +134,7 @@ export default function AttendanceScreen({ data, me }: { data: Bootstrap; me: Me
         phone={key.data}
         wantsLocation={device.data.location && consent.get('location_check') === true}
         wantsSelfie={device.data.selfie && consent.get('selfie_attendance') === true}
+        {...(poster ? { poster } : {})}
       />
     );
   }
@@ -166,11 +178,13 @@ function Scanner({
   phone,
   wantsLocation,
   wantsSelfie,
+  poster,
 }: {
   device: Device;
   phone: DeviceKey;
   wantsLocation: boolean;
   wantsSelfie: boolean;
+  poster?: string;
 }) {
   const queryClient = useQueryClient();
   const action = useAction();
@@ -186,18 +200,37 @@ function Scanner({
   const send = (code: string) =>
     action.run(async () => {
       const where = wantsLocation ? await position() : null;
-      const { signature, signedAt } = await signScan(phone, code);
+      // A lab's poster never changes, so its scan signs a moment the server gives (ADR-0027).
+      const challenge = parsePoster(code)
+        ? await apiJson<{ at: number; proof: string }>('/api/attendance/challenge')
+        : null;
+      const { signature, signedAt } = await signScan(phone, code, challenge?.at);
       const result = await apiJson<Marked>('/api/attendance/scan', 'POST', {
         code,
         thumbprint: phone.thumbprint,
         signature,
         signedAt,
+        ...(challenge ? { challenge: challenge.proof } : {}),
         ...(where ? { location: where } : {}),
         ...(selfie ? { selfie } : {}),
       });
       setMarked(result);
       setTyped('');
     });
+
+  // A lab's poster opened by the phone's camera: sent once the phone is ready, unless the college
+  // asks for a fingerprint or face first (then the button below sends it, after that).
+  const navigate = useNavigate();
+  const posterSent = useRef(false);
+  // Not before a fingerprint or face check the college asks for, nor before the selfie it asks for.
+  const ready = (!device.userVerification || device.verifiedRecently) && (!wantsSelfie || !!selfie);
+  useEffect(() => {
+    if (!poster || posterSent.current || !ready) return;
+    posterSent.current = true;
+    void send(poster);
+    // send reads the latest state when it runs.
+    // oxlint-disable-next-line react-hooks/exhaustive-deps
+  }, [poster, ready]);
 
   // The camera runs while scanning; a code read is sent at once.
   useEffect(() => {
@@ -287,6 +320,23 @@ function Scanner({
           />
         </Card>
       ) : null}
+      {poster ? (
+        <Card className="flex flex-col gap-2 p-5">
+          <h2 className="font-display text-lg font-semibold">{at.scan.posterTitle}</h2>
+          {marked ? (
+            <Button variant="secondary" onClick={() => void navigate({ to: '/' })}>
+              {at.scan.goToday}
+            </Button>
+          ) : (
+            <>
+              <p className="text-sm text-text-muted">{at.scan.poster}</p>
+              <Button size="lg" loading={action.busy} onClick={() => void send(poster)}>
+                {action.busy ? at.scan.posterSending : at.scan.send}
+              </Button>
+            </>
+          )}
+        </Card>
+      ) : null}
       <Card className="flex flex-col gap-3 p-5">
         <Notice>
           {marked
@@ -295,7 +345,9 @@ function Scanner({
                   at.window.statuses[marked.status] ?? marked.status,
                   time(marked.markedAt),
                 )
-              : at.scan.present(time(marked.markedAt))
+              : marked.status === 'late'
+                ? at.scan.late(time(marked.markedAt))
+                : at.scan.present(time(marked.markedAt))
             : undefined}
         </Notice>
         {marked && marked.flags.length > 0 ? (

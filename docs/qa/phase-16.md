@@ -1,0 +1,26 @@
+# Phase 16 QA: lab posters, practical activities, the demo refreshed, compact catalogue
+
+## 16a: A lab's printed attendance poster (ADR-0027)
+
+**What changed (Kishan, 14 Dec 2026).**
+- Academic › Labs: each lab has **Print poster** (an A4 PDF: the college, the lab, a large QR code, three steps, the address for a camera that fails) and **Replace poster** (a new code; the printed one stops working; asks for a fresh passkey or code). Every download is the same poster.
+- A student scans the poster with the app's Scan, or opens its address with the phone's camera (`/scan/<code>`): signed in, phone set up, they are marked for their own practical in that lab now. From 15 minutes before the start; present until 15 minutes after it, late after that until the end. Refused with the reason otherwise. After marking, a button goes to today's practical.
+- The server finds the practical (`POST /api/attendance/scan` accepts the poster's code); the entry has `method = 'poster'` and no window. The college's fingerprint-or-face, location and selfie options apply as for any scan. The rotating code and paired lab screens stay, optional.
+- Migration `20261216090000_lab_posters` (`labs.poster_code`, `attendance_entries.method` gains `poster`). Docs: ADR-0027, SPEC J6.13, DATA_MODEL, SECURITY ("Lab poster"), TEST_PLAN, PLAN (Phase 16).
+
+**Tests run.**
+- Unit: the poster code read from its address or alone, and never from a rotating code, six digits or another address (shared, 7).
+- Integration, attendance 42 (9 new, 3 from the review): printed by the principal only, a PDF, the same code every time; present once, by poster, with no window, on the professor's roster; late after 15 minutes and too early with the time it opens; another class, a lab with nothing now, closed by the professor's hand, a cancelled practical; two practicals back to back; a replaced poster refused and an archived lab's poster not printed.
+- Browser, local: `attendance-poster.spec.ts` (the principal prints from Academic; one page with the lab and its address; the student opens the address, sets up the phone, is marked present, goes to today; the professor sees 1 of 1).
+- The poster looked at, with a long and a short lab name (one page each), and its QR code read back by a decoder (OpenCV) from the PDF at print resolution.
+
+**Review round 1 (FAIL, 6 findings, all fixed).**
+1. A professor who closed attendance early and opened it again still had poster scans refused: now only the latest window decides.
+2. A signed poster scan never expired (the code does not change), so it could be kept and replayed: the phone now signs a moment the server gives that student, good for 2 minutes.
+3. The poster page sent the scan before a selfie the college asks for: it now waits for it.
+4. A late scan told the student "marked present": it now says late.
+5. A busy server answered 500 for a poster: now 503, try again.
+6. Missing tests: another college's student, a draft practical, a late scan's history, closed then reopened, and the replays.
+The browser accessibility check also found the poster buttons' spoken names did not contain their visible words; fixed ("Print poster of …").
+
+**For Kishan to check.** Print a poster on the college's printer and scan it with an Android phone's camera, an iPhone's camera, and the app's Scan.

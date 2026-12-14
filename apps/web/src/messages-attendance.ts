@@ -29,8 +29,15 @@ export const at = {
     noCamera: 'The camera could not start. Type the six digits under the code instead.',
     typed: 'Or type the six digits under the code',
     send: 'Mark me present',
+    posterTitle: 'The lab’s poster',
+    poster:
+      'You scanned the attendance poster of a lab. Mark yourself present for your practical there.',
+    posterSending: 'Marking you for your practical…',
+    goToday: 'Go to today’s practical',
     marking: 'Marking you present…',
     present: (time: string) => `You are marked present at ${time}.`,
+    late: (time: string) =>
+      `You are marked late, at ${time}: more than 15 minutes after the start.`,
     already: (status: string, time: string) => `You were already marked: ${status}, at ${time}.`,
     privacyUnreachable:
       'Your privacy choices could not be loaded, so the scan cannot ask for them.',

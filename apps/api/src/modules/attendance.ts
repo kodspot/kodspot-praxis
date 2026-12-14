@@ -5,7 +5,14 @@
 // marks them present. The professor's roster updates live. Options (the college's settings): a recent
 // fingerprint, face or screen-lock check, a location check that keeps only inside or outside, and a
 // selfie for students who consent. A professor corrects an entry by hand with a reason.
-import { createHash, createPublicKey, randomBytes, verify } from 'node:crypto';
+import {
+  createHash,
+  createHmac,
+  createPublicKey,
+  randomBytes,
+  timingSafeEqual,
+  verify,
+} from 'node:crypto';
 import { STRONG_AUTH_WINDOW_MS } from '@praxis/auth';
 import {
   recordStatus,
@@ -22,6 +29,7 @@ import {
   ATTENDANCE_STATUS,
   can,
   codeMatches,
+  parsePoster,
   parseQr,
   SESSION_STATUS,
   setResourceRule,
@@ -29,6 +37,7 @@ import {
   STEP_SECONDS,
   stepAt,
   uuidv7,
+  type AttendanceStatus,
   type RequestUser,
 } from '@praxis/shared';
 import { cleanJpeg, keyFor, type Storage } from '@praxis/storage';
@@ -36,7 +45,7 @@ import type { FastifyReply } from 'fastify';
 import { z } from 'zod';
 import { HttpError, type Router } from '../routes.ts';
 import { privacyState } from './privacy.ts';
-import { batchMembers, labNow, zoneFor } from './sessions.ts';
+import { batchMembers, labNow, todayIn, zoneFor } from './sessions.ts';
 
 setResourceRule(
   'attendance.manage',
@@ -287,6 +296,119 @@ async function entriesOf(db: Db, sessionId: string): Promise<z.input<typeof Entr
     hasSelfie: e.selfie_media_id !== null,
     correctionReason: e.correction_reason,
   }));
+}
+
+/** A poster opens a practical's attendance 15 minutes before its start; 15 after it, scans are late. */
+const POSTER_EARLY_MS = 15 * 60_000;
+const POSTER_LATE_MS = 15 * 60_000;
+const opens = (r: { starts_at: Date }) => r.starts_at.getTime() - POSTER_EARLY_MS;
+/**
+ * A poster's code never changes, so a poster scan signs a moment the server gave (review): the
+ * phone's signature is good for 2 minutes, for this student only, and cannot be kept and replayed.
+ */
+const CHALLENGE_MS = 2 * 60_000;
+const challengeProof = (key: Buffer, user: { tenantId: string; id: string }, at: number) =>
+  createHmac('sha256', key)
+    .update(`poster-scan|${user.tenantId}|${user.id}|${at}`)
+    .digest('base64url');
+
+/**
+ * The practical a scan of a lab's poster is for (ADR-0027): this student's, in that lab, today,
+ * from 15 minutes before its start until its end; of two that follow each other, the one whose
+ * start is nearest. Present until 15 minutes after the start, late after that. Refused with a plain
+ * reason: the poster replaced, another class's, too early, closed by hand, or none now.
+ */
+async function posterTarget(db: Db, userId: string, code: string, zone: string, now: number) {
+  const lab = await db
+    .selectFrom('labs')
+    .select(['id', 'name', 'status'])
+    .where('poster_code', '=', code)
+    .executeTakeFirst();
+  if (!lab || lab.status !== 'active')
+    throw refuse(
+      404,
+      'unknown_poster',
+      'This poster is no longer in use. Scan the new one in the lab, or ask your professor.',
+    );
+  const today = await db
+    .selectFrom('activity_sessions as s')
+    .select([
+      's.id',
+      's.starts_at',
+      sql<Date>`coalesce(s.ends_at, s.starts_at + make_interval(mins => s.upload_window_minutes::int))`.as(
+        'ends_at',
+      ),
+      (eb) =>
+        eb
+          .exists(
+            eb
+              .selectFrom('batch_members as m')
+              .select('m.user_id')
+              .whereRef('m.batch_id', '=', 's.batch_id')
+              .where('m.user_id', '=', userId)
+              .where('m.member_kind', '=', 'student')
+              .where('m.left_on', 'is', null),
+          )
+          .as('mine'),
+    ])
+    .where('s.lab_id', '=', lab.id)
+    .where('s.status', '!=', SESSION_STATUS.archived)
+    .where('s.published_at', '<=', sql<Date>`now()`)
+    .where('s.scheduled_on', '=', todayIn(zone))
+    .execute();
+  const isOpen = (r: { starts_at: Date; ends_at: Date }) =>
+    now >= opens(r) && now < r.ends_at.getTime();
+  const mine = today.filter((r) => r.mine);
+  const session = mine
+    .filter(isOpen)
+    .toSorted(
+      (x, y) => Math.abs(now - x.starts_at.getTime()) - Math.abs(now - y.starts_at.getTime()),
+    )[0];
+  if (!session) {
+    const later = mine
+      .filter((r) => opens(r) > now)
+      .toSorted((x, y) => x.starts_at.getTime() - y.starts_at.getTime())[0];
+    if (later) {
+      const time = new Date(opens(later)).toLocaleTimeString('en-IN', {
+        hour: 'numeric',
+        minute: '2-digit',
+        timeZone: zone,
+      });
+      throw refuse(
+        409,
+        'too_early',
+        `Attendance for your practical in ${lab.name} opens at ${time}.`,
+      );
+    }
+    if (today.some((r) => !r.mine && isOpen(r)))
+      throw refuse(403, 'not_in_class', `The practical in ${lab.name} now is for another class.`);
+    throw refuse(404, 'no_practical', `You have no practical in ${lab.name} now.`);
+  }
+  // Closed by the professor's hand (not by its own time): the poster does not open it again.
+  // The latest window decides: closed early by the professor and not opened again (review).
+  const latest = await db
+    .selectFrom('attendance_windows')
+    .select(['closed_at', 'closes_at'])
+    .where('session_id', '=', session.id)
+    .orderBy('opened_at', 'desc')
+    .executeTakeFirst();
+  if (latest?.closed_at && latest.closed_at < latest.closes_at)
+    throw refuse(409, 'closed', 'Attendance for this class is closed.');
+  const [userVerification, location, selfie] = await Promise.all([
+    setting(db, 'attendance.user_verification'),
+    setting(db, 'attendance.location'),
+    setting(db, 'attendance.selfie'),
+  ]);
+  return {
+    sessionId: session.id,
+    windowId: null,
+    status:
+      now <= session.starts_at.getTime() + POSTER_LATE_MS
+        ? ATTENDANCE_STATUS.present
+        : ATTENDANCE_STATUS.late,
+    method: 'poster' as const,
+    options: Options.parse({ userVerification, location, selfie }),
+  };
 }
 
 export function registerAttendance(
@@ -1297,6 +1419,19 @@ export function registerAttendance(
     },
   });
 
+  // The moment a poster scan signs (ADR-0027), from the server's clock, for this student only.
+  router.guarded({
+    method: 'GET',
+    url: '/api/attendance/challenge',
+    permission: 'attendance.scan',
+    rateLimit: { max: 30, timeWindow: '1 minute', per: 'session' },
+    response: z.object({ at: z.number(), proof: z.string() }),
+    handler: async ({ user }) => {
+      const at = Date.now();
+      return { at, proof: challengeProof(key, user, at) };
+    },
+  });
+
   // A scan (J6.2 to J6.5, J6.7, J6.8). The answer says plainly what to do when it is refused.
   router.guarded({
     method: 'POST',
@@ -1311,6 +1446,11 @@ export function registerAttendance(
       /** ECDSA P-256 over "<code>|<signedAt>", raw r and s, base64url. */
       signature: z.string().regex(/^[A-Za-z0-9_-]{86}$/),
       signedAt: z.number().int(),
+      /** For a lab's poster: the server's proof of `signedAt` (GET /api/attendance/challenge). */
+      challenge: z
+        .string()
+        .regex(/^[A-Za-z0-9_-]{43}$/)
+        .optional(),
       /** Used once to decide inside or outside, never kept (J6.8). */
       location: z
         .object({
@@ -1335,64 +1475,84 @@ export function registerAttendance(
       await closeExpired(db);
       // The window the code belongs to: named in the QR code, or for typed digits, one open for a
       // class of this student's.
-      const parsed = parseQr(body.code);
-      const candidates = await db
-        .selectFrom('attendance_windows as w')
-        .innerJoin('activity_sessions as s', 's.id', 'w.session_id')
-        .select([
-          'w.id',
-          'w.session_id',
-          'w.secret_encrypted',
-          'w.step_seconds',
-          'w.closed_at',
-          'w.closes_at',
-          'w.options',
-          's.batch_id',
-        ])
-        // Never for a cancelled session, even if a window slipped in as it was cancelled.
-        .where('s.status', '!=', SESSION_STATUS.archived)
-        .$if(parsed !== null, (q) => q.where('w.id', '=', parsed?.windowId ?? ''))
-        .$if(parsed === null, (q) =>
-          q
-            .where('w.closed_at', 'is', null)
-            .where((eb) =>
-              eb.exists(
-                eb
-                  .selectFrom('batch_members as m')
-                  .select('m.user_id')
-                  .whereRef('m.batch_id', '=', 's.batch_id')
-                  .where('m.user_id', '=', user.id)
-                  .where('m.member_kind', '=', 'student')
-                  .where('m.left_on', 'is', null),
+      // A lab's printed poster (ADR-0027) names the lab; the server finds the practical. Otherwise
+      // the code is a window's rotating one, from its QR code or typed.
+      const poster = parsePoster(body.code);
+      const parsed = poster ? null : parseQr(body.code);
+      let target: {
+        sessionId: string;
+        windowId: string | null;
+        status: AttendanceStatus;
+        method: 'scan' | 'poster';
+        options: z.infer<typeof Options>;
+      };
+      if (poster) target = await posterTarget(db, user.id, poster, zoneFor(req), now);
+      else {
+        const candidates = await db
+          .selectFrom('attendance_windows as w')
+          .innerJoin('activity_sessions as s', 's.id', 'w.session_id')
+          .select([
+            'w.id',
+            'w.session_id',
+            'w.secret_encrypted',
+            'w.step_seconds',
+            'w.closed_at',
+            'w.closes_at',
+            'w.options',
+            's.batch_id',
+          ])
+          // Never for a cancelled session, even if a window slipped in as it was cancelled.
+          .where('s.status', '!=', SESSION_STATUS.archived)
+          .$if(parsed !== null, (q) => q.where('w.id', '=', parsed?.windowId ?? ''))
+          .$if(parsed === null, (q) =>
+            q
+              .where('w.closed_at', 'is', null)
+              .where((eb) =>
+                eb.exists(
+                  eb
+                    .selectFrom('batch_members as m')
+                    .select('m.user_id')
+                    .whereRef('m.batch_id', '=', 's.batch_id')
+                    .where('m.user_id', '=', user.id)
+                    .where('m.member_kind', '=', 'student')
+                    .where('m.left_on', 'is', null),
+                ),
               ),
-            ),
+          )
+          .execute();
+        if (
+          parsed &&
+          candidates[0] &&
+          (candidates[0].closed_at || candidates[0].closes_at.getTime() <= now)
         )
-        .execute();
-      if (
-        parsed &&
-        candidates[0] &&
-        (candidates[0].closed_at || candidates[0].closes_at.getTime() <= now)
-      )
-        throw refuse(409, 'closed', 'Attendance for this class is closed.');
-      let found: (typeof candidates)[number] | undefined;
-      for (const w of candidates) {
-        if (w.closed_at || w.closes_at.getTime() <= now) continue;
-        const secret = await secretOf(db, key, w);
-        if (!secret) continue;
-        if (await codeMatches(body.code, new Uint8Array(secret), w.id, now, w.step_seconds)) {
-          found = w;
-          break;
+          throw refuse(409, 'closed', 'Attendance for this class is closed.');
+        let found: (typeof candidates)[number] | undefined;
+        for (const w of candidates) {
+          if (w.closed_at || w.closes_at.getTime() <= now) continue;
+          const secret = await secretOf(db, key, w);
+          if (!secret) continue;
+          if (await codeMatches(body.code, new Uint8Array(secret), w.id, now, w.step_seconds)) {
+            found = w;
+            break;
+          }
         }
+        if (!found)
+          throw refuse(
+            400,
+            'bad_code',
+            'This code has expired or is not your class’s. Scan the code on the screen now.',
+          );
+        const members = await batchMembers(db, found.batch_id);
+        if (!members.studentIds.includes(user.id))
+          throw refuse(403, 'not_in_class', 'This attendance is for another class.');
+        target = {
+          sessionId: found.session_id,
+          windowId: found.id,
+          status: ATTENDANCE_STATUS.present,
+          method: 'scan',
+          options: Options.parse(found.options ?? {}),
+        };
       }
-      if (!found)
-        throw refuse(
-          400,
-          'bad_code',
-          'This code has expired or is not your class’s. Scan the code on the screen now.',
-        );
-      const members = await batchMembers(db, found.batch_id);
-      if (!members.studentIds.includes(user.id))
-        throw refuse(403, 'not_in_class', 'This attendance is for another class.');
 
       // The phone (J6.4): the one this student set up, proving it with its key.
       const [mine, owner] = await Promise.all([
@@ -1415,7 +1575,19 @@ export function registerAttendance(
       if (mine.key_thumbprint !== body.thumbprint)
         throw refuse(409, 'wrong_device', 'Scan from the phone you set up for attendance.');
       // signedAt is the phone's clock and is not trusted (CLAUDE.md); the code's 10 seconds bound
-      // how long a signed scan is any use.
+      // how long a signed scan is any use. A poster's code does not change, so there signedAt must
+      // be a moment the server gave this student, less than 2 minutes ago.
+      if (poster) {
+        const expected = Buffer.from(challengeProof(key, user, body.signedAt));
+        const given = Buffer.from(body.challenge ?? '');
+        if (
+          given.length !== expected.length ||
+          !timingSafeEqual(given, expected) ||
+          now - body.signedAt < 0 ||
+          now - body.signedAt > CHALLENGE_MS
+        )
+          throw refuse(400, 'stale_scan', 'This scan took too long. Scan the poster again.');
+      }
       const signed = verify(
         'sha256',
         Buffer.from(`${body.code}|${body.signedAt}`),
@@ -1429,13 +1601,13 @@ export function registerAttendance(
         throw refuse(400, 'bad_signature', 'This phone could not prove it is the one set up.');
 
       // The college's options for this window, each a flag when it is not met.
-      const options = Options.parse(found.options ?? {});
+      const options = target.options;
       const flags: string[] = [];
       const verified =
         !!user.strongAuthAt && now - user.strongAuthAt.getTime() < STRONG_AUTH_WINDOW_MS;
       if (options.userVerification && !verified) flags.push('not_verified');
       // Six digits are easy to pass on by message; the professor sees which scans were typed.
-      if (!parsed) flags.push('typed_code');
+      if (!parsed && !poster) flags.push('typed_code');
       const consent =
         options.location || options.selfie
           ? new Map((await privacyState(db, user.id)).purposes.map((p) => [p.key, p.on]))
@@ -1478,11 +1650,11 @@ export function registerAttendance(
         const inserted = await trx
           .insertInto('attendance_entries')
           .values({
-            session_id: found.session_id,
-            window_id: found.id,
+            session_id: target.sessionId,
+            window_id: target.windowId,
             student_id: user.id,
-            status: ATTENDANCE_STATUS.present,
-            method: 'scan',
+            status: target.status,
+            method: target.method,
             device_id: mine.id,
             is_user_verified: verified,
             location_result: locationResult,
@@ -1496,7 +1668,7 @@ export function registerAttendance(
           entityType: 'attendance_entry',
           entityId: inserted.id,
           from: null,
-          to: ATTENDANCE_STATUS.present,
+          to: target.status,
           actorId: user.id,
         });
         return inserted;
@@ -1505,7 +1677,7 @@ export function registerAttendance(
         const existing = await db
           .selectFrom('attendance_entries')
           .select(['status', 'marked_at', 'flags'])
-          .where('session_id', '=', found.session_id)
+          .where('session_id', '=', target.sessionId)
           .where('student_id', '=', user.id)
           .executeTakeFirstOrThrow();
         return {

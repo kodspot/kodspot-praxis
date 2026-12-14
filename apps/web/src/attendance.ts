@@ -81,8 +81,9 @@ export async function makeDeviceKey(): Promise<DeviceKey> {
 }
 
 /** Signs a scan with this phone's key. */
-export async function signScan(key: DeviceKey, code: string) {
-  const signedAt = Date.now();
+/** Signs a scan at a moment: the phone's own, or for a lab's poster one the server gave (ADR-0027). */
+export async function signScan(key: DeviceKey, code: string, at?: number) {
+  const signedAt = at ?? Date.now();
   const signature = await crypto.subtle.sign(
     { name: 'ECDSA', hash: 'SHA-256' },
     key.privateKey,

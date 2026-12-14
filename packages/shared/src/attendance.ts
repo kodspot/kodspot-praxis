@@ -74,6 +74,15 @@ export function parseQr(text: string): { windowId: string; step: number; tag: st
   return { windowId: match[1], step: Number(match[2]), tag: match[3] };
 }
 
+/**
+ * A lab poster's code (ADR-0027) from what a scan read: the poster's address
+ * (https://<college>/scan/<code>) or the code alone. Null for anything else.
+ */
+export function parsePoster(text: string): string | null {
+  const match = /(?:^|\/scan\/)([A-Za-z0-9_-]{22})(?:[?#].*)?$/.exec(text.trim());
+  return match?.[1] ?? null;
+}
+
 /** Equal strings in a time that does not depend on where they differ. */
 function same(a: string, b: string): boolean {
   if (a.length !== b.length) return false;
