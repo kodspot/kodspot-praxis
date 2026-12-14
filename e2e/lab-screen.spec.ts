@@ -1,5 +1,6 @@
 // The lab screen (Phase 15g) in the browser: around a practical's start, attendance opens by
-// itself, the code is big, and the screen counts who is here without naming them.
+// itself, the code is big, and the screen counts who is here without naming them; closed early, it
+// stays closed.
 import {
   expect,
   test,
@@ -67,7 +68,15 @@ test('attendance opens by itself on the lab screen around the start', async ({
   await expect(teacher.getByTestId('typed-code')).toHaveText(/^\d{6}$/);
   await expect(teacher.getByRole('status')).toHaveText('0 of 1 here');
   await expect(teacher.getByText(/^Open until /)).toBeVisible();
+  // How many, never who: the test's people are all named so.
+  await expect(teacher.getByText('Synthetic Tester')).toHaveCount(0);
   await expectAccessible(teacher);
   await teacher.getByRole('button', { name: 'Leave the lab screen' }).click();
-  await expect(teacher.getByRole('button', { name: 'Close attendance' })).toBeVisible();
+  // Closed early by the professor, it stays closed: not reopened by itself (review, 14 Dec 2026).
+  await teacher.getByRole('button', { name: 'Close attendance' }).click();
+  await expect(teacher.getByText('Attendance is closed.')).toBeVisible();
+  await teacher.waitForTimeout(6_000);
+  await teacher.reload();
+  await expect(teacher.getByText('Attendance is closed.')).toBeVisible();
+  await expect(teacher.getByRole('button', { name: 'Close attendance' })).toHaveCount(0);
 });

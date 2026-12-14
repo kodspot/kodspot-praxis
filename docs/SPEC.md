@@ -143,8 +143,8 @@ Criteria are numbered `J<journey>.<n>` and referenced from tests.
 - J6.7 The selfie step is off by default. When on, it applies only to students with recorded consent; others are marked without a selfie and flagged.
 - J6.8 The optional location check stores only inside, outside or unknown. Never coordinates.
 - J6.9 Attendance works for outside-activity sessions.
-- J6.10 Attendance opens by itself (Phase 15g): from a set time before a session starts until the same time after it (15 minutes by default, the principal's setting; 0 opens it by hand only), on the professor's attendance page or the lab screen while one is open. A window opened in that time stays open until its end; at any other time it is opened by hand for the window's own minutes. The professor can still close it early.
-- J6.11 The lab screen shows the code large, for a lab's screen or a professor's phone at an outside activity, with how many are here and never who. On a wide screen the code and the count are side by side.
+- J6.10 Attendance opens by itself (Phase 15g): from a set time before a session starts until the same time after it (15 minutes by default, the principal's setting; 0 opens it by hand only), on the professor's attendance page or the lab screen while one is open, by the server's clock. A screen opens it once a start: closed early by the professor, it stays closed, and only the professor opens it again. A window opened that way stays open until the end of that time; one opened by hand in it stays open until then or for the window's own minutes, whichever is later; at any other time, for the window's own minutes.
+- J6.11 The lab screen shows the code large, for a lab's screen or a professor's phone at an outside activity, with how many are here and never who. The server makes each code, so the screen never holds the window's secret, nor any student's name. On a wide screen the code and the count are side by side.
 
 ### J7. Review and marking
 

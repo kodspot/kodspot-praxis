@@ -197,3 +197,13 @@ Approved by Kishan on 14 Dec 2026 (`docs/phases/PLAN.md`, Phase 15). Evidence pe
 - Browser, local: `lab-screen.spec.ts` and `attendance.spec.ts` passed (laptop). Rendered and inspected: the lab screen on a laptop (side by side) and an iPhone 13.
 
 **Not checked.** A real lab TV and a real scan from a phone at a distance; the code's size was chosen to fill most of a screen's height.
+
+**15g review round 1 (FAIL, 6 findings), fixed.**
+1. Closing attendance early inside the time around the start reopened it (the page had not opened it itself, so it tried). Now the server decides: a screen's automatic open (`?auto=1`) is refused once any window was opened around this start, so closing early holds; only the professor opens it again. Browser test: closed early on the attendance page, still closed after 6 seconds and a reload.
+2. The device's clock decided when to open, and the server quietly opened a 10-minute window if it was a little early. Now the roster and the lab screen carry the server's time, and the server refuses an automatic open outside the time around the start (`not_now`).
+3. The lab screen downloaded the full roster (names, URNs, flags) and the window's secret, from which codes for the whole window can be made. It now asks a narrow endpoint for the code the server made and the counts only, and stops asking when attendance is over. Running in a staff session on a shared computer remains: a display-only sign-in is for Kishan (SECURITY.md, "Lab screen").
+4. Opened by hand late in the time around the start, a window could last 60 seconds: by hand it now lasts until the end of that time or its own minutes, whichever is later (SPEC J6.10 updated).
+5. Tests now prove what they claim: the setting kept when left out (stored 20, kept 20), the default 15 for a college that never chose, the lab screen without names (browser and API), and closing early.
+6. The lab screen showed "not for you" for a session that does not exist, and a failed refresh hid a working code: it now shows "no such session", and keeps the code with a note while the server cannot be reached.
+
+**Tests run after round 1.** Integration: attendance 21 passed. Browser, local (run alone, one at a time): attendance, lab screen and live passed; the phone accessibility sweep 15 passed; offline states 3 passed (a first run with a slow start failed one screen not touched here, and passed alone).

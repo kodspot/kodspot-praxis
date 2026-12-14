@@ -59,6 +59,8 @@ export interface Roster {
     autoClosesAt: string | null;
   };
   window: Window | null;
+  /** The server's clock less this one's, when the roster came. */
+  offset: number;
   students: { id: string; name: string; urn: string | null }[];
   entries: Entry[];
 }
@@ -71,37 +73,41 @@ export const withOffset = (w: ServerWindow): Window => ({
 });
 
 /**
- * Opens the window by itself around the start (Phase 15g), once a visit: closed by hand or at its
- * time, it stays closed. The server sets how long it stays open.
+ * Opens the window by itself around the start (Phase 15g), by the server's clock. The server opens
+ * it once a start only, so a window closed early stays closed; any refusal ends the trying.
  */
 export function useAutoOpen(
   session: Roster['session'],
+  offset: number,
   window: Window | null,
   setWindow: (w: Window) => void,
 ) {
-  const [tried, setTried] = useState(false);
+  const [done, setDone] = useState(false);
   useEffect(() => {
     const { id, autoOpensAt: opens, autoClosesAt: closes } = session;
-    if (window || tried || opens === null || closes === null) return undefined;
+    if (window || done || opens === null || closes === null) return undefined;
     const check = () => {
-      const now = Date.now();
+      const now = Date.now() + offset;
       if (now < Date.parse(opens) || now >= Date.parse(closes)) return;
-      setTried(true);
-      apiJson<ServerWindow>(`/api/sessions/${id}/attendance/window`, 'POST')
+      setDone(true);
+      apiJson<ServerWindow>(`/api/sessions/${id}/attendance/window?auto=1`, 'POST')
         .then((w) => setWindow(withOffset(w)))
-        // Not opened: the professor's button is still there.
+        // Opened once already, or no longer around the start: the button is there.
         .catch(() => undefined);
     };
     check();
     const timer = setInterval(check, 5_000);
     return () => clearInterval(timer);
-  }, [window, tried, session, setWindow]);
+  }, [window, done, session, offset, setWindow]);
 }
 
-/** "Opens by itself at 09:15 and closes at 09:45", before that time; nothing after it. */
-export function autoNote(session: Roster['session']): string | null {
+/** "Opens by itself at 09:15 and closes at 09:45", before that time by the server's clock. */
+export function autoNote(
+  session: { autoOpensAt: string | null; autoClosesAt: string | null },
+  offset: number,
+): string | null {
   const { autoOpensAt: opens, autoClosesAt: closes } = session;
-  if (opens === null || closes === null || Date.now() >= Date.parse(opens)) return null;
+  if (opens === null || closes === null || Date.now() + offset >= Date.parse(opens)) return null;
   return at.window.auto(time(opens), time(closes));
 }
 
@@ -117,10 +123,14 @@ export default function AttendanceWindowScreen({
   const roster = useQuery({
     queryKey: ['attendance', 'roster', sessionId],
     queryFn: async () => {
-      const r = await apiJson<Omit<Roster, 'window'> & { window: ServerWindow | null }>(
-        `/api/sessions/${sessionId}/attendance`,
-      );
-      return { ...r, window: r.window ? withOffset(r.window) : null };
+      const r = await apiJson<
+        Omit<Roster, 'window' | 'offset'> & { window: ServerWindow | null; serverTime: number }
+      >(`/api/sessions/${sessionId}/attendance`);
+      return {
+        ...r,
+        window: r.window ? withOffset(r.window) : null,
+        offset: r.serverTime - Date.now(),
+      };
     },
   });
   let body;
@@ -164,7 +174,7 @@ function Taking({ roster }: { roster: Roster }) {
   const [selfie, setSelfie] = useState<{ entryId: string; name: string }>();
   const [history, setHistory] = useState<string>();
   const navigate = useNavigate();
-  useAutoOpen(roster.session, window, setWindow);
+  useAutoOpen(roster.session, roster.offset, window, setWindow);
   useEffect(() => setEntries(roster.entries), [roster.entries]);
   // A refetch (another tab opened or closed the window) wins over what this screen last knew.
   useEffect(() => setWindow(roster.window), [roster.window]);
@@ -215,8 +225,10 @@ function Taking({ roster }: { roster: Roster }) {
         ) : (
           <>
             <p className="text-text-muted">{at.window.closed}</p>
-            {autoNote(roster.session) ? (
-              <p className="text-center text-sm text-text-muted">{autoNote(roster.session)}</p>
+            {autoNote(roster.session, roster.offset) ? (
+              <p className="text-center text-sm text-text-muted">
+                {autoNote(roster.session, roster.offset)}
+              </p>
             ) : null}
             <Button
               size="lg"
@@ -444,7 +456,7 @@ function Release({
 }
 
 /** The code on the screen: new every step, by the server's clock. */
-export function Code({ window, large = false }: { window: Window; large?: boolean }) {
+export function Code({ window }: { window: Window }) {
   const { offset } = window;
   const secret = useMemo(() => fromBase64url(window.secret), [window]);
   const [code, setCode] = useState<AttendanceCode>();
@@ -460,7 +472,20 @@ export function Code({ window, large = false }: { window: Window; large?: boolea
     const timer = setInterval(tick, 250);
     return () => clearInterval(timer);
   }, [offset, secret, window]);
-  const matrix = useMemo(() => (code ? encode(code.qr, { ecc: 'M', border: 2 }).data : []), [code]);
+  return <Shown qr={code?.qr ?? ''} typed={code?.typed ?? ''} />;
+}
+
+/** The code for students: the picture to scan, and the digits to type. */
+export function Shown({
+  qr,
+  typed,
+  large = false,
+}: {
+  qr: string;
+  typed: string;
+  large?: boolean;
+}) {
+  const matrix = useMemo(() => (qr ? encode(qr, { ecc: 'M', border: 2 }).data : []), [qr]);
   return (
     <>
       <p className="text-sm text-text-muted">{at.window.show}</p>
@@ -479,7 +504,7 @@ export function Code({ window, large = false }: { window: Window; large?: boolea
       </svg>
       <p className="text-sm text-text-muted">{at.window.typed}</p>
       <p className="font-mono text-3xl font-semibold tracking-[0.3em]" data-testid="typed-code">
-        {code?.typed}
+        {typed}
       </p>
     </>
   );

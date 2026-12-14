@@ -1,53 +1,61 @@
 // The lab screen (Phase 15g): the attendance code, big, for the lab's screen or a professor's phone
-// at an outside activity. It opens attendance by itself around the start and shows how many are
-// here, never who.
-import { Button, ErrorState, LoadingList, NoPermissionState } from '@praxis/ui';
-import { useQuery } from '@tanstack/react-query';
+// at an outside activity. The server makes each code and opens attendance by itself around the
+// start; the screen gets only the code and how many are here, never the window's secret or anyone's
+// name, so a screen left in the lab holds nothing worth forwarding.
+import { Button, EmptyState, ErrorState, LoadingList, NoPermissionState } from '@praxis/ui';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { ApiError, apiJson } from '../api.ts';
 import { dateLabel } from '../dates.ts';
 import { at } from '../messages-attendance.ts';
 import { t } from '../messages.ts';
-import {
-  autoNote,
-  Code,
-  time,
-  useAutoOpen,
-  withOffset,
-  type Roster,
-  type ServerWindow,
-  type Window,
-} from './attendance-window.tsx';
+import { autoNote, Shown, time } from './attendance-window.tsx';
+
+interface Screen {
+  batchName: string;
+  scheduledOn: string;
+  serverTime: number;
+  autoOpensAt: string | null;
+  autoClosesAt: string | null;
+  window: { closesAt: string; qr: string; typed: string } | null;
+  present: number;
+  total: number;
+}
+
+const screenOf = (sessionId: string, open = false) =>
+  apiJson<Screen>(`/api/sessions/${sessionId}/attendance/screen${open ? '?open=1' : ''}`, 'POST');
 
 export default function AttendanceScreen({ sessionId }: { sessionId: string }) {
-  const roster = useQuery({
+  const screen = useQuery({
     queryKey: ['attendance', 'screen', sessionId],
-    queryFn: async () => {
-      const r = await apiJson<Omit<Roster, 'window'> & { window: ServerWindow | null }>(
-        `/api/sessions/${sessionId}/attendance`,
-      );
-      return { ...r, window: r.window ? withOffset(r.window) : null };
+    queryFn: () => screenOf(sessionId),
+    // Every 2 seconds while a code may show (codes change every 5); once attendance is closed and
+    // its time around the start has passed, the screen rests.
+    refetchInterval: (query) => {
+      const d = query.state.data;
+      if (!d) return 2_000;
+      const resting =
+        !d.window && (d.autoClosesAt === null || d.serverTime >= Date.parse(d.autoClosesAt));
+      return resting ? false : 2_000;
     },
-    // The count, and a window that closed at its time, without anyone touching the screen.
-    refetchInterval: 5_000,
   });
   let body;
-  if (
-    roster.error instanceof ApiError &&
-    (roster.error.status === 403 || roster.error.status === 404)
-  )
+  if (screen.error instanceof ApiError && screen.error.status === 404 && !screen.data)
+    body = <EmptyState title={at.window.notFound} />;
+  else if (screen.error instanceof ApiError && screen.error.status === 403)
     body = <NoPermissionState title={at.window.noPermission} />;
-  else if (roster.error)
+  else if (screen.data)
+    body = <Showing sessionId={sessionId} screen={screen.data} stale={!!screen.error} />;
+  else if (screen.error)
     body = (
       <ErrorState
         title={navigator.onLine ? at.screen.unreachable : t.app.offlineAction}
-        onRetry={() => void roster.refetch()}
+        onRetry={() => void screen.refetch()}
         retryLabel={t.app.retry}
       />
     );
-  else if (!roster.data) body = <LoadingList rows={2} label={at.screen.loading} />;
-  else body = <Showing roster={roster.data} />;
+  else body = <LoadingList rows={2} label={at.screen.loading} />;
   return (
     <main className="flex min-h-dvh flex-col items-center justify-center gap-5 bg-surface p-6 text-center">
       <h1 className="font-display text-4xl font-semibold">{at.screen.title}</h1>
@@ -56,23 +64,27 @@ export default function AttendanceScreen({ sessionId }: { sessionId: string }) {
   );
 }
 
-function Showing({ roster }: { roster: Roster }) {
+function Showing({
+  sessionId,
+  screen,
+  stale,
+}: {
+  sessionId: string;
+  screen: Screen;
+  stale: boolean;
+}) {
   const navigate = useNavigate();
-  const [window, setWindow] = useState<Window | null>(roster.window);
+  const queryClient = useQueryClient();
   const [failed, setFailed] = useState<string>();
-  // Each answer from the server (every 5 seconds) is the truth: open, or closed at its time.
-  useEffect(() => setWindow(roster.window), [roster.window]);
-  useAutoOpen(roster.session, window, setWindow);
-  const present = roster.entries.filter(
-    (e) => e.status === 'present' || e.status === 'late',
-  ).length;
-  const note = autoNote(roster.session);
+  const offset = screen.serverTime - Date.now();
+  const note = autoNote(screen, offset);
+  const { window } = screen;
   return (
     // On a wide screen (a lab's TV) the code and the count sit side by side, both in view.
     <div className="flex w-full max-w-6xl flex-col items-center gap-5 lg:flex-row lg:justify-center lg:gap-12">
       {window ? (
         <div className="flex w-full flex-col items-center gap-3 lg:w-auto">
-          <Code window={window} large />
+          <Shown qr={window.qr} typed={window.typed} large />
           <p className="text-text-muted">{at.window.closesAt(time(window.closesAt))}</p>
         </div>
       ) : (
@@ -83,11 +95,8 @@ function Showing({ roster }: { roster: Roster }) {
           <Button
             size="lg"
             onClick={() =>
-              void apiJson<ServerWindow>(
-                `/api/sessions/${roster.session.id}/attendance/window`,
-                'POST',
-              )
-                .then((w) => setWindow(withOffset(w)))
+              void screenOf(sessionId, true)
+                .then((next) => queryClient.setQueryData(['attendance', 'screen', sessionId], next))
                 .catch((error: unknown) =>
                   setFailed(error instanceof ApiError ? error.message : t.app.unreachable),
                 )
@@ -99,14 +108,15 @@ function Showing({ roster }: { roster: Roster }) {
       )}
       <div className="flex flex-col items-center gap-4">
         <p className="text-lg text-text-muted">
-          {roster.session.batchName} · {dateLabel(roster.session.scheduledOn)}
+          {screen.batchName} · {dateLabel(screen.scheduledOn)}
         </p>
         <p className="font-display text-5xl font-semibold" role="status">
-          {at.screen.here(present, roster.students.length)}
+          {at.screen.here(screen.present, screen.total)}
         </p>
+        {stale ? <p className="text-sm text-warning">{at.screen.stale}</p> : null}
         <Button
           variant="ghost"
-          onClick={() => void navigate({ to: `/sessions/${roster.session.id}/attendance` })}
+          onClick={() => void navigate({ to: `/sessions/${sessionId}/attendance` })}
         >
           {at.screen.leave}
         </Button>

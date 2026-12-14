@@ -456,3 +456,9 @@ What is logged, in which layer, where it goes, how long it is kept and who reads
 | Database server log | PostgreSQL on the VM (Phase 0B) | Start-up, errors, slow statements without their values (`log_parameter_max_length = 0`, to be set) | Statement values | 400 days with the others | KodSpot's operator |
 
 Nothing else writes logs: the web app sends no analytics or error reports to a third party, and the build has no tracker.
+
+## Lab screen (Phase 15g)
+
+The lab screen (`POST /api/sessions/:id/attendance/screen`, staff with `attendance.manage` on the class) gets only the code the server made for the current step, when the window closes, and how many are present: never the window's secret, never names, URNs or flags. A photograph or a copy of what it shows is a code that lives 10 seconds at most, as for the professor's own screen. It stops asking the server once attendance is closed and its time around the start has passed.
+
+It still runs in the signed-in professor's or principal's session, so a lab computer left with it open holds a staff session (the staff idle timeout of 12 hours does not run while the screen asks every 2 seconds, and "Leave the lab screen" opens the staff app). **For Kishan to decide (an auth change):** a display-only sign-in for a lab, which can open and show its practicals' codes and nothing else. Until then: sign the lab computer out after the practical, or use the professor's own phone.

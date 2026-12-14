@@ -891,22 +891,82 @@ describe('Phase 15g: attendance opening and closing by itself', () => {
     expect(roster.session.autoOpensAt).toBeNull();
   });
 
-  it('keeps the setting when a screen from before leaves it out, and audits a change', async () => {
-    const before = (await call('GET', '/api/settings/attendance', boss)).json<{
-      autoMinutes: number;
-    }>();
-    expect(before.autoMinutes).toBe(0);
-    const older = Object.fromEntries(
-      Object.entries(before).filter(([key]) => key !== 'autoMinutes'),
-    );
-    expect((await call('PUT', '/api/settings/attendance', boss, older)).statusCode).toBe(200);
-    expect(
-      (await call('GET', '/api/settings/attendance', boss)).json<{ autoMinutes: number }>()
-        .autoMinutes,
-    ).toBe(0);
-    expect(
-      (await call('PUT', '/api/settings/attendance', boss, { ...before, autoMinutes: 61 }))
-        .statusCode,
-    ).toBe(400);
+  it('keeps the setting when a screen from before leaves it out; 15 by default', async () => {
+    await setting('attendance.auto_minutes', 20);
+    try {
+      const before = (await call('GET', '/api/settings/attendance', boss)).json<{
+        autoMinutes: number;
+      }>();
+      expect(before.autoMinutes).toBe(20);
+      const older = Object.fromEntries(
+        Object.entries(before).filter(([key]) => key !== 'autoMinutes'),
+      );
+      expect((await call('PUT', '/api/settings/attendance', boss, older)).statusCode).toBe(200);
+      expect(
+        (await call('GET', '/api/settings/attendance', boss)).json<{ autoMinutes: number }>()
+          .autoMinutes,
+      ).toBe(20);
+      expect(
+        (await call('PUT', '/api/settings/attendance', boss, { ...before, autoMinutes: 61 }))
+          .statusCode,
+      ).toBe(400);
+      // A college that never chose has the default (Kishan, 14 Dec 2026).
+      await clear('attendance.auto_minutes');
+      expect(
+        (await call('GET', '/api/settings/attendance', boss)).json<{ autoMinutes: number }>()
+          .autoMinutes,
+      ).toBe(15);
+    } finally {
+      await setting('attendance.auto_minutes', 0);
+    }
+  });
+
+  it('opens by itself only around the start and only once, so closing early holds (review, 14 Dec 2026)', async () => {
+    await setting('attendance.auto_minutes', 15);
+    try {
+      const id = await planAt(todayIn('Asia/Kolkata'), nowIst());
+      const auto = () => call('POST', `/api/sessions/${id}/attendance/window?auto=1`, teacher);
+      const first = await auto();
+      expect(first.statusCode).toBe(200);
+      const { id: windowId } = first.json<{ id: string }>();
+      // The same window while it is open.
+      expect((await auto()).json<{ id: string }>().id).toBe(windowId);
+      expect(
+        (await call('POST', `/api/attendance/windows/${windowId}/close`, teacher)).statusCode,
+      ).toBe(200);
+      // Closed early, it is not opened again by a screen...
+      const again = await auto();
+      expect(again.statusCode).toBe(409);
+      expect(again.json<{ error: string }>().error).toBe('already_opened');
+      // ...nor by the lab screen, which also gets no secret and no names.
+      const screen = await call('POST', `/api/sessions/${id}/attendance/screen`, teacher);
+      expect(screen.statusCode).toBe(200);
+      expect(screen.json()).toMatchObject({ window: null, present: 0 });
+      // By hand it opens, for at least its own minutes.
+      const byHand = await open(id);
+      expect(byHand.response.statusCode).toBe(200);
+      const shown = (await call('POST', `/api/sessions/${id}/attendance/screen`, teacher)).json<{
+        window: { qr: string; typed: string } | null;
+      }>();
+      expect(shown.window?.typed).toMatch(/^\d{6}$/);
+      const text = JSON.stringify(shown);
+      expect(text).not.toContain('secret');
+      expect(text).not.toContain('"name"');
+      expect(text).not.toContain('"urn"');
+      // Away from its start, a screen cannot open it by itself.
+      const other = await planAt(
+        todayIn('Asia/Kolkata', new Date(Date.now() - 86_400_000)),
+        '08:00',
+      );
+      const off = await call('POST', `/api/sessions/${other}/attendance/window?auto=1`, teacher);
+      expect(off.statusCode).toBe(409);
+      expect(off.json<{ error: string }>().error).toBe('not_now');
+      // Only the class's staff.
+      expect((await call('POST', `/api/sessions/${id}/attendance/screen`, pupil)).statusCode).toBe(
+        403,
+      );
+    } finally {
+      await setting('attendance.auto_minutes', 0);
+    }
   });
 });

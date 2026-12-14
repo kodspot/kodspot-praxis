@@ -25,7 +25,9 @@ import {
   parseQr,
   SESSION_STATUS,
   setResourceRule,
+  attendanceCode,
   STEP_SECONDS,
+  stepAt,
   uuidv7,
   type RequestUser,
 } from '@praxis/shared';
@@ -484,84 +486,179 @@ export function registerAttendance(
     },
   });
 
-  // Opens the session's window (J6.1), or gives back the one already open.
+  /**
+   * Opens the session's window (J6.1), or gives back the one already open. Around the start
+   * (Phase 15g) a window stays open until the set time after it, or for its own minutes if that is
+   * later; at any other time, for its own minutes. "auto" is a screen opening it by itself: only
+   * around the start by the server's clock, and only once, so a window closed early stays closed.
+   */
+  async function openFor(
+    user: RequestUser,
+    session: { id: string; starts_at: Date },
+    requestId: string,
+    auto: boolean,
+  ) {
+    // A window past its time is closed before a new one opens.
+    await closeExpired(db);
+    const open = await db
+      .selectFrom('attendance_windows')
+      .selectAll()
+      .where('session_id', '=', session.id)
+      .where('closed_at', 'is', null)
+      .executeTakeFirst();
+    const current = open ? await secretOf(db, key, open) : null;
+    if (open && current) return { row: open, secret: current };
+    const [minutes, autoMinutes, userVerification, location, selfie] = await Promise.all([
+      setting(db, 'attendance.window_minutes'),
+      setting(db, 'attendance.auto_minutes'),
+      setting(db, 'attendance.user_verification'),
+      setting(db, 'attendance.location'),
+      setting(db, 'attendance.selfie'),
+    ]);
+    const now = Date.now();
+    const from = session.starts_at.getTime() - autoMinutes * 60_000;
+    const until = session.starts_at.getTime() + autoMinutes * 60_000;
+    const around = autoMinutes > 0 && now >= from && now < until;
+    if (auto) {
+      if (!around)
+        throw new HttpError(409, 'not_now', 'Attendance opens by itself only around the start.');
+      const before = await db
+        .selectFrom('attendance_windows')
+        .select('id')
+        .where('session_id', '=', session.id)
+        .where('opened_at', '>=', new Date(from))
+        .executeTakeFirst();
+      if (before)
+        throw new HttpError(
+          409,
+          'already_opened',
+          'Attendance was opened around this start already. Open it again by hand.',
+        );
+    }
+    const own = now + Math.max(1, minutes) * 60_000;
+    const closesAt = new Date(around && !auto ? Math.max(until, own) : around ? until : own);
+    const secret = randomBytes(32);
+    return db
+      .transaction()
+      .execute(async (trx) => {
+        const id = uuidv7();
+        const row = await trx
+          .insertInto('attendance_windows')
+          .values({
+            id,
+            session_id: session.id,
+            opened_by: user.id,
+            closes_at: closesAt,
+            secret_encrypted: seal(key, id, secret),
+            step_seconds: STEP_SECONDS,
+            options: JSON.stringify({ userVerification, location, selfie }),
+          })
+          .returningAll()
+          .executeTakeFirstOrThrow();
+        await writeAudit(trx, {
+          actorId: user.id,
+          action: 'attendance.window_opened',
+          entityType: 'activity_session',
+          entityId: session.id,
+          after: { windowId: row.id, minutes, around, auto },
+          requestId,
+        });
+        return { row, secret };
+      })
+      .catch(async (error: unknown) => {
+        // Another professor of the class opened it a moment before: theirs is the window.
+        if (Reflect.get(Object(error), 'code') !== '23505') throw error;
+        const theirs = await db
+          .selectFrom('attendance_windows')
+          .selectAll()
+          .where('session_id', '=', session.id)
+          .where('closed_at', 'is', null)
+          .executeTakeFirstOrThrow();
+        const theirSecret = await secretOf(db, key, theirs);
+        if (!theirSecret) throw error;
+        return { row: theirs, secret: theirSecret };
+      });
+  }
+
   router.guarded({
     method: 'POST',
     url: '/api/sessions/:id/attendance/window',
     permission: 'attendance.manage',
     params: IdParams,
+    query: z.object({ auto: z.literal('1').optional() }),
     response: WindowView,
-    handler: async ({ user, params, req }) => {
+    handler: async ({ user, params, query, req }) => {
       const session = await sessionFor(db, user, params.id);
-      // A window past its time is closed before a new one opens.
-      await closeExpired(db);
+      const { row, secret } = await openFor(user, session, req.id, query.auto === '1');
+      return windowView(row, secret);
+    },
+  });
+
+  // The lab screen (Phase 15g): the code made by the server, and how many are here; never the
+  // window's secret, nor anyone's name, so a screen in the lab holds nothing to forward. Each call
+  // opens the window by itself around the start (once), or by hand with open=1.
+  router.guarded({
+    method: 'POST',
+    url: '/api/sessions/:id/attendance/screen',
+    permission: 'attendance.manage',
+    params: IdParams,
+    query: z.object({ open: z.literal('1').optional() }),
+    response: z.object({
+      batchName: z.string(),
+      scheduledOn: z.string(),
+      serverTime: z.number(),
+      autoOpensAt: z.string().nullable(),
+      autoClosesAt: z.string().nullable(),
+      window: z.object({ closesAt: z.string(), qr: z.string(), typed: z.string() }).nullable(),
+      present: z.number(),
+      total: z.number(),
+    }),
+    handler: async ({ user, params, query, req }) => {
+      const session = await sessionFor(db, user, params.id);
+      try {
+        await openFor(user, session, req.id, query.open !== '1');
+      } catch (error) {
+        // Not around the start, or opened once already: the screen shows it closed.
+        if (!(error instanceof HttpError) || error.status !== 409) throw error;
+      }
       const open = await db
         .selectFrom('attendance_windows')
         .selectAll()
         .where('session_id', '=', session.id)
         .where('closed_at', 'is', null)
         .executeTakeFirst();
-      const current = open ? await secretOf(db, key, open) : null;
-      if (open && current) return windowView(open, current);
-      const [minutes, auto, userVerification, location, selfie] = await Promise.all([
-        setting(db, 'attendance.window_minutes'),
+      const secret = open ? await secretOf(db, key, open) : null;
+      const code =
+        open && secret
+          ? await attendanceCode(
+              new Uint8Array(secret),
+              open.id,
+              stepAt(Date.now(), open.step_seconds),
+            )
+          : null;
+      const [autoMinutes, entries] = await Promise.all([
         setting(db, 'attendance.auto_minutes'),
-        setting(db, 'attendance.user_verification'),
-        setting(db, 'attendance.location'),
-        setting(db, 'attendance.selfie'),
+        entriesOf(db, session.id),
       ]);
-      // Around the start (Phase 15g), it stays open until the set time after the start, however
-      // early it was opened; at any other time, for the window's own minutes.
-      const now = Date.now();
-      const start = session.starts_at.getTime();
-      const around = auto > 0 && now >= start - auto * 60_000 && now < start + auto * 60_000;
-      const closesAt = around
-        ? new Date(Math.max(start + auto * 60_000, now + 60_000))
-        : new Date(now + Math.max(1, minutes) * 60_000);
-      const secret = randomBytes(32);
-      const created = await db
-        .transaction()
-        .execute(async (trx) => {
-          const id = uuidv7();
-          const row = await trx
-            .insertInto('attendance_windows')
-            .values({
-              id,
-              session_id: session.id,
-              opened_by: user.id,
-              closes_at: closesAt,
-              secret_encrypted: seal(key, id, secret),
-              step_seconds: STEP_SECONDS,
-              options: JSON.stringify({ userVerification, location, selfie }),
-            })
-            .returningAll()
-            .executeTakeFirstOrThrow();
-          await writeAudit(trx, {
-            actorId: user.id,
-            action: 'attendance.window_opened',
-            entityType: 'activity_session',
-            entityId: session.id,
-            after: { windowId: row.id, minutes, around },
-            requestId: req.id,
-          });
-          return row;
-        })
-        .catch(async (error: unknown) => {
-          // Another professor of the class opened it a moment before: theirs is the window.
-          if (Reflect.get(Object(error), 'code') !== '23505') throw error;
-          const theirs = await db
-            .selectFrom('attendance_windows')
-            .selectAll()
-            .where('session_id', '=', session.id)
-            .where('closed_at', 'is', null)
-            .executeTakeFirstOrThrow();
-          const theirSecret = await secretOf(db, key, theirs);
-          if (!theirSecret) throw error;
-          return { row: theirs, secret: theirSecret };
-        });
-      return 'row' in created
-        ? windowView(created.row, created.secret)
-        : windowView(created, secret);
+      const around = (sign: number) =>
+        autoMinutes > 0
+          ? new Date(session.starts_at.getTime() + sign * autoMinutes * 60_000).toISOString()
+          : null;
+      return {
+        batchName: session.batch_name,
+        scheduledOn: session.scheduled_on,
+        serverTime: Date.now(),
+        autoOpensAt: around(-1),
+        autoClosesAt: around(1),
+        window:
+          open && code
+            ? { closesAt: open.closes_at.toISOString(), qr: code.qr, typed: code.typed }
+            : null,
+        present: entries.filter(
+          (e) => e.status === ATTENDANCE_STATUS.present || e.status === ATTENDANCE_STATUS.late,
+        ).length,
+        total: session.members.studentIds.length,
+      };
     },
   });
 
@@ -618,6 +715,8 @@ export function registerAttendance(
         autoClosesAt: z.string().nullable(),
       }),
       window: WindowView.nullable(),
+      /** The server's clock: the page opens attendance by itself by it, not by its own. */
+      serverTime: z.number(),
       students: z.array(z.object({ id: z.string(), name: z.string(), urn: z.string().nullable() })),
       entries: z.array(EntryView),
     }),
@@ -658,6 +757,7 @@ export function registerAttendance(
           autoClosesAt: around(1),
         },
         window: open && secret ? windowView(open, secret) : null,
+        serverTime: Date.now(),
         students,
         entries,
       };
