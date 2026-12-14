@@ -11,13 +11,11 @@ export type WordBlock =
 // XML 1.0 forbids most control characters even escaped; a sheet never needs them.
 // oxlint-disable-next-line no-control-regex -- the characters XML refuses, removed on purpose
 const UNSAFE = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]/g;
+// One pass over the characters XML gives meaning to, as the branding and web modules escape.
 const escape = (text: string) =>
   text
     .replace(UNSAFE, '')
-    .replaceAll('&', '&amp;')
-    .replaceAll('<', '&lt;')
-    .replaceAll('>', '&gt;')
-    .replaceAll('"', '&quot;');
+    .replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c] ?? c);
 
 const run = (text: string, props = '') =>
   `<w:r>${props ? `<w:rPr>${props}</w:rPr>` : ''}<w:t xml:space="preserve">${escape(text)}</w:t></w:r>`;

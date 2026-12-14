@@ -261,3 +261,5 @@ Also: the Word table gets the column grid Word's format asks for.
 **15h review round 2 (FAIL, 1 finding), fixed.** Six at a time still sent more than 300 requests a minute for a long course: one route now returns all of the student's sheets (integration test: their own, as their list has them, none of another student's; a professor is refused). Browser: the Word download passed.
 
 **15h review round 3 (FAIL, 1 finding), fixed.** The route for all of a student's sheets costs a few queries per sheet and had only the general limit: it now has its own, 10 an hour per sign-in, like the PDF journal (integration test: the 11th in an hour is refused).
+
+**CI (security scan).** Semgrep's audit rule flagged the Word file's text escaping (four chained replacements, correct but in the shape it warns about): it is now one pass with a character map, as the branding and web modules escape. Unit test unchanged and passing.
