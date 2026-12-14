@@ -143,9 +143,10 @@ jobs:
 
   e2e:
     # One job per layout: together they passed 15 minutes once the accessibility sweeps came.
+    # The phone run passed 20 minutes with Phase 15 (14 Dec 2026): 30 leaves room to grow.
     name: Browser tests (${{ matrix.name }})
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:

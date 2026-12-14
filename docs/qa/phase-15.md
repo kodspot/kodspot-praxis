@@ -159,3 +159,7 @@ Approved by Kishan on 14 Dec 2026 (`docs/phases/PLAN.md`, Phase 15). Evidence pe
 **Tests run after round 1.** Integration: sessions and records 56 passed. Browser, local, with the real 30 minutes: costing, journal, my-records, picking, recipes, records, reviews, showcase, two-phones (laptop), offline-records and performance: 15 passed.
 
 **15e review round 2 (FAIL, 2 findings), fixed.** `sharing.spec.ts` also planned at set times (08:00 and 14:00) and was missed: its two practicals now start now. The SECURITY row for "put on a dish" now says a syllabus dish too.
+
+**15e review round 3: PASS.** A full local run of the laptop browser suite with the real 30 minutes: 72 passed, 12 skipped (phone-only and Chromium-only checks).
+
+**CI.** The merge of 15d to main was not deployed: its phone browser job reached the job's 20-minute limit and was stopped (every other job passed). The browser jobs now have 30 minutes; 15d reaches dev with 15e.
