@@ -116,7 +116,13 @@ export function OpenDish({ session }: { session: Session }) {
     <div className="flex flex-col gap-3">
       {closesTime ? (
         <p className="text-sm text-text-muted">
-          {closed ? r.pickClosed(closesTime) : r.pickUntil(closesTime)}
+          {session.dishes.some((d) => d.kind === 'activity')
+            ? closed
+              ? r.pickClosedMixed(closesTime)
+              : r.pickUntilMixed(closesTime)
+            : closed
+              ? r.pickClosed(closesTime)
+              : r.pickUntil(closesTime)}
         </p>
       ) : null}
       {groups.map((g) => (

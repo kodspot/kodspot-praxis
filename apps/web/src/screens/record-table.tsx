@@ -237,6 +237,7 @@ export function IngredientTable({
                   status={rowStatus(l, sheet, lineErrors[l.key] !== undefined, paxWaiting)}
                   problem={Object.values(lineErrors[l.key] ?? {})[0]}
                   onOpen={setEditing}
+                  activity={activity}
                 />
               );
             })}
@@ -289,7 +290,9 @@ const Row = memo(function Row({
   status,
   problem,
   onOpen,
+  activity,
 }: {
+  activity: boolean;
   line: Line;
   index: number;
   amount: string;
@@ -302,12 +305,13 @@ const Row = memo(function Row({
   problem: string | undefined;
   onOpen: (key: number) => void;
 }) {
+  const t = activity ? { ...r.table, ...r.activity.table } : r.table;
   const s = STATUS[status];
   const quantity =
-    l.quantity === null ? r.table.noQuantity : `${formatQuantity(l.quantity)} ${unit}`.trim();
+    l.quantity === null ? t.noQuantity : `${formatQuantity(l.quantity)} ${unit}`.trim();
   const suggestion =
     l.isManual && suggested !== null && (suggested !== l.quantity || l.baseUnitId !== l.unitId)
-      ? r.table.suggested(`${formatQuantity(suggested)} ${baseUnit}`.trim())
+      ? t.suggested(`${formatQuantity(suggested)} ${baseUnit}`.trim())
       : null;
   return (
     // No content-visibility here: WebKit painted skipped rows blank after a scroll (14 Dec 2026).
@@ -320,13 +324,11 @@ const Row = memo(function Row({
       >
         <span className="tabular row-span-2 self-start pt-0.5 text-sm text-text-muted md:row-span-1 md:self-center md:pt-0">
           {/* One hidden label, so the row reads "Ingredient 3: …" (spaces creep in between parts). */}
-          <span className="sr-only">{r.table.rowLabel(index + 1)}</span>
+          <span className="sr-only">{t.rowLabel(index + 1)}</span>
           <span aria-hidden>{index + 1}</span>
         </span>
         <span className="flex min-w-0 flex-col">
-          <span className="break-words font-semibold">
-            {l.ingredientName.trim() || r.table.unnamed}
-          </span>
+          <span className="break-words font-semibold">{l.ingredientName.trim() || t.unnamed}</span>
           {l.miseEnPlace ? (
             <span className="line-clamp-2 text-sm text-text-muted md:hidden">{l.miseEnPlace}</span>
           ) : null}
@@ -488,6 +490,7 @@ function LineEditor({
   actions: TableActions;
   onDirty: (dirty: boolean) => void;
 }) {
+  const t = activity ? { ...r.table, ...r.activity.table } : r.table;
   // The line as the editor opened it: a save answer arriving meanwhile does not move it.
   const [start] = useState<Draft>(() => ({
     name: line?.ingredientName ?? '',
@@ -533,7 +536,7 @@ function LineEditor({
     const name = draft.name.trim();
     const quantity = draft.quantity.trim() === '' ? null : Number(draft.quantity);
     const found: Record<string, string> = {};
-    if (!name) found.ingredientName = r.table.nameNeeded;
+    if (!name) found.ingredientName = t.nameNeeded;
     if (quantity !== null && !(quantity >= 0.001 && quantity <= 999_999))
       found.quantity = r.limits.quantity;
     else if (quantity !== null && !draft.unitId) found.unitId = r.limits.unit;
@@ -570,22 +573,22 @@ function LineEditor({
     onClose();
   }
 
-  const title = line ? r.table.editTitle(index + 1) : r.table.newTitle;
+  const title = line ? t.editTitle(index + 1) : t.newTitle;
   return (
     <Sheet open onOpenChange={(open) => (open ? undefined : close())} title={title}>
       {asking === 'discard' ? (
         <Confirm
-          text={r.table.discardAsk}
-          yes={r.table.discard}
-          no={r.table.keepEditing}
+          text={t.discardAsk}
+          yes={t.discard}
+          no={t.keepEditing}
           onYes={onClose}
           onNo={() => setAsking(null)}
         />
       ) : asking === 'remove' && line ? (
         <Confirm
-          text={r.table.removeAsk(line.ingredientName.trim() || r.table.unnamed)}
-          yes={r.table.removeYes}
-          no={r.table.keep}
+          text={t.removeAsk(line.ingredientName.trim() || t.unnamed)}
+          yes={t.removeYes}
+          no={t.keep}
           onYes={() => {
             actions.remove(line.key);
             onClose();
@@ -601,7 +604,7 @@ function LineEditor({
           }}
         >
           <TextField
-            label={activity ? r.activity.material : r.table.ingredient}
+            label={activity ? r.activity.material : t.ingredient}
             list="ingredient-names"
             autoComplete="off"
             autoFocus={!line}
@@ -645,8 +648,8 @@ function LineEditor({
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-md bg-surface-sunken px-3 py-2 text-sm">
               <span>
                 {usingSuggested
-                  ? r.table.usingSuggested(pax)
-                  : r.table.suggestedFor(
+                  ? t.usingSuggested(pax)
+                  : t.suggestedFor(
                       pax,
                       `${formatQuantity(suggested)} ${unitLabel(unitOptions, line?.baseUnitId ?? line?.unitId ?? null)}`.trim(),
                     )}
@@ -662,7 +665,7 @@ function LineEditor({
                     })
                   }
                 >
-                  {r.table.useSuggested}
+                  {t.useSuggested}
                 </Button>
               )}
             </div>
@@ -688,10 +691,10 @@ function LineEditor({
           )}
           <div className="flex gap-2">
             <Button variant="secondary" wide onClick={close}>
-              {r.table.cancel}
+              {t.cancel}
             </Button>
             <Button type="submit" wide>
-              {r.table.save}
+              {t.save}
             </Button>
           </div>
           {line ? (
@@ -702,7 +705,7 @@ function LineEditor({
                 onClick={() => actions.move(index, -1)}
               >
                 <ArrowUp aria-hidden className="size-4" />
-                {r.table.up}
+                {t.up}
               </Button>
               <Button
                 variant="ghost"
@@ -710,7 +713,7 @@ function LineEditor({
                 onClick={() => actions.move(index, 1)}
               >
                 <ArrowDown aria-hidden className="size-4" />
-                {r.table.down}
+                {t.down}
               </Button>
               <Button
                 variant="ghost"
@@ -719,7 +722,7 @@ function LineEditor({
                 aria-label={r.remove(index + 1)}
               >
                 <Trash2 aria-hidden className="size-4" />
-                {r.table.removeShort}
+                {t.removeShort}
               </Button>
             </div>
           ) : null}

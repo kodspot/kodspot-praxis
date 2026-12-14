@@ -638,7 +638,7 @@ function IngredientForm({
 const day = (iso: string) => dateLabel(iso.slice(0, 10));
 
 /** Who saved a shared recipe, and when (Phase 15c). Every save is kept. */
-function RecipeHistory({ dishId }: { dishId: string }) {
+function RecipeHistory({ dishId, activity }: { dishId: string; activity: boolean }) {
   const history = useQuery({
     queryKey: ['catalogue', 'revisions', dishId],
     queryFn: () =>
@@ -653,7 +653,12 @@ function RecipeHistory({ dishId }: { dishId: string }) {
       <ul className="flex flex-col gap-1 text-text-muted">
         {history.data.map((h) => (
           <li key={h.at}>
-            {c.dish.historyRow(day(h.at), h.by ?? c.dish.byPlatform, h.lines, h.method)}
+            {(activity ? c.activity.historyRow : c.dish.historyRow)(
+              day(h.at),
+              h.by ?? c.dish.byPlatform,
+              h.lines,
+              h.method,
+            )}
           </li>
         ))}
       </ul>
@@ -842,7 +847,7 @@ function Dishes({ edit }: { edit: boolean }) {
                       <Badge tone="neutral">{c.archived}</Badge>
                     ) : (
                       <Badge tone={x.recipe === 'complete' ? 'success' : 'warning'}>
-                        {c.dish.recipe[x.recipe]}
+                        {(x.kind === 'activity' ? c.activity.recipe : c.dish.recipe)[x.recipe]}
                       </Badge>
                     )}
                   </button>
@@ -891,22 +896,56 @@ export function DishSheet({
   });
   const ready = (!id || dish.data) && units.data && ingredients.data && courses.data;
   const failed = dish.error ?? units.error ?? ingredients.error ?? courses.error;
+  // Escape or the close button with changes not saved asks first (16f acceptance).
+  const [dirty, setDirty] = useState(false);
+  const [asking, setAsking] = useState(false);
+  // Where the keyboard was, to go back to it on "Keep editing".
+  const before = useRef<HTMLElement | null>(null);
+  const keepEditing = () => {
+    setAsking(false);
+    const back = before.current;
+    setTimeout(() => back?.focus(), 0);
+  };
   return (
     <Sheet
       open
-      onOpenChange={(next) => (next ? undefined : onClose())}
+      onOpenChange={(next) => {
+        if (next) return;
+        // Escape again while asking means "no, go back" (16f review).
+        if (asking) return keepEditing();
+        if (!dirty) return onClose();
+        before.current =
+          document.activeElement instanceof HTMLElement ? document.activeElement : null;
+        setAsking(true);
+      }}
       title={id ? (dish.data?.name ?? c.dishes) : kind === 'activity' ? c.activity.add : c.dish.add}
       description={edit ? undefined : c.readOnly}
     >
+      {asking ? (
+        <div role="alertdialog" aria-label={c.discardAsk} className="flex flex-col gap-3">
+          <p>{c.discardAsk}</p>
+          <div className="flex flex-wrap gap-2">
+            <Button variant="secondary" onClick={onClose}>
+              {c.discard}
+            </Button>
+            <Button autoFocus onClick={keepEditing}>
+              {c.keepEditing}
+            </Button>
+          </div>
+        </div>
+      ) : null}
       {ready ? (
-        <DishForm
-          dish={dish.data}
-          kind={kind}
-          units={units.data}
-          ingredients={ingredients.data}
-          edit={edit}
-          onClose={onClose}
-        />
+        <div hidden={asking}>
+          <DishForm
+            dish={dish.data}
+            kind={kind}
+            units={units.data}
+            ingredients={ingredients.data}
+            edit={edit}
+            onClose={onClose}
+            onDirty={setDirty}
+          />
+        </div>
       ) : failed ? (
         <ErrorState
           title={navigator.onLine ? c.unreachable : t.app.offlineAction}
@@ -936,6 +975,7 @@ function DishForm({
   ingredients: everything,
   edit,
   onClose,
+  onDirty,
 }: {
   dish: Dish | undefined;
   kind: 'dish' | 'activity';
@@ -943,6 +983,7 @@ function DishForm({
   ingredients: Ingredient[];
   edit: boolean;
   onClose: () => void;
+  onDirty: (dirty: boolean) => void;
 }) {
   const queryClient = useQueryClient();
   const action = useAction();
@@ -959,6 +1000,8 @@ function DishForm({
   const [nextKey, setNextKey] = useState(lines.length);
   // One line open at a time: the rest stay one compact row each (Kishan, 14 Dec 2026).
   const [openLine, setOpenLine] = useState<number | null>(null);
+  const formRef = useRef<HTMLFormElement>(null);
+  const focusWrong = useRef(false);
   // Each row's button, to put the focus back on it when its fields close (review).
   const rowButtons = useRef(new Map<number, HTMLButtonElement>());
   // Where the keyboard goes once a line's fields have gone: its row, or Add when none is left.
@@ -993,11 +1036,14 @@ function DishForm({
         ]),
     ...ingredients.map((i) => ({ value: i.id, label: i.name })),
   ];
-  const change = (key: number, patch: Partial<DishLine>) =>
+  const change = (key: number, patch: Partial<DishLine>) => {
+    onDirty(true);
     setLines((all) => all.map((l) => (l.key === key ? { ...l, ...patch } : l)));
+  };
   const addLine = () => {
     const first = ingredients[0];
     if (!first) return;
+    onDirty(true);
     setLines((all) => [
       ...all,
       {
@@ -1039,6 +1085,7 @@ function DishForm({
         ? apiJson(`/api/catalogue/dishes/${dish.id}`, 'PATCH', body)
         : apiJson('/api/catalogue/dishes', 'POST', body));
       await refresh();
+      onDirty(false);
       if (dish) setNotice(c.saved);
       else onClose();
     });
@@ -1056,12 +1103,26 @@ function DishForm({
       Object.keys(issues).some((k) => k.startsWith(`lines.${i}.`)),
     );
     if (first >= 0) setOpenLine(lines[first]?.key ?? null);
+    focusWrong.current = Object.keys(issues).length > 0;
     // Only when a new answer comes: the lines themselves may change after it.
     // oxlint-disable-next-line react-hooks/exhaustive-deps
   }, [issues]);
+  // Then the keyboard goes to the first field that needs a fix, on the render that shows it
+  // (16f acceptance), after the dialog has settled its own focus.
+  useEffect(() => {
+    if (!focusWrong.current) return undefined;
+    const wrong = formRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]');
+    if (!wrong) return undefined;
+    const timer = setTimeout(() => {
+      focusWrong.current = false;
+      wrong.focus();
+      wrong.scrollIntoView({ block: 'center' });
+    }, 0);
+    return () => clearTimeout(timer);
+  });
 
   return (
-    <form onSubmit={submit} noValidate>
+    <form ref={formRef} onSubmit={submit} onChange={() => onDirty(true)} noValidate>
       <fieldset disabled={!edit} className="flex flex-col gap-4">
         <Notice>{notice}</Notice>
         {edit ? (
@@ -1298,6 +1359,7 @@ function DishForm({
                           action.setIssues({});
                           setOpenLine(null);
                           focusRow(lines[i + 1]?.key ?? (i > 0 ? lines[i - 1]?.key : undefined));
+                          onDirty(true);
                           setLines((all) => all.filter((l) => l.key !== line.key));
                         }}
                       >
@@ -1369,7 +1431,7 @@ function DishForm({
                 )}
               </div>
             ) : null}
-            {dish ? <RecipeHistory dishId={dish.id} /> : null}
+            {dish ? <RecipeHistory dishId={dish.id} activity={activity} /> : null}
           </>
         ) : null}
       </fieldset>

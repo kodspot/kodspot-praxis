@@ -151,7 +151,7 @@ test('the best of a dish reaches a later batch, named only with consent', async 
   // The professor picks one from the review screen, with a caption; two more the same way.
   await teacher.goto(`/reviews/${first.id}`);
   const card = teacher.getByRole('heading', { name: 'Showcase' }).locator('..');
-  await expect(card).toContainText('0 of 3 for this dish in this batch');
+  await expect(card).toContainText('0 of 3 from this batch');
   await card.getByLabel('Caption (optional)').fill('Honeycomb inside, shatter outside');
   await card.getByRole('button', { name: 'Add to showcase' }).click();
   await expect(card.getByText('In the showcase.')).toBeVisible();
@@ -159,13 +159,13 @@ test('the best of a dish reaches a later batch, named only with consent', async 
   // The principal picks from the record's own page (they review nothing themselves).
   await boss.goto(`/records/${second.id}`);
   const principalCard = boss.getByRole('heading', { name: 'Showcase' }).locator('..');
-  await expect(principalCard).toContainText('1 of 3 for this dish in this batch');
+  await expect(principalCard).toContainText('1 of 3 from this batch');
   await principalCard.getByRole('button', { name: 'Add to showcase' }).click();
   await expect(principalCard.getByText('In the showcase.')).toBeVisible();
   await api(teacher, 'POST', `/api/records/${third.id}/showcase`, {});
   // The fourth: the batch has its three.
   await teacher.goto(`/reviews/${fourth.id}`);
-  await expect(teacher.getByText(/showcase for the dish is full/)).toBeVisible();
+  await expect(teacher.getByText(/showcase for it is full/)).toBeVisible();
   await expect(teacher.getByRole('button', { name: 'Add to showcase' })).toBeDisabled();
 
   // A later batch's student, cooking the dish, sees the three on their record, unnamed.

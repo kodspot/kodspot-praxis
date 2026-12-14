@@ -75,3 +75,44 @@ Also: DATA_MODEL ("Other lab courses", key columns), the dashboard's "done most"
 Also: the demo has no minors (a second-year batch), and the RUNBOOK names the full backup (`backup.sh <env> full`).
 
 **Not checked yet.** The refresh on prod waits for v0.3.0 (Kishan's approval), then: backup, dry run, `--confirm`, fill.
+
+## 16f: Acceptance on dev, and its fixes
+
+**Acceptance (14 Dec 2026).** A tester drove real browsers on live dev (fictional College A, everything made prefixed "16f"): the principal on a laptop, the professor, the student on a laptop and at a 412×915 phone size, and the student on the low-memory Android emulator (oldphone2gb, Chrome 113). Screenshots: the session's scratchpad, `acceptance16/`.
+
+- Poster: printed from Academic → Labs, one A4 page; its QR decodes to the dev `/scan/<code>` address and matches the printed one. Replacing it asks first; the old code is then refused with "This poster is no longer in use". PASS.
+- Catalogue: two materials and an activity added; no cooking fields; compact rows open one at a time, by mouse and keyboard, and Done returns the focus to the row; a refused line opens itself and the other says "Needs a fix". PASS, with bugs 1 to 3 below.
+- Student: marked present from the poster's address on a laptop, "already marked" on the phone size; the activity sheet has covers, materials, the standard procedure, the procedure followed and observations, no costing or mise en place; submitted. PASS, with bug 4.
+- Professor: the roster shows the student present; the record reviewed and signed off; the journal (three designs) and the Word file lay the activity out with materials and procedure and no costing. PASS.
+- Android emulator: refused at first as not the student's attendance phone (the laptop was); released by the professor from the roster with a reason; then set up and marked present from a second lab's poster, and the activity sheet opened. PASS.
+
+**Bugs found, fixed.**
+1. Escape in the dish or activity editor lost changes without asking: it now asks "Your changes are not saved. Leave them?".
+2. A recipe line's empty quantity showed the validator's text ("Too small: expected number to be >=0.001"): now "Give a quantity above zero."
+3. After a refused save the keyboard was left on the page: it now goes to the first field that needs a fix, scrolled into view.
+4. An activity sheet's material rows were read aloud as "Ingredient 1", and its editor was titled "Ingredient": now "Material".
+
+**Beginner problems, fixed.**
+- The poster scan page showed the rotating-code card too (its camera, its six digits, a second "Mark me present"): a poster's page now shows only the poster card, with the result in it.
+- Setting up attendance on a computer now warns that the phone brought to the lab should be the one set up.
+- Today's cards name the lab beside the batch, so two practicals a day differ.
+- A practical with activities says "Pick what you will do…" (and, once picking has closed, "What you took is below"), not "Pick your dishes… cook".
+- An activity's catalogue badge says "Procedure ready" or "Procedure missing", and its history counts materials.
+- The read view names its table ("Materials used" or "Ingredients"); the showcase card counts "from this batch", not "for this dish".
+
+**Review round 1 (FAIL, 4 findings, all fixed).**
+1. With the code card hidden on a poster's page, a refused poster left only the same button: after a refusal, "Scan your professor's code instead" brings back the camera and the six digits (browser test: a poster no longer in use, then the code form).
+2. "Keep editing" lost the keyboard's place: it goes back to where it was (browser test: the row is focused again).
+3. The focus on the field needing a fix could be lost to a re-render: the flag is cleared only when the focus is given.
+4. Two "dish" wordings left: the showcase count and the closed-picking line, now neutral or activity-aware.
+
+**Review round 2 (FAIL, 1 finding, fixed).** A second Escape while the "not saved" question was open lost the keyboard's place: it now means "Keep editing" (browser test: Escape twice, the row focused). Round 3: PASS.
+
+**Left as they are (noted for Kishan).**
+- The professor's attendance page still opens a rotating code 15 minutes before the start, even in a lab with a poster: the poster works beside it; the professor can ignore the screen.
+- The printed fallback address is 22 mixed characters: meant for a phone's camera; typing it is the last resort.
+- The poster origin of a mark is stored (`method: poster`) but not shown in the roster.
+- An activity's Today picture is the generic plate drawing.
+- Dev College A prints the college name its branding has.
+
+**Tests run.** Integration catalogue (a line's quantity refused in plain words: the bug's test first, failing). Browser: the compact-rows test now also checks the discard question on Escape, the plain message and the focus on the field (failed before the fix, passes on laptop and phone); catalogue, poster, activities, attendance, showcase, picking and records: 26 passed. Unit 199, integration 445, lint and typecheck clean.

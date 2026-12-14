@@ -1717,6 +1717,10 @@ export function ReadOnly({
         )}
       </Card>
       <Card className="px-4">
+        {/* Named, so materials are not read as ingredients (16f acceptance). */}
+        <h2 className="pt-4 font-display text-lg font-semibold">
+          {record.kind === 'activity' ? r.activity.lines : r.lines}
+        </h2>
         <ul>
           {lines.map((l) => (
             <IngredientLine

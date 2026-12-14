@@ -2,9 +2,10 @@
 export const sc = {
   card: {
     title: 'Showcase',
-    lead: 'Show this dish to later batches while they cook it: its photos and a caption, nothing else of the record.',
+    lead: 'Show this to later batches while they do it: its photos and a caption, nothing else of the record.',
     notReviewed: 'Only reviewed records can go in the showcase.',
-    count: (count: number, max: number) => `${count} of ${max} for this dish in this batch`,
+    // Neutral: a record may be a dish or an activity (16f).
+    count: (count: number, max: number) => `${count} of ${max} from this batch`,
     caption: 'Caption (optional)',
     captionHint:
       'Shown under the photos. Do not name the student here: their name is added only if they agreed to it.',
@@ -13,7 +14,7 @@ export const sc = {
     remove: 'Remove from showcase',
     added: 'In the showcase.',
     removed: 'Removed from the showcase.',
-    full: 'This batch’s showcase for the dish is full: remove one first.',
+    full: 'This batch’s showcase for it is full: remove one first.',
     loading: 'Loading the showcase',
     unreachable: 'The showcase could not be loaded.',
   },

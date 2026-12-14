@@ -88,6 +88,12 @@ test('a student is marked present by the lab’s printed poster, with no screen 
   await expect(pupil.getByText(/You are marked present at/)).toBeVisible();
   await pupil.getByRole('button', { name: 'Go to today’s practical' }).click();
   await expect(pupil.getByRole('heading', { name: /Good to see you/ })).toBeVisible();
+  // A poster no longer in use is refused, and the professor's code is still a way in (16f).
+  await pupil.goto(`/scan/${'A'.repeat(22)}`);
+  await expect(pupil.getByRole('heading', { name: 'The lab’s poster' })).toBeVisible();
+  await pupil.getByRole('button', { name: 'Mark me present' }).first().click();
+  await pupil.getByRole('button', { name: 'Scan your professor’s code instead' }).click();
+  await expect(pupil.getByLabel('Or type the six digits under the code')).toBeVisible();
 
   // The professor sees it, with no screen and nothing opened by hand.
   const teacher = await (await browser.newContext()).newPage();

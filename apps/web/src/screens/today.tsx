@@ -53,7 +53,8 @@ export default function Today({ me, onOpen }: { me: Me; onOpen: () => void }) {
           number={String(i + 1).padStart(2, '0')}
           title={sessionTitle(x)}
           when={x.startTime}
-          batch={x.batchName}
+          // The lab too: two practicals a day must not look alike (16f acceptance).
+          batch={x.labName ? `${x.batchName} · ${x.labName}` : x.batchName}
           dishes={x.dishes.map((d) => d.name)}
           status="open"
           statusLabel={x.kind === 'outside_activity' ? s.kinds.outside_activity : s.today}
