@@ -159,6 +159,14 @@ export async function newCollege(): Promise<College> {
     slug,
     hosts: [host],
   });
+  // Tests plan practicals at set times of any day, so picking stays open in a test college; the
+  // tests of picking set the college default back (Phase 15e).
+  await runWithTenant(id, () =>
+    platformDb
+      .insertInto('tenant_settings')
+      .values({ key: 'practical.picking_minutes', value: JSON.stringify(0), updated_by: null })
+      .execute(),
+  );
   return { id, host };
 }
 

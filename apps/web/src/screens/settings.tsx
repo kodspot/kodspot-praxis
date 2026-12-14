@@ -23,6 +23,7 @@ import { au } from '../messages-audit.ts';
 import { m } from '../messages-marking.ts';
 import { pr } from '../messages-profile.ts';
 import { sh } from '../messages-sharing.ts';
+import { s } from '../messages-sessions.ts';
 import { sc } from '../messages-showcase.ts';
 import { t } from '../messages.ts';
 import { Shell } from '../shell.tsx';
@@ -57,6 +58,7 @@ export default function SettingsScreen({ data, me }: { data: Bootstrap; me: Me }
         <MarkingForm initial={query.data} />
         <SharingCard />
         <AttendanceCard />
+        <PracticalsCard />
         <ShowcaseCard />
         <ProfilesCard />
         <PicturesCard />
@@ -353,6 +355,64 @@ function AttendanceForm({ initial }: { initial: AttendanceSettings }) {
         {m.settings.save}
       </Button>
     </>
+  );
+}
+
+/** Until how long after a practical's start students may pick a dish (Phase 15e). */
+function PracticalsCard() {
+  const queryClient = useQueryClient();
+  const action = useAction();
+  const [minutes, setMinutes] = useState<string>();
+  const [notice, setNotice] = useState<string>();
+  const query = useQuery({
+    queryKey: ['settings', 'practicals'],
+    queryFn: () => apiJson<{ pickingMinutes: number }>('/api/settings/practicals'),
+  });
+  return (
+    <Card className="flex max-w-xl flex-col gap-4 p-5">
+      <h2 className="font-display text-lg font-semibold">{s.picking.title}</h2>
+      <Notice>{notice}</Notice>
+      <Problem>{action.error}</Problem>
+      {query.error ? (
+        <ErrorState
+          title={navigator.onLine ? s.picking.unreachable : t.app.offlineAction}
+          onRetry={() => void query.refetch()}
+          retryLabel={t.app.retry}
+        />
+      ) : query.data ? (
+        <>
+          <TextField
+            label={s.picking.minutes}
+            description={s.picking.hint}
+            type="number"
+            inputMode="numeric"
+            min={0}
+            max={1440}
+            value={minutes ?? String(query.data.pickingMinutes)}
+            error={action.issues.pickingMinutes}
+            onChange={(e) => setMinutes(e.target.value)}
+          />
+          <Button
+            loading={action.busy}
+            onClick={() =>
+              void action.run(async () => {
+                // Blank is not "never closes": the server refuses it and says so.
+                const typed = (minutes ?? String(query.data.pickingMinutes)).trim();
+                await apiJson('/api/settings/practicals', 'PUT', {
+                  pickingMinutes: typed === '' ? null : Number(typed),
+                });
+                setNotice(m.settings.saved);
+                await queryClient.invalidateQueries({ queryKey: ['settings', 'practicals'] });
+              })
+            }
+          >
+            {m.settings.save}
+          </Button>
+        </>
+      ) : (
+        <LoadingList rows={1} label={s.picking.loading} />
+      )}
+    </Card>
   );
 }
 

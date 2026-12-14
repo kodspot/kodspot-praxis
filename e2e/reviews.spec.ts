@@ -14,6 +14,7 @@ import {
   signIn,
   staffWithPasskey as staff,
   tag,
+  nowInCollege as startNow,
   todayInCollege as today,
 } from './support.ts';
 
@@ -87,7 +88,7 @@ test('a professor reviews a class in one pass; the student sees only what the co
         kind: 'kitchen_lab',
         batchId,
         scheduledOn: today(),
-        startTime: '09:30',
+        startTime: startNow(),
         dishIds: [dishId],
       }),
     );

@@ -12,6 +12,7 @@ import {
   signIn,
   staffWithPasskey as staff,
   tag,
+  nowInCollege as startNow,
   todayInCollege as today,
 } from './support.ts';
 import { ingredientRow } from './ingredient-table.ts';
@@ -174,7 +175,7 @@ test('the editor answers within 200 ms with 60 lines on a slowed phone', async (
     kind: 'kitchen_lab',
     batchId,
     scheduledOn: today(),
-    startTime: '09:30',
+    startTime: startNow(),
     dishIds: [dishId],
   });
 

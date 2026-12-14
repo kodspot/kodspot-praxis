@@ -14,6 +14,7 @@ import {
 import type { FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { HttpError, uniqueOr409, type Router } from '../routes.ts';
+import { setSettings, setting } from '../settings.ts';
 
 interface Members {
   facultyIds: string[];
@@ -155,6 +156,8 @@ const Summary = z.object({
   publishState: z.enum(['draft', 'scheduled', 'published']),
   publishedAt: z.string().nullable(),
   labClashAccepted: z.boolean(),
+  /** Until when students pick their dishes (Phase 15e); null, picking never closes. */
+  pickingClosesAt: z.string().nullable(),
   /** The menu with what the planner set for each dish, in order. */
   items: z.array(
     z.object({
@@ -163,6 +166,8 @@ const Summary = z.object({
       pax: z.number().nullable(),
       teamSize: z.number().nullable(),
       note: z.string().nullable(),
+      /** Students on this dish: its places taken (Phase 15e). */
+      taken: z.number(),
     }),
   ),
 });
@@ -268,7 +273,7 @@ async function present(
   rows: SessionRow[],
 ): Promise<z.input<typeof Summary>[]> {
   const sessionIds = rows.map((r) => r.id);
-  const [members, menu] = await Promise.all([
+  const [members, menu, onDishes, pickingMinutes] = await Promise.all([
     membersOf(
       db,
       rows.map((r) => r.batch_id),
@@ -292,7 +297,17 @@ async function present(
           .where('i.session_id', 'in', sessionIds)
           .orderBy('i.position')
           .execute(),
+    sessionIds.length === 0
+      ? []
+      : db
+          .selectFrom('work_records')
+          .select(['session_id', 'dish_id', sql<number>`count(*)::int`.as('taken')])
+          .where('session_id', 'in', sessionIds)
+          .groupBy(['session_id', 'dish_id'])
+          .execute(),
+    setting(db, 'practical.picking_minutes'),
   ]);
+  const taken = new Map(onDishes.map((x) => [`${x.session_id}:${x.dish_id}`, x.taken]));
   const now = Date.now();
   const published = (r: SessionRow) => r.published_at !== null && r.published_at.getTime() <= now;
   return (
@@ -339,12 +354,17 @@ async function present(
                 : ('scheduled' as const),
           publishedAt: r.published_at?.toISOString() ?? null,
           labClashAccepted: r.lab_clash_accepted,
+          pickingClosesAt:
+            pickingMinutes > 0
+              ? new Date(r.starts_at.getTime() + pickingMinutes * 60_000).toISOString()
+              : null,
           items: menuOfThis.map((d) => ({
             dishId: d.id,
             courseId: d.course_id,
             pax: d.pax,
             teamSize: d.team_size,
             note: d.note,
+            taken: taken.get(`${r.id}:${d.id}`) ?? 0,
           })),
         };
       })
@@ -573,6 +593,42 @@ function refuseClash(clashes: { message: string }[], bookAnyway: boolean): void 
 }
 
 export function registerSessions(router: Router, db: Db): void {
+  // The principal's choice (Phase 15e): how long after a practical's start students may still pick
+  // a dish. 0: picking never closes.
+  const PracticalSettings = z.object({ pickingMinutes: z.number().int().min(0).max(1440) });
+  const readSettings = async () => ({
+    pickingMinutes: await setting(db, 'practical.picking_minutes'),
+  });
+  router.guarded({
+    method: 'GET',
+    url: '/api/settings/practicals',
+    permission: 'settings.manage',
+    response: PracticalSettings,
+    handler: () => readSettings(),
+  });
+  router.guarded({
+    method: 'PUT',
+    url: '/api/settings/practicals',
+    permission: 'settings.manage',
+    body: PracticalSettings,
+    response: PracticalSettings,
+    handler: async ({ user, body, req }) => {
+      const before = await readSettings();
+      await db.transaction().execute(async (trx) => {
+        await setSettings(trx, user.id, { 'practical.picking_minutes': body.pickingMinutes });
+        await writeAudit(trx, {
+          actorId: user.id,
+          action: 'settings.practicals_changed',
+          entityType: 'tenant_settings',
+          before,
+          after: body,
+          requestId: req.id,
+        });
+      });
+      return readSettings();
+    },
+  });
+
   // The college's labs (Phase 15d): everyone who plans or attends a practical reads them; the
   // principal (academic.manage) adds, renames and archives them. A lab is never deleted.
   const LabView = z.object({ id: z.string(), name: z.string(), status: z.string() });

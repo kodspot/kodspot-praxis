@@ -28,6 +28,8 @@ export interface Session {
   publishState: 'draft' | 'scheduled' | 'published';
   publishedAt: string | null;
   labClashAccepted: boolean;
+  /** Until when students pick their dishes (Phase 15e); null, picking never closes. */
+  pickingClosesAt: string | null;
   items: {
     dishId: string;
     courseId: string | null;
@@ -35,7 +37,16 @@ export interface Session {
     /** null: no limit. */
     teamSize: number | null;
     note: string | null;
+    /** Students on this dish: its places taken. */
+    taken: number;
   }[];
+}
+
+/** "09:30" and 30 minutes is "10:00": the session's own day and zone, so no device zone. */
+export function addMinutes(time: string, minutes: number): string {
+  const [h = 0, m = 0] = time.split(':').map(Number);
+  const total = (((h * 60 + m + minutes) % 1440) + 1440) % 1440;
+  return `${String(Math.floor(total / 60)).padStart(2, '0')}:${String(total % 60).padStart(2, '0')}`;
 }
 
 export type Range = 'today' | 'upcoming' | 'past';

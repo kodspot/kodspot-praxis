@@ -36,6 +36,14 @@ export const s = {
     forHowLong: 'Open photo uploads for',
     open: 'Open uploads',
   },
+  /** The principal's setting for picking dishes (Phase 15e). */
+  picking: {
+    title: 'Practicals',
+    minutes: 'Students pick dishes until (minutes after the start)',
+    hint: 'From when a practical is published until this long after it starts. After that, the professor puts a student on a dish. 0: picking never closes.',
+    loading: 'Loading the practical settings',
+    unreachable: 'The practical settings could not be loaded.',
+  },
   syllabus: {
     open: 'Syllabus dishes',
     title: (subject: string) => `${subject}: syllabus dishes`,

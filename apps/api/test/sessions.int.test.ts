@@ -54,12 +54,14 @@ interface Summary {
   pax: number | null;
   publishState: 'draft' | 'scheduled' | 'published';
   labClashAccepted: boolean;
+  pickingClosesAt: string | null;
   items: {
     dishId: string;
     courseId: string | null;
     pax: number | null;
-    teamSize: number;
+    teamSize: number | null;
     note: string | null;
+    taken: number;
   }[];
 }
 
@@ -596,6 +598,7 @@ describe('Phase 15d: the planner', () => {
       pax: 20,
       teamSize: 2,
       note: 'Strain twice.',
+      taken: 0,
     });
     expect(body.items[1]).toMatchObject({ pax: null, teamSize: 3 });
     // A menu sent as dishes only, as every menu was before Phase 15d, has no team limit.
@@ -773,6 +776,7 @@ describe('Phase 15d: the planner', () => {
       pax: 12,
       teamSize: 4,
       note: 'Bake in batches.',
+      taken: 0,
     });
     // Added as a dish only, as before Phase 15d: no team limit.
     expect(body.items[1]).toMatchObject({ dishId: dishes[1], teamSize: null });
@@ -882,5 +886,168 @@ describe('Phase 15d: the planner', () => {
     expect(moved.statusCode).toBe(200);
     // A new practical still cannot take it.
     expect((await plan(teacher, { dishIds: [dish] })).response.statusCode).toBe(400);
+  });
+});
+
+/** Students of the taught batch, signed in. */
+async function classmates(n: number) {
+  const people = await Promise.all(Array.from({ length: n }, () => newPerson(a, 'student')));
+  await runWithTenant(a.id, () =>
+    db
+      .insertInto('batch_members')
+      .values(people.map((x) => ({ batch_id: taught, user_id: x.id, member_kind: 'student' })))
+      .execute(),
+  );
+  const cookies = await Promise.all(people.map((x) => signIn(app, a, x).then((r) => r.cookie)));
+  return people.map((x, i) => ({ id: x.id, cookie: cookies[i] ?? '' }));
+}
+const join = (cookie: string, sessionId: string, dishId: string) =>
+  call('POST', '/api/records', cookie, { sessionId, dishId });
+const picking = (minutes: number) =>
+  call('PUT', '/api/settings/practicals', boss, { pickingMinutes: minutes });
+
+describe('Phase 15e: picking dishes with places', () => {
+  it('J3.8: gives a dish its places, the last one to one student only, and shows them taken', async () => {
+    const [first, second, third, fourth] = await classmates(4);
+    const { id } = await plan(teacher, {
+      dishIds: undefined,
+      items: [
+        { dishId: dishes[0], teamSize: 2 },
+        { dishId: dishes[1], teamSize: 1 },
+      ],
+    });
+    expect((await join(first?.cookie ?? '', id, dishes[0] ?? '')).statusCode).toBe(200);
+    // Two students at the same moment for the last place: one gets it.
+    const race = await Promise.all(
+      [second, third].map((x) => join(x?.cookie ?? '', id, dishes[0] ?? '')),
+    );
+    expect(race.map((r) => r.statusCode).toSorted((m, n) => m - n)).toEqual([200, 409]);
+    const full = race.find((r) => r.statusCode === 409);
+    expect(full?.json<{ error: string }>().error).toBe('full');
+    expect(full?.json<{ message: string }>().message).toContain('All 2 places');
+    // A student may cook more than one dish, each with its own place.
+    expect((await join(first?.cookie ?? '', id, dishes[1] ?? '')).statusCode).toBe(200);
+    expect((await join(fourth?.cookie ?? '', id, dishes[1] ?? '')).statusCode).toBe(409);
+    // Opening one's own sheet again takes no new place.
+    expect((await join(first?.cookie ?? '', id, dishes[0] ?? '')).statusCode).toBe(200);
+    const seen = (await read(pupil, id)).body;
+    expect(seen.items.map((i) => [i.teamSize, i.taken])).toEqual([
+      [2, 2],
+      [1, 1],
+    ]);
+  });
+
+  it('J3.8: closes picking a while after the start; the professor then puts a student on a dish', async () => {
+    const [late, other] = await classmates(2);
+    // Yesterday's practical, with the college's own rule: picking closes 30 minutes in.
+    expect((await picking(30)).statusCode).toBe(200);
+    try {
+      const { id } = await plan(teacher, {
+        scheduledOn: day(-1),
+        dishIds: undefined,
+        items: [{ dishId: dishes[2], teamSize: 1 }],
+      });
+      expect((await read(teacher, id)).body.pickingClosesAt).not.toBeNull();
+      const closed = await join(late?.cookie ?? '', id, dishes[2] ?? '');
+      expect(closed.statusCode).toBe(409);
+      expect(closed.json<{ error: string }>().error).toBe('picking_closed');
+      // The professor decides, past the places too.
+      const assign = (cookie: string, studentId: string) =>
+        call('POST', '/api/records/assign', cookie, {
+          sessionId: id,
+          dishId: dishes[2],
+          studentId,
+        });
+      expect((await assign(teacher, late?.id ?? '')).statusCode).toBe(200);
+      expect((await assign(teacher, other?.id ?? '')).statusCode).toBe(200);
+      // Their own sheet opens for the student; nobody else's.
+      expect((await join(late?.cookie ?? '', id, dishes[2] ?? '')).statusCode).toBe(200);
+      expect((await assign(pupil, late?.id ?? '')).statusCode).toBe(403);
+      // Only a student of that batch, and only a dish on the menu.
+      const outsider = await runWithTenant(a.id, () =>
+        db
+          .selectFrom('batch_members')
+          .select('user_id')
+          .where('batch_id', '=', untaught)
+          .executeTakeFirstOrThrow(),
+      );
+      expect((await assign(teacher, outsider.user_id)).statusCode).toBe(400);
+      expect(
+        (
+          await call('POST', '/api/records/assign', teacher, {
+            sessionId: id,
+            dishId: dishes[3],
+            studentId: late?.id,
+          })
+        ).statusCode,
+      ).toBe(400);
+      const actions = await runWithTenant(a.id, () =>
+        db
+          .selectFrom('audit_log')
+          .select(['action', 'actor_id'])
+          .where('action', '=', 'record.assigned')
+          .where('after', '@>', JSON.stringify({ sessionId: id }))
+          .execute(),
+      );
+      expect(actions).toHaveLength(2);
+    } finally {
+      expect((await picking(0)).statusCode).toBe(200);
+    }
+    // With picking that never closes (0), yesterday's practical takes students again.
+    const { id: open } = await plan(teacher, { scheduledOn: day(-1) });
+    expect((await read(teacher, open)).body.pickingClosesAt).toBeNull();
+    expect((await join(late?.cookie ?? '', open, dishes[0] ?? '')).statusCode).toBe(200);
+  });
+
+  it('J3.8: after picking closes, puts a student on a syllabus dish when the practical allows one (review, 14 Dec 2026)', async () => {
+    const [late] = await classmates(1);
+    await call('PUT', `/api/academic/subjects/${subjectId}/syllabus`, boss, {
+      dishIds: [dishes[5], dishes[6]],
+    });
+    expect((await picking(30)).statusCode).toBe(200);
+    try {
+      const { id } = await plan(teacher, {
+        scheduledOn: day(-1),
+        subjectId,
+        allowAlternateDish: true,
+      });
+      // The student is too late for the syllabus too; the professor is not.
+      expect((await join(late?.cookie ?? '', id, dishes[5] ?? '')).statusCode).toBe(409);
+      const assign = (dishId: string) =>
+        call('POST', '/api/records/assign', teacher, {
+          sessionId: id,
+          dishId,
+          studentId: late?.id,
+        });
+      expect((await assign(dishes[5] ?? '')).statusCode).toBe(200);
+      // Neither on the menu nor in the syllabus.
+      expect((await assign(dishes[7] ?? '')).statusCode).toBe(400);
+      const live = (await call('GET', `/api/sessions/${id}`, teacher)).json<Summary>();
+      expect(live.dishes.map((d) => d.id)).not.toContain(dishes[5]);
+    } finally {
+      expect((await picking(0)).statusCode).toBe(200);
+    }
+  });
+
+  it('keeps picking settings for the principal, audited', async () => {
+    expect((await call('GET', '/api/settings/practicals', teacher)).statusCode).toBe(403);
+    expect((await picking(1441)).statusCode).toBe(400);
+    // A blank field is not "never closes" (review, 14 Dec 2026).
+    expect(
+      (await call('PUT', '/api/settings/practicals', boss, { pickingMinutes: null })).statusCode,
+    ).toBe(400);
+    expect(
+      await runWithTenant(a.id, () =>
+        db
+          .selectFrom('audit_log')
+          .select('action')
+          .where('action', '=', 'settings.practicals_changed')
+          .execute()
+          .then((rows) => rows.length),
+      ),
+    ).toBeGreaterThan(0);
+    expect((await call('GET', '/api/settings/practicals', boss)).json()).toEqual({
+      pickingMinutes: 0,
+    });
   });
 });
