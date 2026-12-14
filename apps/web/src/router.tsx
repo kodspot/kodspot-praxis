@@ -196,6 +196,9 @@ function Gate({ data, path }: { data: Bootstrap; path: string }) {
       <PlannerScreen key={path} data={data} me={me} mode="copy" id={idIn(path) ?? ''} />
     ) : path.startsWith('/sessions/') && path.endsWith('/attendance') ? (
       <AttendanceWindowScreen key={path} data={data} me={me} sessionId={idIn(path) ?? ''} />
+    ) : path.startsWith('/scan/') ? (
+      // A lab's printed poster, opened by the phone's own camera (ADR-0027).
+      <AttendanceScreen key={path} data={data} me={me} poster={path.split('/')[2] ?? ''} />
     ) : path.startsWith('/attendance') ? (
       <AttendanceScreen data={data} me={me} />
     ) : path.startsWith('/sessions') ? (
@@ -287,6 +290,7 @@ const routeTree = rootRoute.addChildren(
     '/settings',
     '/journal',
     '/attendance',
+    '/scan/$code',
     '/sessions/$id/attendance',
     '/sessions/new',
     '/sessions/$id/plan',

@@ -459,6 +459,10 @@ What is logged, in which layer, where it goes, how long it is kept and who reads
 
 Nothing else writes logs: the web app sends no analytics or error reports to a third party, and the build has no tracker.
 
+## Lab poster (Phase 16a)
+
+A lab's printed attendance poster (ADR-0027) carries a code that is not secret: it is on the wall. It names the lab, never a student or a practical; the server decides the practical from the student's batch, the lab and the time, and the scan is still signed by the student's one registered phone, over a moment the server gave that student less than 2 minutes before (so a signed scan cannot be replayed later), with the college's fingerprint-or-face, location and selfie options flagged as for any scan. A photograph of the poster works from anywhere (accepted by Kishan, 14 Dec 2026); the professor's live count and the optional location check are the safeguards. Printing is for `academic.manage`; replacing a poster needs a fresh passkey or code check and is audited. Codes are 16 random bytes; a replaced code is refused at once.
+
 ## Lab screen (Phase 15g)
 
 The lab screen (`POST /api/sessions/:id/attendance/screen`, staff with `attendance.manage` on the class) gets only the code the server made for the current step, when the window closes, and how many are present: never the window's secret, never names, URNs or flags. A photograph or a copy of what it shows is a code that lives 10 seconds at most, as for the professor's own screen. It stops asking the server once attendance is closed and its time around the start has passed.

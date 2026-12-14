@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { attendanceCode, codeMatches, parseQr, STEP_SECONDS, stepAt } from './attendance.ts';
+import {
+  attendanceCode,
+  codeMatches,
+  parsePoster,
+  parseQr,
+  STEP_SECONDS,
+  stepAt,
+} from './attendance.ts';
 
 const secret = new Uint8Array(new ArrayBuffer(32)).fill(7);
 const windowId = '0193a6b4-1c2d-7e3f-8a9b-0c1d2e3f4a5b';
@@ -60,5 +67,20 @@ describe('the rotating attendance code (J6.1 to J6.3)', () => {
     );
     expect(await codeMatches(forged.qr, secret, windowId, now)).toBe(false);
     expect(await codeMatches('not a code', secret, windowId, now)).toBe(false);
+  });
+});
+
+describe('a lab poster’s code (ADR-0027)', () => {
+  const code = 'Ab3dEf6hIj9kLm2nOp5qRs';
+  it('is read from the poster’s address, or alone', () => {
+    expect(parsePoster(`https://praxis-demo.kodspot.app/scan/${code}`)).toBe(code);
+    expect(parsePoster(`http://demo.localhost:5173/scan/${code}?from=camera`)).toBe(code);
+    expect(parsePoster(` ${code} `)).toBe(code);
+  });
+  it('is never a rotating code, six digits, or another address', () => {
+    expect(parsePoster('123456')).toBeNull();
+    expect(parsePoster('01a27301-2b6c-789c-a3c5-143cac4a2d9d.1234.abcdefghijklmnop')).toBeNull();
+    expect(parsePoster(`https://example.com/other/${code}`)).toBeNull();
+    expect(parsePoster(`${code}x`)).toBeNull();
   });
 });

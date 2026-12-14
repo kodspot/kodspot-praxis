@@ -902,7 +902,7 @@ CREATE TABLE public.attendance_entries (
     CONSTRAINT attendance_entries_check CHECK (((corrected_by IS NULL) = (correction_reason IS NULL))),
     CONSTRAINT attendance_entries_correction_reason_check CHECK (((length(correction_reason) >= 3) AND (length(correction_reason) <= 500))),
     CONSTRAINT attendance_entries_location_result_check CHECK ((location_result = ANY (ARRAY['inside'::text, 'outside'::text, 'unknown'::text]))),
-    CONSTRAINT attendance_entries_method_check CHECK ((method = ANY (ARRAY['scan'::text, 'manual'::text]))),
+    CONSTRAINT attendance_entries_method_check CHECK ((method = ANY (ARRAY['scan'::text, 'manual'::text, 'poster'::text]))),
     CONSTRAINT attendance_entries_status_check CHECK ((status = ANY (ARRAY['present'::text, 'absent'::text, 'late'::text, 'excused'::text])))
 );
 
@@ -1430,7 +1430,9 @@ CREATE TABLE public.labs (
     status text DEFAULT 'active'::text NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    poster_code text,
     CONSTRAINT labs_name_check CHECK (((length(name) >= 1) AND (length(name) <= 80))),
+    CONSTRAINT labs_poster_code_check CHECK ((poster_code ~ '^[A-Za-z0-9_-]{22}$'::text)),
     CONSTRAINT labs_status_check CHECK ((status = ANY (ARRAY['active'::text, 'archived'::text])))
 );
 
@@ -2846,6 +2848,14 @@ ALTER TABLE ONLY public.lab_screens
 
 ALTER TABLE ONLY public.labs
     ADD CONSTRAINT labs_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: labs labs_poster_code_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.labs
+    ADD CONSTRAINT labs_poster_code_key UNIQUE (poster_code);
 
 
 --
@@ -6308,4 +6318,5 @@ INSERT INTO public.schema_migrations (version) VALUES
     ('20261214100000'),
     ('20261214110000'),
     ('20261214120000'),
-    ('20261215090000');
+    ('20261215090000'),
+    ('20261216090000');
