@@ -125,6 +125,25 @@ describe('the age question', () => {
     expect((await user(student)).date_of_birth).toBe(sixteen);
   });
 
+  it('is answered by the principal giving the date of birth, which is not kept for an adult', async () => {
+    const student = await newPerson(a, 'student');
+    await setUser(student, { age_confirmed_at: null });
+    const { cookie } = await signIn(app, a, student);
+    const given = await app.inject(a.host, {
+      method: 'PATCH',
+      url: `/api/people/${student.id}`,
+      cookie: boss,
+      payload: { dateOfBirth: yearsAgo(20) },
+    });
+    expect(given.statusCode).toBe(200);
+    expect(
+      (await call('GET', '/api/me', cookie)).json<{ ageRequired: boolean }>().ageRequired,
+    ).toBe(false);
+    const row = await user(student);
+    expect(row.date_of_birth).toBeNull();
+    expect(row.age_confirmed_at).not.toBeNull();
+  });
+
   it('never asks staff', async () => {
     const teacher = await newPerson(a, 'professor');
     await setUser(teacher, { age_confirmed_at: null });

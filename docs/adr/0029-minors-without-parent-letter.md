@@ -18,7 +18,7 @@ Kishan was shown both choices with the risk named, and chose to remove the locks
 
 ## Consequences
 
-- The college carries the legal choice. `docs/PRIVACY.md` lists it among the questions for the college's adviser; turning the setting on restores the stricter rule at once, for every minor, with no data change.
+- The college carries the legal choice. `docs/PRIVACY.md` lists it among the questions for the college's adviser; turning the setting on restores the stricter rule at once, for every minor. One thing is lost when it is turned on: a photo of themselves that a student under 18 added on their own consent stops showing at once and is deleted that night, unless a parent's letter covers it; turning the setting off again does not bring it back. The settings screen says so.
 - Tests that prove the letter rule now turn the setting on; new tests prove the default.
 
 ## Alternatives

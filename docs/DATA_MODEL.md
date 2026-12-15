@@ -258,6 +258,7 @@ Legal basis codes, all for the lawyer to confirm:
 | `users.email` | Contact | Until the account is erased | EDU, EMP |
 | `users.urn` | Identity | Until the account is erased | EDU |
 | `users.date_of_birth`, `minor_until` | Child | Only while under 18. Cleared on the 18th birthday. Never stored for adults. | EDU |
+| `users.age_confirmed_at` | Usage | Until the account is erased. Only when the age was given; it never holds the age or the answer (Phase 17c) | EDU |
 | `users.retention_stage`, `retention_warned_at` | Usage | Until the account is erased | EDU |
 | `user_profiles.gender` | Identity | Until the account is erased; a hidden field's value too | EDU, EMP |
 | `user_profiles.phone` | Contact | Until the account is erased | EDU, EMP |
