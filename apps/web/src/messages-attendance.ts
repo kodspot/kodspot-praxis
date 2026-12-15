@@ -17,7 +17,11 @@ export const at = {
       'This looks like a computer. Set up the phone you bring to the lab instead: only one device can mark your attendance.',
     otherPhoneTitle: 'This is not your attendance phone',
     otherPhone:
-      'Your account is set up on another phone. Scan from that one, or ask your professor to release it if it is lost.',
+      'Your account is set up on another phone. Scan from that one, or, for a new or lost phone, ask to use this one: your principal or professor approves it.',
+    askAction: 'Ask to use this phone',
+    askedTitle: 'Asked to use this phone',
+    asked:
+      'Your principal and professors have been told. When one of them approves, this phone is set up and you can scan from it; you will see it in your inbox.',
     verifyTitle: 'Confirm it is you',
     verify:
       'Use your fingerprint, face or screen lock (your passkey) first, so your professor sees the scan was yours. Without it you are still marked, with a note.',
@@ -128,6 +132,26 @@ export const at = {
       'For a lost or new phone. The student can then set up another one; its first week of scans is marked New phone.',
     released: 'Released. The student can set up their new phone now.',
     notBound: 'This student has no phone set up.',
+  },
+  requests: {
+    title: 'Phone requests',
+    lead: 'Students asking to mark attendance from a new phone. Approving sets up the phone that asked and releases the old one; the student is told either way.',
+    noPermission: 'Only the principal and professors answer phone requests.',
+    loading: 'Loading the phone requests',
+    unreachable: 'The phone requests could not be loaded.',
+    emptyTitle: 'No requests waiting',
+    empty: 'When a student asks to use a new phone, it appears here and in your inbox.',
+    asked: (when: string) => `asked ${when}`,
+    check:
+      'Approve only if the student told you about the new phone, in class or in person. Its first week of scans is marked New phone.',
+    approve: 'Approve the new phone',
+    decline: 'Decline',
+    back: 'Back',
+    reason: 'Reason for the student (optional)',
+    reasonHint: 'For example: come to the office with your phone.',
+    approved: (name: string) => `Approved: ${name} can scan from the new phone now.`,
+    declined: (name: string) => `Declined: ${name} has been told.`,
+    open: (n: number) => `${n} phone ${n === 1 ? 'request' : 'requests'} waiting`,
   },
   settings: {
     title: 'Attendance',

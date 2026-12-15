@@ -42,7 +42,19 @@ type Outcome = 'sent' | 'gone' | 'refused' | 'busy';
  * a push service was busy for someone none of whose browsers took it, so the job is tried again
  * for them only.
  */
-export async function pushAnnouncement(deps: PushDeps, announcementId: string): Promise<void> {
+export function pushAnnouncement(deps: PushDeps, announcementId: string): Promise<void> {
+  return pushNotifications(deps, { announcementId });
+}
+
+/**
+ * The same for chosen inbox entries (Phase 17c: a request to change an attendance phone, and its
+ * answer), each to its own person.
+ */
+export async function pushNotifications(
+  deps: PushDeps,
+  target: { announcementId: string } | { notificationIds: string[] },
+): Promise<void> {
+  if ('notificationIds' in target && target.notificationIds.length === 0) return;
   const rows = await deps.db
     .selectFrom('notifications as n')
     .innerJoin('push_subscriptions as s', 's.user_id', 'n.user_id')
@@ -63,7 +75,11 @@ export async function pushAnnouncement(deps: PushDeps, announcementId: string): 
         'roles',
       ),
     ])
-    .where('n.source_announcement_id', '=', announcementId)
+    .where((eb) =>
+      'announcementId' in target
+        ? eb('n.source_announcement_id', '=', target.announcementId)
+        : eb('n.id', 'in', target.notificationIds),
+    )
     .where('n.pushed_at', 'is', null)
     .where('n.read_at', 'is', null)
     // Blocked or leaving since it was published: the inbox copy stays, no push.

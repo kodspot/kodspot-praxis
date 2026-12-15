@@ -29,6 +29,7 @@ import { registerRecords } from './modules/records.ts';
 import { registerMarking } from './modules/marking.ts';
 import { registerJournal } from './modules/journal.ts';
 import { registerAttendance, windowKey } from './modules/attendance.ts';
+import { registerPhones } from './modules/phones.ts';
 import { registerAnnouncements } from './modules/announcements.ts';
 import { registerPosters } from './modules/posters.ts';
 import { registerSharing } from './modules/sharing.ts';
@@ -373,6 +374,7 @@ export async function buildApp(
   registerMarking(router, o.db);
   registerJournal(router, o.db, o.queue, o.storage);
   registerAttendance(router, o.db, o.storage, windowKey(o.env), secure);
+  registerPhones(router, o.db, o.queue);
   registerAnnouncements(router, o.db, o.queue, vapidKeys(o.env)?.publicKey ?? null);
   registerSharing(router, o.db, o.storage, o.typst);
   registerPosters(router, o.db, o.typst, o.env.APP_ENV === 'local' ? 'http' : 'https');

@@ -37,9 +37,8 @@ export interface PdfJob extends TenantJob {
   exportId: string;
 }
 
-export interface PushJob extends TenantJob {
-  announcementId: string;
-}
+/** An announcement to its recipients, or chosen inbox entries (Phase 17d). */
+export type PushJob = TenantJob & ({ announcementId: string } | { notificationIds: string[] });
 
 export interface BundleJob extends TenantJob {
   requestId: string;

@@ -146,7 +146,7 @@ Criteria are numbered `J<journey>.<n>` and referenced from tests.
 - J6.1 The professor opens a window for a session and a QR code appears that changes every 5 seconds.
 - J6.2 A student scans it in the app on their bound device and is marked present. The professor's roster updates live.
 - J6.3 A code older than 10 seconds, or from another window, is refused. A repeat scan by the same student changes nothing.
-- J6.4 A scan from an unbound device, or from a device bound to another student, is refused with a clear message.
+- J6.4 A scan from an unbound device, or from a device bound to another student, is refused with a clear message. From a new phone the student asks to use it (Kishan, 15 Dec 2026): the principal and the professors of the student's batch are told in their inbox and by push, and any one of them approves (the old phone released and the asking one set up, in one step) or declines with an optional reason; the student is told either way. Staff also release a phone from the person's sheet. Wherever staff see a student listed, the URN shows beside the name.
 - J6.5 After the professor closes the window, scans are refused.
 - J6.6 A professor corrects attendance by hand with a reason. The correction is audited and shown in the entry's history.
 - J6.7 The selfie step is off by default. When on, it applies only to students with recorded consent; others are marked without a selfie and flagged.

@@ -17,7 +17,7 @@ import {
 } from '@praxis/ui';
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
-import { Copy, FileSpreadsheet, UserPlus } from 'lucide-react';
+import { Copy, FileSpreadsheet, Smartphone, UserPlus } from 'lucide-react';
 import { useDeferredValue, useEffect, useRef, useState, type FormEvent } from 'react';
 import { Notice, Problem, useAction, useRecheck } from '../action.tsx';
 import { ApiError, apiJson, can, field, type Bootstrap, type Me } from '../api.ts';
@@ -27,6 +27,7 @@ import { BulkSheet, RemovalSection } from './people-removal.tsx';
 import { inviteTrouble } from '../invite-state.ts';
 import { avatarProps, personPhoto, type Picture } from '../picture.ts';
 import { PersonProfile } from './profile.tsx';
+import { Release } from './release-phone.tsx';
 import { t } from '../messages.ts';
 import { Shell } from '../shell.tsx';
 
@@ -236,15 +237,13 @@ export default function PeopleScreen({ data, me }: { data: Bootstrap; me: Me }) 
                     <Avatar name={x.name} {...avatarProps(x.picture, personPhoto(x.id))} />
                     <span className="min-w-0 flex-1">
                       <span className="block truncate font-semibold">{x.name}</span>
-                      <span className="block truncate text-sm text-text-muted">
-                        {[
-                          x.email,
-                          x.urn,
-                          x.batch?.name ?? (x.roles.includes('student') ? p.people.noBatch : null),
-                        ]
-                          .filter(Boolean)
-                          .join(' · ')}
-                      </span>
+                      {/* URN and batch first, where a phone screen does not cut them off. */}
+                      {x.roles.includes('student') ? (
+                        <span className="tabular block truncate text-sm font-medium">
+                          {[x.urn ?? p.person.noUrn, x.batch?.name ?? p.people.noBatch].join(' · ')}
+                        </span>
+                      ) : null}
+                      <span className="block truncate text-sm text-text-muted">{x.email}</span>
                     </span>
                     {x.minor ? <Badge tone="warning">{p.people.minor}</Badge> : null}
                     {inviteTrouble(x.invite) ? (
@@ -286,6 +285,7 @@ export default function PeopleScreen({ data, me }: { data: Bootstrap; me: Me }) 
       >
         {manage ? p.people.lead : p.people.leadProfessor}
       </PageHeader>
+      {can(me, 'attendance.manage') ? <PhoneRequestsLink /> : null}
       {body}
       {manage ? (
         <AddPersonSheet
@@ -320,7 +320,13 @@ export default function PeopleScreen({ data, me }: { data: Bootstrap; me: Me }) 
             title={open.name}
             description={open.email}
           >
-            <PersonProfile personId={open.id} />
+            <div className="flex flex-col gap-6">
+              <PersonSummary person={open} />
+              <PersonProfile personId={open.id} />
+              {open.roles.includes('student') && can(me, 'attendance.manage') ? (
+                <PhoneSection person={open} />
+              ) : null}
+            </div>
           </Sheet>
         )
       ) : null}
@@ -523,7 +529,9 @@ function PersonSheet({
       ) : (
         <div className="flex flex-col gap-8">
           <Notice>{notice}</Notice>
+          <PersonSummary person={person} />
           <PersonProfile personId={person.id} />
+          {student && can(me, 'attendance.manage') ? <PhoneSection person={person} /> : null}
           <form onSubmit={saveDetails} className="flex flex-col gap-4" noValidate>
             <h3 className="font-display text-lg font-semibold">{p.person.edit}</h3>
             <TextField
@@ -739,5 +747,93 @@ function ParentLetter({ person }: { person: Person }) {
         {p.person.record}
       </Button>
     </form>
+  );
+}
+
+/** Who this is, at a glance (Kishan, 15 Dec 2026): picture, role and state, URN and batch. */
+function PersonSummary({ person }: { person: Person }) {
+  const student = person.roles.includes('student');
+  const role = student
+    ? p.form.student
+    : person.roles.includes('principal')
+      ? p.person.principal
+      : p.form.professor;
+  return (
+    <section className="flex flex-col gap-4">
+      <div className="flex items-center gap-4">
+        <Avatar
+          name={person.name}
+          className="size-16 text-xl"
+          {...avatarProps(person.picture, personPhoto(person.id))}
+        />
+        <div className="flex flex-wrap gap-2">
+          <Badge tone="neutral">{role}</Badge>
+          <Badge tone={toneOf(person.status)}>
+            {p.people.status[person.status] ?? person.status}
+          </Badge>
+          {person.minor ? <Badge tone="warning">{p.people.minor}</Badge> : null}
+        </div>
+      </div>
+      <dl className="grid grid-cols-[minmax(6.5rem,auto)_1fr] gap-x-4 gap-y-3 rounded-md bg-surface-sunken p-4">
+        {student ? (
+          <>
+            <dt className="text-sm text-text-muted">{p.form.urn}</dt>
+            <dd className={person.urn ? 'tabular font-semibold' : 'text-text-muted'}>
+              {person.urn ?? p.person.noUrn}
+            </dd>
+            <dt className="text-sm text-text-muted">{p.form.batch}</dt>
+            <dd className={person.batch ? 'font-medium' : 'text-text-muted'}>
+              {person.batch?.name ?? p.people.noBatch}
+            </dd>
+          </>
+        ) : null}
+        <dt className="text-sm text-text-muted">{p.form.email}</dt>
+        <dd className="min-w-0 break-words">
+          <a
+            href={`mailto:${person.email}`}
+            className="text-accent-ink underline underline-offset-4"
+          >
+            {person.email}
+          </a>
+        </dd>
+      </dl>
+    </section>
+  );
+}
+
+/** The student's attendance phone: released here for a lost or new one (J6.4). */
+function PhoneSection({ person }: { person: Person }) {
+  const [releasing, setReleasing] = useState(false);
+  return (
+    <section className="flex flex-col gap-2">
+      <h3 className="font-display text-lg font-semibold">{p.person.phoneTitle}</h3>
+      <p className="text-sm text-text-muted">{p.person.phoneLead}</p>
+      <Button variant="secondary" className="w-fit" onClick={() => setReleasing(true)}>
+        {p.person.phoneRelease}
+      </Button>
+      {releasing ? <Release student={person} onClose={() => setReleasing(false)} /> : null}
+    </section>
+  );
+}
+
+/** Students waiting for a new attendance phone, one tap from here (Phase 17d). */
+function PhoneRequestsLink() {
+  const navigate = useNavigate();
+  const waiting = useQuery({
+    queryKey: ['attendance', 'phone-requests'],
+    queryFn: () => apiJson<unknown[]>('/api/attendance/device/requests'),
+  });
+  const n = waiting.data?.length ?? 0;
+  if (n === 0) return null;
+  return (
+    <Card className="mb-4 flex flex-wrap items-center justify-between gap-3 border-warning/40 p-4">
+      <span className="flex items-center gap-2 font-semibold">
+        <Smartphone aria-hidden className="size-5 text-warning" />
+        {p.person.phoneRequests(n)}
+      </span>
+      <Button variant="secondary" onClick={() => void navigate({ to: '/phone-requests' })}>
+        {p.person.phoneRequestsOpen}
+      </Button>
+    </Card>
   );
 }

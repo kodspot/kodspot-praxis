@@ -296,11 +296,23 @@ export function PersonProfile({ personId }: { personId: string }) {
             });
           if (rows.length === 0) return <p className="text-text-muted">{pr.nothingAsked}</p>;
           return (
-            <dl className="grid grid-cols-1 gap-x-4 gap-y-2 sm:grid-cols-[auto_1fr]">
+            <dl className="grid grid-cols-[minmax(6.5rem,auto)_1fr] gap-x-4 gap-y-3 rounded-md bg-surface-sunken p-4">
               {rows.map(({ label, value }) => (
                 <div key={label} className="contents">
-                  <dt className="text-sm font-semibold">{label}</dt>
-                  <dd className={value ? '' : 'text-text-muted'}>{value ?? pr.notGiven}</dd>
+                  <dt className="text-sm text-text-muted">{label}</dt>
+                  <dd className={value ? 'min-w-0 break-words font-medium' : 'text-text-muted'}>
+                    {/* A phone number rings from the sheet: this is for an emergency in the kitchen. */}
+                    {value && label === pr.phone ? (
+                      <a
+                        href={`tel:${value}`}
+                        className="text-accent-ink underline underline-offset-4"
+                      >
+                        {value}
+                      </a>
+                    ) : (
+                      (value ?? pr.notGiven)
+                    )}
+                  </dd>
                 </div>
               ))}
             </dl>

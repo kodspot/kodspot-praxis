@@ -1163,6 +1163,29 @@ ALTER TABLE ONLY public.courses FORCE ROW LEVEL SECURITY;
 
 
 --
+-- Name: device_change_requests; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.device_change_requests (
+    id uuid DEFAULT uuidv7() NOT NULL,
+    tenant_id uuid DEFAULT public.current_tenant_id() NOT NULL,
+    user_id uuid NOT NULL,
+    public_key jsonb NOT NULL,
+    key_thumbprint text NOT NULL,
+    status text DEFAULT 'pending'::text NOT NULL,
+    requested_at timestamp with time zone DEFAULT now() NOT NULL,
+    decided_by uuid,
+    decided_at timestamp with time zone,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT device_change_requests_check CHECK (((status = 'pending'::text) = (decided_at IS NULL))),
+    CONSTRAINT device_change_requests_key_thumbprint_check CHECK ((key_thumbprint ~ '^[A-Za-z0-9_-]{43}$'::text)),
+    CONSTRAINT device_change_requests_status_check CHECK ((status = ANY (ARRAY['pending'::text, 'approved'::text, 'declined'::text, 'replaced'::text])))
+);
+
+ALTER TABLE ONLY public.device_change_requests FORCE ROW LEVEL SECURITY;
+
+
+--
 -- Name: dish_ingredients; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -1499,7 +1522,7 @@ CREATE TABLE public.notifications (
     CONSTRAINT notifications_body_check CHECK ((length(body) <= 2000)),
     CONSTRAINT notifications_link_check CHECK ((link ~ '^/[A-Za-z0-9/_-]{0,200}$'::text)),
     CONSTRAINT notifications_title_check CHECK (((length(title) >= 1) AND (length(title) <= 200))),
-    CONSTRAINT notifications_type_check CHECK ((type = ANY (ARRAY['record_reviewed'::text, 'record_returned'::text, 'export_ready'::text, 'export_failed'::text, 'announcement'::text, 'rights_raised'::text, 'rights_updated'::text, 'rights_due'::text, 'retention_warning'::text])))
+    CONSTRAINT notifications_type_check CHECK ((type = ANY (ARRAY['record_reviewed'::text, 'record_returned'::text, 'export_ready'::text, 'export_failed'::text, 'announcement'::text, 'rights_raised'::text, 'rights_updated'::text, 'rights_due'::text, 'retention_warning'::text, 'device_change_requested'::text, 'device_change_decided'::text])))
 );
 
 ALTER TABLE ONLY public.notifications FORCE ROW LEVEL SECURITY;
@@ -2633,6 +2656,22 @@ ALTER TABLE ONLY public.courses
 
 
 --
+-- Name: device_change_requests device_change_requests_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.device_change_requests
+    ADD CONSTRAINT device_change_requests_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: device_change_requests device_change_requests_tenant_id_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.device_change_requests
+    ADD CONSTRAINT device_change_requests_tenant_id_id_key UNIQUE (tenant_id, id);
+
+
+--
 -- Name: dish_ingredients dish_ingredients_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -3700,6 +3739,13 @@ CREATE INDEX consent_entries_user ON public.consent_entries USING btree (tenant_
 
 
 --
+-- Name: device_change_requests_one_open; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX device_change_requests_one_open ON public.device_change_requests USING btree (tenant_id, user_id) WHERE (status = 'pending'::text);
+
+
+--
 -- Name: dish_ingredients_ingredient; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -3970,6 +4016,13 @@ CREATE TRIGGER set_updated_at BEFORE UPDATE ON public.batches FOR EACH ROW EXECU
 --
 
 CREATE TRIGGER set_updated_at BEFORE UPDATE ON public.courses FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
+
+
+--
+-- Name: device_change_requests set_updated_at; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER set_updated_at BEFORE UPDATE ON public.device_change_requests FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
 
 
 --
@@ -4577,6 +4630,30 @@ ALTER TABLE ONLY public.courses
 
 ALTER TABLE ONLY public.courses
     ADD CONSTRAINT courses_tenant_id_parent_id_fkey FOREIGN KEY (tenant_id, parent_id) REFERENCES public.courses(tenant_id, id);
+
+
+--
+-- Name: device_change_requests device_change_requests_tenant_id_decided_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.device_change_requests
+    ADD CONSTRAINT device_change_requests_tenant_id_decided_by_fkey FOREIGN KEY (tenant_id, decided_by) REFERENCES public.users(tenant_id, id);
+
+
+--
+-- Name: device_change_requests device_change_requests_tenant_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.device_change_requests
+    ADD CONSTRAINT device_change_requests_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES public.tenants(id);
+
+
+--
+-- Name: device_change_requests device_change_requests_tenant_id_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.device_change_requests
+    ADD CONSTRAINT device_change_requests_tenant_id_user_id_fkey FOREIGN KEY (tenant_id, user_id) REFERENCES public.users(tenant_id, id);
 
 
 --
@@ -5604,6 +5681,12 @@ ALTER TABLE public.consent_entries ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.courses ENABLE ROW LEVEL SECURITY;
 
 --
+-- Name: device_change_requests; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.device_change_requests ENABLE ROW LEVEL SECURITY;
+
+--
 -- Name: dish_ingredients; Type: ROW SECURITY; Schema: public; Owner: -
 --
 
@@ -5927,6 +6010,13 @@ CREATE POLICY tenant_isolation ON public.consent_entries TO praxis_app USING ((t
 --
 
 CREATE POLICY tenant_isolation ON public.courses TO praxis_app USING ((tenant_id = public.current_tenant_id())) WITH CHECK ((tenant_id = public.current_tenant_id()));
+
+
+--
+-- Name: device_change_requests tenant_isolation; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY tenant_isolation ON public.device_change_requests TO praxis_app USING ((tenant_id = public.current_tenant_id())) WITH CHECK ((tenant_id = public.current_tenant_id()));
 
 
 --
@@ -6327,4 +6417,5 @@ INSERT INTO public.schema_migrations (version) VALUES
     ('20261215090000'),
     ('20261216090000'),
     ('20261216100000'),
-    ('20261217090000');
+    ('20261217090000'),
+    ('20261217100000');

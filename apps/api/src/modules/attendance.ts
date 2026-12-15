@@ -65,7 +65,7 @@ const noSelfie = () => new HttpError(404, 'not_found', 'There is no selfie for t
 const refuse = (status: number, code: string, message: string) =>
   new HttpError(status, code, message);
 
-const PublicKey = z.object({
+export const PublicKey = z.object({
   kty: z.literal('EC'),
   crv: z.literal('P-256'),
   x: z.string().regex(/^[A-Za-z0-9_-]{43}$/),
@@ -73,7 +73,7 @@ const PublicKey = z.object({
 });
 const base64url = (bytes: Buffer) => bytes.toString('base64url');
 /** RFC 7638: the key's thumbprint, the same on the phone and here. */
-const thumbprint = (key: z.infer<typeof PublicKey>) =>
+export const thumbprint = (key: z.infer<typeof PublicKey>) =>
   base64url(
     createHash('sha256')
       .update(JSON.stringify({ crv: key.crv, kty: key.kty, x: key.x, y: key.y }))
@@ -411,6 +411,27 @@ async function posterTarget(db: Db, userId: string, code: string, zone: string, 
   };
 }
 
+/** A student's attendance phone is the principal's, or a professor's of one of their batches. */
+export async function mayManagePhone(db: Db, user: RequestUser, studentId: string) {
+  if (user.permissions.has('academic.manage') && user.permissions.has('attendance.manage'))
+    return true;
+  const batches = await db
+    .selectFrom('batch_members')
+    .select('batch_id')
+    .where('user_id', '=', studentId)
+    .where('member_kind', '=', 'student')
+    .where('left_on', 'is', null)
+    .execute();
+  for (const b of batches)
+    if (
+      can(user, 'attendance.manage', {
+        facultyIds: (await batchMembers(db, b.batch_id)).facultyIds,
+      })
+    )
+      return true;
+  return false;
+}
+
 export function registerAttendance(
   router: Router,
   db: Db,
@@ -544,14 +565,24 @@ export function registerAttendance(
       /** What the college asks for at a scan, so the phone asks only when it is needed. */
       location: z.boolean(),
       selfie: z.boolean(),
+      /** The thumbprint of the phone this student asked to change to, while it waits (17d). */
+      requestedThumbprint: z.string().nullable(),
     }),
     handler: async ({ user }) => {
-      const device = await db
-        .selectFrom('user_devices')
-        .select(['key_thumbprint', 'bound_at'])
-        .where('user_id', '=', user.id)
-        .where('revoked_at', 'is', null)
-        .executeTakeFirst();
+      const [device, requested] = await Promise.all([
+        db
+          .selectFrom('user_devices')
+          .select(['key_thumbprint', 'bound_at'])
+          .where('user_id', '=', user.id)
+          .where('revoked_at', 'is', null)
+          .executeTakeFirst(),
+        db
+          .selectFrom('device_change_requests')
+          .select('key_thumbprint')
+          .where('user_id', '=', user.id)
+          .where('status', '=', 'pending')
+          .executeTakeFirst(),
+      ]);
       return {
         bound: !!device,
         thumbprint: device?.key_thumbprint ?? null,
@@ -561,6 +592,7 @@ export function registerAttendance(
         selfie: await setting(db, 'attendance.selfie'),
         verifiedRecently:
           !!user.strongAuthAt && Date.now() - user.strongAuthAt.getTime() < STRONG_AUTH_WINDOW_MS,
+        requestedThumbprint: requested?.key_thumbprint ?? null,
       };
     },
   });
@@ -634,24 +666,8 @@ export function registerAttendance(
     body: z.object({ reason: z.string().trim().min(3).max(500) }),
     response: z.object({ released: z.boolean() }),
     handler: async ({ user, params, body, req }) => {
-      // Only a professor of one of the student's batches, or the principal.
-      const batches = await db
-        .selectFrom('batch_members')
-        .select('batch_id')
-        .where('user_id', '=', params.id)
-        .where('member_kind', '=', 'student')
-        .where('left_on', 'is', null)
-        .execute();
-      let allowed = user.permissions.has('academic.manage');
-      for (const b of batches)
-        if (
-          !allowed &&
-          can(user, 'attendance.manage', {
-            facultyIds: (await batchMembers(db, b.batch_id)).facultyIds,
-          })
-        )
-          allowed = true;
-      if (!allowed) throw new HttpError(404, 'not_found', 'There is no such student.');
+      if (!(await mayManagePhone(db, user, params.id)))
+        throw new HttpError(404, 'not_found', 'There is no such student.');
       return db.transaction().execute(async (trx) => {
         const released = await trx
           .updateTable('user_devices')
