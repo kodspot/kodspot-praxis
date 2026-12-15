@@ -7,7 +7,7 @@ import { createDb, runWithTenant, vapidKeys, type Db } from '@praxis/db';
 import ece from 'http_ece';
 import { afterAll, describe, expect, it } from 'vitest';
 import type { RequestDetails } from 'web-push';
-import { pushAnnouncement } from '../src/push.ts';
+import { pushAnnouncement, pushNotifications } from '../src/push.ts';
 
 function testUrl(name: string): string {
   const value = process.env[name];
@@ -138,6 +138,26 @@ const state = (tenantId: string, ids: string[]) =>
       .execute()
       .then((rows) => ids.map((id) => rows.find((r) => r.id === id)?.pushed_at ?? null)),
   );
+
+describe('pushNotifications (Phase 17d)', () => {
+  it('pushes only the chosen inbox entries, each to its own person', async () => {
+    const tenantId = await college();
+    const [first, second] = [browser(), browser()];
+    const { notifications } = await announce(tenantId, [[first], [second]], 'A request');
+    const service = pushService();
+    await runWithTenant(tenantId, () =>
+      pushNotifications(
+        { db, vapid, send: service.send },
+        { notificationIds: [notifications[0] ?? ''] },
+      ),
+    );
+    expect(service.sent.map((r) => r.endpoint)).toEqual([first.endpoint]);
+    expect(read(first, service.sent[0])).toEqual({ title: 'A request', link: '/inbox' });
+    const [pushed, waiting] = await state(tenantId, notifications);
+    expect(pushed).toEqual(expect.any(Date));
+    expect(waiting).toBeNull();
+  });
+});
 
 describe('pushAnnouncement', () => {
   it('sends each browser only the title and the inbox link, readable by that browser alone', async () => {
