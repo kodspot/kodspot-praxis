@@ -7,6 +7,7 @@ import {
   db,
   newCollege,
   newPerson,
+  platformDb,
   startApp,
   strongSession,
   type College,
@@ -43,7 +44,7 @@ afterAll(async () => {
   await closeDbs();
 });
 
-describe('courses', () => {
+describe('J2.11 courses', () => {
   it('adds a main course at the end and one below it, refusing a repeated name or a third level', async () => {
     const made = await add('Chaat');
     expect(made.statusCode).toBe(200);
@@ -132,5 +133,46 @@ describe('courses', () => {
         })
       ).statusCode,
     ).toBe(403);
+  });
+});
+
+describe('J2.11 courses, guarded', () => {
+  it('keeps a course a dish uses', async () => {
+    const course = (await add('Chaat again')).json<{ id: string }>().id;
+    const dish = await call('POST', '/api/catalogue/dishes', boss, {
+      code: 'CH-01',
+      name: 'Bhel puri',
+      basePax: 4,
+      courseId: course,
+      lines: [],
+    });
+    expect(dish.statusCode).toBe(200);
+    expect((await call('POST', `/api/catalogue/courses/${course}/remove`, boss)).statusCode).toBe(
+      409,
+    );
+    expect((await courses()).some((x) => x.id === course)).toBe(true);
+  });
+
+  it('asks for a fresh passkey or code check for every change', async () => {
+    const principal = await newPerson(a, 'principal');
+    const stale = await strongSession(app, a, principal);
+    await platformDb
+      .updateTable('auth_sessions')
+      .set({ last_strong_auth_at: new Date(Date.now() - 11 * 60_000) })
+      .where('user_id', '=', principal.id)
+      .execute();
+    const before = await courses();
+    const [first] = before;
+    for (const [method, url, payload] of [
+      ['POST', '/api/catalogue/courses', { name: 'Late' }],
+      ['PATCH', `/api/catalogue/courses/${first?.id}`, { name: 'Late' }],
+      ['POST', `/api/catalogue/courses/${first?.id}/move`, { direction: 'down' }],
+      ['POST', `/api/catalogue/courses/${first?.id}/remove`, undefined],
+    ] as const) {
+      const refused = await call(method, url, stale, payload);
+      expect(refused.statusCode).toBe(403);
+      expect(refused.json<{ error: string }>().error).toBe('recent_check_required');
+    }
+    expect(await courses()).toEqual(before);
   });
 });
