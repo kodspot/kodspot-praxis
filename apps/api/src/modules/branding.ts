@@ -67,7 +67,7 @@ const REFUSALS = {
   unreadable: 'This is not a PNG, JPEG or WebP image Praxis can read. Try another file.',
   small: 'This logo is too small: use one at least 96 pixels wide.',
   blank:
-    'This logo is white on a clear background, so it would not show on white. Upload a version with colour, or on a coloured background.',
+    'This logo shows no mark on white (it may be white on a clear background). Upload a version with colour.',
 };
 
 /** Earlier logos marked deleted, due now; their keys, to remove the files at once. */

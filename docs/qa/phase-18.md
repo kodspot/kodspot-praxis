@@ -1,0 +1,17 @@
+# Phase 18 QA: the college's name, logo and app icon
+
+## 18a: The principal names the college and adds its logo; app icons for every phone (ADR-0030)
+
+**What changed (Kishan, 16 Dec 2026).**
+- Settings › College name and logo: the full name, short name and app name; upload, replace or remove the logo (PNG, JPEG or WebP); previews of the icon on an iPhone, on Android and in a browser tab. The principal only (`settings.manage`), each change after a fresh passkey or code check, audited; everyone sees it at once (the host cache is dropped).
+- `set_college_names()`: the one, narrow way the app changes `tenants.name` and `short_name` (migration `20261218090000_college_names`).
+- The logo is made at most 1024 px on the device (under the 1 MB request limit); the server reads its real format (PNG, JPEG or WebP only, 16 MP at most), refuses one that shows nothing on white, flattens it on white, trims its plain margin and keeps one JPEG (`tenant_logo`), which the printed journal already prints. The old logo's file goes at once or with the nightly purge, which now covers logos.
+- Icons from one master (the logo on white inside the maskable safe circle, or a new monogram drawn by Typst on the college colour): 32 (tab), 180 (iPhone home screen), 192 and 512 (rounded) and maskable 512 PNGs, versioned in the manifest; PNG favicon and apple-touch-icon; push notifications use the PNG. Work in progress is shared; a Typst failure falls back to a plain icon.
+- The setup guide PDF gains section 2, "Your college's name and logo".
+- Docs: ADR-0030, SPEC J1.17, DATA_MODEL, SECURITY, PLAN Phase 18.
+
+**Tests run.** Integration: branding (7: every icon size and the manifest; rename shown at once, audited, refused to a professor; a logo trimmed and kept as JPEG, shown in the icons, replaced with the old one gone; removal back to the monogram; an unreadable, small or non-principal upload and a stale session refused; an SVG labelled PNG and a white mark on clear refused; the night purging a half-saved logo); platform (the demo icon unchanged). Browser: `branding.spec.ts` on phone and laptop with a logo of more than 1.5 MB.
+
+**Review.** Round 1 FAIL (large logos over the request limit; the label trusted, not the bytes; logos never purged; repeated Typst runs from a signed-out route; a white logo kept blank); round 2 PASS.
+
+**For Kishan to check.** On the real college, upload the logo; add the app to an iPhone's and an Android phone's home screen and look at the icon.
