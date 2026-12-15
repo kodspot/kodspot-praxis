@@ -14,4 +14,6 @@
 
 **Review.** Round 1 FAIL (large logos over the request limit; the label trusted, not the bytes; logos never purged; repeated Typst runs from a signed-out route; a white logo kept blank); round 2 PASS.
 
+**Release.** v0.5.0 (tag on `76c93fa`) went to prod on 16 Dec 2026 with Kishan's approval in GitHub: a backup, the migration (`college_names`), then the image dev ran (`sha256:ac65b7de…`). Every service healthy, `/readyz` 200 on praxis-demo and praxis-kle, every icon size served as PNG, and the demo's monogram drawn by Typst on prod.
+
 **For Kishan to check.** On the real college, upload the logo; add the app to an iPhone's and an Android phone's home screen and look at the icon.
