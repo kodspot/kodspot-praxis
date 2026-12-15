@@ -95,6 +95,7 @@ Criteria are numbered `J<journey>.<n>` and referenced from tests.
 - J2.6 The bulk import validates the file, offers a dry run, and is idempotent. It runs from the Catalogue screen with an Excel workbook (Kishan, 9 Dec 2026), or from the super-admin CLI with CSV files. The screen offers a template to fill (a person or an AI tool can fill it) and exports the active catalogue in the same columns; an import brings items already there in line with the file only when asked ("Update what is already there"), so an export edited next year goes back in.
 - J2.7 Every catalogue change writes an audit entry.
 
+- J2.11 Courses (Kishan, 15 Dec 2026): the principal adds a course (a main one, or one below a main one), renames it, moves it up or down the serving order and switches it off, each after a fresh passkey or code check; professors and students read them. A course Praxis starts with is switched off, never removed; one the college added is removed only while no dish, practical or course below it uses it.
 - J2.10 Activities (Kishan, 14 Dec 2026; ADR-0028): besides dishes, the catalogue holds activities that are not cooking (table setup, napkin folding, chair arrangement, service), each with a standard procedure, covers and optional materials (plates, chairs, napkins: materials in the ingredient catalogue). An activity has no cooking time, temperature or costing.
 
 ### J3. Lab sessions

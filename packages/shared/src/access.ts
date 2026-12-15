@@ -26,6 +26,10 @@ export const PERMISSIONS = {
   },
   'catalogue.read': { module: 'catalogue', description: 'See ingredients and dishes' },
   'catalogue.edit': { module: 'catalogue', description: 'Edit ingredients and dishes' },
+  'catalogue.courses': {
+    module: 'catalogue',
+    description: "Change the college's courses and the order they are served in",
+  },
   'sessions.read': {
     module: 'sessions',
     description: 'See lab sessions: all, the batches you teach, or your own batch',
@@ -114,6 +118,8 @@ export const DEFAULT_ROLES: Record<RoleKey, { name: string; permissions: Permiss
       'consent.record',
       'catalogue.read',
       'catalogue.edit',
+      // Every dish and menu hangs on the courses: the principal's alone (Kishan, 15 Dec 2026).
+      'catalogue.courses',
       'sessions.read',
       'sessions.manage',
       'records.read',

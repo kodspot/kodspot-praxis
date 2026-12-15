@@ -36,6 +36,7 @@ import { r } from '../messages-records.ts';
 import { t } from '../messages.ts';
 import { Shell } from '../shell.tsx';
 import { Requests } from './requests.tsx';
+import { Courses } from './courses.tsx';
 import { dateLabel } from '../dates.ts';
 import { formatQuantity, formatRupees, rupeesToPaise } from '@praxis/shared';
 
@@ -164,6 +165,11 @@ export default function CatalogueScreen({ data, me }: { data: Bootstrap; me: Me 
           { value: 'dishes', label: c.dishes, content: <Dishes edit={edit} /> },
           { value: 'ingredients', label: c.ingredients, content: <Ingredients edit={edit} /> },
           ...(edit ? [{ value: 'requests', label: r.requests.tab, content: <Requests /> }] : []),
+          {
+            value: 'courses',
+            label: c.courses.tab,
+            content: <Courses manage={can(me, 'catalogue.courses')} />,
+          },
         ]}
       />
     </Shell>
