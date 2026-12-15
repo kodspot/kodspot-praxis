@@ -63,6 +63,10 @@ Kishan used prod's demo college on 15 Dec 2026 (laptop, iPhone, Android) and sen
 
 **Review.** Round 1 FAIL (an edited dish with its code cleared took a new one; this report's 17d section and the guide's tests and criterion); round 2 after the fixes.
 
+## Release
+
+v0.4.0 (tag on `d296c6f`) went to prod on 15 Dec 2026 with Kishan's approval in GitHub: an incremental backup, the migrations (`age_confirmed`, `device_change_requests`) and the syncs (the new `catalogue.courses` permission reached every principal), then the image dev ran (`sha256:d760da1d…`). Every service healthy; `/readyz` 200 on praxis-demo and praxis-kle.
+
 ## For Kishan to check
 
 1. On the demo college after the next release: add a programme, a batch, a semester and a subject with the hints; correct one; remove one.
