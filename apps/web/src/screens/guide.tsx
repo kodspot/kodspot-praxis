@@ -64,6 +64,9 @@ function SetupSteps({ onHide }: { onHide: () => void }) {
   return <Steps title={g.setup.title} lead={g.setup.lead} steps={steps} onHide={onHide} />;
 }
 
+/** Some of a count, or not known when it could not be read. */
+const known = (value: number | undefined) => (value === undefined ? undefined : value > 0);
+
 /**
  * The setup steps, each ticked from what the college has; undefined where it could not be read
  * (not counted). Null once everything that can be ticked is: the guide has done its work.
@@ -77,7 +80,6 @@ export function setupSteps(have: {
   const { academic } = have;
   const programmes = academic?.programmes ?? [];
   const batches = programmes.flatMap((x) => x.batches);
-  const known = (value: number | undefined) => (value === undefined ? undefined : value > 0);
   const done: Record<string, boolean | undefined> = {
     programme: academic ? programmes.length > 0 : undefined,
     batch: academic ? batches.length > 0 : undefined,
