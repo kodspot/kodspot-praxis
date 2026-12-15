@@ -1,6 +1,6 @@
 // The college's academic structure (J1): programmes, batches, terms, subjects, and who teaches
 // which batch. Everyone with academic.read sees it; academic.manage changes it.
-import { setting, writeAudit, type Db, type JsonObject } from '@praxis/db';
+import { setting, sql, writeAudit, type Db, type JsonObject } from '@praxis/db';
 import { can, ITEM_STATUS, setResourceRule, type RequestUser } from '@praxis/shared';
 import { z } from 'zod';
 import { HttpError, requireRecentCheck, type Router } from '../routes.ts';
@@ -537,14 +537,14 @@ async function refile(db: Db, termId: string, batchId: string, startsOn: string,
     .where('term_id', '=', termId)
     .where((eb) => eb.or([eb('scheduled_on', '<', startsOn), eb('scheduled_on', '>', endsOn)]))
     .execute();
-  await db
-    .updateTable('activity_sessions')
-    .set({ term_id: termId })
-    .where('batch_id', '=', batchId)
-    .where('term_id', 'is', null)
-    .where('scheduled_on', '>=', startsOn)
-    .where('scheduled_on', '<=', endsOn)
-    .execute();
+  // Every practical of the batch with no semester goes to whichever of its semesters holds the day,
+  // so one taken out of this semester lands in a neighbour whose dates cover it.
+  await sql`
+    update activity_sessions s set term_id = t.id
+    from terms t
+    where s.batch_id = ${batchId} and s.term_id is null
+      and t.batch_id = s.batch_id
+      and s.scheduled_on between t.starts_on and t.ends_on`.execute(db);
 }
 
 /** Warnings go out this many days before the erasure (worker/retention.ts). */

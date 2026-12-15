@@ -296,6 +296,27 @@ describe('J1.15 corrections that touch other data', () => {
     expect(await sessionTerm(sessionId)).toBe(termId);
   });
 
+  it('J1.15 moves a practical to the neighbouring semester whose dates now hold its day', async () => {
+    const { batchId } = await structure();
+    const term = (semesterNo: number, startsOn: string, endsOn: string) =>
+      id(call('POST', '/api/academic/terms', boss, { batchId, semesterNo, startsOn, endsOn }));
+    const first = await term(1, '2026-06-01', '2026-12-31');
+    const second = await term(2, '2027-01-01', '2027-05-31');
+    const planned = await call('POST', '/api/sessions', boss, {
+      kind: 'kitchen_lab',
+      batchId,
+      scheduledOn: '2026-12-10',
+      startTime: '09:30',
+      publish: 'draft',
+    });
+    const sessionId = planned.json<{ id: string }>().id;
+    expect(await sessionTerm(sessionId)).toBe(first);
+    await call('PATCH', `/api/academic/terms/${second}`, boss, { startsOn: '2026-12-01' });
+    expect(await sessionTerm(sessionId)).toBe(first);
+    await call('PATCH', `/api/academic/terms/${first}`, boss, { endsOn: '2026-11-30' });
+    expect(await sessionTerm(sessionId)).toBe(second);
+  });
+
   it('archives a programme with its subjects, recorded, and then adds no batch under it', async () => {
     const { programmeId, batchId } = await structure();
     const subjectId = await id(
