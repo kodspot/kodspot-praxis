@@ -714,6 +714,12 @@ export function registerCatalogue(router: Router, db: Db): void {
 }
 
 const CourseName = z.string().trim().min(1).max(60);
+const inUseCourse = () =>
+  new HttpError(
+    409,
+    'in_use',
+    'Dishes or practicals use this course: move them to another course, or switch it off.',
+  );
 
 /** Two courses side by side may not share a name (ignoring case and spaces). */
 const sameName = async (trx: Db, name: string, parentId: string | null, except?: string) => {
@@ -919,13 +925,14 @@ function registerCourses(router: Router, db: Db): void {
             .where('parent_id', '=', params.id)
             .executeTakeFirst(),
         ]);
-        if (dish || menu || child)
-          throw new HttpError(
-            409,
-            'in_use',
-            'Dishes or practicals use this course: move them to another course, or switch it off.',
-          );
-        await trx.deleteFrom('courses').where('id', '=', params.id).execute();
+        if (dish || menu || child) throw inUseCourse();
+        try {
+          await trx.deleteFrom('courses').where('id', '=', params.id).execute();
+        } catch (error) {
+          // A dish or menu took the course between the check and the delete.
+          if (Reflect.get(Object(error), 'code') === '23503') throw inUseCourse();
+          throw error;
+        }
         await audit(trx, user, 'course.removed', params.id, req.id, {
           before: { name: course.name },
         });
