@@ -361,3 +361,14 @@ The college logo is tenant data. A placeholder is used until the real file arriv
 **Slices.** 16a The lab poster and poster attendance. 16b Activities in the catalogue and the planner (a catalogue item is a dish or an activity; an activity has a procedure and optional materials, no costing or cooking fields). 16c Activity sheets, review, the PDF journal and the Word file. 16d The compact catalogue (dish list, recipe lines, ingredients, activity materials). 16e The demo refresh command (demo colleges only, backup and dry run first, the three usable accounts kept). 16f Acceptance on dev (browser and the Android emulator).
 
 **Exit criteria.** Every slice merged with CI green and reviewer PASS, evidence in `docs/qa/phase-16.md`, dev running the result. Prod, and the demo refresh on prod, only with Kishan's approval.
+
+## Phase 17: Setting up made plain, and the fixes from Kishan's demo walk-through
+
+**Goal (Kishan, 15 Dec 2026).** A principal or professor new to Praxis sets the college up without help, and the problems Kishan found on prod demo are fixed: plain error words, academic corrections, a courses editor, a setup guide, imports with blank cells, a request to change the attendance phone, URNs wherever a student is named, and a better person sheet.
+
+**Decisions (Kishan, 15 Dec 2026).** A blank date of birth is accepted and the student is asked once at first sign-in. The parent-letter rule for a minor's optional features becomes a college setting, off by default (Kishan chose this after being told of the DPDP Act section 9 risk; ADR to follow). A blank URN is accepted with a warning. Courses are changed by the principal only, each change after a fresh passkey or code check. A student on a new phone asks to change it; the principal or a professor of the student's batch approves.
+
+**Slices.** 17a Plain messages and academic corrections. 17b Courses editor. 17c Import with blanks, the date-of-birth question, the minors setting. 17d Phone-change request, release from People, URN everywhere, the person sheet. 17e The setup checklist, the archived view and small fixes.
+
+**Exit criteria.** Every slice merged with CI green and reviewer PASS, evidence in `docs/qa/phase-17.md`, dev running the result. Prod only with Kishan's approval.
+

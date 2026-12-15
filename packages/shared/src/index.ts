@@ -1,3 +1,5 @@
+// Loading this re-export sets plain words for checks without a message of their own.
+export { plainMessage } from './plain-errors.ts';
 export {
   can,
   DEFAULT_ROLES,
