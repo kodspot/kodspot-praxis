@@ -9,6 +9,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import sharp from 'sharp';
+import { MAX_FULL_DECODE_PIXELS } from './photo-prepare.ts';
 
 const run = promisify(execFile);
 const RENDER = fileURLToPath(new URL('../../../packages/render-templates/', import.meta.url));
@@ -42,29 +43,43 @@ export function initials(name: string): string {
   );
 }
 
+/** Why a logo was refused, for the principal to fix. */
+export type LogoRefusal = 'unreadable' | 'small' | 'blank';
+
 /**
- * The uploaded image as the college's logo, or null when it is not an image of a usable size.
+ * The uploaded image as the college's logo, or why it cannot be one. Only PNG, JPEG or WebP, by
+ * their own bytes, not their label (an SVG may carry scripts); at most 16 megapixels, as for photos.
  * Any metadata goes with the re-encoding.
  */
-export async function prepareLogo(bytes: Buffer): Promise<Buffer | null> {
+export async function prepareLogo(
+  bytes: Buffer,
+): Promise<{ ok: true; logo: Buffer } | { ok: false; why: LogoRefusal }> {
   try {
-    const flat = await sharp(bytes, { limitInputPixels: 40_000_000 })
+    const meta = await sharp(bytes, { limitInputPixels: MAX_FULL_DECODE_PIXELS }).metadata();
+    if (!['png', 'jpeg', 'webp'].includes(meta.format ?? '') || meta.depth !== 'uchar')
+      return { ok: false, why: 'unreadable' };
+    const flat = await sharp(bytes, { limitInputPixels: MAX_FULL_DECODE_PIXELS })
       .rotate()
       .flatten({ background: '#ffffff' })
       .toBuffer();
+    // A white mark on a clear background vanishes on white: said, not kept as a blank square.
+    const { channels } = await sharp(flat).stats();
+    if (channels.every((c) => c.stdev < 1)) return { ok: false, why: 'blank' };
     // Trimmed of its plain margin, so the mark fills the space it is given.
     const trimmed = await sharp(flat)
       .trim({ background: '#ffffff', threshold: 12 })
       .toBuffer()
       .catch(() => flat);
-    const meta = await sharp(trimmed).metadata();
-    if (!meta.width || !meta.height || Math.max(meta.width, meta.height) < LOGO_MIN) return null;
-    return await sharp(trimmed)
+    const size = await sharp(trimmed).metadata();
+    if (!size.width || !size.height || Math.max(size.width, size.height) < LOGO_MIN)
+      return { ok: false, why: 'small' };
+    const logo = await sharp(trimmed)
       .resize({ width: LOGO_MAX, height: LOGO_MAX, fit: 'inside', withoutEnlargement: true })
       .jpeg({ quality: 92, chromaSubsampling: '4:4:4' })
       .toBuffer();
+    return { ok: true, logo };
   } catch {
-    return null;
+    return { ok: false, why: 'unreadable' };
   }
 }
 
@@ -122,6 +137,9 @@ export async function monogramMaster(
       { timeout: 20_000, maxBuffer: 1_048_576 },
     );
     return await readFile(join(work, 'icon.png'));
+  } catch {
+    // Typst failed: a plain icon rather than none, and no retry storm (it is cached).
+    return monogramMaster(undefined, monogram);
   } finally {
     await rm(work, { recursive: true, force: true });
   }

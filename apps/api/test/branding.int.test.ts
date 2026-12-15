@@ -1,5 +1,6 @@
 // The college's name, logo and app icons (Kishan, 16 Dec 2026; ADR-0030), through the API.
 import { runWithTenant } from '@praxis/db';
+import { runRetention } from '../../worker/src/erasure.ts';
 import sharp from 'sharp';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
@@ -185,5 +186,58 @@ describe('J1.17 the college’s name and logo', () => {
       appName: 'Late',
     });
     expect(stale.json<{ error: string }>().error).toBe('recent_check_required');
+  });
+});
+
+describe('J1.17 logo checks', () => {
+  it('reads the bytes, not the label: an SVG named PNG is refused, and a white mark on clear', async () => {
+    // The test before left that principal's check stale: a fresh one.
+    boss = await strongSession(app, a, await newPerson(a, 'principal'));
+    const svg = Buffer.from(
+      '<svg xmlns="http://www.w3.org/2000/svg" width="400" height="400"><rect width="400" height="400" fill="red"/></svg>',
+    ).toString('base64');
+    const named = await call('PUT', '/api/branding/logo', boss, {
+      image: `data:image/png;base64,${svg}`,
+    });
+    expect(named.statusCode).toBe(400);
+    const white = await sharp({
+      create: { width: 400, height: 400, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 0 } },
+    })
+      .composite([
+        {
+          input: await sharp({
+            create: { width: 200, height: 200, channels: 4, background: '#ffffff' },
+          })
+            .png()
+            .toBuffer(),
+          gravity: 'centre',
+        },
+      ])
+      .png()
+      .toBuffer();
+    const blank = await call('PUT', '/api/branding/logo', boss, {
+      image: `data:image/png;base64,${white.toString('base64')}`,
+    });
+    expect(blank.json<{ message: string }>().message).toMatch(/white on a clear background/);
+  });
+
+  it('lets the night remove a logo whose saving never finished', async () => {
+    const key = `${a.id}/branding/01a27b40-0000-7000-8000-000000000001/logo.jpg`;
+    await app.storage.put(key, Buffer.from('half-saved'));
+    await runWithTenant(a.id, () =>
+      db
+        .insertInto('media')
+        .values({
+          kind: 'tenant_logo',
+          object_key: key,
+          content_type: 'image/jpeg',
+          byte_size: 10,
+          status: 'pending',
+          delete_after: new Date(Date.now() - 60_000),
+        })
+        .execute(),
+    );
+    await runWithTenant(a.id, () => runRetention({ db, storage: app.storage }, new Date()));
+    expect(await app.storage.get(key)).toBeNull();
   });
 });

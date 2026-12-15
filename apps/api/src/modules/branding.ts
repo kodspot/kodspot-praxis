@@ -33,13 +33,20 @@ const versionOf = (tenant: Tenant) =>
     .digest('base64url')
     .slice(0, 12)}`;
 
-/** Made icons, by college, version and file; the oldest go first past the limit. */
+/**
+ * Icons made or being made, by college, version and file; the oldest go first past the limit.
+ * Kept as promises, so a page asking for five sizes at once starts one master, not five.
+ */
 const MADE_LIMIT = 300;
-const made = new Map<string, Buffer>();
-const remember = (key: string, bytes: Buffer) => {
-  made.set(key, bytes);
+const made = new Map<string, Promise<Buffer>>();
+const once = (key: string, make: () => Promise<Buffer>) => {
+  const hit = made.get(key);
+  if (hit) return hit;
+  const work = make();
+  made.set(key, work);
+  work.catch(() => made.delete(key));
   if (made.size > MADE_LIMIT) made.delete(made.keys().next().value ?? '');
-  return bytes;
+  return work;
 };
 
 const Branding = z.object({
@@ -48,13 +55,20 @@ const Branding = z.object({
   appName: z.string(),
   logo: z.string().nullable(),
 });
+const Plain = /^[^\p{Cc}]*$/u;
 const Names = z.object({
-  name: z.string().trim().min(3).max(200),
+  name: z.string().trim().min(3).max(200).regex(Plain, 'Letters, digits and punctuation only.'),
   // Shown in the header and under the installed app's icon: kept short.
-  shortName: z.string().trim().min(2).max(40),
-  appName: z.string().trim().min(2).max(40),
+  shortName: z.string().trim().min(2).max(40).regex(Plain, 'Letters, digits and punctuation only.'),
+  appName: z.string().trim().min(2).max(40).regex(Plain, 'Letters, digits and punctuation only.'),
 });
 const IMAGE = /^data:image\/(png|jpeg|webp);base64,/;
+const REFUSALS = {
+  unreadable: 'This is not a PNG, JPEG or WebP image Praxis can read. Try another file.',
+  small: 'This logo is too small: use one at least 96 pixels wide.',
+  blank:
+    'This logo is white on a clear background, so it would not show on white. Upload a version with colour, or on a coloured background.',
+};
 
 /** Earlier logos marked deleted, due now; their keys, to remove the files at once. */
 async function dropLogos(trx: Db, actorId: string, keep?: string): Promise<string[]> {
@@ -95,22 +109,17 @@ export function registerBranding(
     return row ? storage.get(row.object_key) : null;
   };
 
-  const masterOf = async (tenant: Tenant) => {
-    const key = `${tenant.id}|${versionOf(tenant)}|master`;
-    const hit = made.get(key);
-    if (hit) return hit;
-    const logo = await logoBytes(tenant);
-    return remember(
-      key,
-      logo
-        ? await logoMaster(logo)
-        : await monogramMaster(typst, {
+  const masterOf = (tenant: Tenant) =>
+    once(`${tenant.id}|${versionOf(tenant)}|master`, async () => {
+      const logo = await logoBytes(tenant);
+      return logo
+        ? logoMaster(logo)
+        : monogramMaster(typst, {
             initials: initials(tenant.name),
             accent: tenant.accentColor,
             demo: isDemo(tenant),
-          }),
-    );
-  };
+          });
+    });
 
   router.open({
     method: 'GET',
@@ -152,9 +161,10 @@ export function registerBranding(
       const tenant = req.tenant;
       if (!tenant) throw new Error('icon without a college');
       if (!isIconFile(params.file)) throw new HttpError(404, 'not_found', 'There is no such icon.');
-      const key = `${tenant.id}|${versionOf(tenant)}|${params.file}`;
-      const bytes =
-        made.get(key) ?? remember(key, await iconFrom(await masterOf(tenant), params.file));
+      const file = params.file;
+      const bytes = await once(`${tenant.id}|${versionOf(tenant)}|${file}`, async () =>
+        iconFrom(await masterOf(tenant), file),
+      );
       return reply.type('image/png').header('cache-control', 'public, max-age=3600').send(bytes);
     },
   });
@@ -261,7 +271,7 @@ export function registerBranding(
     recentCheck: true,
     rateLimit: { max: 20, timeWindow: '1 hour', per: 'session' },
     body: z.object({
-      image: z.string().max(7_000_000).regex(IMAGE, 'Choose a PNG, JPEG or WebP image.'),
+      image: z.string().max(1_000_000).regex(IMAGE, 'Choose a PNG, JPEG or WebP image.'),
     }),
     response: Branding,
     handler: async ({ user, body, req }) => {
@@ -269,27 +279,42 @@ export function registerBranding(
       if (!tenant) throw new Error('branding without a college');
       if (!storage)
         throw new HttpError(503, 'unavailable', 'Files cannot be kept right now. Try again later.');
-      const logo = await prepareLogo(Buffer.from(body.image.replace(IMAGE, ''), 'base64'));
-      if (!logo)
-        throw new HttpError(400, 'bad_image', 'This image could not be read, or is too small.', [
-          { path: 'image', message: 'Choose a PNG, JPEG or WebP image at least 96 pixels wide.' },
+      const prepared = await prepareLogo(Buffer.from(body.image.replace(IMAGE, ''), 'base64'));
+      if (!prepared.ok)
+        throw new HttpError(400, 'bad_image', REFUSALS[prepared.why], [
+          { path: 'image', message: REFUSALS[prepared.why] },
         ]);
+      const { logo } = prepared;
       const id = uuidv7();
       const key = keyFor('tenant_logo', tenant.id, id, 'logo');
+      // The row first, due within the hour: if anything below fails, the night still finds the file.
+      await db
+        .insertInto('media')
+        .values({
+          id,
+          kind: 'tenant_logo',
+          object_key: key,
+          content_type: 'image/jpeg',
+          byte_size: logo.length,
+          sha256: createHash('sha256').update(logo).digest(),
+          status: 'pending',
+          delete_after: new Date(Date.now() + 60 * 60_000),
+        })
+        .execute();
       await storage.put(key, logo);
       const old = await db.transaction().execute(async (trx) => {
         await trx
-          .insertInto('media')
-          .values({
-            id,
-            kind: 'tenant_logo',
-            object_key: key,
-            content_type: 'image/jpeg',
-            byte_size: logo.length,
-            sha256: createHash('sha256').update(logo).digest(),
-            status: 'ready',
-          })
+          .updateTable('media')
+          .set({ status: 'ready', delete_after: null })
+          .where('id', '=', id)
           .execute();
+        await recordStatus(trx, {
+          entityType: 'media',
+          entityId: id,
+          from: 'pending',
+          to: 'ready',
+          actorId: user.id,
+        });
         const dropped = await dropLogos(trx, user.id, id);
         await trx
           .insertInto('tenant_branding')

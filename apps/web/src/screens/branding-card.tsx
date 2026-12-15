@@ -16,18 +16,33 @@ interface Branding {
   logo: string | null;
 }
 
-const MAX_BYTES = 5 * 1024 * 1024;
+const MAX_BYTES = 20 * 1024 * 1024;
+/** Under the server's 1 MB request limit, with room for the JSON around it. */
+const MAX_UPLOAD_CHARS = 990_000;
 const queryKey = ['settings', 'branding'];
 
-const asDataUrl = (file: File) =>
-  new Promise<string>((resolve, reject) => {
-    const reader = new FileReader();
-    reader.addEventListener('load', () =>
-      resolve(typeof reader.result === 'string' ? reader.result : ''),
-    );
-    reader.addEventListener('error', () => reject(reader.error ?? new Error('read')));
-    reader.readAsDataURL(file);
-  });
+/**
+ * The logo made small on the device (at most 1024 px) before it is sent, keeping a clear
+ * background where the browser can (WebP, else PNG); if that is still too large, as JPEG on
+ * white. The server checks and cleans it again either way.
+ */
+async function logoForUpload(file: File): Promise<string> {
+  const bitmap = await createImageBitmap(file);
+  const scale = Math.min(1, 1024 / Math.max(bitmap.width, bitmap.height));
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+  canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+  const draw = canvas.getContext('2d');
+  if (!draw) throw new Error('No canvas');
+  draw.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+  bitmap.close();
+  const clear = canvas.toDataURL('image/webp', 0.92);
+  if (clear.length <= MAX_UPLOAD_CHARS) return clear;
+  draw.globalCompositeOperation = 'destination-over';
+  draw.fillStyle = '#ffffff';
+  draw.fillRect(0, 0, canvas.width, canvas.height);
+  return canvas.toDataURL('image/jpeg', 0.9);
+}
 
 export function BrandingCard() {
   const queryClient = useQueryClient();
@@ -60,13 +75,14 @@ export function BrandingCard() {
     );
   }
 
-  async function upload(chosen: File) {
+  function upload(chosen: File) {
     setNotice(undefined);
     if (chosen.size > MAX_BYTES) return logo.setError(b.tooBig);
-    const image = await asDataUrl(chosen);
-    void logo.run(async () =>
-      saved(await apiJson<Branding>('/api/branding/logo', 'PUT', { image }), b.uploaded),
-    );
+    void logo.run(async () => {
+      const image = await logoForUpload(chosen).catch(() => undefined);
+      if (!image) return logo.setError(b.unreadable);
+      await saved(await apiJson<Branding>('/api/branding/logo', 'PUT', { image }), b.uploaded);
+    });
   }
 
   const data = query.data;
@@ -143,7 +159,7 @@ export function BrandingCard() {
               onChange={(event) => {
                 const chosen = event.target.files?.[0];
                 event.target.value = '';
-                if (chosen) void upload(chosen);
+                if (chosen) upload(chosen);
               }}
             />
             <Problem>{logo.error ?? logo.issues.image}</Problem>

@@ -19,11 +19,18 @@ test('a principal adds the college logo, sees the app icons, and removes it', as
   await expect(card.getByText('How the app looks')).toBeVisible();
   await expectAccessible(page);
 
+  // A large logo, several megabytes: the device makes it small before sending (the server takes 1 MB).
   const logo = await sharp({
-    create: { width: 512, height: 512, channels: 4, background: '#1f4e79' },
+    create: {
+      width: 1600,
+      height: 1600,
+      channels: 3,
+      noise: { type: 'gaussian', mean: 128, sigma: 40 },
+    },
   })
     .png()
     .toBuffer();
+  expect(logo.length).toBeGreaterThan(1_500_000);
   await card.locator('input[type="file"]').setInputFiles({
     name: 'logo.png',
     mimeType: 'image/png',

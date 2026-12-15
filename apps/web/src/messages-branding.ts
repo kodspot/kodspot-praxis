@@ -23,7 +23,8 @@ export const b = {
   uploaded:
     'Your logo is in place. Phones that installed the app show the new icon after a while; on an iPhone, add it to the home screen again.',
   removed: 'The logo is removed. Your initials show instead.',
-  tooBig: 'This image is too large: choose one under 5 MB.',
+  tooBig: 'This image is too large: choose one under 20 MB.',
+  unreadable: 'This file could not be read as an image. Choose a PNG, JPEG or WebP file.',
   previews: 'How the app looks',
   iphone: 'iPhone',
   android: 'Android',
