@@ -6,7 +6,11 @@ export const c = {
   ingredients: 'Ingredients',
   search: 'Search',
   searchIngredients: 'Search by name or any other name, such as jeera',
-  showArchived: 'Show archived',
+  showArchived: 'Show only archived',
+  archivedNote:
+    'Archived items are no longer offered for new practicals; sheets that used them keep them. Open one to restore it.',
+  noArchived: 'Nothing is archived',
+  noArchivedHint: 'When you archive an item you no longer use, it shows here and can be restored.',
   archived: 'Archived',
   loading: 'Loading the catalogue',
   unreachable: 'The catalogue could not be loaded.',
@@ -119,6 +123,8 @@ export const c = {
       'Add a dish with its ingredients for a base number of people. Students scale it in their records.',
     code: 'Code',
     codeHint: 'Short and unique, for example JR-01.',
+    codeHintNew:
+      'Short and unique, for example JR-01. Leave it empty and Praxis gives the next free one of its course, such as SOU-03.',
     name: 'Name',
     basePax: 'Base pax',
     time: 'Cooking time (minutes)',

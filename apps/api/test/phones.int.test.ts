@@ -104,7 +104,7 @@ describe('a new attendance phone', () => {
     );
     sent.mockRestore();
     const [told] = await inbox(teacher, 'device_change_requested');
-    // The pushed title names no one; the inbox entry names the student and opens the request.
+    // Neither the pushed title nor the inbox entry names the student; it opens the request.
     expect(told?.title).toBe('A student asks to change their attendance phone');
     expect(told?.link).toMatch(/^\/phone-requests\//);
     expect(await inbox(principal, 'device_change_requested')).toHaveLength(1);

@@ -126,6 +126,25 @@ const unitsQuery = {
   queryFn: () => apiJson<Unit[]>('/api/catalogue/units'),
   staleTime: 600_000,
 };
+/** The first free code for a course: its first three letters and a number, such as SOU-03. */
+async function freeCode(label: string): Promise<string> {
+  const prefix =
+    label
+      .replaceAll(/[^A-Za-z]/g, '')
+      .slice(0, 3)
+      .toUpperCase() || 'DSH';
+  const taken = new Set(
+    (await apiJson<DishSummary[]>('/api/catalogue/dishes?archived=include')).map((d) =>
+      d.code.toUpperCase(),
+    ),
+  );
+  for (let n = 1; n < 1000; n += 1) {
+    const code = `${prefix}-${String(n).padStart(2, '0')}`;
+    if (!taken.has(code)) return code;
+  }
+  return `${prefix}-${Date.now() % 100_000}`;
+}
+
 const listUrl = (kind: string, q: string, archived: boolean) => {
   const params = new URLSearchParams();
   if (q.trim()) params.set('q', q.trim());
@@ -389,8 +408,9 @@ function Toolbar({
       />
       <div className="flex flex-wrap items-center justify-between gap-3">
         <Switch label={c.showArchived} checked={archived} onCheckedChange={onArchived} />
-        {action}
+        {archived ? null : action}
       </div>
+      {archived ? <p className="text-sm text-text-muted">{c.archivedNote}</p> : null}
     </div>
   );
 }
@@ -404,6 +424,7 @@ function Ingredients({ edit }: { edit: boolean }) {
   const list = useQuery({
     queryKey: ['catalogue', 'ingredients', q, archived],
     queryFn: () => apiJson<Ingredient[]>(listUrl('ingredients', q, archived)),
+    select: (rows: Ingredient[]) => (archived ? rows.filter((x) => x.status === 'archived') : rows),
   });
   const unitCode = (id: string) => units.data?.find((u) => u.id === id)?.code ?? '';
   const add = edit ? (
@@ -427,9 +448,13 @@ function Ingredients({ edit }: { edit: boolean }) {
         query={list}
         searching={q.trim() !== ''}
         empty={
-          <EmptyState title={c.ingredient.emptyTitle} action={add}>
-            {c.ingredient.empty}
-          </EmptyState>
+          archived ? (
+            <EmptyState title={c.noArchived}>{c.noArchivedHint}</EmptyState>
+          ) : (
+            <EmptyState title={c.ingredient.emptyTitle} action={add}>
+              {c.ingredient.empty}
+            </EmptyState>
+          )
         }
       >
         {(rows) => (
@@ -788,6 +813,8 @@ function Dishes({ edit }: { edit: boolean }) {
   const list = useQuery({
     queryKey: ['catalogue', 'dishes', q, archived],
     queryFn: () => apiJson<DishSummary[]>(listUrl('dishes', q, archived)),
+    select: (rows: DishSummary[]) =>
+      archived ? rows.filter((x) => x.status === 'archived') : rows,
   });
   const courses = useQuery(coursesQuery);
   const add = edit ? (
@@ -817,9 +844,13 @@ function Dishes({ edit }: { edit: boolean }) {
         query={list}
         searching={q.trim() !== ''}
         empty={
-          <EmptyState title={c.dish.emptyTitle} action={add}>
-            {c.dish.empty}
-          </EmptyState>
+          archived ? (
+            <EmptyState title={c.noArchived}>{c.noArchivedHint}</EmptyState>
+          ) : (
+            <EmptyState title={c.dish.emptyTitle} action={add}>
+              {c.dish.empty}
+            </EmptyState>
+          )
         }
       >
         {(rows) => (
@@ -1087,6 +1118,11 @@ function DishForm({
       })),
     };
     void action.run(async () => {
+      // Left empty, a new item takes the next free code of its course (Kishan, 15 Dec 2026).
+      if (!dish && !body.code.trim())
+        body.code = await freeCode(
+          courseName(courses.data, body.courseId) ?? (activity ? 'Activity' : 'Dish'),
+        );
       await (dish
         ? apiJson(`/api/catalogue/dishes/${dish.id}`, 'PATCH', body)
         : apiJson('/api/catalogue/dishes', 'POST', body));
@@ -1158,8 +1194,8 @@ function DishForm({
                 label={c.dish.code}
                 name="code"
                 defaultValue={dish?.code}
-                description={c.dish.codeHint}
-                required
+                description={dish ? c.dish.codeHint : c.dish.codeHintNew}
+                required={!!dish}
                 error={issues.code}
               />
               <TextField
