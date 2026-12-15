@@ -38,17 +38,20 @@ Kishan used prod's demo college on 15 Dec 2026 (laptop, iPhone, Android) and sen
 
 **Review.** Round 1 FAIL (the PII row, the photo loss not said, no test for the principal's date); round 2 PASS.
 
-## 17d: A new attendance phone; URN wherever staff see a student; the person sheet
+## 17d: A new attendance phone; URN wherever staff see a student; the person sheet (PR #86)
 
 **What changed.**
-- From a new phone a student taps "Ask to use this phone". The principal and the professors of the student's batch get an inbox entry and a push (the pushed title names no one); it opens Phone requests, where any one of them approves (the old phone released, the asking one set up, in one step) or declines with an optional reason. The student is told either way. A link on People shows how many wait. Migration `device_change_requests`; push jobs may now carry chosen inbox entries.
-- Release the phone from the person's sheet too.
+- From a new phone a student taps "Ask to use this phone". The principal and the professors of the student's batch get an inbox entry and a push; neither names the student (staff inboxes outlive an erasure), and it opens Phone requests, which names them from a live lookup. Any one of them approves (the old phone released, the asking one set up, in one step) or declines with an optional reason; the student is told either way. A link on People shows how many wait. Migration `device_change_requests`; push jobs may now carry chosen inbox entries.
+- A release from the person's sheet, or a phone set up after one, closes an open request and its staff notices; a double tap answers 409, not 500.
+- An erasure removes the person's requests and the staff notices of them; the demo refresh clears them; the data bundle lists them (the thumbprint, never the key).
 - The person sheet shows who they are at a glance: picture, role, state, URN, batch, email; the profile as a tidy list with the phone number to call. The people list shows URN and batch first; the live practical view shows each student's URN (reviews, the attendance roster and the journal already did).
 - Docs: SPEC J6.4, DATA_MODEL (table, PII row, notification types), SECURITY.
 
-**Tests run.** Integration: phone requests (4: who hears and who may answer, approval binds the asking phone, decline keeps the old one, a phone of another student refused). Browser: `phones.spec.ts` (old phone, new phone asks, principal approves from the inbox, new phone scans, old one cannot).
+**Tests run.** Integration: phone requests (5: who hears and who may answer, approval binds the asking phone, decline keeps the old one, a release then set-up closes the request, a phone of another student refused), and the no-trace erasure test now includes a phone request. Browser: `phones.spec.ts` (old phone, new phone asks, principal approves from the inbox, new phone scans, old one cannot). CI green on the merged head.
 
-## 17e: A getting-started guide; dish codes; the archived view
+**Review.** Round 1 FAIL (requests and their notices not erased; the student named in staff inboxes; a release or set-up left a request open; a double tap gave 500); round 2 PASS.
+
+## 17e: A getting-started guide; dish codes; the archived view (PR #87)
 
 **What changed.**
 - The principal's home lists the college's setup in order, each step ticked from what exists and one tap from its screen; a professor's home explains how a practical runs. Hideable; staff only.
@@ -56,7 +59,9 @@ Kishan used prod's demo college on 15 Dec 2026 (laptop, iPhone, Android) and sen
 - "Show only archived" shows just the archived items, says what archiving means, and has its own empty state.
 - An empty dish pax in the planner says "As the practical".
 
-**Tests run.** Browser: `guide.spec.ts` (the professor's guide and hiding it; a dish without a code; the archived view).
+**Tests run.** Unit: the setup steps ticked from what a college has, and gone when all are (3). Integration: the push worker sends chosen inbox entries only, each to its own person. Browser: `guide.spec.ts` (the professor's guide and hiding it; a dish without a code; the archived view). Docs: SPEC J1.16, J2.12.
+
+**Review.** Round 1 FAIL (an edited dish with its code cleared took a new one; this report's 17d section and the guide's tests and criterion); round 2 after the fixes.
 
 ## For Kishan to check
 

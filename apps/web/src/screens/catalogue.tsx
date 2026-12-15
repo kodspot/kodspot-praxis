@@ -1119,7 +1119,7 @@ function DishForm({
     };
     void action.run(async () => {
       // Left empty, a new item takes the next free code of its course (Kishan, 15 Dec 2026).
-      if (!body.code)
+      if (!dish && !body.code.trim())
         body.code = await freeCode(
           courseName(courses.data, body.courseId) ?? (activity ? 'Activity' : 'Dish'),
         );

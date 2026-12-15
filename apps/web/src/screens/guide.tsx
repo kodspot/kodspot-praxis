@@ -8,7 +8,7 @@ import { CheckCircle2, Circle, Compass } from 'lucide-react';
 import { useState } from 'react';
 import { apiJson, can, type Me } from '../api.ts';
 import { g } from '../messages-guide.ts';
-import { academicQuery, peopleQuery } from './people.tsx';
+import { academicQuery, peopleQuery, type Structure } from './people.tsx';
 
 interface Step {
   key: string;
@@ -54,22 +54,42 @@ function SetupSteps({ onHide }: { onHide: () => void }) {
     queryKey: ['catalogue', 'dishes', '', false],
     queryFn: () => apiJson<unknown[]>('/api/catalogue/dishes'),
   });
-  const programmes = academic.data?.programmes ?? [];
+  const steps = setupSteps({
+    academic: academic.data,
+    students: students.data?.items.length,
+    labs: labs.data?.length,
+    dishes: dishes.data?.length,
+  });
+  if (!steps) return null;
+  return <Steps title={g.setup.title} lead={g.setup.lead} steps={steps} onHide={onHide} />;
+}
+
+/**
+ * The setup steps, each ticked from what the college has; undefined where it could not be read
+ * (not counted). Null once everything that can be ticked is: the guide has done its work.
+ */
+export function setupSteps(have: {
+  academic: Structure | undefined;
+  students: number | undefined;
+  labs: number | undefined;
+  dishes: number | undefined;
+}): Step[] | null {
+  const { academic } = have;
+  const programmes = academic?.programmes ?? [];
   const batches = programmes.flatMap((x) => x.batches);
+  const known = (value: number | undefined) => (value === undefined ? undefined : value > 0);
   const done: Record<string, boolean | undefined> = {
-    programme: academic.data ? programmes.length > 0 : undefined,
-    batch: academic.data ? batches.length > 0 : undefined,
-    semester: academic.data ? batches.some((b) => b.terms.length > 0) : undefined,
-    subject: academic.data ? programmes.some((x) => x.subjects.length > 0) : undefined,
-    teacher: academic.data ? batches.some((b) => b.faculty.length > 0) : undefined,
-    lab: labs.data ? labs.data.length > 0 : undefined,
-    students: students.data ? students.data.items.length > 0 : undefined,
-    catalogue: dishes.data ? dishes.data.length > 0 : undefined,
+    programme: academic ? programmes.length > 0 : undefined,
+    batch: academic ? batches.length > 0 : undefined,
+    semester: academic ? batches.some((b) => b.terms.length > 0) : undefined,
+    subject: academic ? programmes.some((x) => x.subjects.length > 0) : undefined,
+    teacher: academic ? batches.some((b) => b.faculty.length > 0) : undefined,
+    lab: known(have.labs),
+    students: known(have.students),
+    catalogue: known(have.dishes),
   };
   const steps = g.setup.steps.map((x) => ({ ...x, done: done[x.key] }));
-  // Everything that can be ticked is: the guide has done its work.
-  if (steps.every((x) => x.done !== false)) return null;
-  return <Steps title={g.setup.title} lead={g.setup.lead} steps={steps} onHide={onHide} />;
+  return steps.every((x) => x.done !== false) ? null : steps;
 }
 
 function Steps({
