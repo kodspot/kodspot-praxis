@@ -21,6 +21,33 @@ export const c = {
   archive: 'Archive',
   restore: 'Restore',
   readOnly: 'You can read the catalogue but not change it. The principal and professors change it.',
+  courses: {
+    tab: 'Courses',
+    lead: 'The courses of a menu in the order they are served. Dishes belong to a course, and a practical’s menu is laid out by course in this order.',
+    readOnly: 'Only the principal changes the courses.',
+    caution:
+      'Every dish and practical menu uses these. Each change asks for your passkey or authenticator code again.',
+    loading: 'Loading the courses',
+    unreachable: 'The courses could not be loaded.',
+    add: 'Add a course',
+    edit: 'Edit',
+    name: 'Course name',
+    nameHint: 'As it appears on a menu, for example Soup or Main course · Veg.',
+    below: 'Part of',
+    belowHint: 'Leave it as a main course, or put it under one, as Hot sits under Beverages.',
+    main: 'A main course',
+    offered: 'Offered',
+    offeredHint:
+      'A course that is not offered stays in the list, and the planner does not put its dishes on a menu.',
+    notOffered: 'Not offered',
+    up: (name: string) => `Move ${name} up`,
+    down: (name: string) => `Move ${name} down`,
+    remove: 'Remove this course',
+    removeNote:
+      'Only a course your college added, and only while no dish or practical uses it. A course Praxis starts with can be switched off instead.',
+    confirmRemove: 'Yes, remove it',
+    cancel: 'Keep it',
+  },
   ingredient: {
     add: 'Add an ingredient',
     emptyTitle: 'No ingredients yet',

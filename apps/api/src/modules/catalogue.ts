@@ -1,7 +1,7 @@
 // The catalogue (J2): units, ingredients with aliases, dishes with their default lines. Everyone
 // reads it; the principal, or a professor with the grant, edits it (catalogue.edit). Nothing is
 // deleted: an item is archived (J2.5). Every change is audited (J2.7).
-import { recordStatus, writeAudit, type Db } from '@praxis/db';
+import { recordStatus, sql, writeAudit, type Db, type JsonObject } from '@praxis/db';
 import { ITEM_STATUS, MAX_PRICE_PAISE, normalizeName, roundPack } from '@praxis/shared';
 import { z } from 'zod';
 import {
@@ -472,6 +472,8 @@ export function registerCatalogue(router: Router, db: Db): void {
     },
   });
 
+  registerCourses(router, db);
+
   // Every saved version of a dish's recipe, newest first, and who saved it (Phase 15c).
   router.guarded({
     method: 'GET',
@@ -709,4 +711,225 @@ export function registerCatalogue(router: Router, db: Db): void {
       },
     });
   }
+}
+
+const CourseName = z.string().trim().min(1).max(60);
+
+/** Two courses side by side may not share a name (ignoring case and spaces). */
+const sameName = async (trx: Db, name: string, parentId: string | null, except?: string) => {
+  let query = trx
+    .selectFrom('courses')
+    .select(['id', 'name'])
+    .where(
+      parentId === null ? sql<boolean>`parent_id is null` : sql<boolean>`parent_id = ${parentId}`,
+    );
+  if (except) query = query.where('id', '<>', except);
+  const siblings = await query.execute();
+  if (siblings.some((c) => normalizeName(c.name) === normalizeName(name)))
+    throw new HttpError(409, 'conflict', 'A course here already has this name.', [
+      { path: 'name', message: 'A course here already has this name.' },
+    ]);
+};
+const audit = (
+  trx: Db,
+  user: { id: string },
+  action: string,
+  id: string,
+  requestId: string,
+  change: { before?: JsonObject; after?: JsonObject } = {},
+) =>
+  writeAudit(trx, {
+    actorId: user.id,
+    action,
+    entityType: 'course',
+    entityId: id,
+    requestId,
+    ...change,
+  });
+
+/**
+ * The college's courses (Kishan, 15 Dec 2026): the principal adds, renames, reorders and stops
+ * offering them; each change after a fresh check, since every dish and menu hangs on them. A
+ * default course (it has a key) is never removed, because the sync after each migration would
+ * bring it back: it is switched off instead. A course of the college's own goes only while no
+ * dish, menu or course below it uses it.
+ */
+function registerCourses(router: Router, db: Db): void {
+  router.guarded({
+    method: 'POST',
+    url: '/api/catalogue/courses',
+    permission: 'catalogue.courses',
+    recentCheck: true,
+    body: z.object({ name: CourseName, parentId: z.uuid().nullable().default(null) }),
+    response: Created,
+    handler: async ({ user, body, req }) =>
+      db.transaction().execute(async (trx) => {
+        if (body.parentId) {
+          const parent = await trx
+            .selectFrom('courses')
+            .select('parent_id')
+            .where('id', '=', body.parentId)
+            .executeTakeFirst();
+          // One level below a course at most (DATA_MODEL: courses).
+          if (!parent || parent.parent_id !== null)
+            throw new HttpError(400, 'invalid_request', 'Choose a main course.', [
+              { path: 'parentId', message: 'Choose a main course.' },
+            ]);
+        }
+        await sameName(trx, body.name, body.parentId);
+        const last = await trx
+          .selectFrom('courses')
+          .select((eb) => eb.fn.max('position').as('n'))
+          .executeTakeFirst();
+        const row = await trx
+          .insertInto('courses')
+          .values({
+            name: body.name,
+            parent_id: body.parentId,
+            position: Math.min(10_000, (last?.n ?? 0) + 10),
+          })
+          .returning('id')
+          .executeTakeFirstOrThrow();
+        await audit(trx, user, 'course.created', row.id, req.id, {
+          after: { name: body.name, parentId: body.parentId },
+        });
+        return row;
+      }),
+  });
+
+  router.guarded({
+    method: 'PATCH',
+    url: '/api/catalogue/courses/:id',
+    permission: 'catalogue.courses',
+    recentCheck: true,
+    params: IdParams,
+    body: z.object({ name: CourseName, isOffered: z.boolean() }).partial(),
+    response: Ok,
+    handler: async ({ user, params, body, req }) =>
+      db.transaction().execute(async (trx) => {
+        const before = await trx
+          .selectFrom('courses')
+          .select(['name', 'is_offered', 'parent_id'])
+          .where('id', '=', params.id)
+          .executeTakeFirst();
+        if (!before) throw new HttpError(404, 'not_found', 'There is no such course.');
+        if (body.name === undefined && body.isOffered === undefined)
+          throw new HttpError(400, 'invalid_request', 'Nothing to change.');
+        if (body.name !== undefined) await sameName(trx, body.name, before.parent_id, params.id);
+        await trx
+          .updateTable('courses')
+          .set({
+            ...(body.name !== undefined ? { name: body.name } : {}),
+            ...(body.isOffered !== undefined ? { is_offered: body.isOffered } : {}),
+          })
+          .where('id', '=', params.id)
+          .execute();
+        await audit(trx, user, 'course.updated', params.id, req.id, {
+          before: { name: before.name, isOffered: before.is_offered },
+          after: body,
+        });
+        return { ok: true as const };
+      }),
+  });
+
+  // One place up or down among the courses beside it: swaps positions with that neighbour.
+  router.guarded({
+    method: 'POST',
+    url: '/api/catalogue/courses/:id/move',
+    permission: 'catalogue.courses',
+    recentCheck: true,
+    params: IdParams,
+    body: z.object({ direction: z.enum(['up', 'down']) }),
+    response: Ok,
+    handler: async ({ user, params, body, req }) =>
+      db.transaction().execute(async (trx) => {
+        const course = await trx
+          .selectFrom('courses')
+          .select(['id', 'parent_id', 'position'])
+          .where('id', '=', params.id)
+          .executeTakeFirst();
+        if (!course) throw new HttpError(404, 'not_found', 'There is no such course.');
+        const siblings = await trx
+          .selectFrom('courses')
+          .select(['id', 'position'])
+          .where(
+            course.parent_id === null
+              ? sql<boolean>`parent_id is null`
+              : sql<boolean>`parent_id = ${course.parent_id}`,
+          )
+          .orderBy('position')
+          .orderBy('id')
+          .execute();
+        const at = siblings.findIndex((c) => c.id === course.id);
+        const other = siblings[body.direction === 'up' ? at - 1 : at + 1];
+        if (!other) return { ok: true as const };
+        // Positions may tie (older rows): renumber the siblings in their new order.
+        const order = siblings.map((c) => c.id);
+        order.splice(at, 1);
+        order.splice(siblings.indexOf(other), 0, course.id);
+        const base = Math.min(...siblings.map((c) => c.position));
+        for (const [i, id] of order.entries())
+          await trx
+            .updateTable('courses')
+            .set({ position: Math.min(10_000, base + i * 10) })
+            .where('id', '=', id)
+            .execute();
+        await audit(trx, user, 'course.moved', course.id, req.id, {
+          after: { direction: body.direction },
+        });
+        return { ok: true as const };
+      }),
+  });
+
+  router.guarded({
+    method: 'POST',
+    url: '/api/catalogue/courses/:id/remove',
+    permission: 'catalogue.courses',
+    recentCheck: true,
+    params: IdParams,
+    response: Ok,
+    handler: async ({ user, params, req }) =>
+      db.transaction().execute(async (trx) => {
+        const course = await trx
+          .selectFrom('courses')
+          .select(['key', 'name'])
+          .where('id', '=', params.id)
+          .executeTakeFirst();
+        if (!course) throw new HttpError(404, 'not_found', 'There is no such course.');
+        if (course.key !== null)
+          throw new HttpError(
+            409,
+            'in_use',
+            'A course Praxis starts with is switched off, not removed.',
+          );
+        const [dish, menu, child] = await Promise.all([
+          trx
+            .selectFrom('dishes')
+            .select('id')
+            .where('course_id', '=', params.id)
+            .executeTakeFirst(),
+          trx
+            .selectFrom('session_items')
+            .select('id')
+            .where('course_id', '=', params.id)
+            .executeTakeFirst(),
+          trx
+            .selectFrom('courses')
+            .select('id')
+            .where('parent_id', '=', params.id)
+            .executeTakeFirst(),
+        ]);
+        if (dish || menu || child)
+          throw new HttpError(
+            409,
+            'in_use',
+            'Dishes or practicals use this course: move them to another course, or switch it off.',
+          );
+        await trx.deleteFrom('courses').where('id', '=', params.id).execute();
+        await audit(trx, user, 'course.removed', params.id, req.id, {
+          before: { name: course.name },
+        });
+        return { ok: true as const };
+      }),
+  });
 }
