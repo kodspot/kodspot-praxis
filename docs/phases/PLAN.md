@@ -364,7 +364,7 @@ The college logo is tenant data. A placeholder is used until the real file arriv
 
 ## Phase 17: Setting up made plain, and the fixes from Kishan's demo walk-through
 
-**Status:** done on dev, PRs #83 to #87 (15 Dec 2026); evidence in `docs/qa/phase-17.md`. Prod waits for Kishan's approval.
+**Status:** done, on prod as v0.4.0 (Kishan approved, 15 Dec 2026), PRs #83 to #87; evidence in `docs/qa/phase-17.md`.
 
 **Goal (Kishan, 15 Dec 2026).** A principal or professor new to Praxis sets the college up without help, and the problems Kishan found on prod demo are fixed: plain error words, academic corrections, a courses editor, a setup guide, imports with blank cells, a request to change the attendance phone, URNs wherever a student is named, and a better person sheet.
 
