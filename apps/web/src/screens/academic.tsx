@@ -344,6 +344,7 @@ function FormSheet({ form, onClose }: { form: Form; onClose: () => void }) {
   const recheck = useRecheck();
   const action = useAction(recheck);
   const [confirming, setConfirming] = useState(false);
+  const [retention, setRetention] = useState<() => void>();
   // Only those who can teach: a whole college would pass the list's cap.
   const people = useQuery({
     ...peopleQuery({ role: 'professor,principal' }),
@@ -360,8 +361,22 @@ function FormSheet({ form, onClose }: { form: Form; onClose: () => void }) {
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const [url, method, body] = request(form, new FormData(event.currentTarget));
+    setRetention(undefined);
     void action.run(async () => {
-      await apiJson(url, method, body);
+      try {
+        await apiJson(url, method, body);
+      } catch (failure) {
+        // A course end that brings students' records near their erasure: asked once more.
+        if (failure instanceof ApiError && failure.code === 'confirm_retention')
+          setRetention(
+            () => () =>
+              void action.run(async () => {
+                await apiJson(url, method, { ...body, confirmRetention: true });
+                await done();
+              }),
+          );
+        throw failure;
+      }
       await done();
     });
   }
@@ -517,6 +532,11 @@ function FormSheet({ form, onClose }: { form: Form; onClose: () => void }) {
           </p>
         ) : null}
         <Problem>{action.error}</Problem>
+        {retention && action.error ? (
+          <Button variant="danger" loading={action.busy} onClick={retention}>
+            {a.confirmCourseEnd}
+          </Button>
+        ) : null}
         <Button type="submit" size="lg" wide loading={action.busy}>
           {a.save}
         </Button>

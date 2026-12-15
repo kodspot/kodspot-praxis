@@ -63,7 +63,7 @@ async function structure() {
   return { programmeId, batchId };
 }
 
-describe('academic corrections', () => {
+describe('J1.15 academic corrections', () => {
   it('keeps every semester inside its programme', async () => {
     const { programmeId, batchId } = await structure();
     const subject = await call('POST', '/api/academic/subjects', boss, {
@@ -196,6 +196,187 @@ describe('academic corrections', () => {
       ['POST', `/api/academic/programmes/${programmeId}/archive`],
       ['PATCH', `/api/academic/batches/${batchId}`],
       ['POST', `/api/academic/batches/${batchId}/archive`],
+    ] as const)
+      expect((await call(method, url, professor, { name: 'Mine' })).statusCode).toBe(403);
+  });
+});
+
+const sessionTerm = (sessionId: string) =>
+  runWithTenant(
+    a.id,
+    async () =>
+      (
+        await db
+          .selectFrom('activity_sessions')
+          .select('term_id')
+          .where('id', '=', sessionId)
+          .executeTakeFirstOrThrow()
+      ).term_id,
+  );
+const auditOf = (entityId: string, action: string) =>
+  runWithTenant(a.id, () =>
+    db
+      .selectFrom('audit_log')
+      .select(['before', 'after'])
+      .where('entity_id', '=', entityId)
+      .where('action', '=', action)
+      .executeTakeFirstOrThrow(),
+  );
+const daysAgo = (days: number) =>
+  new Date(Date.now() - days * 86_400_000).toISOString().slice(0, 10);
+const addStudent = (batchId: string) =>
+  call('POST', '/api/people', boss, {
+    name: 'Synthetic Student',
+    email: `${randomBytes(6).toString('hex')}@example.com`,
+    role: 'student',
+    urn: `U${randomBytes(4).toString('hex')}`,
+    dateOfBirth: '2000-01-01',
+    batchId,
+  });
+
+describe('J1.15 corrections that touch other data', () => {
+  it('refuses a course end before the batch starts or outside 2000 to 2100', async () => {
+    const { batchId } = await structure();
+    const early = await call('PATCH', `/api/academic/batches/${batchId}`, boss, {
+      courseEndsOn: '2025-05-31',
+    });
+    expect(early.statusCode).toBe(400);
+    const ancient = await call('PATCH', `/api/academic/batches/${batchId}`, boss, {
+      courseEndsOn: '0000-01-01',
+    });
+    expect(ancient.statusCode).toBe(400);
+  });
+
+  it('asks to confirm a course end that would bring students near the erasure of their records', async () => {
+    const { batchId } = await structure();
+    expect((await addStudent(batchId)).statusCode).toBe(200);
+    const change = { startYear: 2020, courseEndsOn: daysAgo(400) };
+    const asked = await call('PATCH', `/api/academic/batches/${batchId}`, boss, change);
+    expect(asked.statusCode).toBe(409);
+    expect(asked.json<{ error: string; message: string }>()).toMatchObject({
+      error: 'confirm_retention',
+      message: expect.stringContaining('1 student'),
+    });
+    const confirmed = await call('PATCH', `/api/academic/batches/${batchId}`, boss, {
+      ...change,
+      confirmRetention: true,
+    });
+    expect(confirmed.statusCode).toBe(200);
+    expect(await auditOf(batchId, 'batch.updated')).toMatchObject({
+      before: { courseEndsOn: '2028-05-31', startYear: 2026 },
+      after: change,
+    });
+  });
+
+  it('files practicals under a semester by its dates, and keeps the dates while a practical belongs to them', async () => {
+    const { batchId } = await structure();
+    const planned = await call('POST', '/api/sessions', boss, {
+      kind: 'kitchen_lab',
+      batchId,
+      scheduledOn: '2026-07-01',
+      startTime: '09:30',
+      publish: 'draft',
+    });
+    expect(planned.statusCode).toBe(200);
+    const sessionId = planned.json<{ id: string }>().id;
+    expect(await sessionTerm(sessionId)).toBeNull();
+    const termId = await id(
+      call('POST', '/api/academic/terms', boss, {
+        batchId,
+        semesterNo: 1,
+        startsOn: '2026-06-01',
+        endsOn: '2026-11-30',
+      }),
+    );
+    expect(await sessionTerm(sessionId)).toBe(termId);
+    expect((await call('POST', `/api/academic/terms/${termId}/remove`, boss)).statusCode).toBe(409);
+    await call('PATCH', `/api/academic/terms/${termId}`, boss, { startsOn: '2026-08-01' });
+    expect(await sessionTerm(sessionId)).toBeNull();
+    await call('PATCH', `/api/academic/terms/${termId}`, boss, { startsOn: '2026-06-01' });
+    expect(await sessionTerm(sessionId)).toBe(termId);
+  });
+
+  it('archives a programme with its subjects, recorded, and then adds no batch under it', async () => {
+    const { programmeId, batchId } = await structure();
+    const subjectId = await id(
+      call('POST', '/api/academic/subjects', boss, {
+        programmeId,
+        semesterNo: 1,
+        code: 'A1',
+        name: 'First',
+      }),
+    );
+    expect((await call('POST', `/api/academic/batches/${batchId}/archive`, boss)).statusCode).toBe(
+      200,
+    );
+    expect(
+      (await call('POST', `/api/academic/programmes/${programmeId}/archive`, boss)).statusCode,
+    ).toBe(200);
+    expect(await auditOf(programmeId, 'programme.archived')).toMatchObject({
+      after: { subjectIds: [subjectId] },
+    });
+    const late = await call('POST', '/api/academic/batches', boss, {
+      programmeId,
+      name: '2030',
+      startYear: 2030,
+      courseEndsOn: '2032-05-31',
+    });
+    expect(late.statusCode).toBe(404);
+  });
+
+  it('closes the teachers’ memberships when a batch is archived', async () => {
+    const { batchId } = await structure();
+    const teacher = await newPerson(a, 'professor');
+    expect(
+      (await call('POST', `/api/academic/batches/${batchId}/faculty`, boss, { userId: teacher.id }))
+        .statusCode,
+    ).toBe(200);
+    expect((await call('POST', `/api/academic/batches/${batchId}/archive`, boss)).statusCode).toBe(
+      200,
+    );
+    const open = await runWithTenant(a.id, () =>
+      db
+        .selectFrom('batch_members')
+        .select('id')
+        .where('batch_id', '=', batchId)
+        .where('left_on', 'is', null)
+        .execute(),
+    );
+    expect(open).toEqual([]);
+  });
+
+  it('audits a programme’s old values', async () => {
+    const { programmeId } = await structure();
+    await call('PATCH', `/api/academic/programmes/${programmeId}`, boss, { name: 'Renamed' });
+    expect(await auditOf(programmeId, 'programme.updated')).toMatchObject({
+      before: { name: 'Diploma', durationSemesters: 4 },
+      after: { name: 'Renamed' },
+    });
+  });
+
+  it('refuses a professor the semester and subject changes too', async () => {
+    const { programmeId, batchId } = await structure();
+    const termId = await id(
+      call('POST', '/api/academic/terms', boss, {
+        batchId,
+        semesterNo: 1,
+        startsOn: '2026-06-01',
+        endsOn: '2026-11-30',
+      }),
+    );
+    const subjectId = await id(
+      call('POST', '/api/academic/subjects', boss, {
+        programmeId,
+        semesterNo: 1,
+        code: 'P1',
+        name: 'First',
+      }),
+    );
+    for (const [method, url] of [
+      ['PATCH', `/api/academic/terms/${termId}`],
+      ['POST', `/api/academic/terms/${termId}/remove`],
+      ['PATCH', `/api/academic/subjects/${subjectId}`],
+      ['POST', `/api/academic/subjects/${subjectId}/archive`],
     ] as const)
       expect((await call(method, url, professor, { name: 'Mine' })).statusCode).toBe(403);
   });

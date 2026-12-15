@@ -230,6 +230,7 @@ export const p = {
     removeSubject: 'Remove this subject',
     removeSubjectNote: 'It is no longer offered for new practicals. Past practicals keep it.',
     confirmRemove: 'Yes, remove it',
+    confirmCourseEnd: 'The date is right: change it',
     cancel: 'Keep it',
   },
   privacy: {
