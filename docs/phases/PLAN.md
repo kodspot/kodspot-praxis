@@ -364,6 +364,8 @@ The college logo is tenant data. A placeholder is used until the real file arriv
 
 ## Phase 17: Setting up made plain, and the fixes from Kishan's demo walk-through
 
+**Status:** done on dev, PRs #83 to #87 (15 Dec 2026); evidence in `docs/qa/phase-17.md`. Prod waits for Kishan's approval.
+
 **Goal (Kishan, 15 Dec 2026).** A principal or professor new to Praxis sets the college up without help, and the problems Kishan found on prod demo are fixed: plain error words, academic corrections, a courses editor, a setup guide, imports with blank cells, a request to change the attendance phone, URNs wherever a student is named, and a better person sheet.
 
 **Decisions (Kishan, 15 Dec 2026).** A blank date of birth is accepted and the student is asked once at first sign-in. The parent-letter rule for a minor's optional features becomes a college setting, off by default (Kishan chose this after being told of the DPDP Act section 9 risk; ADR to follow). A blank URN is accepted with a warning. Courses are changed by the principal only, each change after a fresh passkey or code check. A student on a new phone asks to change it; the principal or a professor of the student's batch approves.
