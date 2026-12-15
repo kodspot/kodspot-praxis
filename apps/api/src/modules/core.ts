@@ -60,6 +60,8 @@ const Bootstrap = z.object({
     shortName: z.string(),
     appName: z.string(),
     accentColor: z.string().nullable(),
+    /** The logo's id, to show and cache it by; null shows the monogram (ADR-0030). */
+    logoId: z.string().nullable(),
   }),
   user: MeView.nullable(),
   /**

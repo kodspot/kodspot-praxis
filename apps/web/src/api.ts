@@ -22,7 +22,14 @@ export interface Me {
 export const can = (me: Me, permission: string) => me.permissions.includes(permission);
 
 export interface Bootstrap {
-  tenant: { name: string; shortName: string; appName: string; accentColor: string | null };
+  tenant: {
+    name: string;
+    shortName: string;
+    appName: string;
+    accentColor: string | null;
+    /** The logo's id (ADR-0030); null shows the monogram. */
+    logoId?: string | null;
+  };
   user: Me | null;
   /** The design preview at /dev/ui: on dev, and on a demo college. */
   designPreview: boolean;

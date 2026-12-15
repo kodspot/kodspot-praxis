@@ -9,18 +9,22 @@ export interface Tenant {
   appName: string;
   accentColor: string | null;
   timezone: string;
+  /** The logo's media id, also the version of its icons; null shows the monogram (ADR-0030). */
+  logoId: string | null;
 }
+
+export type TenantResolver = ((hostname: string) => Promise<Tenant | null>) & {
+  /** Drops every cached college, so a new name or logo shows at once. */
+  forget: () => void;
+};
 
 /**
  * Host name to college, cached for a minute. Unknown hosts are not cached, so random Host
  * headers cannot fill the cache.
  */
-export function createTenantResolver(
-  db: Db,
-  ttlMs = 60_000,
-): (hostname: string) => Promise<Tenant | null> {
+export function createTenantResolver(db: Db, ttlMs = 60_000): TenantResolver {
   const cache = new Map<string, { tenant: Tenant; expires: number }>();
-  return async (hostname) => {
+  const resolve = async (hostname: string) => {
     const host = hostname.toLowerCase();
     const hit = cache.get(host);
     if (hit && hit.expires > Date.now()) return hit.tenant;
@@ -41,6 +45,7 @@ export function createTenantResolver(
           'tenants.timezone',
           'tenant_branding.app_name',
           'tenant_branding.accent_color',
+          'tenant_branding.logo_media_id',
         ])
         .executeTakeFirstOrThrow(),
     );
@@ -52,8 +57,10 @@ export function createTenantResolver(
       appName: row.app_name ?? row.short_name,
       accentColor: row.accent_color,
       timezone: row.timezone,
+      logoId: row.logo_media_id,
     };
     cache.set(host, { tenant, expires: Date.now() + ttlMs });
     return tenant;
   };
+  return Object.assign(resolve, { forget: () => cache.clear() });
 }
