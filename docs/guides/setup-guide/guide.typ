@@ -42,7 +42,7 @@
 - *Where:* open your college's Praxis address in Chrome on a laptop (for setting up) or on your phone. The address is in your invite email.
 - *Your account:* you get an email "You are invited to Praxis". Open its link, choose your password, and sign in. The link works once.
 - *What to have ready:* the programme and its batches; the semester dates; the practical subjects; your professors' names and email addresses; each class list as a spreadsheet (name, email, and if you have them, the university registration number and date of birth).
-- *Order matters:* each step needs the ones before it. The home screen ticks them off for you (page 3).
+- *Order matters:* each step needs the ones before it. The home screen ticks them off for you (section 3).
 
 #tip[*Words used here.* *Programme*: the degree, such as Bachelor of Hotel Management. *Batch*: the students who joined in one year, such as 2026. *Semester dates*: when a semester runs for one batch. *Subject*: a practical subject of the syllabus. *Course*: a part of a menu (soup, main course, dessert). *Lab*: a kitchen where practicals happen. *Practical*: one lab session for a batch. *Pax*: how many people a dish is made for. *URN*: the university registration number.]
 
@@ -56,14 +56,28 @@ Staff need a second step at every sign-in, so no one can use your account with y
 )
 #tip[A passkey works only on the college's address it was made on. Add one on each device you use: your phone and your laptop.]
 
-= 2. Your home screen shows what to do next
+= 2. Your college's name and logo
+
+Open *Settings*. The first card is your college's name and logo. Change them at any time; everyone sees the change at once.
+
+#shot("02b-name-logo.jpg")
+#marks(
+  [*Full name*: as on your letterhead. Printed on journals and shown on the sign-in page.],
+  [*Short name*: the top of each screen and the name under the app's icon. About 12 letters show in full there.],
+  [*App name*: the name of the installed app. Choose *Save the names*.],
+  [*Upload a logo* (here *Replace the logo*): a PNG, JPEG or WebP file of your logo, ideally square. Praxis trims its empty edges and places it on white. A logo that is white on a clear background is refused: use a coloured version.],
+  [*How the app looks*: the icon as it appears on an iPhone, on Android and in a browser tab. Without a logo, your college's initials show on your college colour.],
+)
+#tip[Phones that already installed the app show the new icon after a while. On an iPhone, remove the app from the home screen and add it again to see it at once.]
+
+= 3. Your home screen shows what to do next
 
 #shot("02-home-guide.jpg")
 #marks(
   [*Set up your college*: eight steps in order. Each has an *Open* button that takes you to the right screen. A step is ticked as soon as it is done, and the list goes away when all are. You can hide it with *Hide this guide*.],
 )
 
-= 3. Programme, batches, semesters and subjects
+= 4. Programme, batches, semesters and subjects
 
 Open *Academic* in the menu. The box *How the setup fits together* explains each part in one line.
 
@@ -113,7 +127,7 @@ On the programme, choose *Add a subject*. Add each practical subject once; every
 )
 #tip[*Syllabus dishes* on a subject lists the dishes of its syllabus. Students may then pick another syllabus dish in a practical if the professor allows it.]
 
-= 4. Professors
+= 5. Professors
 
 == Add each professor
 
@@ -133,7 +147,7 @@ Back in *Academic*, on each batch, choose *Add a teacher*. A professor sees only
 #shot("09-add-teacher.jpg")
 #marks([*Professor*: pick from your professors. Praxis asks for your fingerprint or code once more: this gives them access to students.])
 
-= 5. Labs and their attendance posters
+= 6. Labs and their attendance posters
 
 At the bottom of *Academic*, under *Labs*.
 
@@ -144,7 +158,7 @@ At the bottom of *Academic*, under *Labs*.
 )
 #tip[If a poster is lost or misused, *Replace poster* makes a new code; the old poster stops working.]
 
-= 6. Students, a whole class at once
+= 7. Students, a whole class at once
 
 Open *People*, then *Import and export*.
 
@@ -163,7 +177,7 @@ Then choose *Import*. Each new person gets an invite email. Importing the same f
 
 #tip[*Export to Excel* gives your whole list in the same columns. Add new people at the end and import it again: only the new ones are added.]
 
-= 7. The catalogue: courses, ingredients and dishes
+= 8. The catalogue: courses, ingredients and dishes
 
 == Courses
 
@@ -184,7 +198,7 @@ The quickest way is *Excel* at the top of the Catalogue: download its template, 
 )
 Below these come the base pax, times, the recipe's ingredient lines and the standard method. *Show only archived* lists dishes you no longer use; open one to restore it.
 
-= 8. Settings to check once
+= 9. Settings to check once
 
 Open *Settings*: marking (marks out of how many, and whether students see their rating and marks), photos per dish, attendance options, the profile fields you need from students, pictures, and:
 

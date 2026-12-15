@@ -16,8 +16,26 @@ export function CollegeMark({ name, className }: { name: string; className?: str
     .slice(0, 2)
     .map((w) => w[0]?.toUpperCase())
     .join('');
+  const boot = useQuery(bootstrapQuery).data;
+  // The college's own logo, once the principal adds one (ADR-0030), on a white tile.
+  if (boot?.tenant.logoId)
+    return (
+      <span
+        aria-hidden
+        className={cn(
+          'relative inline-flex size-10 shrink-0 items-center justify-center overflow-hidden rounded-md bg-white p-0.5 shadow-raised ring-1 ring-border',
+          className,
+        )}
+      >
+        <img
+          src={`/api/brand/logo?v=${boot.tenant.logoId}`}
+          alt=""
+          className="size-full object-contain"
+        />
+      </span>
+    );
   // A demo college's mark says so, until the college's own logo (Kishan, 14 Dec 2026).
-  const demo = useQuery(bootstrapQuery).data?.demo ?? false;
+  const demo = boot?.demo ?? false;
   return (
     <span
       aria-hidden

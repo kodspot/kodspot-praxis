@@ -362,7 +362,7 @@ export async function buildApp(
   );
   registerEmailEvents(router, o.db, o.env.SES_EVENTS_TOPIC_ARN, o.snsFetch);
   registerAuth(router, { authFor, originOf, clientIp, logKey: o.env.AUTH_SECRET });
-  registerBranding(router);
+  registerBranding(router, o.db, o.storage, o.typst, () => resolveTenant.forget());
   registerPeople(router, o.db, o.queue, o.storage);
   registerProfiles(router, o.db);
   registerPictures(router, o.db, o.storage);

@@ -419,6 +419,26 @@ CREATE FUNCTION public.resolve_tenant(request_host text) RETURNS uuid
 
 
 --
+-- Name: set_college_names(text, text); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.set_college_names(full_name text, short text) RETURNS void
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public', 'pg_temp'
+    AS $$
+begin
+  if current_tenant_id() is null then
+    raise exception 'set_college_names: no college in context';
+  end if;
+  update tenants set name = full_name, short_name = short, updated_at = now()
+  where id = current_tenant_id() and kind = 'college';
+  if not found then
+    raise exception 'set_college_names: not a college';
+  end if;
+end $$;
+
+
+--
 -- Name: set_updated_at(); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -6418,4 +6438,5 @@ INSERT INTO public.schema_migrations (version) VALUES
     ('20261216090000'),
     ('20261216100000'),
     ('20261217090000'),
-    ('20261217100000');
+    ('20261217100000'),
+    ('20261218090000');

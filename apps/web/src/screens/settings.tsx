@@ -27,6 +27,7 @@ import { s } from '../messages-sessions.ts';
 import { sc } from '../messages-showcase.ts';
 import { t } from '../messages.ts';
 import { Shell } from '../shell.tsx';
+import { BrandingCard } from './branding-card.tsx';
 
 interface Marking {
   enabled: boolean;
@@ -55,6 +56,7 @@ export default function SettingsScreen({ data, me }: { data: Bootstrap; me: Me }
   else
     body = (
       <div className="flex flex-col gap-5">
+        <BrandingCard />
         <MarkingForm initial={query.data} />
         <SharingCard />
         <AttendanceCard />

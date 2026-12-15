@@ -42,7 +42,7 @@ self.addEventListener('push', (event) => {
   const title = typeof data.title === 'string' && data.title ? data.title : 'New announcement';
   const link = typeof data.link === 'string' && data.link.startsWith('/') ? data.link : '/inbox';
   event.waitUntil(
-    self.registration.showNotification(title, { icon: '/api/icon.svg', data: { link } }),
+    self.registration.showNotification(title, { icon: '/api/icon/icon-192.png', data: { link } }),
   );
 });
 
