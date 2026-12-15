@@ -47,9 +47,10 @@ async function photoConsents(db: Db, userIds: readonly string[]): Promise<Set<st
     db.selectFrom('users').select(['id', 'minor_until']).where('id', 'in', userIds).execute(),
     collegeToday(db),
   ]);
+  const letterNeeded = await setting(db, 'privacy.minor_parent_letter');
   const consenting = new Set<string>();
   for (const person of people) {
-    const minor = person.minor_until !== null && person.minor_until > day;
+    const minor = letterNeeded && person.minor_until !== null && person.minor_until > day;
     const mine = entries.filter((e) => e.user_id === person.id);
     if (purposeState(mine, minor).on) consenting.add(person.id);
   }

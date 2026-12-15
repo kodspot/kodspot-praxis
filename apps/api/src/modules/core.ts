@@ -2,6 +2,7 @@
 import { sql, writeAudit, type Db } from '@praxis/db';
 import type { RequestUser } from '@praxis/shared';
 import { z } from 'zod';
+import { collegeToday, isMinor } from '../people.ts';
 import { pictureOf } from '../pictures.ts';
 import { missingFor } from '../profiles.ts';
 import { HttpError, type Router } from '../routes.ts';
@@ -23,24 +24,26 @@ export const MeView = z.object({
   noticeRequired: z.boolean(),
   /** Profile groups the college requires that this person has not filled in: asked next. */
   profileMissing: z.array(z.string()),
+  /** A student added without a date of birth answers once: their date, or 18 or over (Phase 17c). */
+  ageRequired: z.boolean(),
   /** What the person shows (Kishan, 9 Dec 2026): their photo by id, or avatar, or neither. */
   picture: z.object({ avatar: z.string().nullable(), photoId: z.string().nullable() }),
 });
 
 export async function meView(db: Db, user: RequestUser): Promise<z.input<typeof MeView>> {
+  const row = await db
+    .selectFrom('users')
+    .select(['two_factor_enabled', 'age_confirmed_at'])
+    .where('id', '=', user.id)
+    .executeTakeFirstOrThrow();
   return {
     ...user,
     permissions: [...user.permissions].toSorted(),
     noticeRequired: !(await noticeAccepted(db, user.id)),
     profileMissing: await missingFor(db, user.id, user.roles),
+    ageRequired: user.roles.includes('student') && row.age_confirmed_at === null,
     picture: await pictureOf(db, user.id),
-    authenticatorApp: (
-      await db
-        .selectFrom('users')
-        .select('two_factor_enabled')
-        .where('id', '=', user.id)
-        .executeTakeFirstOrThrow()
-    ).two_factor_enabled,
+    authenticatorApp: row.two_factor_enabled,
   };
 }
 
@@ -164,6 +167,62 @@ export function registerCore(
     allowDuring: ['password_change', 'mfa'],
     response: MeView,
     handler: async ({ user }) => meView(db, user),
+  });
+
+  // The once-only age question (Kishan, 15 Dec 2026): a date of birth, kept only while they are
+  // under 18, or their word that they are 18 or over. Afterwards only the principal changes it.
+  router.guarded({
+    method: 'POST',
+    url: '/api/me/age',
+    permission: 'profile.read',
+    body: z
+      .object({
+        dateOfBirth: z.iso
+          .date()
+          .refine((d) => d >= '1900-01-01' && d <= '2100-12-31', 'Use a date from 1900 to 2100.')
+          .optional(),
+        adult: z.literal(true).optional(),
+      })
+      .refine((b) => (b.dateOfBirth === undefined) !== (b.adult === undefined), {
+        path: ['dateOfBirth'],
+        message: 'Give your date of birth, or say you are 18 or over.',
+      }),
+    response: z.object({ ok: z.literal(true) }),
+    handler: async ({ user, body, req }) => {
+      await db.transaction().execute(async (trx) => {
+        const today = await collegeToday(trx);
+        if (body.dateOfBirth && body.dateOfBirth > today)
+          throw new HttpError(400, 'invalid_request', 'This date is in the future.', [
+            { path: 'dateOfBirth', message: 'This date is in the future.' },
+          ]);
+        const minor = body.dateOfBirth !== undefined && isMinor(body.dateOfBirth, today);
+        const done = await trx
+          .updateTable('users')
+          .set({
+            age_confirmed_at: new Date(),
+            ...(minor ? { date_of_birth: body.dateOfBirth } : {}),
+          })
+          .where('id', '=', user.id)
+          .where('age_confirmed_at', 'is', null)
+          .returning('id')
+          .executeTakeFirst();
+        if (!done)
+          throw new HttpError(
+            409,
+            'already_answered',
+            'Already answered: ask your principal to change it.',
+          );
+        // The answer itself is not kept in the append-only log, as with a minor's date of birth.
+        await writeAudit(trx, {
+          actorId: user.id,
+          action: 'age.confirmed',
+          entityType: 'user',
+          entityId: user.id,
+          requestId: req.id,
+        });
+      });
+      return { ok: true as const };
+    },
   });
 
   // Where the person is signed in (SECURITY.md section 3). Ids only: never a token or an IP.

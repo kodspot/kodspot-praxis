@@ -20,6 +20,8 @@ export function registerTestApi(router: Router, db: Db, secret: string): void {
       mustChangePassword: z.boolean().default(false),
       /** Most flows test something else; the notice itself is tested on its own. */
       noticeAccepted: z.boolean().default(true),
+      /** False: added without a date of birth, so asked their age at first sign-in (Phase 17c). */
+      ageConfirmed: z.boolean().default(true),
     }),
     handler: async ({ req, reply, body }) => {
       const given = req.headers['x-test-api-secret'];
@@ -34,6 +36,7 @@ export function registerTestApi(router: Router, db: Db, secret: string): void {
         name: 'Synthetic Tester',
         password,
         mustChangePassword: body.mustChangePassword,
+        ageConfirmed: body.ageConfirmed,
       });
       await assignRole(db, person.id, body.role);
       if (body.noticeAccepted) {

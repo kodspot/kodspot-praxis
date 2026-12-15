@@ -2097,6 +2097,7 @@ CREATE TABLE public.users (
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
     retention_stage smallint DEFAULT 0 NOT NULL,
     retention_warned_at timestamp with time zone,
+    age_confirmed_at timestamp with time zone,
     CONSTRAINT users_check CHECK (((retention_stage = 0) = (retention_warned_at IS NULL))),
     CONSTRAINT users_email_check CHECK (((email = lower(email)) AND ((length(email) >= 3) AND (length(email) <= 254)))),
     CONSTRAINT users_name_check CHECK (((length(name) >= 1) AND (length(name) <= 200))),
@@ -6325,4 +6326,5 @@ INSERT INTO public.schema_migrations (version) VALUES
     ('20261214120000'),
     ('20261215090000'),
     ('20261216090000'),
-    ('20261216100000');
+    ('20261216100000'),
+    ('20261217090000');

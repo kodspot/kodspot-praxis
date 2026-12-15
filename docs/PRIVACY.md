@@ -55,7 +55,7 @@ The field-by-field inventory with class, retention and basis is in `docs/DATA_MO
 
 ## 4. Consent ledger
 
-- `consent_entries` is append-only. For an adult, a purpose is on when their own newest entry gives consent. For a minor, it is on only when the newest parent entry gives consent and the student has not switched it off themselves: a later parent letter never overrides the student's own choice to say no.
+- `consent_entries` is append-only. For an adult, a purpose is on when their own newest entry gives consent. For a minor, while the college asks for a parent's letter (`privacy.minor_parent_letter`, off by default, ADR-0029; otherwise a minor is treated as an adult here), it is on only when the newest parent entry gives consent and the student has not switched it off themselves: a later parent letter never overrides the student's own choice to say no.
 - Attendance (Phase 8): `selfie_attendance` and `location_check` apply only when the college switches the option on. Without consent the student is marked without a selfie, or with an unknown location, and flagged (J6.7, J6.8). The phone sends its position once per scan; only inside, outside or unknown is kept.
 - Purpose keys: `privacy_notice` (acknowledged), `social_sharing`, `showcase_name`, `selfie_attendance`, `location_check`, `profile_photo`, and `core_use_minor` (used only if the tenant requires a parent letter for core use).
 - Each entry records who gave it (self or parent), how (in app or paper letter), which notice version was shown, and who recorded it.
@@ -163,7 +163,7 @@ Kishan chose 365 for this college on 10 Dec 2026. Both are tested, and another c
 
 The college's principal told Kishan that the college looks after the legal side: the five documents in `docs/legal/`, their review and their signing (10 Dec 2026). The drafts and these questions are there for whoever the college asks. Until the college confirms them, the drafts keep their DRAFT line.
 
-1. Does the educational-institution exemption cover all core use for minors, or is the parent letter needed for core use too?
+1. Does the educational-institution exemption cover all core use for minors, or is the parent letter needed for core use too? And is a parent's letter needed for a minor's optional features? Praxis asks for none by default (Kishan, 15 Dec 2026, ADR-0029); the principal turns on "Ask for a parent's letter before optional features" in Settings if the college's adviser says so.
 2. Decided by Kishan, 10 Dec 2026: a year (`erasure.statutory_hold_days` = 365, section 7). Rule 8(3) asks for at least that, if it applies here.
 3. Is a signed paper letter, matched by the college to its admission record, "verifiable consent" under Rule 10?
 4. When a minor with parental consent turns 18, must they consent again personally? Today the parent's consent stops counting on the birthday itself, so optional features switch off until the student consents. Is that right, or is a 30-day grace acceptable?

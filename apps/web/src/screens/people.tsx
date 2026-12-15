@@ -18,7 +18,7 @@ import {
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
 import { Copy, FileSpreadsheet, UserPlus } from 'lucide-react';
-import { useDeferredValue, useState, type FormEvent } from 'react';
+import { useDeferredValue, useEffect, useRef, useState, type FormEvent } from 'react';
 import { Notice, Problem, useAction, useRecheck } from '../action.tsx';
 import { ApiError, apiJson, can, field, type Bootstrap, type Me } from '../api.ts';
 import { p } from '../messages-people.ts';
@@ -344,6 +344,11 @@ function AddPersonSheet({
   const [role, setRole] = useState('student');
   const [oneTime, setOneTime] = useState<string>();
   const [notice, setNotice] = useState<string>();
+  // The note is at the top and the button at the bottom: show it (Kishan, 15 Dec 2026).
+  const top = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (notice) top.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  }, [notice]);
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -381,7 +386,9 @@ function AddPersonSheet({
         <OneTimePassword value={oneTime} onDone={() => close(false)} />
       ) : (
         <form onSubmit={submit} className="flex flex-col gap-4" noValidate>
-          <Notice>{notice}</Notice>
+          <div ref={top} role="status">
+            <Notice>{notice}</Notice>
+          </div>
           <SelectField
             label={p.form.role}
             name="role"
@@ -406,7 +413,6 @@ function AddPersonSheet({
                 label={p.form.urn}
                 name="urn"
                 description={p.form.urnHint}
-                required
                 error={issues.urn}
               />
               <TextField
@@ -414,7 +420,6 @@ function AddPersonSheet({
                 name="dateOfBirth"
                 type="date"
                 description={p.form.birthHint}
-                required
                 error={issues.dateOfBirth}
               />
             </>

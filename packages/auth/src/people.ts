@@ -39,6 +39,8 @@ export interface NewPerson {
   dateOfBirth?: string | undefined;
   mustChangePassword?: boolean;
   status?: 'invited' | 'active';
+  /** False for a student added without a date of birth: asked once at first sign-in (Phase 17c). */
+  ageConfirmed?: boolean;
 }
 
 function checkLength(password: string): void {
@@ -61,6 +63,7 @@ export async function createPerson(db: Db, person: NewPerson): Promise<{ id: str
         date_of_birth: person.dateOfBirth ?? null,
         must_change_password: person.mustChangePassword ?? true,
         status: person.status ?? 'active',
+        age_confirmed_at: person.ageConfirmed === false ? null : new Date(),
       })
       .returning('id')
       .executeTakeFirstOrThrow();

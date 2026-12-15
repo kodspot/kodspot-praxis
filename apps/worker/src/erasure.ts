@@ -348,8 +348,9 @@ export async function runRetention(deps: RetentionDeps, now: Date): Promise<Rete
       .orderBy('id')
       .execute();
     const today = now.toISOString().slice(0, 10);
+    const letterNeeded = await setting(db, 'privacy.minor_parent_letter');
     for (const photo of shownPhotos) {
-      const minor = photo.minor_until !== null && photo.minor_until > today;
+      const minor = letterNeeded && photo.minor_until !== null && photo.minor_until > today;
       const mine = entries.filter((e) => e.user_id === photo.owner_user_id);
       if (purposeState(mine, minor).on) continue;
       await keepGoing(async () => {

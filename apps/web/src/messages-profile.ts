@@ -4,6 +4,14 @@ export const pr = {
   lead: 'What your college asks you to share. Only you, the principal and the professors who teach you can see it.',
   completeTitle: 'Complete your profile',
   privacyLink: 'Your privacy and rights',
+  age: {
+    title: 'Your date of birth',
+    lead: 'Your college added you without it. Praxis keeps it only while you are under 18, to look after you, and asks only once.',
+    date: 'Date of birth',
+    dateHint: 'For example 14-05-2008.',
+    or: 'Or, if you would rather not give it:',
+    adult: 'I am 18 or over',
+  },
   completeLead:
     'Your college asks for these before you start. You can change them later from your account menu.',
   loading: 'Loading the profile',
@@ -65,6 +73,10 @@ export const pr = {
       string
     >,
     pictures: 'Pictures',
+    minors: 'Students under 18',
+    minorsLead:
+      'Students under 18 use every feature with their own consent. Turn this on if your college wants a parent’s signed letter first for the optional ones: sharing to social media, their name on the showcase, a photo of themselves, and the selfie and location checks. India’s data protection law (DPDP Act, section 9) asks for a parent’s consent for children’s data: ask your college’s adviser. Turning this on hides at once, and deletes that night, the photos of themselves that students under 18 added without a parent’s letter.',
+    minorsLetter: 'Ask for a parent’s letter before optional features',
     pictureModes: {
       avatars: 'Avatars only',
       avatars_and_photo: 'Avatars, or a photo with consent',

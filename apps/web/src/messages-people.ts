@@ -41,9 +41,10 @@ export const p = {
     student: 'Student',
     professor: 'Professor',
     urn: 'URN',
-    urnHint: 'The university registration number.',
+    urnHint: 'The university registration number. You can add it later.',
     birth: 'Date of birth',
-    birthHint: 'Kept only while the student is under 18, to protect them.',
+    birthHint:
+      'Kept only while the student is under 18. Leave it empty and the student is asked once at first sign-in.',
     batch: 'Batch',
     noBatch: 'Choose later',
     onboarding: 'How they sign in the first time',
@@ -97,7 +98,8 @@ export const p = {
     title: 'Import and export',
     noPermission: 'Only the principal can import people.',
     lead: 'Choose an Excel or CSV file, or paste the rows from your spreadsheet. The first row names the columns.',
-    columns: 'Columns: name, email, urn, date_of_birth (YYYY-MM-DD), programme, batch, role',
+    columns:
+      'Columns: name, email, urn, date_of_birth (YYYY-MM-DD), programme, batch, role. Only name and email are needed: an empty URN can be added later, and a student with no date of birth is asked for it at first sign-in.',
     template: 'Download the template',
     templateHint:
       'An Excel file with the columns, a page on how to fill them, and your programmes and batches.',
@@ -118,6 +120,17 @@ export const p = {
     error: 'Needs fixing',
     importNow: (n: number) => `Import ${n} ${n === 1 ? 'person' : 'people'}`,
     nothing: 'Nothing to import: fix the rows marked in red, or they are all here already.',
+    summary: (fix: number, fresh: number, here: number) =>
+      [
+        fix > 0 ? `${fix} ${fix === 1 ? 'row needs' : 'rows need'} fixing` : null,
+        `${fresh} new`,
+        `${here} already here`,
+      ]
+        .filter(Boolean)
+        .join(' · '),
+    fixHint:
+      'Rows that need fixing are listed first, each with the column to change. Fix them in your file and check again; the other rows can be imported now.',
+    showHere: (n: number) => `Show the ${n} already here`,
     doneTitle: 'Imported',
     done: (n: number) => `${n} added. Each gets an invite email.`,
     line: 'Row',
@@ -136,10 +149,10 @@ export const p = {
       columns: [
         ['Name', 'Required.'],
         ['Email', 'Required. Each person once: their invite goes there.'],
-        ['URN', 'Required for students. Each student once.'],
+        ['URN', 'For students, each student once. May be empty: add it later in the app.'],
         [
           'Date of birth',
-          'Required for students: 2008-05-14, or a date typed in Excel. Never exported.',
+          'May be empty: the student is asked once at first sign-in. Else 2008-05-14, or a date typed in Excel. Never exported.',
         ],
         [
           'Programme',

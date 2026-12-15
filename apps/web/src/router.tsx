@@ -36,6 +36,7 @@ const ProfileScreen = lazy(() => import('./screens/profile.tsx'));
 const ProfileGate = lazy(() =>
   import('./screens/profile.tsx').then((m) => ({ default: m.ProfileGate })),
 );
+const AgeGate = lazy(() => import('./screens/profile.tsx').then((m) => ({ default: m.AgeGate })));
 const NoticeScreen = lazy(() =>
   import('./screens/privacy.tsx').then((m) => ({ default: m.NoticeScreen })),
 );
@@ -167,6 +168,12 @@ function Gate({ data, path }: { data: Bootstrap; path: string }) {
     return (
       <Lazy>
         <ProfileGate college={college} />
+      </Lazy>
+    );
+  if (me.ageRequired && !path.startsWith('/privacy') && path !== '/rights')
+    return (
+      <Lazy>
+        <AgeGate college={college} />
       </Lazy>
     );
   if (path.startsWith('/security'))

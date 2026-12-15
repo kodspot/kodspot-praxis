@@ -479,3 +479,60 @@ function PictureChoices({ name, view }: { name: string; view: PictureView }) {
     </div>
   );
 }
+
+/**
+ * Asked once of a student added without a date of birth (Kishan, 15 Dec 2026): the date, kept only
+ * while they are under 18, or their word that they are 18 or over.
+ */
+export function AgeGate({ college }: { college: string }) {
+  const refresh = useRefreshBootstrap();
+  const { busy, error, issues, run } = useAction();
+  const answer = (body: object) =>
+    void run(async () => {
+      await apiJson('/api/me/age', 'POST', body);
+      await refresh();
+    });
+  return (
+    <AuthLayout college={college}>
+      <AuthTitle>{pr.age.title}</AuthTitle>
+      <p className="mb-6 mt-2 text-text-muted">{pr.age.lead}</p>
+      <form
+        className="flex flex-col gap-4"
+        noValidate
+        onSubmit={(event: FormEvent<HTMLFormElement>) => {
+          event.preventDefault();
+          answer({ dateOfBirth: field(new FormData(event.currentTarget), 'dateOfBirth') });
+        }}
+      >
+        <TextField
+          label={pr.age.date}
+          name="dateOfBirth"
+          type="date"
+          required
+          description={pr.age.dateHint}
+          error={issues.dateOfBirth}
+        />
+        <Problem>{error}</Problem>
+        <Button type="submit" size="lg" wide loading={busy}>
+          {pr.continue}
+        </Button>
+      </form>
+      <p className="mt-6 text-center text-sm text-text-muted">{pr.age.or}</p>
+      <Button
+        variant="secondary"
+        wide
+        className="mt-2"
+        disabled={busy}
+        onClick={() => answer({ adult: true })}
+      >
+        {pr.age.adult}
+      </Button>
+      <a
+        href="/privacy"
+        className="mt-6 block text-center text-sm font-semibold text-accent-ink underline underline-offset-4"
+      >
+        {pr.privacyLink}
+      </a>
+    </AuthLayout>
+  );
+}
