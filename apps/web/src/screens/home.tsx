@@ -11,6 +11,7 @@ import { SignOut } from '../sign-out.tsx';
 import { InstallCard } from '../install-prompt.tsx';
 
 // The principal's dashboard: its own chunk, after the home screen.
+const GuideSection = lazy(() => import('./guide.tsx').then((m) => ({ default: m.Guide })));
 const DashboardSection = lazy(() =>
   import('./dashboard.tsx').then((m) => ({ default: m.DashboardSection })),
 );
@@ -36,6 +37,12 @@ export function HomeScreen({ data, me }: { data: Bootstrap; me: Me }) {
             : t.home.professorLead}
       </PageHeader>
       <InstallCard place="app" app={data.tenant.appName} className="mb-4" />
+      {/* Setting up, step by step (Kishan, 15 Dec 2026); its own chunk, as staff need it. */}
+      {can(me, 'sessions.manage') ? (
+        <Suspense fallback={null}>
+          <GuideSection me={me} />
+        </Suspense>
+      ) : null}
       {can(me, 'reports.read') ? (
         <Suspense fallback={<LoadingList rows={3} label={t.app.loading} />}>
           <DashboardSection me={me} />

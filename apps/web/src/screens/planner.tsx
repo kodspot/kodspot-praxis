@@ -820,6 +820,8 @@ function MenuRow({
           min={1}
           max={500}
           placeholder={p.menu.paxPlaceholder(practicalPax)}
+          // Empty is the practical's pax: said in words, not only as a grey number (15 Dec 2026).
+          description={item.pax === null && practicalPax !== null ? p.menu.paxSame : undefined}
           value={item.pax ?? ''}
           onChange={(e) => onChange({ pax: e.target.value === '' ? null : Number(e.target.value) })}
         />

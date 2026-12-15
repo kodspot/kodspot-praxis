@@ -48,6 +48,7 @@ export const p = {
     paxShort: 'Pax',
     paxOf: (dish: string) => ` for ${dish}`,
     paxPlaceholder: (pax: number | null) => (pax === null ? 'Its own' : String(pax)),
+    paxSame: 'As the practical',
     team: 'Team',
     anyTeam: 'Any',
     teamFewer: (dish: string) => `Smaller team for ${dish}`,
