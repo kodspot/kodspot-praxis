@@ -2,7 +2,9 @@
   "name": "@praxis/shared",
   "private": true,
   "type": "module",
-  "sideEffects": false,
+  "sideEffects": [
+    "**/plain-errors.ts"
+  ],
   "exports": {
     ".": "./src/index.ts"
   },

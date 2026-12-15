@@ -288,10 +288,10 @@ Field-level rules for the three default roles, as the API applies them (ASVS V8.
 
 | Fields | Principal | Professor | Student | Depends on |
 |---|---|---|---|---|
-| programme: name, code, semesters | reads, writes (create) | reads, programmes of own batches | — | Active items only |
-| batch: name, start year, course end date, student count, terms | reads, writes (create) | reads, own batches | — | Active batches only |
+| programme: name, code, semesters | reads, writes (create, correct; archive once its batches are gone, with its subjects) | reads, programmes of own batches | — | Active items only |
+| batch: name, start year, course end date, student count, terms | reads, writes (create, correct; archive once its students are in another batch, closing its teachers' memberships). A new course end needs the fresh check, and one that brings students within the erasure warning needs an explicit yes (Phase 17a). A semester's dates are corrected (its practicals refiled by date) or removed while no practical belongs to them | reads, own batches | — | Active batches only |
 | batch teachers: person, name | reads; writes (add with the fresh check, remove) | reads, own batches | — | Only staff can be added |
-| subject: code, name, semester | reads, writes (create) | reads, subjects of own batches' programmes | — | — |
+| subject: code, name, semester | reads, writes (create, correct, archive) | reads, subjects of own batches' programmes | — | — |
 | subject syllabus: dishes | reads, writes | reads | reads | An archived dish cannot be newly added |
 
 ### Dashboard

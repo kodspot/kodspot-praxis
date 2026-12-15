@@ -1,9 +1,9 @@
 // The college's academic structure (J1): programmes, batches, terms, subjects, and who teaches
 // which batch. Everyone with academic.read sees it; academic.manage changes it.
-import { writeAudit, type Db } from '@praxis/db';
+import { setting, sql, writeAudit, type Db, type JsonObject } from '@praxis/db';
 import { can, ITEM_STATUS, setResourceRule, type RequestUser } from '@praxis/shared';
 import { z } from 'zod';
-import { HttpError, type Router } from '../routes.ts';
+import { HttpError, requireRecentCheck, type Router } from '../routes.ts';
 import { collegeToday } from '../people.ts';
 
 // A professor sees the batches they teach; academic.manage (the principal) sees every batch.
@@ -19,6 +19,10 @@ const Code = z
   .trim()
   .regex(/^[A-Za-z0-9-]{1,20}$/, 'Letters, digits and dashes, up to 20');
 const Semester = z.number().int().min(1).max(12);
+/** A day from 2000 to 2100: `z.iso.date()` alone lets year 0000 through to a 500 from Postgres. */
+const Day = z.iso
+  .date()
+  .refine((d) => d >= '2000-01-01' && d <= '2100-12-31', 'Use a date from 2000 to 2100.');
 
 const Structure = z.object({
   programmes: z.array(
@@ -182,7 +186,7 @@ export function registerAcademic(router: Router, db: Db): void {
             })
             .returning('id')
             .executeTakeFirstOrThrow(),
-          'A programme already has this code.',
+          'A programme, perhaps one removed earlier, already has this code.',
           'code',
         );
         await created(trx, user, 'programme.created', 'programme', row.id, req.id);
@@ -198,11 +202,19 @@ export function registerAcademic(router: Router, db: Db): void {
       programmeId: z.uuid(),
       name: z.string().trim().min(1).max(80),
       startYear: z.number().int().min(2000).max(2100),
-      courseEndsOn: z.iso.date(),
+      courseEndsOn: Day,
     }),
     response: Created,
     handler: async ({ user, body, req }) =>
       db.transaction().execute(async (trx) => {
+        const programme = await trx
+          .selectFrom('programmes')
+          .select('id')
+          .where('id', '=', body.programmeId)
+          .where('status', '=', 'active')
+          .executeTakeFirst();
+        if (!programme) throw new HttpError(404, 'not_found', 'There is no such programme.');
+        if (body.courseEndsOn < `${body.startYear}-01-01`) throw endsTooEarly();
         const row = await unique(
           trx
             .insertInto('batches')
@@ -214,7 +226,7 @@ export function registerAcademic(router: Router, db: Db): void {
             })
             .returning('id')
             .executeTakeFirstOrThrow(),
-          'This programme already has a batch with this name.',
+          'A batch of this programme, perhaps one removed earlier, already has this name.',
           'name',
         );
         await created(trx, user, 'batch.created', 'batch', row.id, req.id);
@@ -230,13 +242,21 @@ export function registerAcademic(router: Router, db: Db): void {
       .object({
         batchId: z.uuid(),
         semesterNo: Semester,
-        startsOn: z.iso.date(),
-        endsOn: z.iso.date(),
+        startsOn: Day,
+        endsOn: Day,
       })
-      .refine((t) => t.endsOn > t.startsOn, { path: ['endsOn'], message: 'Ends after it starts' }),
+      .refine((t) => t.endsOn > t.startsOn, { path: ['endsOn'], message: 'Ends after it starts.' }),
     response: Created,
     handler: async ({ user, body, req }) =>
       db.transaction().execute(async (trx) => {
+        const batch = await trx
+          .selectFrom('batches')
+          .select('programme_id')
+          .where('id', '=', body.batchId)
+          .where('status', '=', 'active')
+          .executeTakeFirst();
+        if (!batch) throw new HttpError(404, 'not_found', 'There is no such batch.');
+        await checkSemester(trx, batch.programme_id, body.semesterNo);
         const row = await unique(
           trx
             .insertInto('terms')
@@ -251,6 +271,7 @@ export function registerAcademic(router: Router, db: Db): void {
           'This batch already has this semester.',
           'semesterNo',
         );
+        await refile(trx, row.id, body.batchId, body.startsOn, body.endsOn);
         await created(trx, user, 'term.created', 'term', row.id, req.id);
         return row;
       }),
@@ -269,6 +290,7 @@ export function registerAcademic(router: Router, db: Db): void {
     response: Created,
     handler: async ({ user, body, req }) =>
       db.transaction().execute(async (trx) => {
+        await checkSemester(trx, body.programmeId, body.semesterNo);
         const row = await unique(
           trx
             .insertInto('subjects')
@@ -280,13 +302,15 @@ export function registerAcademic(router: Router, db: Db): void {
             })
             .returning('id')
             .executeTakeFirstOrThrow(),
-          'This programme already has a subject with this code.',
+          'A subject of this programme, perhaps one removed earlier, already has this code.',
           'code',
         );
         await created(trx, user, 'subject.created', 'subject', row.id, req.id);
         return row;
       }),
   });
+
+  registerChanges(router, db);
 
   router.guarded({
     method: 'POST',
@@ -476,5 +500,512 @@ export function registerAcademic(router: Router, db: Db): void {
       });
       return { ok: true as const };
     },
+  });
+}
+
+const semesterIssue = (max: number) =>
+  new HttpError(400, 'invalid_request', `This programme has ${max} semesters.`, [
+    { path: 'semesterNo', message: `Choose a semester from 1 to ${max}.` },
+  ]);
+
+/** A semester must exist in its programme: 1 to the programme's number of semesters. */
+export async function checkSemester(db: Db, programmeId: string, semesterNo: number) {
+  const programme = await db
+    .selectFrom('programmes')
+    .select('duration_semesters')
+    .where('id', '=', programmeId)
+    .where('status', '=', 'active')
+    .executeTakeFirst();
+  if (!programme) throw new HttpError(404, 'not_found', 'There is no such programme.');
+  if (semesterNo > programme.duration_semesters) throw semesterIssue(programme.duration_semesters);
+}
+
+const endsTooEarly = () =>
+  new HttpError(400, 'invalid_request', 'The course ends before the batch starts.', [
+    { path: 'courseEndsOn', message: 'The course ends before the batch starts.' },
+  ]);
+
+/**
+ * A practical belongs to the semester whose dates hold its day: after a semester's dates are set
+ * or changed, the batch's practicals on those dates are filed under it, and its practicals now
+ * outside them are not. Sheets already made keep the semester they were made in.
+ */
+async function refile(db: Db, termId: string, batchId: string, startsOn: string, endsOn: string) {
+  await db
+    .updateTable('activity_sessions')
+    .set({ term_id: null })
+    .where('term_id', '=', termId)
+    .where((eb) => eb.or([eb('scheduled_on', '<', startsOn), eb('scheduled_on', '>', endsOn)]))
+    .execute();
+  // Every practical of the batch with no semester goes to whichever of its semesters holds the day,
+  // so one taken out of this semester lands in a neighbour whose dates cover it.
+  await sql`
+    update activity_sessions s set term_id = t.id
+    from terms t
+    where s.batch_id = ${batchId} and s.term_id is null
+      and t.batch_id = s.batch_id
+      and s.scheduled_on between t.starts_on and t.ends_on`.execute(db);
+}
+
+/** Warnings go out this many days before the erasure (worker/retention.ts). */
+const WARNING_DAYS = 30;
+
+/**
+ * A new course end that puts the batch's students within the erasure warning, or past their
+ * erasure, is refused unless the principal says yes knowing it: a typo there would erase records.
+ */
+async function checkRetention(db: Db, batchId: string, courseEndsOn: string, confirmed: boolean) {
+  const after = await setting(db, 'retention.after_course_days');
+  const erasedOn = new Date(Date.parse(`${courseEndsOn}T00:00:00Z`) + after * 86_400_000);
+  const warnFrom = new Date(erasedOn.getTime() - WARNING_DAYS * 86_400_000);
+  if (warnFrom.toISOString().slice(0, 10) > (await collegeToday(db)) || confirmed) return;
+  const students = await db
+    .selectFrom('batch_members')
+    .select((eb) => eb.fn.count<string>('user_id').distinct().as('n'))
+    .where('batch_id', '=', batchId)
+    .where('member_kind', '=', 'student')
+    .executeTakeFirst();
+  const n = Number(students?.n ?? 0);
+  if (n === 0) return;
+  const day = erasedOn.toISOString().slice(0, 10);
+  throw new HttpError(
+    409,
+    'confirm_retention',
+    `With this course end, the records of ${n} ${n === 1 ? 'student' : 'students'} are erased on ${day}, and they are warned now. Check the date; if it is right, confirm it.`,
+    [
+      {
+        path: 'courseEndsOn',
+        message: `Records of ${n} ${n === 1 ? 'student' : 'students'} would be erased on ${day}.`,
+      },
+    ],
+  );
+}
+
+const Id = z.object({ id: z.uuid() });
+const Ok = z.object({ ok: z.literal(true) });
+const ok = { ok: true as const };
+const nothingToChange = () => new HttpError(400, 'invalid_request', 'Nothing to change.');
+const inUse = (message: string) => new HttpError(409, 'in_use', message);
+
+async function changed(
+  db: Db,
+  user: RequestUser,
+  action: string,
+  entityType: string,
+  entityId: string,
+  before: JsonObject | undefined,
+  after: JsonObject | undefined,
+  requestId: string,
+) {
+  await writeAudit(db, {
+    actorId: user.id,
+    action,
+    entityType,
+    entityId,
+    ...(before ? { before } : {}),
+    ...(after ? { after } : {}),
+    requestId,
+  });
+}
+
+/**
+ * Corrections and removal (Kishan, 15 Dec 2026: one typo used to be permanent). Removing a
+ * programme, batch or subject archives it, so practicals and records that name it keep it; a
+ * semester's dates are deleted only while no practical uses them.
+ */
+function registerChanges(router: Router, db: Db): void {
+  router.guarded({
+    method: 'PATCH',
+    url: '/api/academic/programmes/:id',
+    permission: 'academic.manage',
+    params: Id,
+    body: z
+      .object({
+        name: z.string().trim().min(1).max(120),
+        code: Code,
+        durationSemesters: Semester,
+      })
+      .partial(),
+    response: Ok,
+    handler: async ({ user, params, body, req }) =>
+      db.transaction().execute(async (trx) => {
+        const before = await trx
+          .selectFrom('programmes')
+          .select(['id', 'name', 'code', 'duration_semesters'])
+          .where('id', '=', params.id)
+          .where('status', '=', 'active')
+          .executeTakeFirst();
+        if (!before) throw new HttpError(404, 'not_found', 'There is no such programme.');
+        if (Object.keys(body).length === 0) throw nothingToChange();
+        if (body.durationSemesters !== undefined) {
+          // Fewer semesters than a subject or a batch's semester already uses is refused.
+          const [subject, term] = await Promise.all([
+            trx
+              .selectFrom('subjects')
+              .select((eb) => eb.fn.max('semester_no').as('n'))
+              .where('programme_id', '=', params.id)
+              .where('status', '=', 'active')
+              .executeTakeFirst(),
+            trx
+              .selectFrom('terms')
+              .innerJoin('batches', 'batches.id', 'terms.batch_id')
+              .select((eb) => eb.fn.max('terms.semester_no').as('n'))
+              .where('batches.programme_id', '=', params.id)
+              .executeTakeFirst(),
+          ]);
+          const used = Math.max(subject?.n ?? 0, term?.n ?? 0);
+          if (body.durationSemesters < used)
+            throw new HttpError(400, 'invalid_request', 'Semesters in use.', [
+              {
+                path: 'durationSemesters',
+                message: `Semester ${used} is in use by a subject or a batch: keep at least ${used}.`,
+              },
+            ]);
+        }
+        await unique(
+          trx
+            .updateTable('programmes')
+            .set({
+              ...(body.name !== undefined ? { name: body.name } : {}),
+              ...(body.code !== undefined ? { code: body.code } : {}),
+              ...(body.durationSemesters !== undefined
+                ? { duration_semesters: body.durationSemesters }
+                : {}),
+            })
+            .where('id', '=', params.id)
+            .execute(),
+          'A programme, perhaps one removed earlier, already has this code.',
+          'code',
+        );
+        await changed(
+          trx,
+          user,
+          'programme.updated',
+          'programme',
+          params.id,
+          {
+            name: before.name,
+            code: before.code,
+            durationSemesters: before.duration_semesters,
+          },
+          body,
+          req.id,
+        );
+        return ok;
+      }),
+  });
+
+  router.guarded({
+    method: 'POST',
+    url: '/api/academic/programmes/:id/archive',
+    permission: 'academic.manage',
+    params: Id,
+    response: Ok,
+    handler: async ({ user, params, req }) =>
+      db.transaction().execute(async (trx) => {
+        const batch = await trx
+          .selectFrom('batches')
+          .select('id')
+          .where('programme_id', '=', params.id)
+          .where('status', '=', 'active')
+          .executeTakeFirst();
+        if (batch) throw inUse('Remove the programme’s batches first.');
+        const row = await trx
+          .updateTable('programmes')
+          .set({ status: 'archived' })
+          .where('id', '=', params.id)
+          .where('status', '=', 'active')
+          .returning('id')
+          .executeTakeFirst();
+        if (!row) throw new HttpError(404, 'not_found', 'There is no such programme.');
+        const subjects = await trx
+          .updateTable('subjects')
+          .set({ status: 'archived' })
+          .where('programme_id', '=', params.id)
+          .where('status', '=', 'active')
+          .returning('id')
+          .execute();
+        await changed(
+          trx,
+          user,
+          'programme.archived',
+          'programme',
+          params.id,
+          undefined,
+          { subjectIds: subjects.map((x) => x.id) },
+          req.id,
+        );
+        return ok;
+      }),
+  });
+
+  router.guarded({
+    method: 'PATCH',
+    url: '/api/academic/batches/:id',
+    permission: 'academic.manage',
+    params: Id,
+    body: z
+      .object({
+        name: z.string().trim().min(1).max(80),
+        startYear: z.number().int().min(2000).max(2100),
+        // The course end decides how long records are kept (DATA_MODEL section 8): audited.
+        courseEndsOn: Day,
+        /** Yes to a course end that brings students' records near their erasure. */
+        confirmRetention: z.literal(true),
+      })
+      .partial(),
+    response: Ok,
+    handler: async ({ user, params, body, req }) =>
+      db.transaction().execute(async (trx) => {
+        const before = await trx
+          .selectFrom('batches')
+          .select(['name', 'start_year', 'course_ends_on'])
+          .where('id', '=', params.id)
+          .where('status', '=', 'active')
+          .executeTakeFirst();
+        if (!before) throw new HttpError(404, 'not_found', 'There is no such batch.');
+        const { confirmRetention, ...change } = body;
+        if (Object.keys(change).length === 0) throw nothingToChange();
+        const startYear = change.startYear ?? before.start_year;
+        const endsOn = change.courseEndsOn ?? before.course_ends_on;
+        if (endsOn < `${startYear}-01-01`) throw endsTooEarly();
+        if (change.courseEndsOn !== undefined && change.courseEndsOn !== before.course_ends_on) {
+          // The course end decides when students' records are erased (worker/retention.ts).
+          requireRecentCheck(user);
+          await checkRetention(trx, params.id, change.courseEndsOn, confirmRetention === true);
+        }
+        await unique(
+          trx
+            .updateTable('batches')
+            .set({
+              ...(change.name !== undefined ? { name: change.name } : {}),
+              ...(change.startYear !== undefined ? { start_year: change.startYear } : {}),
+              ...(change.courseEndsOn !== undefined ? { course_ends_on: change.courseEndsOn } : {}),
+            })
+            .where('id', '=', params.id)
+            .execute(),
+          'A batch of this programme, perhaps one removed earlier, already has this name.',
+          'name',
+        );
+        await changed(
+          trx,
+          user,
+          'batch.updated',
+          'batch',
+          params.id,
+          {
+            name: before.name,
+            startYear: before.start_year,
+            courseEndsOn: before.course_ends_on,
+          },
+          change,
+          req.id,
+        );
+        return ok;
+      }),
+  });
+
+  router.guarded({
+    method: 'POST',
+    url: '/api/academic/batches/:id/archive',
+    permission: 'academic.manage',
+    params: Id,
+    response: Ok,
+    handler: async ({ user, params, req }) =>
+      db.transaction().execute(async (trx) => {
+        const student = await trx
+          .selectFrom('batch_members')
+          .select('id')
+          .where('batch_id', '=', params.id)
+          .where('member_kind', '=', 'student')
+          .where('left_on', 'is', null)
+          .executeTakeFirst();
+        if (student) throw inUse('Move its students to another batch first.');
+        const row = await trx
+          .updateTable('batches')
+          .set({ status: 'archived' })
+          .where('id', '=', params.id)
+          .where('status', '=', 'active')
+          .returning('id')
+          .executeTakeFirst();
+        if (!row) throw new HttpError(404, 'not_found', 'There is no such batch.');
+        // Its teachers stop teaching it; the history stays.
+        await trx
+          .updateTable('batch_members')
+          .set({ left_on: await collegeToday(trx) })
+          .where('batch_id', '=', params.id)
+          .where('left_on', 'is', null)
+          .execute();
+        await changed(
+          trx,
+          user,
+          'batch.archived',
+          'batch',
+          params.id,
+          undefined,
+          undefined,
+          req.id,
+        );
+        return ok;
+      }),
+  });
+
+  router.guarded({
+    method: 'PATCH',
+    url: '/api/academic/terms/:id',
+    permission: 'academic.manage',
+    params: Id,
+    body: z.object({ startsOn: Day, endsOn: Day }).partial(),
+    response: Ok,
+    handler: async ({ user, params, body, req }) =>
+      db.transaction().execute(async (trx) => {
+        const before = await trx
+          .selectFrom('terms')
+          .select(['starts_on', 'ends_on'])
+          .where('id', '=', params.id)
+          .executeTakeFirst();
+        if (!before) throw new HttpError(404, 'not_found', 'There is no such semester.');
+        const startsOn = body.startsOn ?? before.starts_on;
+        const endsOn = body.endsOn ?? before.ends_on;
+        if (endsOn <= startsOn)
+          throw new HttpError(400, 'invalid_request', 'Ends after it starts.', [
+            { path: 'endsOn', message: 'Ends after it starts.' },
+          ]);
+        const term = await trx
+          .updateTable('terms')
+          .set({ starts_on: startsOn, ends_on: endsOn })
+          .where('id', '=', params.id)
+          .returning(['id', 'batch_id'])
+          .executeTakeFirstOrThrow();
+        await refile(trx, term.id, term.batch_id, startsOn, endsOn);
+        await changed(
+          trx,
+          user,
+          'term.updated',
+          'term',
+          params.id,
+          { startsOn: before.starts_on, endsOn: before.ends_on },
+          { startsOn, endsOn },
+          req.id,
+        );
+        return ok;
+      }),
+  });
+
+  router.guarded({
+    method: 'POST',
+    url: '/api/academic/terms/:id/remove',
+    permission: 'academic.manage',
+    params: Id,
+    response: Ok,
+    handler: async ({ user, params, req }) =>
+      db.transaction().execute(async (trx) => {
+        const used = await trx
+          .selectFrom('activity_sessions')
+          .select('id')
+          .where('term_id', '=', params.id)
+          .executeTakeFirst();
+        if (used) throw inUse('Practicals belong to this semester: change its dates instead.');
+        const row = await trx
+          .deleteFrom('terms')
+          .where('id', '=', params.id)
+          .returning(['batch_id', 'semester_no', 'starts_on', 'ends_on'])
+          .executeTakeFirst();
+        if (!row) throw new HttpError(404, 'not_found', 'There is no such semester.');
+        await changed(
+          trx,
+          user,
+          'term.removed',
+          'term',
+          params.id,
+          {
+            batchId: row.batch_id,
+            semesterNo: row.semester_no,
+            startsOn: row.starts_on,
+            endsOn: row.ends_on,
+          },
+          undefined,
+          req.id,
+        );
+        return ok;
+      }),
+  });
+
+  router.guarded({
+    method: 'PATCH',
+    url: '/api/academic/subjects/:id',
+    permission: 'academic.manage',
+    params: Id,
+    body: z
+      .object({ name: z.string().trim().min(1).max(120), code: Code, semesterNo: Semester })
+      .partial(),
+    response: Ok,
+    handler: async ({ user, params, body, req }) =>
+      db.transaction().execute(async (trx) => {
+        const before = await trx
+          .selectFrom('subjects')
+          .select(['programme_id', 'name', 'code', 'semester_no'])
+          .where('id', '=', params.id)
+          .where('status', '=', 'active')
+          .executeTakeFirst();
+        if (!before) throw new HttpError(404, 'not_found', 'There is no such subject.');
+        if (Object.keys(body).length === 0) throw nothingToChange();
+        if (body.semesterNo !== undefined)
+          await checkSemester(trx, before.programme_id, body.semesterNo);
+        await unique(
+          trx
+            .updateTable('subjects')
+            .set({
+              ...(body.name !== undefined ? { name: body.name } : {}),
+              ...(body.code !== undefined ? { code: body.code } : {}),
+              ...(body.semesterNo !== undefined ? { semester_no: body.semesterNo } : {}),
+            })
+            .where('id', '=', params.id)
+            .execute(),
+          'A subject of this programme, perhaps one removed earlier, already has this code.',
+          'code',
+        );
+        await changed(
+          trx,
+          user,
+          'subject.updated',
+          'subject',
+          params.id,
+          { name: before.name, code: before.code, semesterNo: before.semester_no },
+          body,
+          req.id,
+        );
+        return ok;
+      }),
+  });
+
+  router.guarded({
+    method: 'POST',
+    url: '/api/academic/subjects/:id/archive',
+    permission: 'academic.manage',
+    params: Id,
+    response: Ok,
+    handler: async ({ user, params, req }) =>
+      db.transaction().execute(async (trx) => {
+        const row = await trx
+          .updateTable('subjects')
+          .set({ status: 'archived' })
+          .where('id', '=', params.id)
+          .where('status', '=', 'active')
+          .returning('id')
+          .executeTakeFirst();
+        if (!row) throw new HttpError(404, 'not_found', 'There is no such subject.');
+        await changed(
+          trx,
+          user,
+          'subject.archived',
+          'subject',
+          params.id,
+          undefined,
+          undefined,
+          req.id,
+        );
+        return ok;
+      }),
   });
 }
