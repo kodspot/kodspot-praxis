@@ -178,6 +178,22 @@ export async function erasePerson(
           media.map((m) => m.id),
         )
         .execute();
+    // Their phone requests, and the staff notices of them (Phase 17d).
+    const asked = await trx
+      .deleteFrom('device_change_requests')
+      .where('user_id', '=', userId)
+      .returning('id')
+      .execute();
+    if (asked.length > 0)
+      await trx
+        .deleteFrom('notifications')
+        .where('type', '=', 'device_change_requested')
+        .where(
+          'link',
+          'in',
+          asked.map((r) => `/phone-requests/${r.id}`),
+        )
+        .execute();
     await trx.deleteFrom('user_devices').where('user_id', '=', userId).execute();
     await trx.deleteFrom('push_subscriptions').where('user_id', '=', userId).execute();
     await trx.deleteFrom('auth_sessions').where('user_id', '=', userId).execute();

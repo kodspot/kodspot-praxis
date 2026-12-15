@@ -411,6 +411,32 @@ async function posterTarget(db: Db, userId: string, code: string, zone: string, 
   };
 }
 
+/**
+ * Closes a student's open phone request once their phone changed another way (set up after a
+ * release, or released): its staff notices are marked read. In the caller's transaction.
+ */
+export async function closePhoneRequest(trx: Db, studentId: string): Promise<void> {
+  const closed = await trx
+    .updateTable('device_change_requests')
+    .set({ status: 'replaced', decided_at: new Date() })
+    .where('user_id', '=', studentId)
+    .where('status', '=', 'pending')
+    .returning('id')
+    .execute();
+  if (closed.length > 0)
+    await trx
+      .updateTable('notifications')
+      .set({ read_at: new Date() })
+      .where('type', '=', 'device_change_requested')
+      .where(
+        'link',
+        'in',
+        closed.map((r) => `/phone-requests/${r.id}`),
+      )
+      .where('read_at', 'is', null)
+      .execute();
+}
+
 /** A student's attendance phone is the principal's, or a professor's of one of their batches. */
 export async function mayManagePhone(db: Db, user: RequestUser, studentId: string) {
   if (user.permissions.has('academic.manage') && user.permissions.has('attendance.manage'))
@@ -645,6 +671,7 @@ export function registerAttendance(
           })
           .returning(['id', 'bound_at'])
           .executeTakeFirstOrThrow();
+        await closePhoneRequest(trx, user.id);
         await writeAudit(trx, {
           actorId: user.id,
           action: 'device.bound',
@@ -676,6 +703,7 @@ export function registerAttendance(
           .where('revoked_at', 'is', null)
           .returning('id')
           .executeTakeFirst();
+        await closePhoneRequest(trx, params.id);
         if (released)
           await writeAudit(trx, {
             actorId: user.id,

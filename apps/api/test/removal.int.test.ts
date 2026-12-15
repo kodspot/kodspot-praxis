@@ -3,7 +3,7 @@
 // erased: no personal field of theirs is left in any table, proved by a scan, at both readings of
 // the statutory hold; more than 5 at once needs a fresh check and a typed confirmation; every step
 // is audited.
-import { createHash, randomBytes } from 'node:crypto';
+import { createHash, generateKeyPairSync, randomBytes } from 'node:crypto';
 import { createDb, runWithTenant, sql, type Db } from '@praxis/db';
 import { uuidv7 } from '@praxis/shared';
 import sharp from 'sharp';
@@ -55,6 +55,14 @@ const statusOf = async (id: string) =>
   ).status;
 
 /** A student with a recognisable name, a reviewed record and a photo: something to erase. */
+/** A phone's public key, as the app makes it. */
+function phone() {
+  const jwk = generateKeyPairSync('ec', { namedCurve: 'P-256' }).publicKey.export({
+    format: 'jwk',
+  });
+  return { kty: 'EC', crv: 'P-256', x: jwk.x, y: jwk.y };
+}
+
 async function studentWithWork() {
   // A principal signed in now: a test that moved the clock a year on has ended earlier sessions.
   boss = await strongSession(app, a, await newPerson(a, 'principal'));
@@ -383,6 +391,14 @@ describe('J12: block and delete', () => {
         })
         .execute(),
     );
+    // A phone, and a request to change it that staff were told of (Phase 17d).
+    expect(
+      (await call('POST', '/api/attendance/device', cookie, { publicKey: phone() })).statusCode,
+    ).toBe(200);
+    expect(
+      (await call('POST', '/api/attendance/device/change-request', cookie, { publicKey: phone() }))
+        .statusCode,
+    ).toBe(200);
     await call('POST', `/api/people/${person.id}/delete`, boss, { reason: 'Asked to be erased' });
     // Day 14: still there. Day 16: erased.
     const report14 = await runWithTenant(a.id, () =>
@@ -411,6 +427,19 @@ describe('J12: block and delete', () => {
         .execute(),
     );
     expect(attempts).toEqual([]);
+    const phoneTraces = await runWithTenant(a.id, async () => [
+      ...(await db
+        .selectFrom('device_change_requests')
+        .select('id')
+        .where('user_id', '=', person.id)
+        .execute()),
+      ...(await db
+        .selectFrom('notifications')
+        .select('id')
+        .where('type', '=', 'device_change_requested')
+        .execute()),
+    ]);
+    expect(phoneTraces).toEqual([]);
     // Nothing can be written back onto the empty record (review, 6 Dec 2026).
     expect(
       (await call('PATCH', `/api/people/${person.id}`, boss, { name: 'Back again' })).statusCode,

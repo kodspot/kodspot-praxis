@@ -175,6 +175,7 @@ export async function resetDemo(
         });
       }
       for (const table of [
+        'device_change_requests',
         'user_devices',
         'push_subscriptions',
         'rights_requests',

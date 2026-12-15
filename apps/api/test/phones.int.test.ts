@@ -173,6 +173,37 @@ describe('a new attendance phone', () => {
     );
   });
 
+  it('closes an open request when staff release the phone and the student sets up the new one', async () => {
+    const { student, cookie } = await studentWithPhone();
+    const newPhone = phoneKey();
+    await call('POST', '/api/attendance/device/change-request', cookie, { publicKey: newPhone });
+    const request = (await call('GET', '/api/attendance/device/requests', teacherCookie))
+      .json<{ id: string; student: { id: string } }[]>()
+      .find((r) => r.student.id === student.id);
+    expect(
+      (
+        await call('POST', `/api/people/${student.id}/device/release`, teacherCookie, {
+          reason: 'Lost in the kitchen',
+        })
+      ).statusCode,
+    ).toBe(200);
+    expect(
+      (await call('POST', '/api/attendance/device', cookie, { publicKey: newPhone })).statusCode,
+    ).toBe(200);
+    // Nothing left to answer, and no one told "declined".
+    const waiting = (await call('GET', '/api/attendance/device/requests', teacherCookie)).json<
+      { id: string }[]
+    >();
+    expect(waiting.some((r) => r.id === request?.id)).toBe(false);
+    expect(
+      (await call('POST', `/api/attendance/device/requests/${request?.id}/decline`, boss, {}))
+        .statusCode,
+    ).toBe(404);
+    expect(await inbox(student, 'device_change_decided')).toEqual([]);
+    const told = await inbox(teacher, 'device_change_requested');
+    expect(told.find((n) => n.link === `/phone-requests/${request?.id}`)?.read_at).not.toBeNull();
+  });
+
   it('refuses a phone already set up for another student, and a student with no phone', async () => {
     const first = await studentWithPhone();
     const firstPhone = phoneKey();

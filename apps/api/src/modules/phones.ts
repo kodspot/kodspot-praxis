@@ -6,7 +6,7 @@ import { createPublicKey } from 'node:crypto';
 import { inTransaction, QUEUES, writeAudit, type Db, type Queue } from '@praxis/db';
 import type { RequestUser } from '@praxis/shared';
 import { z } from 'zod';
-import { HttpError, type Router } from '../routes.ts';
+import { HttpError, uniqueOr409, type Router } from '../routes.ts';
 import { mayManagePhone, PublicKey, thumbprint } from './attendance.ts';
 
 const LINK = '/phone-requests';
@@ -123,15 +123,18 @@ export function registerPhones(router: Router, db: Db, queue: Queue): void {
           .where('user_id', '=', user.id)
           .where('status', '=', 'pending')
           .execute();
-        const row = await trx
-          .insertInto('device_change_requests')
-          .values({
-            user_id: user.id,
-            public_key: JSON.stringify(body.publicKey),
-            key_thumbprint: print,
-          })
-          .returning('id')
-          .executeTakeFirstOrThrow();
+        const row = await uniqueOr409(
+          trx
+            .insertInto('device_change_requests')
+            .values({
+              user_id: user.id,
+              public_key: JSON.stringify(body.publicKey),
+              key_thumbprint: print,
+            })
+            .returning('id')
+            .executeTakeFirstOrThrow(),
+          'Your request is already on its way.',
+        );
         await writeAudit(trx, {
           actorId: user.id,
           action: 'device.change_requested',
@@ -139,11 +142,12 @@ export function registerPhones(router: Router, db: Db, queue: Queue): void {
           entityId: row.id,
           requestId: req.id,
         });
-        // The push carries the title only, so it names no one; the inbox entry names the student.
+        // Neither the push nor the inbox entry names the student: staff inboxes outlive an
+        // erasure. The Phone requests page names them from a live lookup.
         await tell(trx, queue, user.tenantId, await approvers(trx, user.id), {
           type: 'device_change_requested',
           title: 'A student asks to change their attendance phone',
-          body: `${user.name} asks to mark attendance from a new phone. Open to approve or decline.`,
+          body: 'A student asks to mark attendance from a new phone. Open to see who, and approve or decline.',
           link: `${LINK}/${row.id}`,
         });
       });
@@ -205,34 +209,39 @@ export function registerPhones(router: Router, db: Db, queue: Queue): void {
       if (approve) {
         const taken = await trx
           .selectFrom('user_devices')
-          .select('id')
+          .select('user_id')
           .where('key_thumbprint', '=', request.key_thumbprint)
           .where('revoked_at', 'is', null)
           .executeTakeFirst();
-        if (taken)
+        if (taken && taken.user_id !== request.user_id)
           throw new HttpError(409, 'device_taken', 'That phone is now set up for another student.');
-        const released = await trx
-          .updateTable('user_devices')
-          .set({ revoked_at: new Date(), revoked_by: user.id })
-          .where('user_id', '=', request.user_id)
-          .where('revoked_at', 'is', null)
-          .returning('id')
-          .execute();
-        const bound = await trx
-          .insertInto('user_devices')
-          .values({
-            user_id: request.user_id,
-            public_key: JSON.stringify(request.public_key),
-            key_thumbprint: request.key_thumbprint,
-          })
-          .returning('id')
-          .executeTakeFirstOrThrow();
+        const released = taken
+          ? []
+          : await trx
+              .updateTable('user_devices')
+              .set({ revoked_at: new Date(), revoked_by: user.id })
+              .where('user_id', '=', request.user_id)
+              .where('revoked_at', 'is', null)
+              .returning('id')
+              .execute();
+        // Already this student's phone (set up after a release): nothing to bind.
+        const bound = taken
+          ? undefined
+          : await trx
+              .insertInto('user_devices')
+              .values({
+                user_id: request.user_id,
+                public_key: JSON.stringify(request.public_key),
+                key_thumbprint: request.key_thumbprint,
+              })
+              .returning('id')
+              .executeTakeFirstOrThrow();
         await writeAudit(trx, {
           actorId: user.id,
           action: 'device.change_approved',
           entityType: 'device_change_request',
           entityId: id,
-          after: { released: released.map((r) => r.id), bound: bound.id },
+          after: { released: released.map((r) => r.id), bound: bound?.id ?? null },
           requestId,
         });
       } else {
