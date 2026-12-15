@@ -32,6 +32,8 @@ interface Device {
   verifiedRecently: boolean;
   location: boolean;
   selfie: boolean;
+  /** The phone this student asked to change to, while it waits (Phase 17d). */
+  requestedThumbprint?: string | null;
 }
 interface Marked {
   status: string;
@@ -121,10 +123,10 @@ export default function AttendanceScreen({
   else if (!device.data.bound) body = <SetUp existing={key.data ?? null} />;
   else if (key.data?.thumbprint !== device.data.thumbprint)
     body = (
-      <Card className="flex flex-col gap-2 p-5">
-        <h2 className="font-display text-lg font-semibold">{at.scan.otherPhoneTitle}</h2>
-        <p className="text-text-muted">{at.scan.otherPhone}</p>
-      </Card>
+      <OtherPhone
+        existing={key.data ?? null}
+        asked={!!key.data && device.data.requestedThumbprint === key.data.thumbprint}
+      />
     );
   else {
     const consent = new Map(privacy.data.purposes.map((p) => [p.key, p.on]));
@@ -143,6 +145,41 @@ export default function AttendanceScreen({
       <PageHeader title={at.scan.title}>{poster ? at.scan.posterLead : at.scan.lead}</PageHeader>
       {body}
     </Shell>
+  );
+}
+
+/**
+ * Signed in on a phone that is not the one set up: ask to use this one (Kishan, 15 Dec 2026). The
+ * principal or a professor of the student's batch approves it, and this phone is set up.
+ */
+function OtherPhone({ existing, asked }: { existing: DeviceKey | null; asked: boolean }) {
+  const queryClient = useQueryClient();
+  const action = useAction();
+  return (
+    <Card className="flex flex-col gap-3 p-5">
+      <h2 className="font-display text-lg font-semibold">
+        {asked ? at.scan.askedTitle : at.scan.otherPhoneTitle}
+      </h2>
+      <p className="text-text-muted">{asked ? at.scan.asked : at.scan.otherPhone}</p>
+      <Problem>{action.error}</Problem>
+      {asked ? null : (
+        <Button
+          size="lg"
+          loading={action.busy}
+          onClick={() =>
+            void action.run(async () => {
+              const phone = existing ?? (await makeDeviceKey());
+              await apiJson('/api/attendance/device/change-request', 'POST', {
+                publicKey: phone.publicKey,
+              });
+              await queryClient.invalidateQueries({ queryKey: ['attendance'] });
+            })
+          }
+        >
+          {at.scan.askAction}
+        </Button>
+      )}
+    </Card>
   );
 }
 

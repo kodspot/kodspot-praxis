@@ -20,7 +20,7 @@ import { storageFor } from '@praxis/storage';
 import { markFailed, sendEmail, type Mailer } from './email.ts';
 import { mailHeaders, transportOptions } from './mail-transport.ts';
 import { markExportFailed, renderExport } from './journal.ts';
-import { pushAnnouncement, sendWithFetch } from './push.ts';
+import { pushNotifications, sendWithFetch } from './push.ts';
 import { collegeIds, runRetention } from './erasure.ts';
 import { buildBundle, markBundleFailed } from './bundle.ts';
 import { auditChainNightly } from './audit.ts';
@@ -32,7 +32,10 @@ const EmailJobData = z.object({
   token: z.base64url().max(200).optional(),
 });
 const PdfJobData = z.object({ tenantId: z.uuid(), exportId: z.uuid() });
-const PushJobData = z.object({ tenantId: z.uuid(), announcementId: z.uuid() });
+const PushJobData = z.union([
+  z.object({ tenantId: z.uuid(), announcementId: z.uuid() }),
+  z.object({ tenantId: z.uuid(), notificationIds: z.array(z.uuid()).min(1).max(500) }),
+]);
 const BundleJobData = z.object({ tenantId: z.uuid(), requestId: z.uuid() });
 
 const env = parseWorkerEnv(process.env);
@@ -142,14 +145,12 @@ await queue.work<PushJob, unknown, { includeMetadata: true }>(
     }
     // No keys outside the PC: push is off and the inbox carries the announcement (ADR-0019).
     if (!vapid) return;
-    const { tenantId, announcementId } = parsed.data;
+    const { tenantId, ...target } = parsed.data;
     await runWithTenant(tenantId, async () => {
       try {
-        await pushAnnouncement({ db, vapid, send: sendWithFetch }, announcementId);
+        await pushNotifications({ db, vapid, send: sendWithFetch }, target);
       } catch (error) {
-        log.error(
-          `Announcement ${announcementId} not pushed to everyone (try ${job.retryCount + 1}).`,
-        );
+        log.error(`Push job ${job.id} not delivered to everyone (try ${job.retryCount + 1}).`);
         throw error;
       }
     });

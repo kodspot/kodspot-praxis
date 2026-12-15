@@ -373,6 +373,7 @@ Field-level rules for the three default roles, as the API applies them (ASVS V8.
 | attendance window: open, close, rotating code | reads, writes | reads, writes, own batches | — | One open window per session; setting `attendance.window_minutes` |
 | own entry by scan: code, phone signature, position, selfie | — | — | writes, own; reads the answer (status, time, flags) | Window open; current code; the student's own phone; student in the class. Position is used once and not stored, and only with that student's location consent; the selfie is kept only with their selfie consent (under 18: a parent's letter too); without consent the scan is flagged, not refused. Settings `attendance.user_verification`, `attendance.location`, `attendance.selfie` add flags, not refusals |
 | student's phone: key thumbprint, bound at | writes (release, with a reason) | writes (release, with a reason), students of own batches | reads, writes (set up), own | One phone per student; a second needs a release |
+| phone-change request: new key, status | reads, writes (approve, decline) | reads, writes (approve, decline), students of own batches | writes (ask, from the new phone), own | A key bound to another student is refused at the ask and again at approval; audited; the pushed title names no student (Phase 17d) |
 
 ### Journal export
 

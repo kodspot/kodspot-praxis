@@ -27,6 +27,7 @@ import { Shell } from '../shell.tsx';
 interface LiveStudent {
   studentId: string;
   name: string;
+  urn?: string | null;
   recordId: string;
   status: string;
   unpriced: number;
@@ -43,7 +44,7 @@ interface Live {
     onMenu: boolean;
     students: LiveStudent[];
   }[];
-  unplaced: { studentId: string; name: string }[];
+  unplaced: { studentId: string; name: string; urn?: string | null }[];
   students: number;
   syllabus: { dishId: string; name: string }[];
 }
@@ -166,6 +167,11 @@ function Board({
                           onClick={() => void navigate({ to: `/records/${x.recordId}` })}
                         >
                           {x.name}
+                          {x.urn ? (
+                            <span className="tabular text-sm font-normal text-text-muted">
+                              {x.urn}
+                            </span>
+                          ) : null}
                         </Button>
                         <Badge tone={x.status === 'draft' ? 'neutral' : 'success'}>
                           {p.live.status[x.status] ?? x.status}
@@ -278,7 +284,7 @@ function Unplaced({ sessionId, live }: { sessionId: string; live: Live }) {
               <li key={x.studentId} className="flex flex-wrap items-end gap-2">
                 <SelectField
                   className="min-w-48 flex-1"
-                  label={x.name}
+                  label={x.urn ? `${x.name} · ${x.urn}` : x.name}
                   value={choice[x.studentId] ?? ''}
                   onChange={(e) => setChoice((all) => ({ ...all, [x.studentId]: e.target.value }))}
                   options={[

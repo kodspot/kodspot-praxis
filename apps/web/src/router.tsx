@@ -22,6 +22,7 @@ const SecurityScreen = lazy(() =>
 // Phase 1 screens: separate chunks, loaded when first opened.
 const PeopleScreen = lazy(() => import('./screens/people.tsx'));
 const ImportScreen = lazy(() => import('./screens/import.tsx'));
+const PhoneRequestsScreen = lazy(() => import('./screens/phone-requests.tsx'));
 const AcademicScreen = lazy(() => import('./screens/academic.tsx'));
 const CatalogueScreen = lazy(() => import('./screens/catalogue.tsx'));
 const SessionsScreen = lazy(() => import('./screens/sessions.tsx'));
@@ -206,6 +207,8 @@ function Gate({ data, path }: { data: Bootstrap; path: string }) {
     ) : path.startsWith('/scan/') ? (
       // A lab's printed poster, opened by the phone's own camera (ADR-0027).
       <AttendanceScreen key={path} data={data} me={me} poster={path.split('/')[2] ?? ''} />
+    ) : path.startsWith('/phone-requests') ? (
+      <PhoneRequestsScreen data={data} me={me} />
     ) : path.startsWith('/attendance') ? (
       <AttendanceScreen data={data} me={me} />
     ) : path.startsWith('/sessions') ? (

@@ -61,6 +61,15 @@ export const p = {
     failed: 'This could not be saved.',
   },
   person: {
+    noUrn: 'No URN yet',
+    principal: 'Principal',
+    phoneTitle: 'Attendance phone',
+    phoneLead:
+      'Attendance is marked from one phone. For a lost or new one, release it here; the student can then set up another. A student can also ask from the new phone, and you approve it under Phone requests.',
+    phoneRelease: 'Release the phone',
+    phoneRequests: (n: number) =>
+      `${n} ${n === 1 ? 'student asks' : 'students ask'} to use a new attendance phone`,
+    phoneRequestsOpen: 'Answer',
     edit: 'Details',
     saveChanges: 'Save changes',
     changes: 'Saved.',

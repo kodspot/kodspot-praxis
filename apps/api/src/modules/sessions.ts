@@ -1094,6 +1094,8 @@ export function registerSessions(router: Router, db: Db): void {
   const LiveStudent = z.object({
     studentId: z.string(),
     name: z.string(),
+    /** Shown beside the name wherever staff see a student (Kishan, 15 Dec 2026). */
+    urn: z.string().nullable(),
     recordId: z.string(),
     status: z.string(),
     /** Lines with no amount that need a price: costing is not complete. */
@@ -1120,7 +1122,9 @@ export function registerSessions(router: Router, db: Db): void {
           students: z.array(LiveStudent),
         }),
       ),
-      unplaced: z.array(z.object({ studentId: z.string(), name: z.string() })),
+      unplaced: z.array(
+        z.object({ studentId: z.string(), name: z.string(), urn: z.string().nullable() }),
+      ),
       students: z.number(),
       /** Dishes from the subject's syllabus a student may be put on, when the practical allows. */
       syllabus: z.array(z.object({ dishId: z.string(), name: z.string() })),
@@ -1132,7 +1136,7 @@ export function registerSessions(router: Router, db: Db): void {
         db
           .selectFrom('batch_members as m')
           .innerJoin('users as u', 'u.id', 'm.user_id')
-          .select(['u.id', 'u.name'])
+          .select(['u.id', 'u.name', 'u.urn'])
           .where('m.batch_id', '=', session.batchId)
           .where('m.member_kind', '=', 'student')
           .where('m.left_on', 'is', null)
@@ -1145,6 +1149,7 @@ export function registerSessions(router: Router, db: Db): void {
             'r.id',
             'r.student_id',
             'u.name',
+            'u.urn',
             'r.dish_id',
             'r.dish_name',
             'r.status',
@@ -1187,6 +1192,7 @@ export function registerSessions(router: Router, db: Db): void {
       const view = (r: (typeof records)[number]) => ({
         studentId: r.student_id,
         name: r.name,
+        urn: r.urn,
         recordId: r.id,
         status: r.status,
         unpriced: r.unpriced ?? 0,
@@ -1222,7 +1228,7 @@ export function registerSessions(router: Router, db: Db): void {
         ],
         unplaced: students
           .filter((x) => !placed.has(x.id))
-          .map((x) => ({ studentId: x.id, name: x.name })),
+          .map((x) => ({ studentId: x.id, name: x.name, urn: x.urn })),
         students: students.length,
         syllabus: syllabus
           .filter((d) => !menu.has(d.id))

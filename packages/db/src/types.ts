@@ -308,6 +308,19 @@ export interface Courses {
   updated_at: Generated<Timestamp>;
 }
 
+export interface DeviceChangeRequests {
+  decided_at: Timestamp | null;
+  decided_by: string | null;
+  id: Generated<string>;
+  key_thumbprint: string;
+  public_key: Json;
+  requested_at: Generated<Timestamp>;
+  status: Generated<string>;
+  tenant_id: Generated<string>;
+  updated_at: Generated<Timestamp>;
+  user_id: string;
+}
+
 export interface Dishes {
   base_pax: number;
   code: string;
@@ -877,6 +890,7 @@ export interface DB {
   batches: Batches;
   consent_entries: ConsentEntries;
   courses: Courses;
+  device_change_requests: DeviceChangeRequests;
   dish_ingredients: DishIngredients;
   dish_revisions: DishRevisions;
   dishes: Dishes;
