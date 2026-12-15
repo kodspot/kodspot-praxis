@@ -25,6 +25,7 @@ test('a principal adds the college logo, sees the app icons, and removes it', as
       width: 1600,
       height: 1600,
       channels: 3,
+      background: '#808080',
       noise: { type: 'gaussian', mean: 128, sigma: 40 },
     },
   })
