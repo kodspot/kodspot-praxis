@@ -799,6 +799,7 @@ export interface UserRoles {
 }
 
 export interface Users {
+  age_confirmed_at: Timestamp | null;
   created_at: Generated<Timestamp>;
   date_of_birth: string | null;
   deletion_scheduled_for: Timestamp | null;

@@ -16,7 +16,7 @@ import { FIELD_MODES, PICTURE_MODES, PROFILE_GROUPS, type ProfileGroup } from '@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { useState } from 'react';
-import { Notice, Problem, useAction } from '../action.tsx';
+import { Notice, Problem, useAction, useRecheck } from '../action.tsx';
 import { ApiError, apiJson, can, type Bootstrap, type Me } from '../api.ts';
 import { at } from '../messages-attendance.ts';
 import { au } from '../messages-audit.ts';
@@ -62,6 +62,7 @@ export default function SettingsScreen({ data, me }: { data: Bootstrap; me: Me }
         <ShowcaseCard />
         <ProfilesCard />
         <PicturesCard />
+        <MinorsCard />
         {can(me, 'audit.read') ? (
           <Card className="flex max-w-xl flex-col gap-2 p-5">
             <h2 className="font-display text-xl font-semibold">{au.title}</h2>
@@ -595,6 +596,53 @@ function PicturesCard() {
       ) : (
         <LoadingList rows={1} label={pr.settings.loading} />
       )}
+    </Card>
+  );
+}
+
+/** Whether students under 18 need a parent's letter before optional features (Phase 17c). */
+function MinorsCard() {
+  const queryClient = useQueryClient();
+  const recheck = useRecheck();
+  const action = useAction(recheck);
+  const [notice, setNotice] = useState<string>();
+  const query = useQuery({
+    queryKey: ['settings', 'minors'],
+    queryFn: () => apiJson<{ parentLetter: boolean }>('/api/settings/minors'),
+  });
+  return (
+    <Card className="flex max-w-xl flex-col gap-4 p-5">
+      <h2 className="font-display text-lg font-semibold">{pr.settings.minors}</h2>
+      <p className="text-sm text-text-muted">{pr.settings.minorsLead}</p>
+      <Notice>{notice}</Notice>
+      <Problem>{action.error}</Problem>
+      {query.error ? (
+        <ErrorState
+          title={navigator.onLine ? pr.settings.unreachable : t.app.offlineAction}
+          onRetry={() => void query.refetch()}
+          retryLabel={t.app.retry}
+        />
+      ) : query.data ? (
+        <Switch
+          label={pr.settings.minorsLetter}
+          checked={query.data.parentLetter}
+          onCheckedChange={(parentLetter) =>
+            void action.run(async () => {
+              setNotice(undefined);
+              queryClient.setQueryData(
+                ['settings', 'minors'],
+                await apiJson<{ parentLetter: boolean }>('/api/settings/minors', 'PUT', {
+                  parentLetter,
+                }),
+              );
+              setNotice(m.settings.saved);
+            })
+          }
+        />
+      ) : (
+        <LoadingList rows={1} label={pr.settings.loading} />
+      )}
+      {recheck.sheet}
     </Card>
   );
 }

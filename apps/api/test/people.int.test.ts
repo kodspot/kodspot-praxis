@@ -52,6 +52,14 @@ beforeAll(async () => {
   a = await newCollege();
   principal = await newPerson(a, 'principal');
   boss = await strongSession(app, a, principal);
+  // These tests prove the parent-letter rule (J1.8), which is a college setting since Phase 17c.
+  const letter = await app.inject(a.host, {
+    method: 'PUT',
+    url: '/api/settings/minors',
+    cookie: boss,
+    payload: { parentLetter: true },
+  });
+  if (letter.statusCode !== 200) throw new Error(`Setting failed: ${letter.body}`);
   const programme = await call('POST', '/api/academic/programmes', boss, {
     name: 'Bachelor of Hotel Management',
     code: 'BHM',
@@ -136,7 +144,7 @@ describe('J1.1 and J1.2: adding people', () => {
     expect(me.json()).toMatchObject({ mustChangePassword: true, roles: ['professor'] });
   });
 
-  it('refuses a duplicate email or URN, a student without a date of birth, and an unknown batch', async () => {
+  it('refuses a duplicate email or URN and an unknown batch; takes a student without a date of birth or URN', async () => {
     const first = student();
     await call('POST', '/api/people', boss, first);
     const again = await call(
@@ -152,8 +160,22 @@ describe('J1.1 and J1.2: adding people', () => {
         .issues.map((i: { path: string }) => i.path)
         .toSorted(),
     ).toEqual(['email', 'urn']);
-    const noBirth = await call('POST', '/api/people', boss, student({ dateOfBirth: undefined }));
-    expect(noBirth.statusCode).toBe(400);
+    // Both may wait (Kishan, 15 Dec 2026): the student is asked their age at first sign-in.
+    const noBirth = await call(
+      'POST',
+      '/api/people',
+      boss,
+      student({ dateOfBirth: undefined, urn: undefined }),
+    );
+    expect(noBirth.statusCode).toBe(200);
+    const asked = await runWithTenant(a.id, () =>
+      db
+        .selectFrom('users')
+        .select(['age_confirmed_at', 'urn'])
+        .where('id', '=', noBirth.json<{ id: string }>().id)
+        .executeTakeFirstOrThrow(),
+    );
+    expect(asked).toEqual({ age_confirmed_at: null, urn: null });
     const noBatch = await call(
       'POST',
       '/api/people',
@@ -228,21 +250,29 @@ describe('J1.3: CSV import', () => {
       `Bad Email,not-an-email,URN-x1,${yearsAgo(19)},BHM,2026 A`,
       `Dup Urn,dup-${fresh.email},${taken.urn},${yearsAgo(19)},BHM,2026 A`,
       `No Batch,nb-${fresh.email},URN-x2,${yearsAgo(19)},BHM,2031 Z`,
-      `No Birth,nd-${fresh.email},URN-x3,,BHM,2026 A`,
+      `Blank Day,nd-${fresh.email},URN-x3,,BHM,2026 A`,
+      `No Urn,nu-${fresh.email},,${yearsAgo(19)},BHM,2026 A`,
+      `,nn-${fresh.email},URN-x4,${yearsAgo(19)},BHM,2026 A`,
     ].join('\n');
     const check = await call('POST', '/api/people/import/check', boss, { csv });
-    const report = check.json<{ rows: { line: number; status: string; problems: string[] }[] }>();
-    expect(report.rows.map((r) => [r.line, r.status, r.problems])).toEqual([
-      [2, 'new', []],
-      [3, 'error', ['Bad email.']],
-      [4, 'error', ['Duplicate URN: someone else has it.']],
-      [5, 'error', ['Unknown batch.']],
-      [6, 'error', ['Missing date of birth.']],
+    const report = check.json<{
+      rows: { line: number; status: string; problems: string[]; warnings: string[] }[];
+    }>();
+    // Each problem names its column; a blank URN or date of birth is a warning, not a refusal
+    // (Kishan, 15 Dec 2026).
+    expect(report.rows.map((r) => [r.line, r.status, r.problems, r.warnings])).toEqual([
+      [2, 'new', [], []],
+      [3, 'error', ['Email: Enter a valid email address.'], []],
+      [4, 'error', ['URN: someone else in the college has it.'], []],
+      [5, 'error', ['Batch: there is no such batch. Check its name, and the programme code.'], []],
+      [6, 'new', [], ['Date of birth is empty: the student is asked for it at first sign-in.']],
+      [7, 'new', [], ['URN is empty: add it later on the person’s sheet.']],
+      [8, 'error', ['Name: Required.'], []],
     ]);
     const first = await call('POST', '/api/people/import', boss, { csv });
-    expect(first.json()).toMatchObject({ created: 1, existing: 0, errors: 4 });
+    expect(first.json()).toMatchObject({ created: 3, existing: 0, errors: 4 });
     const second = await call('POST', '/api/people/import', boss, { csv });
-    expect(second.json()).toMatchObject({ created: 0, existing: 1, errors: 4 });
+    expect(second.json()).toMatchObject({ created: 0, existing: 3, errors: 4 });
   });
 
   it('needs a passkey or code check from the last 10 minutes to import', async () => {
@@ -360,10 +390,10 @@ describe('people in Excel (Kishan, 9 Dec 2026)', () => {
     }>();
     expect(report.rows.map((r) => [r.line, r.status, r.problems])).toEqual([
       [2, 'new', []],
-      [3, 'error', ['Repeated in this file.']],
+      [3, 'error', ['Email or URN: this person is in the file twice.']],
       [4, 'exists', []],
-      [5, 'error', ['Repeated in this file.']],
-      [6, 'error', ['Repeated in this file.']],
+      [5, 'error', ['Email or URN: this person is in the file twice.']],
+      [6, 'error', ['Email or URN: this person is in the file twice.']],
     ]);
   });
 

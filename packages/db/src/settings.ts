@@ -50,6 +50,10 @@ export const SETTING_DEFAULTS = {
   // PRIVACY.md section 7: a student's records are kept this many days after their course ends,
   // then erased after two warnings (30 days and 48 hours before).
   'retention.after_course_days': 365,
+  // A student under 18 uses every optional feature with their own consent alone, unless the
+  // college asks for a parent's letter first (Kishan, 15 Dec 2026, after being told of the DPDP Act
+  // section 9 risk; ADR-0029). On: J1.8 as before, each optional feature waits for the letter.
+  'privacy.minor_parent_letter': false,
   // Profiles (Kishan, 9 Dec 2026): each field required, optional or hidden; optional to start.
   // The guardian's contact is asked of students only.
   'profile.gender': 'optional',

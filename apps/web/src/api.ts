@@ -12,6 +12,7 @@ export interface Me {
   noticeRequired: boolean;
   /** Profile groups the college requires and this person has not given: asked next. */
   profileMissing?: string[];
+  ageRequired?: boolean;
   /** What the person shows: their photo (by id) or avatar. */
   picture?: { avatar: string | null; photoId: string | null };
   /** Absent from a copy saved before it existed. */

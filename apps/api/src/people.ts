@@ -23,28 +23,21 @@ const PersonEmail = z
   .max(254)
   .transform((e) => e.toLowerCase());
 
-export const NewPersonInput = z
-  .object({
-    name: PersonName,
-    email: PersonEmail,
-    role: z.enum(['student', 'professor']),
-    urn: z.string().trim().min(1).max(40).optional(),
-    dateOfBirth: z.iso.date().optional(),
-    batchId: z.uuid().optional(),
-    /** An emailed single-use link, or a one-time password shown once to the principal. */
-    onboarding: z.enum(['invite', 'password']).default('invite'),
-  })
-  .superRefine((p, ctx) => {
-    if (p.role !== 'student') return;
-    if (!p.urn) ctx.addIssue({ code: 'custom', path: ['urn'], message: 'Students need a URN.' });
-    if (!p.dateOfBirth) {
-      ctx.addIssue({
-        code: 'custom',
-        path: ['dateOfBirth'],
-        message: 'Students need a date of birth.',
-      });
-    }
-  });
+// A student's URN and date of birth may wait (Kishan, 15 Dec 2026): the principal adds the URN
+// later, and a student with no date of birth is asked for it once at first sign-in.
+export const NewPersonInput = z.object({
+  name: PersonName,
+  email: PersonEmail,
+  role: z.enum(['student', 'professor']),
+  urn: z.string().trim().min(1).max(40).optional(),
+  dateOfBirth: z.iso
+    .date()
+    .refine((d) => d >= '1900-01-01' && d <= '2100-12-31', 'Use a date from 1900 to 2100.')
+    .optional(),
+  batchId: z.uuid().optional(),
+  /** An emailed single-use link, or a one-time password shown once to the principal. */
+  onboarding: z.enum(['invite', 'password']).default('invite'),
+});
 export type NewPersonInput = z.output<typeof NewPersonInput>;
 
 /** Under 18 on the given day ('YYYY-MM-DD' strings compare in date order). */
@@ -132,6 +125,7 @@ export async function onboard(
       password,
       mustChangePassword: true,
       status: 'invited',
+      ageConfirmed: p.role !== 'student' || p.dateOfBirth !== undefined,
     }),
   );
   await assignRole(trx, id, p.role);

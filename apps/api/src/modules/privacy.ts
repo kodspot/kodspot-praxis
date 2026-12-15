@@ -1,7 +1,7 @@
 // The privacy centre (J1.8, PRIVACY.md section 4): the notice at first sign-in, a switch per
 // optional purpose, and the principal's record of a parent letter for a student under 18.
 // consent_entries is append-only: every change is a new entry, the newest one counts.
-import { recordStatus, writeAudit, type Db } from '@praxis/db';
+import { recordStatus, setSettings, setting, writeAudit, type Db } from '@praxis/db';
 import { NOTICE_VERSION, OPTIONAL_PURPOSES, purposeState, type RequestUser } from '@praxis/shared';
 import { z } from 'zod';
 import { collegeToday, visibleTo } from '../people.ts';
@@ -85,7 +85,11 @@ export async function privacyState(db: Db, userId: string): Promise<z.input<type
     noticeAccepted(db, userId),
     collegeToday(db),
   ]);
-  const minor = person.minor_until !== null && person.minor_until > day;
+  // Locked as a minor only while the college asks for a parent's letter (Phase 17c, ADR-0029).
+  const minor =
+    person.minor_until !== null &&
+    person.minor_until > day &&
+    (await setting(db, 'privacy.minor_parent_letter'));
   return {
     noticeVersion: NOTICE_VERSION,
     noticeAccepted: accepted,
@@ -233,6 +237,41 @@ export function registerPrivacy(router: Router, db: Db): void {
         });
       });
       return expireWithdrawn(db, params.id);
+    },
+  });
+
+  // Whether a student under 18 needs a parent's letter before optional features (Phase 17c,
+  // ADR-0029): off by default (Kishan, 15 Dec 2026); the principal turns it on if the college asks.
+  const MinorsView = z.object({ parentLetter: z.boolean() });
+  router.guarded({
+    method: 'GET',
+    url: '/api/settings/minors',
+    permission: 'settings.manage',
+    response: MinorsView,
+    handler: async () => ({ parentLetter: await setting(db, 'privacy.minor_parent_letter') }),
+  });
+  router.guarded({
+    method: 'PUT',
+    url: '/api/settings/minors',
+    permission: 'settings.manage',
+    // It decides what children may do: a fresh check, like other privacy changes.
+    recentCheck: true,
+    body: MinorsView,
+    response: MinorsView,
+    handler: async ({ user, body, req }) => {
+      await db.transaction().execute(async (trx) => {
+        const before = await setting(trx, 'privacy.minor_parent_letter');
+        await setSettings(trx, user.id, { 'privacy.minor_parent_letter': body.parentLetter });
+        await writeAudit(trx, {
+          actorId: user.id,
+          action: 'settings.minors_changed',
+          entityType: 'tenant_settings',
+          before: { parentLetter: before },
+          after: body,
+          requestId: req.id,
+        });
+      });
+      return { parentLetter: await setting(db, 'privacy.minor_parent_letter') };
     },
   });
 }

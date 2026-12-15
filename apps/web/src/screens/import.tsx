@@ -15,7 +15,13 @@ import { t } from '../messages.ts';
 import { Shell } from '../shell.tsx';
 
 interface Report {
-  rows: { line: number; status: 'new' | 'exists' | 'error'; name: string; problems: string[] }[];
+  rows: {
+    line: number;
+    status: 'new' | 'exists' | 'error';
+    name: string;
+    problems: string[];
+    warnings?: string[];
+  }[];
   created: number;
   existing: number;
   errors: number;
@@ -34,6 +40,7 @@ export default function ImportScreen({ data, me }: { data: Bootstrap; me: Me }) 
   const [csv, setCsv] = useState('');
   const [report, setReport] = useState<Report>();
   const [done, setDone] = useState<Report>();
+  const [showHere, setShowHere] = useState(false);
   const file = useRef<HTMLInputElement>(null);
 
   if (!can(me, 'people.manage')) {
@@ -46,9 +53,18 @@ export default function ImportScreen({ data, me }: { data: Bootstrap; me: Me }) 
   }
 
   const fresh = report?.rows.filter((r) => r.status === 'new').length ?? 0;
+  const here = report?.rows.filter((r) => r.status === 'exists').length ?? 0;
+  const toFix = report?.rows.filter((r) => r.status === 'error').length ?? 0;
+  // Rows to fix first, then the new ones; those already here only on request (Kishan, 15 Dec 2026:
+  // a problem was lost among 26 rows already here).
+  const order = { error: 0, new: 1, exists: 2 } as const;
+  const shown = (report?.rows ?? [])
+    .filter((r) => showHere || r.status !== 'exists')
+    .toSorted((x, y) => order[x.status] - order[y.status] || x.line - y.line);
   const check = () =>
     void action.run(async () => {
       setDone(undefined);
+      setShowHere(false);
       setReport(await apiJson<Report>('/api/people/import/check', 'POST', { csv }));
     });
   const template = () =>
@@ -140,12 +156,16 @@ export default function ImportScreen({ data, me }: { data: Bootstrap; me: Me }) 
 
       {report ? (
         <section className="mt-6" aria-labelledby="report-title">
-          <h2 id="report-title" className="mb-3 font-display text-xl font-semibold">
+          <h2 id="report-title" className="mb-1 font-display text-xl font-semibold">
             {p.importer.reportTitle}
           </h2>
+          <p role="status" className="mb-1 font-semibold">
+            {p.importer.summary(toFix, fresh, here)}
+          </p>
+          {toFix > 0 ? <p className="mb-3 text-sm text-text-muted">{p.importer.fixHint}</p> : null}
           <Card className="px-4">
             <ul>
-              {report.rows.map((r) => (
+              {shown.map((r) => (
                 <li
                   key={r.line}
                   className="flex items-start gap-3 border-b border-border py-3 last:border-b-0"
@@ -160,12 +180,22 @@ export default function ImportScreen({ data, me }: { data: Bootstrap; me: Me }) 
                         {problem}
                       </span>
                     ))}
+                    {(r.warnings ?? []).map((warning) => (
+                      <span key={warning} className="block text-sm text-text-muted">
+                        {warning}
+                      </span>
+                    ))}
                   </span>
                   <Badge tone={TONE[r.status]}>{p.importer[r.status]}</Badge>
                 </li>
               ))}
             </ul>
           </Card>
+          {here > 0 && !showHere ? (
+            <Button variant="ghost" className="mt-2" onClick={() => setShowHere(true)}>
+              {p.importer.showHere(here)}
+            </Button>
+          ) : null}
           {fresh > 0 ? (
             <Button size="lg" wide className="mt-4" loading={action.busy} onClick={importNow}>
               {p.importer.importNow(fresh)}

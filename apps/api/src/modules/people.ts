@@ -286,6 +286,8 @@ export function registerPeople(
                 body.dateOfBirth && isMinor(body.dateOfBirth, await collegeToday(db))
                   ? body.dateOfBirth
                   : null,
+              // A date given by the principal answers the first sign-in question too.
+              ...(body.dateOfBirth ? { age_confirmed_at: new Date() } : {}),
             }),
       };
       if (Object.keys(changes).length === 0) return { ok: true as const };
@@ -638,6 +640,8 @@ const ImportRow = z.object({
   status: z.enum(['new', 'exists', 'error']),
   name: z.string(),
   problems: z.array(z.string()),
+  /** Imported anyway, with something to add later (Kishan, 15 Dec 2026). */
+  warnings: z.array(z.string()),
 });
 const ImportReport = z.object({
   rows: z.array(ImportRow),
@@ -648,6 +652,14 @@ const ImportReport = z.object({
 type ImportRow = z.output<typeof ImportRow>;
 
 const COLUMNS = ['name', 'email', 'urn', 'date_of_birth', 'programme', 'batch', 'role'] as const;
+/** The spreadsheet's own column names, for problems that name the cell. */
+const COLUMN_LABELS: Record<string, string> = {
+  name: 'Name',
+  email: 'Email',
+  urn: 'URN',
+  dateOfBirth: 'Date of birth',
+  batchId: 'Batch',
+};
 // One import runs in one transaction that holds the college's audit lock: the people it adds are
 // kept to a class list. The file itself may be longer: an exported list of the whole college with
 // new people added at its end (rows already here cost one lookup between them).
@@ -708,9 +720,10 @@ async function checkImport(db: Db, csv: string) {
             (!programme || b.code.toLowerCase() === programme),
         )
       : [];
-    if (batchName && matching.length === 0) problems.push('Unknown batch.');
+    if (batchName && matching.length === 0)
+      problems.push('Batch: there is no such batch. Check its name, and the programme code.');
     if (matching.length > 1)
-      problems.push('Batch name used by more than one programme: add the programme code.');
+      problems.push('Programme: more than one programme has this batch. Add the programme code.');
     const parsed = NewPersonInput.safeParse({
       name: cell(line, 'name'),
       email: cell(line, 'email'),
@@ -720,19 +733,24 @@ async function checkImport(db: Db, csv: string) {
       batchId: matching.length === 1 ? matching[0]?.id : undefined,
       onboarding: 'invite',
     });
+    // Each problem names its column, so the principal knows which cell to fix (Kishan, 15 Dec 2026).
     if (!parsed.success) {
       for (const issue of parsed.error.issues) {
         const field = String(issue.path[0] ?? '');
         problems.push(
-          field === 'email'
-            ? 'Bad email.'
-            : field === 'dateOfBirth'
-              ? issue.code === 'custom'
-                ? 'Missing date of birth.'
-                : 'Date of birth must be YYYY-MM-DD.'
-              : issue.message,
+          field === 'dateOfBirth'
+            ? 'Date of birth: write it as YYYY-MM-DD, for example 2008-05-14, or leave it empty.'
+            : field === 'role'
+              ? 'Role: write student or professor.'
+              : `${COLUMN_LABELS[field] ?? field}: ${issue.message}`,
         );
       }
+    }
+    const warnings: string[] = [];
+    if (parsed.success && parsed.data.role === 'student') {
+      if (!parsed.data.urn) warnings.push('URN is empty: add it later on the person’s sheet.');
+      if (!parsed.data.dateOfBirth)
+        warnings.push('Date of birth is empty: the student is asked for it at first sign-in.');
     }
     const email = cell(line, 'email').toLowerCase();
     const key = (parsed.success ? parsed.data.email : email) || `#${n}`;
@@ -740,15 +758,19 @@ async function checkImport(db: Db, csv: string) {
     const repeated = seen.has(key) || (urn !== '' && seen.has(`urn:${urn}`));
     seen.add(key);
     if (urn) seen.add(`urn:${urn}`);
-    const row = { line: record.line, name: cell(line, 'name'), problems };
+    const row = { line: record.line, name: cell(line, 'name'), problems, warnings };
     if (repeated) {
-      rows.push({ ...row, status: 'error', problems: [...problems, 'Repeated in this file.'] });
+      rows.push({
+        ...row,
+        status: 'error',
+        problems: [...problems, 'Email or URN: this person is in the file twice.'],
+      });
       continue;
     }
     // Someone already here is left as they are, whatever else the row says: an exported list
     // (no dates of birth) with new people added at its end comes back without a red row each.
     if (here.has(email)) {
-      rows.push({ ...row, status: 'exists', problems: [] });
+      rows.push({ ...row, status: 'exists', problems: [], warnings: [] });
       continue;
     }
     if (problems.length > 0 || !parsed.success) {
@@ -759,7 +781,11 @@ async function checkImport(db: Db, csv: string) {
     const sameEmail = clashes.some((c) => c.path === 'email');
     if (sameEmail) rows.push({ ...row, status: 'exists' });
     else if (clashes.length > 0)
-      rows.push({ ...row, status: 'error', problems: ['Duplicate URN: someone else has it.'] });
+      rows.push({
+        ...row,
+        status: 'error',
+        problems: ['URN: someone else in the college has it.'],
+      });
     else rows.push({ ...row, status: 'new', input: parsed.data });
   }
   if (rows.filter((r) => r.status === 'new').length > MAX_NEW)
@@ -772,7 +798,13 @@ async function checkImport(db: Db, csv: string) {
 }
 
 const summary = (rows: ImportRow[], created: number) => ({
-  rows: rows.map(({ line, status, name, problems }) => ({ line, status, name, problems })),
+  rows: rows.map(({ line, status, name, problems, warnings }) => ({
+    line,
+    status,
+    name,
+    problems,
+    warnings,
+  })),
   created,
   existing: rows.filter((r) => r.status === 'exists').length,
   errors: rows.filter((r) => r.status === 'error').length,

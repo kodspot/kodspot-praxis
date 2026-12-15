@@ -109,6 +109,14 @@ beforeAll(async () => {
     strongSession(app, a, principal),
     strongSession(app, a, prof),
   ]);
+  // These tests prove the parent-letter rule (J1.8), which is a college setting since Phase 17c.
+  const letter = await app.inject(a.host, {
+    method: 'PUT',
+    url: '/api/settings/minors',
+    cookie: boss,
+    payload: { parentLetter: true },
+  });
+  if (letter.statusCode !== 200) throw new Error(`Setting failed: ${letter.body}`);
   [pupil, classmate] = await Promise.all([
     signIn(app, a, mine).then((s) => s.cookie),
     signIn(app, a, peer).then((s) => s.cookie),

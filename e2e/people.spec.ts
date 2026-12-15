@@ -103,11 +103,14 @@ test('a principal imports a class from pasted rows; a second check finds everyon
   ].join('\n');
   await page.getByLabel('Rows').fill(rows);
   await page.getByRole('button', { name: 'Check the rows' }).click();
-  await expect(page.getByText('Bad email.')).toBeVisible();
+  await expect(page.getByText('Email: Enter a valid email address.')).toBeVisible();
   await page.getByRole('button', { name: 'Import 1 person' }).click();
   await expect(page.getByText('1 added. Each gets an invite email.')).toBeVisible();
   await page.getByRole('button', { name: 'Check the rows' }).click();
-  await expect(page.getByText('Already here')).toBeVisible();
+  // Rows to fix come first; those already here wait behind a button (Kishan, 15 Dec 2026).
+  await expect(page.getByText('1 row needs fixing · 0 new · 1 already here')).toBeVisible();
+  await page.getByRole('button', { name: 'Show the 1 already here' }).click();
+  await expect(page.getByText('Already here', { exact: true })).toBeVisible();
   await expectAccessible(page);
 });
 
