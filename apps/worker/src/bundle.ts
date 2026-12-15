@@ -126,6 +126,7 @@ async function collect(db: Db, personId: string, now: Date) {
     revisions,
     ingredientRequests,
     devices,
+    phoneRequests,
     pushes,
     passkeys,
     grants,
@@ -230,6 +231,12 @@ async function collect(db: Db, personId: string, now: Date) {
     db
       .selectFrom('user_devices')
       .select(['key_thumbprint', 'bound_at', 'revoked_at'])
+      .where('user_id', '=', personId)
+      .execute(),
+    // Their requests to change that phone (Phase 17d): the thumbprint, never the key.
+    db
+      .selectFrom('device_change_requests')
+      .select(['key_thumbprint', 'status', 'requested_at', 'decided_at'])
       .where('user_id', '=', personId)
       .execute(),
     // That a browser takes their notifications: never its push address or keys.
@@ -341,6 +348,7 @@ async function collect(db: Db, personId: string, now: Date) {
     revisions,
     ingredientRequests,
     devices,
+    phoneRequests,
     notificationBrowsers: pushes,
     passkeys,
     grants,
