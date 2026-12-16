@@ -2,7 +2,9 @@
 # default; the worker is `node apps/worker/src/main.ts` in the same image.
 # Built in CI only; the dev PC does not need Docker. Node runs the TypeScript sources directly
 # (type stripping), so workspace packages stay as source and nothing is bundled.
-FROM node:26.13.1-bookworm-slim AS base
+# Google's copy of Docker Hub, pinned by digest (the same bytes as Docker Hub's, amd64 and arm64):
+# Docker Hub refused GitHub's runners on 17 Dec 2026 and blocked every build (Kishan approved).
+FROM mirror.gcr.io/library/node:26.13.1-bookworm-slim@sha256:0042e17d232a87a2cd485be1da7900fca4d10a4ad11b29e9285da1d2e54798c9 AS base
 # Node 26 ships without corepack; pnpm comes from npm, pinned.
 RUN npm install --global pnpm@12.23.0 && npm cache clean --force
 WORKDIR /app
@@ -35,7 +37,7 @@ COPY . .
 RUN pnpm install --frozen-lockfile --ignore-scripts --prod --filter "@praxis/api..." --filter "@praxis/worker..." \
   && rm -rf apps/web e2e docs scripts .github
 
-FROM node:26.13.1-bookworm-slim
+FROM mirror.gcr.io/library/node:26.13.1-bookworm-slim@sha256:0042e17d232a87a2cd485be1da7900fca4d10a4ad11b29e9285da1d2e54798c9
 # Security updates for the base system. npm and corepack are not needed to run the app, and npm
 # brings its own vulnerable packages, so they go.
 RUN apt-get update && apt-get upgrade -y --no-install-recommends && rm -rf /var/lib/apt/lists/* \
