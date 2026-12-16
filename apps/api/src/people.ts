@@ -251,6 +251,8 @@ export async function invitePrincipal(
   queue: Queue,
   tenantId: string,
   input: { email: string; name: string },
+  /** Add a second principal on purpose (Kishan, 16 Dec 2026); never by a mistyped address. */
+  another = false,
 ): Promise<string> {
   const p = PrincipalInput.parse(input);
   const platform: AuditActor = { actorKind: 'platform' };
@@ -289,9 +291,9 @@ export async function invitePrincipal(
         .where('r.key', '=', 'principal')
         .where('u.status', '!=', USER_STATUS.erased)
         .executeTakeFirst();
-      if (principal)
+      if (principal && !another)
         throw new Error(
-          'This college already has a principal; to send theirs again, use their address.',
+          'This college already has a principal; to send theirs again, use their address, or add --another for a second principal.',
         );
       const { id } = await createPerson(trx, {
         email: p.email,
