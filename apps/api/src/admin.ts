@@ -161,14 +161,18 @@ if (command === 'account:lock' || command === 'account:reopen') {
 }
 
 /** Invites a college's principal by email: the app role, in that college's context. */
-async function invite(tenantId: string, principal: { email: string; name: string }): Promise<void> {
+async function invite(
+  tenantId: string,
+  principal: { email: string; name: string },
+  another = false,
+): Promise<void> {
   const appUrl = process.env.DATABASE_URL_APP;
   if (!appUrl) throw new Error('DATABASE_URL_APP is not set');
   const appDb = createDb(appUrl, { max: 2 });
   const queue = createQueue(appDb, 'sender');
   try {
     await queue.start();
-    await invitePrincipal(appDb, queue, tenantId, principal);
+    await invitePrincipal(appDb, queue, tenantId, principal, another);
     console.log(
       `Principal invited: ${masked(principal.email)} (the email asks them to choose a password).`,
     );
@@ -182,7 +186,13 @@ if (command === 'principal:invite') {
   // The way back: a college whose principal was never added, or whose invite expired or bounced.
   const { values } = parseArgs({
     args: rest,
-    options: { host: { type: 'string' }, email: { type: 'string' }, name: { type: 'string' } },
+    options: {
+      host: { type: 'string' },
+      email: { type: 'string' },
+      name: { type: 'string' },
+      // A second principal, asked for in words, never by a typo.
+      another: { type: 'boolean' },
+    },
   });
   if (!values.host || !values.email) throw new Error('--host and --email are required');
   const principal = PrincipalInput.parse({ email: values.email, name: values.name ?? 'Principal' });
@@ -199,7 +209,7 @@ if (command === 'principal:invite') {
     await lookup.destroy();
   }
   if (!tenantId) throw new Error(`There is no college at ${values.host}.`);
-  await invite(tenantId, principal);
+  await invite(tenantId, principal, values.another === true);
   process.exit();
 }
 
@@ -208,7 +218,7 @@ if (!url) throw new Error('DATABASE_URL_PLATFORM is not set');
 
 if (command !== 'tenant:create') {
   console.error(
-    'Usage: pnpm admin tenant:create … [--invite-principal] | principal:invite --host … --email … [--name …] | catalogue:import --host … [--ingredients …] [--dishes …] [--dry-run] [--update] | demo:reset --host … [--confirm] | demo:fill --host … [--professor-email …] [--student-email …] | account:lock|account:reopen --host … --email … --reason …',
+    'Usage: pnpm admin tenant:create … [--invite-principal] | principal:invite --host … --email … [--name …] [--another] | catalogue:import --host … [--ingredients …] [--dishes …] [--dry-run] [--update] | demo:reset --host … [--confirm] | demo:fill --host … [--professor-email …] [--student-email …] | account:lock|account:reopen --host … --email … --reason …',
   );
   process.exit(1);
 }

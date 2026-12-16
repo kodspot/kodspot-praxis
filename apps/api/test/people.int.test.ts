@@ -1231,6 +1231,23 @@ describe("a new college's first principal, invited by email (tenant:create --inv
       db.selectFrom('users').select('id').where('email', '=', typo).execute(),
     );
     expect(found).toEqual([]);
+    // Asked for in words (--another), a second principal is added and invited (16 Dec 2026).
+    const second = await invitePrincipal(
+      db,
+      app.queue,
+      college.id,
+      { email: typo, name: 'Second' },
+      true,
+    );
+    const roles = await runWithTenant(college.id, () =>
+      db
+        .selectFrom('user_roles as ur')
+        .innerJoin('roles as r', 'r.id', 'ur.role_id')
+        .select('r.key')
+        .where('ur.user_id', '=', second)
+        .execute(),
+    );
+    expect(roles.map((r) => r.key)).toEqual(['principal']);
   });
 
   it('refuses an address that is not one, and changes nothing', async () => {
