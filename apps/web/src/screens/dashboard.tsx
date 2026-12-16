@@ -15,6 +15,7 @@ import { useNavigate } from '@tanstack/react-router';
 import { apiJson, can, type Me } from '../api.ts';
 import { dateLabel } from '../dates.ts';
 import { d } from '../messages-dashboard.ts';
+import { LatestPhotos } from './latest-photos.tsx';
 import { t } from '../messages.ts';
 
 interface Dashboard {
@@ -136,6 +137,7 @@ export function DashboardSection({ me }: { me: Me }) {
           note={v.records.reviewDaysMedian === null ? d.noReviews : d.turnaroundNote}
         />
       </div>
+      <LatestPhotos />
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         <Card className="p-5">
           <ColumnChart

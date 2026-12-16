@@ -66,7 +66,12 @@ export function Shell({
     retry: false,
   });
   const nav: NavItem[] = [
-    { key: 'home', label: t.nav.today, icon: <Home />, href: '/' },
+    {
+      key: 'home',
+      label: can(me, 'records.write') ? t.nav.today : t.nav.dashboard,
+      icon: <Home />,
+      href: '/',
+    },
     ...(can(me, 'records.write')
       ? [{ key: 'records', label: t.nav.myRecords, icon: <NotebookPen />, href: '/records' }]
       : []),

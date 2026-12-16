@@ -73,6 +73,8 @@ export const t = {
   },
   nav: {
     today: 'Today',
+    // Staff's first page is figures and photos; a student's is today's practical (16 Dec 2026).
+    dashboard: 'Dashboard',
     myRecords: 'My records',
     more: 'More',
     account: 'Your account',
@@ -128,6 +130,13 @@ export const t = {
     security: 'Account security',
     signOut: 'Sign out',
     devUi: 'Design preview',
+  },
+  photos: {
+    title: 'Latest from the kitchens',
+    loading: 'Loading the latest photos',
+    unreachable: 'The latest photos could not be loaded.',
+    empty: 'No dish photos yet. They appear here as students add them to their sheets.',
+    today: 'Today',
   },
   signOut: {
     title: 'Work is still on this phone',

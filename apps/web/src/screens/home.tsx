@@ -12,6 +12,9 @@ import { InstallCard } from '../install-prompt.tsx';
 
 // The principal's dashboard: its own chunk, after the home screen.
 const GuideSection = lazy(() => import('./guide.tsx').then((m) => ({ default: m.Guide })));
+const LatestPhotosSection = lazy(() =>
+  import('./latest-photos.tsx').then((m) => ({ default: m.LatestPhotos })),
+);
 const DashboardSection = lazy(() =>
   import('./dashboard.tsx').then((m) => ({ default: m.DashboardSection })),
 );
@@ -46,6 +49,11 @@ export function HomeScreen({ data, me }: { data: Bootstrap; me: Me }) {
       {can(me, 'reports.read') ? (
         <Suspense fallback={<LoadingList rows={3} label={t.app.loading} />}>
           <DashboardSection me={me} />
+        </Suspense>
+      ) : can(me, 'sessions.manage') ? (
+        // A professor: the photos of their batches (the principal's are under the figures).
+        <Suspense fallback={null}>
+          <LatestPhotosSection />
         </Suspense>
       ) : null}
       <div className="stagger grid grid-cols-1 gap-4 md:grid-cols-2">

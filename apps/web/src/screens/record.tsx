@@ -395,7 +395,10 @@ export default function RecordScreen({ data, me, id }: { data: Bootstrap; me: Me
   }
   return (
     <Shell data={data} me={me} active="home">
-      <BackLink to="/" label={t.nav.backTo(t.nav.today)} />
+      <BackLink
+        to="/"
+        label={t.nav.backTo(can(me, 'records.write') ? t.nav.today : t.nav.dashboard)}
+      />
       <PageHeader
         eyebrow={record.data ? r.sheet(record.data.sheetNo) : undefined}
         title={record.data?.dishName ?? r.loading}

@@ -29,8 +29,10 @@ test('the account menu shows who is signed in, opens account security and signs 
   // Inside the app: its navigation is there, so the way back is too.
   await expect(page.getByRole('heading', { name: 'Secure your account' })).toBeVisible();
   await expect(page.getByRole('navigation', { name: 'Main' }).first()).toBeVisible();
-  await openFromNav(page, 'Today');
+  // Staff's first page is the Dashboard; a student's stays Today (16 Dec 2026).
+  await openFromNav(page, 'Dashboard');
   await expect(page.getByRole('heading', { name: /Good to see you/ })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Latest from the kitchens' })).toBeVisible();
 
   await openAccount(page);
   await page.getByRole('dialog').getByRole('button', { name: 'Sign out' }).click();
