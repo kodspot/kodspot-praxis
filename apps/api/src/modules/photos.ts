@@ -167,6 +167,18 @@ async function withinLimit(trx: Db, recordId: string, now: number, except?: stri
     throw new HttpError(409, 'photo_limit', `A dish takes up to ${limit} photos.`);
 }
 
+/** How many photos the dashboard shows: a row on a laptop. */
+const LATEST_PHOTOS = 8;
+const LatestPhoto = z.object({
+  id: z.string(),
+  recordId: z.string(),
+  dish: z.string(),
+  student: z.string(),
+  urn: z.string().nullable(),
+  batch: z.string(),
+  takenAt: z.string(),
+});
+
 export function registerPhotos(
   router: Router,
   db: Db,
@@ -455,6 +467,77 @@ export function registerPhotos(
       const [photo] = (await photosOf(db, media.entity_id)).filter((p) => p.id === media.id);
       if (!photo) throw notFound();
       return photo;
+    },
+  });
+
+  // The newest dish photos for the staff dashboard (Kishan, 16 Dec 2026): today's come first, as
+  // the newest. The principal sees the whole college; a professor, the batches they teach now.
+  // Staff only (students have their own sheets), each photo checked as its record is.
+  router.guarded({
+    method: 'GET',
+    url: '/api/photos/latest',
+    permission: 'sessions.manage',
+    response: z.object({ photos: z.array(LatestPhoto) }),
+    handler: async ({ user }) => {
+      let query = db
+        .selectFrom('media as m')
+        .innerJoin('work_records as r', 'r.id', 'm.entity_id')
+        .innerJoin('users as u', 'u.id', 'r.student_id')
+        .innerJoin('activity_sessions as s', 's.id', 'r.session_id')
+        .innerJoin('batches as b', 'b.id', 's.batch_id')
+        .select([
+          'm.id',
+          'm.created_at',
+          'r.id as record_id',
+          'r.student_id',
+          'r.dish_name',
+          'u.name',
+          'u.urn',
+          's.batch_id',
+          'b.name as batch',
+        ])
+        .where('m.kind', '=', 'dish_photo')
+        .where('m.status', '=', 'ready')
+        .where('m.entity_type', '=', 'work_record');
+      if (!user.permissions.has('academic.manage'))
+        query = query.where('s.batch_id', 'in', (eb) =>
+          eb
+            .selectFrom('batch_members')
+            .select('batch_id')
+            .where('user_id', '=', user.id)
+            .where('member_kind', '=', 'faculty')
+            .where('left_on', 'is', null),
+        );
+      const rows = await query.orderBy('m.created_at', 'desc').limit(LATEST_PHOTOS).execute();
+      const batches = [...new Set(rows.map((r) => r.batch_id))];
+      const faculty =
+        batches.length === 0
+          ? []
+          : await db
+              .selectFrom('batch_members')
+              .select(['batch_id', 'user_id'])
+              .where('batch_id', 'in', batches)
+              .where('member_kind', '=', 'faculty')
+              .where('left_on', 'is', null)
+              .execute();
+      return {
+        photos: rows
+          .filter((r) =>
+            can(user, 'records.read', {
+              studentId: r.student_id,
+              facultyIds: faculty.filter((f) => f.batch_id === r.batch_id).map((f) => f.user_id),
+            }),
+          )
+          .map((r) => ({
+            id: r.id,
+            recordId: r.record_id,
+            dish: r.dish_name,
+            student: r.name,
+            urn: r.urn,
+            batch: r.batch,
+            takenAt: r.created_at.toISOString(),
+          })),
+      };
     },
   });
 

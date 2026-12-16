@@ -136,4 +136,13 @@ test('a professor watches a practical live and puts a student on a dish', async 
   await expectAccessible(teacher);
   await photo.click();
   await expect(teacher).toHaveURL(/\/records\//);
+
+  // The professor's Dashboard shows the photo with its student, and it opens the sheet (J1.18).
+  await teacher.goto('/');
+  const latest = teacher.getByRole('region', { name: 'Latest from the kitchens' });
+  const tile = latest.getByRole('link', { name: new RegExp(`^Pulao ${t}`) });
+  await expect(tile).toHaveCount(1);
+  await expectAccessible(teacher);
+  await tile.click();
+  await expect(teacher).toHaveURL(/\/records\//);
 });

@@ -3836,6 +3836,13 @@ CREATE UNIQUE INDEX labs_name ON public.labs USING btree (tenant_id, lower(name)
 
 
 --
+-- Name: media_dish_photos_recent; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX media_dish_photos_recent ON public.media USING btree (tenant_id, created_at DESC) WHERE ((kind = 'dish_photo'::text) AND (status = 'ready'::text));
+
+
+--
 -- Name: media_entity; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -6439,4 +6446,5 @@ INSERT INTO public.schema_migrations (version) VALUES
     ('20261216100000'),
     ('20261217090000'),
     ('20261217100000'),
-    ('20261218090000');
+    ('20261218090000'),
+    ('20261218100000');

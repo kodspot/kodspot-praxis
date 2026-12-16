@@ -380,6 +380,6 @@ The college logo is tenant data. A placeholder is used until the real file arriv
 
 **Goal (Kishan, 16 Dec 2026).** Before the real college is made: the principal names the college and adds, replaces or removes its logo, and the installed app has proper icons on every phone (ADR-0030).
 
-**Slices.** 18a Names, logo, icons and the Settings card with icon previews.
+**Slices.** 18a Names, logo, icons and the Settings card with icon previews. 18b The Dashboard (renamed from Today for staff) and its latest dish photos.
 
 **Exit criteria.** Merged with CI green and reviewer PASS, evidence in `docs/qa/phase-18.md`, dev running it. Prod only with Kishan's approval.

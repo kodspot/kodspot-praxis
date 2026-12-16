@@ -17,3 +17,10 @@
 **Release.** v0.5.0 (tag on `76c93fa`) went to prod on 16 Dec 2026 with Kishan's approval in GitHub: a backup, the migration (`college_names`), then the image dev ran (`sha256:ac65b7de…`). Every service healthy, `/readyz` 200 on praxis-demo and praxis-kle, every icon size served as PNG, and the demo's monogram drawn by Typst on prod.
 
 **For Kishan to check.** On the real college, upload the logo; add the app to an iPhone's and an Android phone's home screen and look at the icon.
+
+## 18b: The Dashboard and its latest dish photos
+
+**What changed (Kishan, 16 Dec 2026).** Staff see "Dashboard" in the menu and the way back (students keep "Today"). Under the principal's figures, and near the top of a professor's page, "Latest from the kitchens": the newest dish photos (today's first), each with its dish, student, URN, batch and time; a photo opens the student's sheet (Kishan chose this over a details panel, to be faster). New read-only route `GET /api/photos/latest` (`sessions.manage`): the principal's whole college, a professor's batches they teach now, each row checked with `can(records.read)`; photos load through the existing guarded photo address. SPEC J1.18.
+
+**Tests run.** Integration: `latest-photos.int.test.ts` (3: the principal sees every batch, newest first; a professor only theirs; a student refused, another college empty). Browser: navigation (the principal opens Dashboard and sees the photos), dashboard and my-records on phone and laptop, axe clean (it caught a link name that did not contain its words; fixed).
+
