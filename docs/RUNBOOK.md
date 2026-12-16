@@ -123,6 +123,16 @@ Never restore prod data into dev. Dev holds synthetic data only.
 - Web push keys, once per environment: `pnpm --filter @praxis/worker exec web-push generate-vapid-keys` gives `VAPID_PUBLIC_KEY` and `VAPID_PRIVATE_KEY`; `VAPID_SUBJECT` is `mailto:` an address that reads mail from push services. All three go in the env file of both the app and the worker. Without them push is off and the inbox still carries announcements.
 - The pgBackRest cipher pass must exist in two places. Without it the backups cannot be read. `init-env.sh` writes it to `/opt/praxis/<env>/backup.env` (`PGBACKREST_REPO1_CIPHER_PASS`); Kishan copies it into the password manager himself through Session Manager (`sudo grep CIPHER_PASS /opt/praxis/<env>/backup.env`), so it is never shown to anyone else.
 
+## A new security finding
+
+When the image scan fails on a weakness published in something we ship, not in a change of ours:
+1. Is a fixed version out? Then upgrade it, through the normal pull request.
+2. If not: is the weak code reachable in Praxis? Read the advisory against how we use the part.
+3. Reachable: fix or replace the part now, with Kishan. Not reachable: add it to `.trivyignore.yaml`, scoped to that file and those CVEs only, with the reason and an end date of at most a month or two, approved by Kishan. Never switch the scan off.
+4. Watch for the fixed version and take the entry out when it lands. The nightly run also scans the tunnel image (cloudflared), which faces the internet.
+
+Current entry (16 Dec 2026): CVE-2026-97044, 97047, 97048, 97049 and 97053 (Go's HTTP handling) in the dbmate binary, until 15 Jan 2027. cloudflared 2026.12.0 carries the same Go: update it as soon as Cloudflare releases a fixed one.
+
 ## 9. Colleges and data
 
 | Task | Command (super-admin CLI, run on the VM through SSM as `sudo /opt/praxis/src/infra/admin.sh <env> …`; on the PC as `pnpm admin …`) |
