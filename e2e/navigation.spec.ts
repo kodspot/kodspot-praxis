@@ -58,7 +58,7 @@ test('a page below a module has a way back, and the browser back button works', 
   await expect(page.getByRole('heading', { name: 'Settings', exact: true })).toBeVisible();
 
   await page.goto('/dev/ui');
-  await page.getByRole('button', { name: 'Back to Today' }).click();
+  await page.getByRole('button', { name: 'Back to the app' }).click();
   await expect(page.getByRole('heading', { name: /Good to see you/ })).toBeVisible();
 
   await openFromNav(page, 'People');

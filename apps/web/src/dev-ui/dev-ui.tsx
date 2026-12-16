@@ -104,7 +104,7 @@ export default function DevUi({ college }: { college: Bootstrap['tenant'] }) {
       <header className="glass sticky top-0 z-40 border-b border-border bg-surface/90 px-4 py-3">
         <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-3">
           {/* The preview has no app menu of its own: this is the way back into the app. */}
-          <BackLink to="/" label={t.nav.backTo(t.nav.today)} className="-ml-3" />
+          <BackLink to="/" label={t.nav.backTo(t.nav.app)} className="-ml-3" />
           <div className="mr-auto min-w-0">
             <p className="text-xs font-semibold uppercase tracking-[0.16em] text-accent-ink">
               Design preview

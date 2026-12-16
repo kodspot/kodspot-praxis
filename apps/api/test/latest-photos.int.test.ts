@@ -123,3 +123,43 @@ describe('J1.18 latest from the kitchens', () => {
     expect(await latest(otherBoss, b)).toEqual([]);
   });
 });
+
+describe('J1.18 latest from the kitchens, at the edges', () => {
+  it('never shows a photo taken down or deleted', async () => {
+    await runWithTenant(a.id, () =>
+      db
+        .insertInto('media')
+        .values(
+          (['taken_down', 'deleted'] as const).map((status) => ({
+            kind: 'dish_photo',
+            entity_type: 'work_record',
+            entity_id: records[1] ?? '',
+            object_key: `${a.id}/photos/${randomBytes(4).toString('hex')}/screen.jpg`,
+            content_type: 'image/jpeg',
+            byte_size: 10,
+            status,
+          })),
+        )
+        .execute(),
+    );
+    expect((await latest(boss)).map((p) => p.recordId)).toEqual([records[1], records[0]]);
+  });
+
+  it('stops showing a professor a batch once they no longer teach it', async () => {
+    const batch = await runWithTenant(a.id, () =>
+      db
+        .selectFrom('batch_members')
+        .select(['batch_id', 'user_id'])
+        .where('member_kind', '=', 'faculty')
+        .where('left_on', 'is', null)
+        .executeTakeFirstOrThrow(),
+    );
+    const removed = await call(
+      'POST',
+      `/api/academic/batches/${batch.batch_id}/faculty/${batch.user_id}/remove`,
+      boss,
+    );
+    expect(removed.statusCode).toBe(200);
+    expect(await latest(teacher)).toEqual([]);
+  });
+});

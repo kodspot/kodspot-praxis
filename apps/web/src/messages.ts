@@ -75,6 +75,7 @@ export const t = {
     today: 'Today',
     // Staff's first page is figures and photos; a student's is today's practical (16 Dec 2026).
     dashboard: 'Dashboard',
+    app: 'the app',
     myRecords: 'My records',
     more: 'More',
     account: 'Your account',
