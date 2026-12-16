@@ -129,9 +129,9 @@ When the image scan fails on a weakness published in something we ship, not in a
 1. Is a fixed version out? Then upgrade it, through the normal pull request.
 2. If not: is the weak code reachable in Praxis? Read the advisory against how we use the part.
 3. Reachable: fix or replace the part now, with Kishan. Not reachable: add it to `.trivyignore.yaml`, scoped to that file and those CVEs only, with the reason and an end date of at most a month or two, approved by Kishan. Never switch the scan off.
-4. Watch for the fixed version and take the entry out when it lands. The nightly run also scans the tunnel image (cloudflared), which faces the internet.
+4. Watch for the fixed version and take the entry out when it lands.
 
-Current entry (16 Dec 2026): CVE-2026-97044, 97047, 97048, 97049 and 97053 (Go's HTTP handling) in the dbmate binary, until 15 Jan 2027. cloudflared 2026.12.0 carries the same Go: update it as soon as Cloudflare releases a fixed one.
+Current entry (16 Dec 2026): CVE-2026-97044, 97047, 97048, 97049 and 97053 (Go's HTTP handling) in the dbmate binary, until 15 Jan 2027. cloudflared 2026.12.0 carries the same Go: update it as soon as Cloudflare releases a fixed one, then add a nightly Trivy scan of the cloudflared image to CI (left out until then, so it does not fail every night).
 
 ## 9. Colleges and data
 

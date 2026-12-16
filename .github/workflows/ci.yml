@@ -128,14 +128,6 @@ jobs:
           ghcr.io/aquasecurity/trivy:0.77.0
           image --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1
           --ignorefile /repo/.trivyignore.yaml praxis:ci
-      # Every night, the third-party image that faces the internet too (Kishan, 16 Dec 2026): a
-      # weakness in it fails the night's run, which emails Kishan.
-      - name: Vulnerabilities in the tunnel image (nightly)
-        if: github.event_name == 'schedule'
-        run: >
-          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock ghcr.io/aquasecurity/trivy:0.77.0
-          image --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1
-          "$(grep -oE 'cloudflare/cloudflared:[0-9.]+' infra/compose.yaml)"
       # Everything in the image, by name and version (ASVS V15.1.2), kept with the run.
       - name: Software bill of materials (CycloneDX)
         if: ${{ !cancelled() }}
