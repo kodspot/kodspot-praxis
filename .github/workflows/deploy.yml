@@ -38,8 +38,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           RUN_ID: ${{ github.event.workflow_run.id }}
+          ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
         run: |
-          gh run download "$RUN_ID" --repo "$GITHUB_REPOSITORY" --name image-digest --dir digest
+          gh run download "$RUN_ID" --repo "$GITHUB_REPOSITORY" --name "image-digest-$ATTEMPT" --dir digest
           image="$(tr -d '\r\n' <digest/image-digest.txt)"
           [[ "$image" =~ ^ghcr\.io/kodspot/kodspot-praxis@sha256:[0-9a-f]{64}$ ]] || { echo "not an image digest" >&2; exit 1; }
           echo "image=$image" | tee -a "$GITHUB_OUTPUT"
