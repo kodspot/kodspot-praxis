@@ -1038,10 +1038,11 @@ const deviceCookie = (setCookie: string | string[] | undefined) =>
 const clock = (minutes: number) =>
   `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`;
 /**
- * A practical in a lab today, from `from` to `to` minutes around now. It is booked through the
- * API at daytime hours (12:00 plus the minutes, so two keep their order and their gaps), then
- * moved to the exact moments. Booked as clock times around now, a practical near midnight ran
- * into the wrong day, and these tests failed every night (16 Dec 2026, docs/qa/phase-20.md).
+ * A practical in a lab today, from `from` to `to` minutes around now. Booked as clock times
+ * around now, a practical near midnight ran into the wrong day, and these tests failed every night
+ * (16 Dec 2026, docs/qa/phase-20.md). So it is booked through the API on yesterday's date, at
+ * 12:00 plus the minutes: two keep their order and gaps, and a booking can never meet a practical
+ * already placed around now, whatever the hour. Then it is moved to today and the exact moments.
  */
 const practical = async (labId: string, from: number, to: number, more: object = {}) => {
   const { id } = (
@@ -1049,18 +1050,24 @@ const practical = async (labId: string, from: number, to: number, more: object =
       kind: 'kitchen_lab',
       batchId,
       labId,
-      scheduledOn: todayIn(ZONE),
+      scheduledOn: todayIn(ZONE, new Date(Date.now() - 86_400_000)),
       startTime: clock(720 + from),
       endTime: clock(720 + to),
       dishIds: [dish],
       ...more,
     })
-  ).json<{ id: string }>();
+  ).json<{ id?: string }>();
+  // A refused booking must fail here, not pass later as "no practical".
+  if (!id) throw new Error('The practical was not booked.');
   const now = Date.now();
   await runWithTenant(a.id, () =>
     db
       .updateTable('activity_sessions')
-      .set({ starts_at: new Date(now + from * 60_000), ends_at: new Date(now + to * 60_000) })
+      .set({
+        scheduled_on: todayIn(ZONE),
+        starts_at: new Date(now + from * 60_000),
+        ends_at: new Date(now + to * 60_000),
+      })
       .where('id', '=', id)
       .execute(),
   );

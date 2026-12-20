@@ -39,3 +39,7 @@ Asked by Kishan on 21 Dec 2026, after four release stoppages in two weeks (the r
 `photo-prepare.test.ts`: 10 passed. The migration runner no longer lets a failed rollback hide a migration's own error (review of 20a).
 
 **Not checked:** the first five minutes after midnight could not be reproduced by a zone at the time of the run; the fix does not depend on the hour, since it uses moments, not clock times. The other integration files that use today's date passed in all three night runs of 16 and 17 Dec and were not changed.
+
+**Review of 20b, round 1: FAIL, fixed.** The first version of the fix booked the practical at 12:00 plus the minutes on today's date. The reviewer found that between 12:00 and about 14:10 college time the second of two practicals in one lab clashed with the first, already moved to "now", and was refused without the test noticing. Reproduced: in zone `Etc/GMT+8` (12:55 there) the two tests it named failed. Now the practical is booked on yesterday's date, which can never meet one placed around now, and a refused booking fails the test at once. CI's near-midnight step picks its zone ten minutes ahead, so the run cannot cross that zone's midnight.
+
+**Evidence after the fix (PC, 20:58 to 21:07 UTC):** `attendance.int.test.ts` run once in each of the 24 hour-zones from `Etc/GMT+12` to `Etc/GMT-11`, so at every hour of the day: 42 of 42 passed in all 24, and in `Asia/Tehran` and `Asia/Kolkata`.
