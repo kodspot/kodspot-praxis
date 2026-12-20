@@ -1,6 +1,6 @@
 // Local database tasks (ADR-0015).
 //   new <name>  create an empty migration
-//   migrate     apply migrations, dump packages/db/schema.sql, regenerate packages/db/src/types.ts
+//   migrate     apply migrations (the servers' own runner, packages/db/src/migrate.ts), dump packages/db/schema.sql, regenerate packages/db/src/types.ts
 //   rollback    undo the last migration, then dump and regenerate
 import { readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -12,6 +12,7 @@ import {
   syncPermissions,
   syncSystemRoles,
 } from '@praxis/db';
+import { migrateUp } from '@praxis/db/migrate';
 import { DEFAULT_COURSES, DEFAULT_ROLES, PERMISSIONS, DEFAULT_UNITS } from '@praxis/shared';
 import { resolveBinary } from 'dbmate';
 import { addPgToPath, loadLocalEnv, need, repo, run } from './local.ts';
@@ -66,7 +67,8 @@ if (import.meta.main) {
     writeFileSync(schemaFile, withoutDatedPartitions(readFileSync(schemaFile, 'utf8')));
   if (command === 'new' && name) dbmate(url, 'new', name);
   else if (command === 'migrate') {
-    dbmate(url, 'up');
+    await migrateUp(url, migrationsDir);
+    dbmate(url, 'dump');
     tidyDump();
     const ownerDb = createDb(url, { max: 1 });
     await syncPermissions(ownerDb, PERMISSIONS)

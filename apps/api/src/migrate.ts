@@ -2,10 +2,10 @@
 // (RUNBOOK section 6). The same steps as `pnpm db:migrate`, without the local extras (schema dump,
 // type generation), so dev and prod never miss a permission a release adds.
 //   1. With DATABASE_URL_SUPERUSER set: create or update the three roles and the database (safe to repeat).
-//   2. dbmate up as the owner role.
+//   2. The migrations not run yet, as the owner role (packages/db/src/migrate.ts: no dbmate here,
+//      so the image carries no Go program).
 //   3. Sync permissions, the system roles and the default units.
 // Values are read from the environment and never printed.
-import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import {
   createDb,
@@ -15,8 +15,8 @@ import {
   syncSystemRoles,
 } from '@praxis/db';
 import { ensureCluster } from '@praxis/db/cluster';
+import { migrateUp } from '@praxis/db/migrate';
 import { DEFAULT_COURSES, DEFAULT_ROLES, DEFAULT_UNITS, PERMISSIONS } from '@praxis/shared';
-import { resolveBinary } from 'dbmate';
 
 const migrationsDir = fileURLToPath(new URL('../../../packages/db/migrations', import.meta.url));
 
@@ -43,12 +43,8 @@ if (superuserUrl) {
   console.log(`Roles and database "${database}" are in place.`);
 }
 
-// --no-dump-schema: the image is read-only and the schema file is the repository's job.
-execFileSync(
-  resolveBinary(),
-  ['--url', ownerUrl, '--migrations-dir', migrationsDir, '--no-dump-schema', '--wait', 'up'],
-  { stdio: 'inherit' },
-);
+const applied = await migrateUp(ownerUrl, migrationsDir);
+console.log(applied.length ? `Applied: ${applied.join(', ')}` : 'No new migration.');
 
 const ownerDb = createDb(ownerUrl, { max: 1 });
 try {

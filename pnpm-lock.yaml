@@ -305,9 +305,6 @@ importers:
       '@praxis/storage':
         specifier: workspace:*
         version: link:../../packages/storage
-      dbmate:
-        specifier: 2.38.2
-        version: 2.38.2
       fastify:
         specifier: 5.12.8
         version: 5.12.8

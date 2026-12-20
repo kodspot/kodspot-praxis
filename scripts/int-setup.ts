@@ -1,8 +1,10 @@
 // Vitest global setup for integration tests: a clean praxis_test database at the latest schema.
 // Migrations go up, all the way down and up again, so every down step runs on every test run.
+// Up is the servers' own runner; down is dbmate, which only the PC and CI have.
 import { readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { createDb, syncPermissions } from '@praxis/db';
+import { migrateUp } from '@praxis/db/migrate';
 import { PERMISSIONS } from '@praxis/shared';
 import { Client } from 'pg';
 import { dbmate } from './db.ts';
@@ -23,12 +25,11 @@ export default async function setup(): Promise<void> {
   } finally {
     await client.end();
   }
-  const migrations = readdirSync(join(repo, 'packages', 'db', 'migrations')).filter((f) =>
-    f.endsWith('.sql'),
-  );
-  dbmate(url.toString(), '--no-dump-schema', 'up');
+  const dir = join(repo, 'packages', 'db', 'migrations');
+  const migrations = readdirSync(dir).filter((f) => f.endsWith('.sql'));
+  await migrateUp(url.toString(), dir);
   for (const _ of migrations) dbmate(url.toString(), '--no-dump-schema', 'rollback');
-  dbmate(url.toString(), '--no-dump-schema', 'up');
+  await migrateUp(url.toString(), dir);
   const owner = createDb(url.toString(), { max: 1 });
   try {
     await syncPermissions(owner, PERMISSIONS);
