@@ -24,3 +24,7 @@
 
 **Tests run.** Integration: `latest-photos.int.test.ts` (3: the principal sees every batch, newest first; a professor only theirs; a student refused, another college empty). Browser: navigation (the principal opens Dashboard and sees the photos), dashboard and my-records on phone and laptop, axe clean (it caught a link name that did not contain its words; fixed).
 
+**Review.** Round 1 FAIL (missing tests: a professor who left a batch, hidden photos, opening a tile; suggested an index and the last "Today" for staff); round 2 PASS.
+
+**Release.** v0.6.0 (tag on `a8eaf76`) went to prod on 16 Dec 2026 with Kishan's approval in GitHub: a backup, the migration (`recent_dish_photos`), then the image dev ran (`sha256:fe9291e6…`). Every service healthy; `/readyz` 200 on praxis-demo and praxis-kle; the photo list refuses a signed-out request (401).
+
