@@ -126,9 +126,15 @@ jobs:
       - run: pnpm load
 
   image:
+    # Built once, on arm64 like the VM (ADR-0016, amendment of 21 Dec 2026): the image that is
+    # started and scanned here is, on a push to main, the very one pushed to the registry and
+    # deployed. The Deploy workflow builds nothing.
     name: Docker image
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-24.04-arm
     timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: write # the last step, on pushes to main only
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -142,7 +148,11 @@ jobs:
           BASE_REF: ${{ github.base_ref }}
         run: bash .github/scripts/scans-block.sh | tee -a "$GITHUB_OUTPUT"
       - name: Build
-        run: docker build --tag praxis:ci .
+        run: >
+          docker build
+          --label org.opencontainers.image.source=https://github.com/kodspot/kodspot-praxis
+          --label org.opencontainers.image.revision="$GITHUB_SHA"
+          --tag praxis:ci .
       - name: Starts and answers health checks
         run: |
           docker run --detach --name praxis --publish 127.0.0.1:3000:3000 \
@@ -180,6 +190,16 @@ jobs:
           name: sbom
           path: sbom.cdx.json
           retention-days: 90
+      # Only after every step above passed, and only for a commit on main: a pull request's image
+      # never reaches the registry.
+      - name: Keep this image for the deploy (pushes to main only)
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker tag praxis:ci "ghcr.io/kodspot/kodspot-praxis:$GITHUB_SHA"
+          docker push --quiet "ghcr.io/kodspot/kodspot-praxis:$GITHUB_SHA"
 
   e2e:
     # One job per layout: together they passed 15 minutes once the accessibility sweeps came.

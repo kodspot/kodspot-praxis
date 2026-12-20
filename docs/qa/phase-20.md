@@ -66,3 +66,22 @@ Asked by Kishan on 21 Dec 2026, after four release stoppages in two weeks (the r
 - A health check for the worker, so a worker that keeps restarting fails the deploy and alerts.
 - Build the image once: the image CI scans (amd64) is not the one deployed (arm64, built again).
 - Trivy still fails a run when it cannot download its own database (a registry limit).
+
+## Drills on dev (21 Dec 2026, through SSM; prod looked at, not touched)
+
+| Drill | Result |
+|---|---|
+| A version made to exit at start (`CMD ["false"]` on the running image), deployed with `deploy.sh dev` | `deploy.sh` failed with exit 1 after 12 s, said "did not become healthy" and "Returning dev to" the image before, then "dev is back on" it. Same image as before; API healthy; `/readyz` 200; `failed-start.log` mode `-rw-------`; Compose 5.8.1 accepts `--wait-timeout` |
+| Rollback: the release before (commit 6166d09, `sha256:2844b27a76ea…`) deployed over the current one (`sha256:fe6768f274a6…`) | exit 0 in 11 s; "No new migration."; healthy; `/readyz` 200; `/version` names the older image |
+| Forward again to the current release | exit 0 in 12 s; healthy; `/readyz` 200; `/version` names the current image |
+| Prod's API container before and after each drill | same image, same start time |
+
+Not drilled: a rollback across a release that changed the schema (none was at hand), and the prod route itself (`release.sh prod` with an older tag), which needs Kishan's approval in GitHub.
+
+## 20d: the image is built once
+
+**Why.** CI started and scanned an amd64 build; the Deploy workflow then built a second, arm64 image and deployed that one unchecked. The second build also repeated every download (npm, Typst, apt), so a registry problem could stop a deploy after CI had passed.
+
+**What.** CI's "Docker image" job runs on an arm64 runner like the VM; on a push to `main`, after the image started and was scanned, it pushes it to GHCR under the commit's hash. The Deploy workflow pulls that tag, checks its revision label names the commit, and deploys it by digest (ADR-0016, amendment).
+
+**Proof** is the first run after the merge, recorded here: CI on `main` pushes the image, Deploy finds it, and dev's `/version` shows the digest CI pushed.
