@@ -52,7 +52,8 @@ export async function migrateUp(url: string, dir: string): Promise<string[]> {
         await client.query('insert into public.schema_migrations (version) values ($1)', [version]);
         if (transaction) await client.query('commit');
       } catch (error) {
-        if (transaction) await client.query('rollback');
+        // A lost connection cannot roll back; the migration's own error is the one to report.
+        if (transaction) await client.query('rollback').catch(() => {});
         throw new Error(
           `Migration ${name} failed: ${error instanceof Error ? error.message : 'error'}`,
           { cause: error },

@@ -19,3 +19,23 @@ Asked by Kishan on 21 Dec 2026, after four release stoppages in two weeks (the r
 | `pnpm db:migrate` on the PC: `schema.sql` and `types.ts` unchanged | no diff |
 
 **Not checked on the PC:** the image itself (Docker runs only in CI). CI's "Docker image" job on the pull request is the proof that the scan passes with no exception and that the image starts; CI's fresh `pnpm db:migrate` with its diff is the proof that a database built by the runner dumps to the committed `schema.sql`. The first deploy to dev is the proof on a server.
+
+## 20b: tests that pass at any hour
+
+**Cause 1, from the logs (run 49856612753, attempts 1 and 2).** The poster-attendance tests booked a practical as clock times on today's date, from "now minus 5 minutes" to "now plus 60". Near midnight those times ran into the wrong day, the server rightly found no practical, and CI failed at 22:42 and 00:02 India time. The server was right; one test even skipped itself at night without saying so.
+
+**Fix.** `practical()` in `apps/api/test/attendance.int.test.ts` books through the API at daytime hours and then moves the practical to exact moments around now. No check was removed or loosened; the silent skip is gone. A test college's time zone can be set with `PRAXIS_TEST_ZONE`, and CI now runs the attendance tests a second time in a zone where it is 23:xx at that moment.
+
+**Cause 2 (run 49911134958).** `photo-prepare.test.ts` does real compression; on a busy CI machine one test took 5.008 s against the default 5 s, and its unfinished queue then failed the next test. The file's tests now wait up to 30 s. No check changed.
+
+**Evidence (PC, 21 Dec 2026, 20:38 to 20:40 UTC).**
+
+| Run of `attendance.int.test.ts` | Before the fix | After |
+|---|---|---|
+| Zone `Etc/GMT-3` (23:38 there) | 8 failed, 34 passed: the errors CI showed (`no_practical`, 404 for 200) | 42 passed |
+| Zone `Asia/Tehran` (00:08 there) | 2 failed, 40 passed | 42 passed |
+| `Asia/Kolkata` | not run before | 42 passed |
+
+`photo-prepare.test.ts`: 10 passed. The migration runner no longer lets a failed rollback hide a migration's own error (review of 20a).
+
+**Not checked:** the first five minutes after midnight could not be reproduced by a zone at the time of the run; the fix does not depend on the hour, since it uses moments, not clock times. The other integration files that use today's date passed in all three night runs of 16 and 17 Dec and were not changed.
