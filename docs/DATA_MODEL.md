@@ -4,7 +4,7 @@ The single description of what is stored and why. The schema itself lives only i
 
 ## 1. Rules
 
-- One schema source: `packages/db/migrations/*.sql`, run by dbmate. `schema.sql` and the TypeScript types are generated from the database.
+- One schema source: `packages/db/migrations/*.sql`, applied by `packages/db/src/migrate.ts` (dbmate only on the PC, for new files, rollback and the dump; ADR-0015, amendment of 21 Dec 2026). `schema.sql` and the TypeScript types are generated from the database.
 - No duplicate tables, enums or concepts. Extend an existing concept before adding a new one.
 - Repeating concepts are modelled once: one status history, one session concept, one media table, one settings table.
 - Every tenant table has `tenant_id` and forced row-level security. The app connects as a role that cannot bypass it.

@@ -1,26 +1,4 @@
 # Accepted findings: each scoped to one file, with its reason and an end date, after which the
-# scan fails again (docs/RUNBOOK.md, "A new security finding"). Approved by Kishan, 16 Dec 2026.
-vulnerabilities:
-  # Go's HTTP and hostname handling (Go 1.27.4, x/net 0.62.0) in the migration tool. dbmate never
-  # speaks HTTP: it runs for seconds per deploy, against our own database by a fixed address, with
-  # no outside input. Upgrade dbmate once a release is built with Go 1.27.5 or later.
-  - id: CVE-2026-97044
-    paths:
-      ['app/node_modules/.pnpm/@dbmate+linux-x64@2.38.2/node_modules/@dbmate/linux-x64/bin/dbmate']
-    expired_at: 2027-01-15
-  - id: CVE-2026-97047
-    paths:
-      ['app/node_modules/.pnpm/@dbmate+linux-x64@2.38.2/node_modules/@dbmate/linux-x64/bin/dbmate']
-    expired_at: 2027-01-15
-  - id: CVE-2026-97048
-    paths:
-      ['app/node_modules/.pnpm/@dbmate+linux-x64@2.38.2/node_modules/@dbmate/linux-x64/bin/dbmate']
-    expired_at: 2027-01-15
-  - id: CVE-2026-97049
-    paths:
-      ['app/node_modules/.pnpm/@dbmate+linux-x64@2.38.2/node_modules/@dbmate/linux-x64/bin/dbmate']
-    expired_at: 2027-01-15
-  - id: CVE-2026-97053
-    paths:
-      ['app/node_modules/.pnpm/@dbmate+linux-x64@2.38.2/node_modules/@dbmate/linux-x64/bin/dbmate']
-    expired_at: 2027-01-15
+# scan fails again (docs/RUNBOOK.md, "A new security finding"). Each needs Kishan's approval.
+# None now: the dbmate entries of 16 Dec 2026 went on 21 Dec 2026, when dbmate left the image.
+vulnerabilities: []

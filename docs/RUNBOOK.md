@@ -82,7 +82,7 @@ Done 6 and 7 December 2026 (ADR-0009, ADR-0017, ADR-0023). Kishan keeps a privat
 
 ## 6. Deploy
 
-**On the VM** (`infra/`): `sudo infra/init-env.sh <env>` creates that environment's secret files once (random values, root-only, never printed; safe to run again). `sudo infra/deploy.sh <env> <image>` puts `infra/compose.yaml` in `/opt/praxis/<env>`, starts the database, runs the `migrate` service (`apps/api/src/migrate.ts`: roles, `dbmate up` as the owner, the three syncs), then starts the API, the worker, Mailpit on dev, and the Tunnel once `tunnel.env` exists, and waits until they are healthy. A failed migration stops the deploy before the new app starts. No port is published; the Tunnel reaches the API on the project network. Prod gets the larger memory limits of ADR-0009.
+**On the VM** (`infra/`): `sudo infra/init-env.sh <env>` creates that environment's secret files once (random values, root-only, never printed; safe to run again). `sudo infra/deploy.sh <env> <image>` puts `infra/compose.yaml` in `/opt/praxis/<env>`, starts the database, runs the `migrate` service (`apps/api/src/migrate.ts`: roles, the migrations not run yet as the owner, the syncs; a migration that waits more than 15 seconds for a lock fails the deploy, so run it again), then starts the API, the worker, Mailpit on dev, and the Tunnel once `tunnel.env` exists, and waits until they are healthy. A failed migration stops the deploy before the new app starts. No port is published; the Tunnel reaches the API on the project network. Prod gets the larger memory limits of ADR-0009.
 
 **Through SSM, never SSH** (ADR-0016 amendment, 9 Dec 2026). Each deploy role may run only its own SSM document (`infra/ssm/`, created in Systems Manager from those files): the VM fetches the commit's scripts into `/opt/praxis/releases/<commit>` and runs `infra/release.sh`. Five release folders and ten images are kept; any older image is pulled again from GHCR by digest.
 
@@ -131,7 +131,7 @@ When the image scan fails on a weakness published in something we ship, not in a
 3. Reachable: fix or replace the part now, with Kishan. Not reachable: add it to `.trivyignore.yaml`, scoped to that file and those CVEs only, with the reason and an end date of at most a month or two, approved by Kishan. Never switch the scan off.
 4. Watch for the fixed version and take the entry out when it lands.
 
-Current entry (16 Dec 2026): CVE-2026-97044, 97047, 97048, 97049 and 97053 (Go's HTTP handling) in the dbmate binary, until 15 Jan 2027. cloudflared 2026.12.0 carries the same Go: update it as soon as Cloudflare releases a fixed one, then add a nightly Trivy scan of the cloudflared image to CI (left out until then, so it does not fail every night).
+No entry now: the one of 16 Dec 2026 (Go's HTTP handling in the dbmate binary) went on 21 Dec 2026, when dbmate left the image (ADR-0015, amendment). cloudflared 2026.12.0 carries that Go: update it as soon as Cloudflare releases a fixed one, then add a nightly Trivy scan of the cloudflared image to CI (left out until then, so it does not fail every night).
 
 ## 9. Colleges and data
 
