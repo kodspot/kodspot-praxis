@@ -11,6 +11,7 @@ import {
   closeDbs,
   db,
   newCollege,
+  testZone,
   newPerson,
   signIn,
   startApp,
@@ -67,7 +68,7 @@ async function session(kind = 'kitchen_lab', batch = batchId): Promise<string> {
     await call('POST', '/api/sessions', boss, {
       kind,
       batchId: batch,
-      scheduledOn: todayIn('Asia/Kolkata'),
+      scheduledOn: todayIn(ZONE),
       startTime: '08:00',
       dishIds: kind === 'kitchen_lab' ? [dish] : [],
     })
@@ -140,9 +141,11 @@ async function freshStudent() {
   return { person, cookie, device };
 }
 
+const ZONE = testZone();
+
 beforeAll(async () => {
   app = await startApp();
-  a = await newCollege();
+  a = await newCollege(ZONE);
   const [principal, prof, other, me, them, stranger] = await Promise.all([
     newPerson(a, 'principal'),
     newPerson(a, 'professor'),
@@ -855,16 +858,9 @@ describe('the principal’s attendance settings', () => {
   });
 });
 
-const nowIstPlus = (minutes: number) =>
-  new Intl.DateTimeFormat('en-GB', {
-    timeZone: 'Asia/Kolkata',
-    hour: '2-digit',
-    minute: '2-digit',
-    hourCycle: 'h23',
-  }).format(new Date(Date.now() + minutes * 60_000));
 const nowIst = () =>
   new Intl.DateTimeFormat('en-GB', {
-    timeZone: 'Asia/Kolkata',
+    timeZone: ZONE,
     hour: '2-digit',
     minute: '2-digit',
     hourCycle: 'h23',
@@ -884,7 +880,7 @@ describe('Phase 15g: attendance opening and closing by itself', () => {
   it('keeps a window opened around the start until 15 minutes after it, and says when', async () => {
     await setting('attendance.auto_minutes', 15);
     try {
-      const id = await planAt(todayIn('Asia/Kolkata'), nowIst());
+      const id = await planAt(todayIn(ZONE), nowIst());
       const roster = (await call('GET', `/api/sessions/${id}/attendance`, teacher)).json<{
         session: { startsAt: string; autoOpensAt: string; autoClosesAt: string };
       }>();
@@ -895,10 +891,7 @@ describe('Phase 15g: attendance opening and closing by itself', () => {
       const window = response.json<{ closesAt: string }>();
       expect(Date.parse(window.closesAt)).toBe(start + 15 * 60_000);
       // Away from its start (yesterday's), a window is open for its usual minutes.
-      const other = await planAt(
-        todayIn('Asia/Kolkata', new Date(Date.now() - 86_400_000)),
-        '08:00',
-      );
+      const other = await planAt(todayIn(ZONE, new Date(Date.now() - 86_400_000)), '08:00');
       const late = (await open(other)).response.json<{ closesAt: string; serverTime: number }>();
       const minutes = (Date.parse(late.closesAt) - late.serverTime) / 60_000;
       expect(minutes).toBeGreaterThan(9.9);
@@ -907,7 +900,7 @@ describe('Phase 15g: attendance opening and closing by itself', () => {
       await setting('attendance.auto_minutes', 0);
     }
     // Off (0): no times to open by itself.
-    const id = await planAt(todayIn('Asia/Kolkata'), nowIst());
+    const id = await planAt(todayIn(ZONE), nowIst());
     const roster = (await call('GET', `/api/sessions/${id}/attendance`, teacher)).json<{
       session: { autoOpensAt: string | null };
     }>();
@@ -947,7 +940,7 @@ describe('Phase 15g: attendance opening and closing by itself', () => {
   it('keeps closed a window opened by hand before the start time and closed early in it; one that ran out does not count (review, 14 Dec 2026)', async () => {
     await setting('attendance.auto_minutes', 15);
     try {
-      const id = await planAt(todayIn('Asia/Kolkata'), nowIst());
+      const id = await planAt(todayIn(ZONE), nowIst());
       const backdate = (windowId: string, patch: { opened_at?: Date; closes_at?: Date }) =>
         runWithTenant(a.id, () =>
           db.updateTable('attendance_windows').set(patch).where('id', '=', windowId).execute(),
@@ -960,7 +953,7 @@ describe('Phase 15g: attendance opening and closing by itself', () => {
       expect(refused.json<{ error: string }>().error).toBe('already_opened');
 
       // Another practical: its earlier window ran out at its time, inside the time around the start.
-      const other = await planAt(todayIn('Asia/Kolkata'), nowIst());
+      const other = await planAt(todayIn(ZONE), nowIst());
       const ran = (await open(other)).window.id;
       await backdate(ran, {
         opened_at: new Date(Date.now() - 25 * 60_000),
@@ -978,7 +971,7 @@ describe('Phase 15g: attendance opening and closing by itself', () => {
     await setting('attendance.auto_minutes', 15);
     await setting('attendance.window_minutes', 40);
     try {
-      const id = await planAt(todayIn('Asia/Kolkata'), nowIst());
+      const id = await planAt(todayIn(ZONE), nowIst());
       const w = (await open(id)).response.json<{ closesAt: string; serverTime: number }>();
       const minutes = (Date.parse(w.closesAt) - w.serverTime) / 60_000;
       expect(minutes).toBeGreaterThan(39.9);
@@ -992,7 +985,7 @@ describe('Phase 15g: attendance opening and closing by itself', () => {
   it('opens by itself only around the start and only once, so closing early holds (review, 14 Dec 2026)', async () => {
     await setting('attendance.auto_minutes', 15);
     try {
-      const id = await planAt(todayIn('Asia/Kolkata'), nowIst());
+      const id = await planAt(todayIn(ZONE), nowIst());
       const auto = () => call('POST', `/api/sessions/${id}/attendance/window?auto=1`, teacher);
       const first = await auto();
       expect(first.statusCode).toBe(200);
@@ -1022,10 +1015,7 @@ describe('Phase 15g: attendance opening and closing by itself', () => {
       expect(text).not.toContain('"name"');
       expect(text).not.toContain('"urn"');
       // Away from its start, a screen cannot open it by itself.
-      const other = await planAt(
-        todayIn('Asia/Kolkata', new Date(Date.now() - 86_400_000)),
-        '08:00',
-      );
+      const other = await planAt(todayIn(ZONE, new Date(Date.now() - 86_400_000)), '08:00');
       const off = await call('POST', `/api/sessions/${other}/attendance/window?auto=1`, teacher);
       expect(off.statusCode).toBe(409);
       expect(off.json<{ error: string }>().error).toBe('not_now');
@@ -1045,18 +1035,44 @@ const newLab = async () =>
 const deviceCookie = (setCookie: string | string[] | undefined) =>
   String(Array.isArray(setCookie) ? setCookie[0] : setCookie).split(';')[0] ?? '';
 
-const practical = async (labId: string, startTime: string, endTime: string) =>
-  (
+const clock = (minutes: number) =>
+  `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`;
+/**
+ * A practical in a lab today, from `from` to `to` minutes around now. Booked as clock times
+ * around now, a practical near midnight ran into the wrong day, and these tests failed every night
+ * (16 Dec 2026, docs/qa/phase-20.md). So it is booked through the API on yesterday's date, at
+ * 12:00 plus the minutes: two keep their order and gaps, and a booking can never meet a practical
+ * already placed around now, whatever the hour. Then it is moved to today and the exact moments.
+ */
+const practical = async (labId: string, from: number, to: number, more: object = {}) => {
+  const { id } = (
     await call('POST', '/api/sessions', boss, {
       kind: 'kitchen_lab',
       batchId,
       labId,
-      scheduledOn: todayIn('Asia/Kolkata'),
-      startTime,
-      endTime,
+      scheduledOn: todayIn(ZONE, new Date(Date.now() - 86_400_000)),
+      startTime: clock(720 + from),
+      endTime: clock(720 + to),
       dishIds: [dish],
+      ...more,
     })
-  ).json<{ id: string }>().id;
+  ).json<{ id?: string }>();
+  // A refused booking must fail here, not pass later as "no practical".
+  if (!id) throw new Error('The practical was not booked.');
+  const now = Date.now();
+  await runWithTenant(a.id, () =>
+    db
+      .updateTable('activity_sessions')
+      .set({
+        scheduled_on: todayIn(ZONE),
+        starts_at: new Date(now + from * 60_000),
+        ends_at: new Date(now + to * 60_000),
+      })
+      .where('id', '=', id)
+      .execute(),
+  );
+  return id;
+};
 
 const ageScreen = (
   labId: string,
@@ -1129,7 +1145,7 @@ describe('Phase 15g: a lab’s own screen, paired once, with no staff account (K
         kind: 'kitchen_lab',
         batchId,
         labId: kitchen,
-        scheduledOn: todayIn('Asia/Kolkata'),
+        scheduledOn: todayIn(ZONE),
         startTime: nowIst(),
         dishIds: [dish],
       });
@@ -1160,16 +1176,12 @@ describe('Phase 15g: a lab’s own screen, paired once, with no staff account (K
   });
 
   it('opens the next of two practicals back to back on time, and says when the next starts between them (review, 14 Dec 2026)', async () => {
-    const times = [-60, 10, 70, 180, 240].map((m) => nowIstPlus(m));
-    // Late at night the times run into tomorrow: then there is nothing to check.
-    if (times.some((x, i) => i > 0 && x <= (times[i - 1] ?? ''))) return;
-    const [ago = '', soon = '', later = '', evening = '', night = ''] = times;
     await setting('attendance.auto_minutes', 15);
     try {
       const kitchen = await newLab();
       const cookie = await pairedTo(kitchen);
-      await practical(kitchen, ago, soon);
-      await practical(kitchen, soon, later);
+      await practical(kitchen, -60, 10);
+      await practical(kitchen, 10, 70);
       // The first is still under way, but the second's attendance time has begun: its code shows.
       const shown = (await call('POST', '/api/lab-screen/now', cookie)).json<Now>();
       expect(shown.screen?.window).not.toBeNull();
@@ -1187,7 +1199,7 @@ describe('Phase 15g: a lab’s own screen, paired once, with no staff account (K
       // Between practicals: nothing now, and when the next starts.
       const quiet = await newLab();
       const quietCookie = await pairedTo(quiet);
-      await practical(quiet, evening, night);
+      await practical(quiet, 180, 240);
       const between = (await call('POST', '/api/lab-screen/now', quietCookie)).json<Now>();
       expect(between.screen).toBeNull();
       expect(between.nextStartsAt).not.toBeNull();
@@ -1201,7 +1213,7 @@ describe('Phase 15g: a lab’s own screen, paired once, with no staff account (K
     const cookie = await pairedTo(kitchen);
     await setting('attendance.auto_minutes', 15);
     try {
-      await practical(kitchen, nowIst(), nowIstPlus(60) > nowIst() ? nowIstPlus(60) : '23:59');
+      await practical(kitchen, 0, 60);
       expect(
         (await call('POST', '/api/lab-screen/now', cookie)).json<Now>().screen?.window,
       ).not.toBeNull();
@@ -1392,7 +1404,7 @@ it('is printed by the principal as a PDF, with the same code every time', async 
 describe('Phase 16a: a lab’s printed attendance poster (Kishan, 14 Dec 2026; ADR-0027)', () => {
   it('marks a student of the class present for the practical in that lab now, once', async () => {
     const lab = await newLab();
-    const sessionId = await practical(lab, nowIstPlus(-5), nowIstPlus(60));
+    const sessionId = await practical(lab, -5, 60);
     const poster = await printed(lab);
     const s = await freshStudent();
     const marked = await scanPoster(s.cookie, s.device, poster);
@@ -1414,13 +1426,13 @@ describe('Phase 16a: a lab’s printed attendance poster (Kishan, 14 Dec 2026; A
 
   it('marks late after the first 15 minutes, and opens 15 minutes before the start', async () => {
     const late = await newLab();
-    await practical(late, nowIstPlus(-30), nowIstPlus(60));
+    await practical(late, -30, 60);
     const s = await freshStudent();
     expect((await scanPoster(s.cookie, s.device, await printed(late))).json()).toMatchObject({
       status: 'late',
     });
     const early = await newLab();
-    await practical(early, nowIstPlus(40), nowIstPlus(100));
+    await practical(early, 40, 100);
     const t = await freshStudent();
     const refused = await scanPoster(t.cookie, t.device, await printed(early));
     expect(refused.statusCode).toBe(409);
@@ -1432,7 +1444,7 @@ describe('Phase 16a: a lab’s printed attendance poster (Kishan, 14 Dec 2026; A
 
   it('refuses another class, a lab with nothing now, a cancelled practical and one closed by hand', async () => {
     const lab = await newLab();
-    const sessionId = await practical(lab, nowIstPlus(-5), nowIstPlus(60));
+    const sessionId = await practical(lab, -5, 60);
     const poster = await printed(lab);
     // A student of another class.
     const stranger = await newPerson(a, 'student');
@@ -1457,7 +1469,7 @@ describe('Phase 16a: a lab’s printed attendance poster (Kishan, 14 Dec 2026; A
     );
     // Cancelled.
     const other = await newLab();
-    const cancelled = await practical(other, nowIstPlus(-5), nowIstPlus(60));
+    const cancelled = await practical(other, -5, 60);
     await call('POST', `/api/sessions/${cancelled}/cancel`, boss);
     expect(
       (await scanPoster(s.cookie, s.device, await printed(other))).json<{ error: string }>().error,
@@ -1466,8 +1478,8 @@ describe('Phase 16a: a lab’s printed attendance poster (Kishan, 14 Dec 2026; A
 
   it('takes the practical around its start when two follow each other', async () => {
     const lab = await newLab();
-    await practical(lab, nowIstPlus(-60), nowIstPlus(5));
-    const next = await practical(lab, nowIstPlus(5), nowIstPlus(65));
+    await practical(lab, -60, 5);
+    const next = await practical(lab, 5, 65);
     const s = await freshStudent();
     expect((await scanPoster(s.cookie, s.device, await printed(lab))).statusCode).toBe(200);
     expect((await entryOf(s.person.id, next))?.status).toBe('present');
@@ -1475,7 +1487,7 @@ describe('Phase 16a: a lab’s printed attendance poster (Kishan, 14 Dec 2026; A
 
   it('stops working once replaced, and an archived lab’s poster is refused', async () => {
     const lab = await newLab();
-    await practical(lab, nowIstPlus(-5), nowIstPlus(60));
+    await practical(lab, -5, 60);
     const old = await printed(lab);
     expect((await call('POST', `/api/labs/${lab}/poster/replace`, boss)).statusCode).toBe(200);
     const s = await freshStudent();
@@ -1491,7 +1503,7 @@ describe('Phase 16a: a lab’s printed attendance poster (Kishan, 14 Dec 2026; A
 
   it('needs a fresh moment from the server: an old or another student’s signature is refused (review)', async () => {
     const lab = await newLab();
-    await practical(lab, nowIstPlus(-5), nowIstPlus(60));
+    await practical(lab, -5, 60);
     const poster = await printed(lab);
     const s = await freshStudent();
     const other = await freshStudent();
@@ -1535,7 +1547,7 @@ describe('Phase 16a: a lab’s printed attendance poster (Kishan, 14 Dec 2026; A
 
   it('works again once the professor reopens attendance they closed (review)', async () => {
     const lab = await newLab();
-    const sessionId = await practical(lab, nowIstPlus(-5), nowIstPlus(60));
+    const sessionId = await practical(lab, -5, 60);
     const poster = await printed(lab);
     const first = await open(sessionId);
     await call('POST', `/api/attendance/windows/${first.window.id}/close`, teacher);
@@ -1549,16 +1561,7 @@ describe('Phase 16a: a lab’s printed attendance poster (Kishan, 14 Dec 2026; A
 
   it('refuses a draft practical and another college’s student, and records a late scan’s status (review)', async () => {
     const lab = await newLab();
-    await call('POST', '/api/sessions', boss, {
-      kind: 'kitchen_lab',
-      batchId,
-      labId: lab,
-      scheduledOn: todayIn('Asia/Kolkata'),
-      startTime: nowIstPlus(-5),
-      endTime: nowIstPlus(60),
-      dishIds: [dish],
-      publish: 'draft',
-    });
+    await practical(lab, -5, 60, { publish: 'draft' });
     const poster = await printed(lab);
     const s = await freshStudent();
     expect((await scanPoster(s.cookie, s.device, poster)).json<{ error: string }>().error).toBe(
@@ -1585,7 +1588,7 @@ describe('Phase 16a: a lab’s printed attendance poster (Kishan, 14 Dec 2026; A
     expect(foreign.json<{ error: string }>().error).toBe('unknown_poster');
     // Late: its history says so.
     const lateLab = await newLab();
-    const lateSession = await practical(lateLab, nowIstPlus(-30), nowIstPlus(60));
+    const lateSession = await practical(lateLab, -30, 60);
     const t = await freshStudent();
     expect((await scanPoster(t.cookie, t.device, await printed(lateLab))).json()).toMatchObject({
       status: 'late',

@@ -13,7 +13,9 @@ async function cameraPhoto(width: number, height: number, format: 'jpeg' | 'png'
   return format === 'png' ? image.png().toBuffer() : image.jpeg({ quality: 95 }).toBuffer();
 }
 
-describe('preparePhoto', () => {
+// Real compression, one photo at a time: on a busy CI machine a test passed 5 seconds (5.008 s,
+// 16 Dec 2026) and its unfinished queue then failed the next one. The wait is longer; no check changed.
+describe('preparePhoto', { timeout: 30_000 }, () => {
   it('shrinks a 12-megapixel camera photo to at most 2048 px, much smaller, with no metadata', async () => {
     const original = await cameraPhoto(4000, 3000);
     const prepared = await preparePhoto(original);

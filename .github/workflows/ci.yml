@@ -96,6 +96,15 @@ jobs:
           pnpm db:migrate
           git diff --exit-code -I '^-- Dumped' packages/db/schema.sql packages/db/src/types.ts
       - run: pnpm test:int
+      # Tests that place things around "now" must pass at any hour: on 16 Dec 2026 they failed every
+      # night and stopped a release. This runs them in a zone where it is
+      # 23:xx ten minutes from now, so the run itself never crosses that zone's midnight.
+      - name: Attendance tests as if it were just before midnight
+        run: |
+          ahead=$(( (23 - 10#$(date -u -d '+10 minutes' +%H) + 36) % 24 - 12 ))
+          if (( ahead == 0 )); then zone=UTC; elif (( ahead > 0 )); then zone="Etc/GMT-$ahead"; else zone="Etc/GMT+$(( -ahead ))"; fi
+          echo "zone $zone"
+          PRAXIS_TEST_ZONE="$zone" pnpm exec vitest run --project int apps/api/test/attendance.int.test.ts
       # PLAN.md Phase 8: a whole class scanning within 30 seconds.
       - run: pnpm load
 

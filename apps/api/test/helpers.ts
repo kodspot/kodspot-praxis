@@ -150,7 +150,16 @@ export interface College {
   host: string;
 }
 
-export async function newCollege(): Promise<College> {
+/**
+ * The time zone of a test college whose tests place things around "now": India's, or the one in
+ * PRAXIS_TEST_ZONE. Tests that only passed by day stopped a release on the night of 16 Dec 2026;
+ * a zone where it is near midnight now shows such a test at any hour (docs/qa/phase-20.md).
+ */
+export function testZone(): string {
+  return process.env.PRAXIS_TEST_ZONE ?? 'Asia/Kolkata';
+}
+
+export async function newCollege(zone = 'Asia/Kolkata'): Promise<College> {
   const slug = `c-${randomUUID().slice(0, 8)}`;
   const host = `${slug}.test.localhost`;
   const id = await createCollege(platformDb, {
@@ -171,6 +180,8 @@ export async function newCollege(): Promise<College> {
       ])
       .execute(),
   );
+  if (zone !== 'Asia/Kolkata')
+    await platformDb.updateTable('tenants').set({ timezone: zone }).where('id', '=', id).execute();
   return { id, host };
 }
 
