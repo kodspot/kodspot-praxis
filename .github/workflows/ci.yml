@@ -200,6 +200,18 @@ jobs:
           echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           docker tag praxis:ci "ghcr.io/kodspot/kodspot-praxis:$GITHUB_SHA"
           docker push --quiet "ghcr.io/kodspot/kodspot-praxis:$GITHUB_SHA"
+          image="$(docker inspect --format '{{index .RepoDigests 0}}' "ghcr.io/kodspot/kodspot-praxis:$GITHUB_SHA")"
+          [[ "$image" =~ ^ghcr\.io/kodspot/kodspot-praxis@sha256:[0-9a-f]{64}$ ]] || { echo "no digest: $image" >&2; exit 1; }
+          echo "$image" | tee image-digest.txt
+      # The Deploy workflow takes the digest from this run's own artifact, which only this run can
+      # write. It never trusts the tag: any workflow in the repository could push one.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        with:
+          name: image-digest
+          path: image-digest.txt
+          retention-days: 90
+          if-no-files-found: error
 
   e2e:
     # One job per layout: together they passed 15 minutes once the accessibility sweeps came.

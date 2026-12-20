@@ -1,6 +1,6 @@
 # Deploys through AWS Systems Manager with GitHub's OIDC (ADR-0016): no SSH, no stored AWS keys.
-# Dev: every push to main whose CI passed. The image is the one CI built, started and scanned for
-# that commit and pushed to GHCR; nothing is built here.
+# Dev: every push to main whose CI passed. The image is the one that CI run built, started and scanned and
+# pushed to GHCR, named by the digest in the run's own artifact; nothing is built here.
 # Prod: run by hand on a version tag, with the typed confirmation and Kishan's approval (the
 # `production` environment); it deploys the image dev already ran successfully from that commit.
 name: Deploy
@@ -22,26 +22,26 @@ permissions:
 jobs:
   image:
     if: github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push'
-    runs-on: ubuntu-24.04-arm # the image is arm64
-    timeout-minutes: 10
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
     permissions:
       contents: read
+      actions: read # this CI run's artifact
     outputs:
       image: ${{ steps.find.outputs.image }}
     steps:
-      # CI's "Docker image" job pushed it under the commit's hash, after it started and was scanned.
-      # Deployed by digest, and only if its label names this commit.
-      - name: The image CI built for this commit, by digest
+      # The digest comes from the artifact of the CI run that triggered this deploy: a run on a push
+      # to main (the `if` above), and only that run can write its artifacts. A tag in the registry
+      # is never trusted.
+      - name: The image that CI run built, started and scanned, by digest
         id: find
         env:
-          SHA: ${{ github.event.workflow_run.head_sha }}
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
         run: |
-          tag="ghcr.io/kodspot/kodspot-praxis:$SHA"
-          docker pull --quiet "$tag"
-          built_from="$(docker inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$tag")"
-          [[ "$built_from" == "$SHA" ]] || { echo "the image was built from $built_from, not $SHA" >&2; exit 1; }
-          image="$(docker inspect --format '{{index .RepoDigests 0}}' "$tag")"
-          [[ "$image" =~ ^ghcr\.io/kodspot/kodspot-praxis@sha256:[0-9a-f]{64}$ ]] || { echo "no digest: $image" >&2; exit 1; }
+          gh run download "$RUN_ID" --repo "$GITHUB_REPOSITORY" --name image-digest --dir digest
+          image="$(tr -d '\r\n' <digest/image-digest.txt)"
+          [[ "$image" =~ ^ghcr\.io/kodspot/kodspot-praxis@sha256:[0-9a-f]{64}$ ]] || { echo "not an image digest" >&2; exit 1; }
           echo "image=$image" | tee -a "$GITHUB_OUTPUT"
 
   dev:

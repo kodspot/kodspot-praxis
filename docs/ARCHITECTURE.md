@@ -141,7 +141,7 @@ Add about 200 for Bugsink and 400 for the OS and Docker. Typical use is about 2.
 ## 7. Deploy flow
 
 1. A pull request runs static checks, unit tests and integration tests.
-2. When CI passes on `main`, one arm64 image is built on GitHub's arm runner and pushed to GHCR.
+2. CI builds one arm64 image on GitHub's arm runner, starts and scans it, and on a push to `main` pushes it to GHCR; when that run passes, the image is deployed by the digest in the run's artifact.
 3. GitHub Actions assumes an AWS role through OIDC and sends one SSM document, which deploys that digest to dev (migrate, restart, wait for health) and records the commit as released.
 4. Not yet: the full Playwright suite against live dev after each deploy.
 5. Prod is started by hand on a `v*` tag with a typed confirmation and Kishan's approval: backup, migrate, deploy the digest dev ran.

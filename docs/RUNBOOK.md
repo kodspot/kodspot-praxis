@@ -86,7 +86,7 @@ Done 6 and 7 December 2026 (ADR-0009, ADR-0017, ADR-0023). Kishan keeps a privat
 
 **Through SSM, never SSH** (ADR-0016 amendment, 9 Dec 2026). Each deploy role may run only its own SSM document (`infra/ssm/`, created in Systems Manager from those files): the VM fetches the commit's scripts into `/opt/praxis/releases/<commit>` and runs `infra/release.sh`. Five release folders and ten images are kept; any older image is pulled again from GHCR by digest.
 
-**Dev** is automatic: CI builds the arm64 image once, starts it, scans it and, on a push to `main`, pushes it to GHCR under the commit's hash; when that CI run passes, the Deploy workflow finds the image by digest (it builds nothing) and releases it to dev. The commit is recorded in `/opt/praxis/released/` only if the deploy succeeded.
+**Dev** is automatic: CI builds the arm64 image once, starts it, scans it and, on a push to `main`, pushes it to GHCR under the commit's hash; when that CI run passes, the Deploy workflow reads the image's digest from that run's artifact (it builds nothing and trusts no tag) and releases it to dev. The commit is recorded in `/opt/praxis/released/` only if the deploy succeeded.
 
 **Prod**
 
