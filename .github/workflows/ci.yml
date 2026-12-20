@@ -65,11 +65,28 @@ jobs:
         run: >
           docker run --rm -v "$PWD:/src" mirror.gcr.io/semgrep/semgrep:1.188.0@sha256:6b9720fe4840fd9469f9189ce61a8cfa5ff6200c786e7ef5a822c3ec58f880c8
           semgrep scan --config p/default --error --metrics off /src
-      - name: Vulnerable dependencies and risky config (Trivy)
+      # Our own files: always blocks.
+      - name: Risky config (Trivy)
         if: ${{ !cancelled() }}
         run: >
           docker run --rm -v "$PWD:/repo" ghcr.io/aquasecurity/trivy:0.77.0
-          fs --scanners vuln,misconfig --severity HIGH,CRITICAL --exit-code 1 /repo
+          fs --scanners misconfig --severity HIGH,CRITICAL --exit-code 1 /repo
+      # New flaws in what we already ship fail the nightly run and pull requests that change what we
+      # ship; elsewhere they are reported and do not stop a release (ADR-0031).
+      - name: Do the vulnerability scans block this run?
+        id: strict
+        shell: bash # with pipefail: a script that fails must fail the step
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        # Without an answer (the script failed) the scans block: see CODE below.
+        run: bash .github/scripts/scans-block.sh | tee -a "$GITHUB_OUTPUT"
+      - name: Vulnerable dependencies (Trivy)
+        if: ${{ !cancelled() }}
+        env:
+          CODE: ${{ steps.strict.outputs.code }}
+        run: >
+          docker run --rm -v "$PWD:/repo" ghcr.io/aquasecurity/trivy:0.77.0
+          fs --scanners vuln --severity HIGH,CRITICAL --exit-code "${CODE:-1}" /repo
 
   integration:
     name: Database and integration tests
@@ -114,6 +131,16 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # the next step compares with the base branch
+      # New flaws in what we already ship fail the nightly run and pull requests that change what we
+      # ship; elsewhere they are reported and do not stop a release (ADR-0031).
+      - name: Do the vulnerability scans block this run?
+        id: strict
+        shell: bash # with pipefail: a script that fails must fail the step
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: bash .github/scripts/scans-block.sh | tee -a "$GITHUB_OUTPUT"
       - name: Build
         run: docker build --tag praxis:ci .
       - name: Starts and answers health checks
@@ -132,10 +159,12 @@ jobs:
         if: failure()
         run: docker logs praxis || true
       - name: Vulnerabilities in the image (Trivy)
+        env:
+          CODE: ${{ steps.strict.outputs.code }}
         run: >
           docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v "$PWD:/repo:ro"
           ghcr.io/aquasecurity/trivy:0.77.0
-          image --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1
+          image --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --exit-code "${CODE:-1}"
           --ignorefile /repo/.trivyignore.yaml praxis:ci
       # Everything in the image, by name and version (ASVS V15.1.2), kept with the run.
       - name: Software bill of materials (CycloneDX)

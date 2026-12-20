@@ -5,7 +5,8 @@
 # <image> is a registry digest (ghcr.io/kodspot/kodspot-praxis@sha256:…) or a local tag.
 # Steps: put the Compose file in place, start the database, run the migrations (the `migrate`
 # service), start the app, and wait until every service is healthy. A failed migration stops the
-# deploy before the new app starts, and the old app keeps running.
+# deploy before the new app starts, and the old app keeps running. A new version whose API does not
+# become healthy is replaced by the one that ran before, and the deploy fails.
 set -euo pipefail
 # It never reads input: docker compose would otherwise swallow the input of whatever called it.
 exec </dev/null
@@ -58,7 +59,26 @@ if [[ "$env" == prod ]]; then
   # Prod migrates only after a backup it can be restored from: down steps never run in prod.
   compose exec -T -u postgres db pgbackrest backup --type=incr
 fi
+# What runs now, to return to if the new version does not start.
+previous="$(docker inspect "praxis-$env-api-1" --format '{{.Config.Image}}' 2>/dev/null || true)"
 compose run --rm --no-deps -T migrate
 # --no-deps: the database is up and migrated; the one-shot migrate service is not started again.
-compose up -d --wait --no-deps --remove-orphans "${services[@]}"
+# Three minutes to become healthy: a version that keeps restarting must not hold the deploy open.
+if ! compose up -d --wait --wait-timeout 180 --no-deps --remove-orphans "${services[@]}"; then
+  # Its last lines stay on the VM, root-only: request lines carry client addresses, and what this
+  # script prints ends in the Actions log of a public repository.
+  (umask 077; compose logs --no-log-prefix --tail 50 api >"$dir/failed-start.log" 2>&1 || true)
+  echo "$image did not become healthy. Its last log lines: $dir/failed-start.log" >&2
+  if [[ -n "$previous" && "$previous" != "$image" ]]; then
+    # Migrations are backward compatible for one release (ADR-0016), so the version before runs
+    # on the schema as it is now. The deploy still fails: this commit is not recorded as released.
+    echo "Returning $env to $previous." >&2
+    if PRAXIS_IMAGE="$previous" compose up -d --wait --wait-timeout 180 --no-deps "${services[@]}"; then
+      echo "$env is back on $previous." >&2
+    else
+      echo "$env did NOT come back on $previous: act now (docs/INCIDENT_RUNBOOK.md, the site is down)." >&2
+    fi
+  fi
+  exit 1
+fi
 echo "$env runs $image"

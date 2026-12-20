@@ -93,9 +93,11 @@ Done 6 and 7 December 2026 (ADR-0009, ADR-0017, ADR-0023). Kishan keeps a privat
 1. Check that the commit is recorded as released to dev (the Deploy run for it is green).
 2. Tag it: `git tag vX.Y.Z <commit>` and push the tag.
 3. In GitHub, Actions → Deploy → **Run workflow**, choose the tag under "Use workflow from", type `deploy production`.
-4. Kishan approves the waiting `production` deployment in GitHub.
+4. Kishan approves the waiting `production` deployment in GitHub. Not in lab hours and not late at night (Kishan, 21 Dec 2026): a deploy restarts the app, so for a few seconds requests fail, and a tired release is how the night of 16 Dec went. Release between classes or after the last lab, with time left to watch it. Only an urgent fix for something already broken is an exception.
 5. The VM takes a backup, migrates (the syncs run with the migrations), deploys the digest dev ran, and waits until every service is healthy.
 6. Check `/version`, sign in, open a record.
+
+**An API that does not start:** `deploy.sh` waits three minutes for the new version to become healthy. If it does not, it starts the version that ran before, keeps the new one's last log lines in the root-only `/opt/praxis/<env>/failed-start.log` (never printed: they can carry client addresses), and fails; the commit is then not recorded as released. The worker has no health check yet, so a worker that keeps restarting is not caught here (open item, `docs/qa/phase-20.md`).
 
 **Rollback:** run Deploy with the previous tag (its image is pulled again by digest); `/opt/praxis/prod/previous-image` names what ran before the last deploy. Roll back the image only: migrations are backward compatible for one release, so the older image runs on the newer schema. Never run a down step in prod: several destroy data (the erasure archive, announcements, the retention warnings, the audit chain's `actor_kind`). If a schema change itself must be undone, restore the backup taken before the deploy. Down steps are for local development only.
 
@@ -125,7 +127,7 @@ Never restore prod data into dev. Dev holds synthetic data only.
 
 ## A new security finding
 
-When the image scan fails on a weakness published in something we ship, not in a change of ours:
+A new flaw in something already shipped fails the nightly CI run, and any pull request that changes dependencies or a Dockerfile; other pull requests and pushes to `main` report it and still release (ADR-0031). Fix a critical finding within 2 days and a high one within 7. When the scan fails on such a flaw, not on a change of ours:
 1. Is a fixed version out? Then upgrade it, through the normal pull request.
 2. If not: is the weak code reachable in Praxis? Read the advisory against how we use the part.
 3. Reachable: fix or replace the part now, with Kishan. Not reachable: add it to `.trivyignore.yaml`, scoped to that file and those CVEs only, with the reason and an end date of at most a month or two, approved by Kishan. Never switch the scan off.

@@ -43,3 +43,26 @@ Asked by Kishan on 21 Dec 2026, after four release stoppages in two weeks (the r
 **Review of 20b, round 1: FAIL, fixed.** The first version of the fix booked the practical at 12:00 plus the minutes on today's date. The reviewer found that between 12:00 and about 14:10 college time the second of two practicals in one lab clashed with the first, already moved to "now", and was refused without the test noticing. Reproduced: in zone `Etc/GMT+8` (12:55 there) the two tests it named failed. Now the practical is booked on yesterday's date, which can never meet one placed around now, and a refused booking fails the test at once. CI's near-midnight step picks its zone ten minutes ahead, so the run cannot cross that zone's midnight.
 
 **Evidence after the fix (PC, 20:58 to 21:07 UTC):** `attendance.int.test.ts` run once in each of the 24 hour-zones from `Etc/GMT+12` to `Etc/GMT-11`, so at every hour of the day: 42 of 42 passed in all 24, and in `Asia/Tehran` and `Asia/Kolkata`.
+
+## 20c: a deploy that returns by itself, and a new flaw that does not stop a release
+
+**Why.** Two findings of the review. (1) `infra/deploy.sh` stopped the old version before the new one was known to start; a version that failed to start left the environment down until someone acted. (2) Any newly published flaw failed every run, so nothing could be released (ADR-0031 has the reasoning; Kishan approved, 21 Dec 2026).
+
+**What.**
+
+- `infra/deploy.sh` notes the image that runs, waits at most three minutes for the new one to become healthy, and otherwise starts the old one again, keeps the new one's last log lines in a root-only file on the VM and fails.
+- `.github/scripts/scans-block.sh` decides whether the vulnerability scans fail a run: the nightly run and pull requests that change what is shipped, yes; other pull requests and pushes to `main`, report only. Trivy's check of our own configuration files is a step of its own and always blocks.
+- RUNBOOK: the deadline for a new flaw (2 days critical, 7 days high), no prod release in lab hours or late at night, and what a failed start does. The release note of v0.6.0 (`docs/qa/phase-18.md`, from the stale pull request #94) and the status in `CLAUDE.md`.
+
+**Evidence (PC, 21 Dec 2026).** `scripts/scans-block.test.ts`: 11 passed, run once with the Windows skip lifted (CI runs it on Linux): nightly blocks, a push never, six kinds of pull request that change what is shipped block, three that do not only report, and a pull request with no base named gives no answer, which the workflow reads as "block". Type-check, lint and format clean.
+
+**Not yet proved:** the return to the old version has not run on a server. The drill on dev (a version made to fail on purpose) is recorded below once done.
+
+**Review of 20c, round 1: FAIL, fixed.** (1) The new version's last log lines were printed, and so would have reached the Actions log of a public repository with client addresses in them: they now stay in a root-only file on the VM. (2) SECURITY.md still said 14 days for a high finding: now 7, as ADR-0031 and the RUNBOOK say. (3) ADR-0031 cited a phone alert that does not exist: it now says so. (4) More files make the scans block: other lockfiles Trivy reads, `.dockerignore`, `.npmrc`. (5) The wording promised more than the code does: only an API that does not start is caught, since the worker has no health check. The decision step now fails visibly when its script fails, and a return that itself fails says so.
+
+## Open items of Phase 20
+
+- An alert on Kishan's phone when the nightly run fails, or prod is down (needs his accounts).
+- A health check for the worker, so a worker that keeps restarting fails the deploy and alerts.
+- Build the image once: the image CI scans (amd64) is not the one deployed (arm64, built again).
+- Trivy still fails a run when it cannot download its own database (a registry limit).
