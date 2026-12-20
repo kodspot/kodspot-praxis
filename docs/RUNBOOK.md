@@ -97,7 +97,7 @@ Done 6 and 7 December 2026 (ADR-0009, ADR-0017, ADR-0023). Kishan keeps a privat
 5. The VM takes a backup, migrates (the syncs run with the migrations), deploys the digest dev ran, and waits until every service is healthy.
 6. Check `/version`, sign in, open a record.
 
-**A version that does not start:** `deploy.sh` waits three minutes for the new version to become healthy. If it does not, it starts the version that ran before, prints the new one's last log lines, and fails; the commit is then not recorded as released.
+**An API that does not start:** `deploy.sh` waits three minutes for the new version to become healthy. If it does not, it starts the version that ran before, keeps the new one's last log lines in the root-only `/opt/praxis/<env>/failed-start.log` (never printed: they can carry client addresses), and fails; the commit is then not recorded as released. The worker has no health check yet, so a worker that keeps restarting is not caught here (open item, `docs/qa/phase-20.md`).
 
 **Rollback:** run Deploy with the previous tag (its image is pulled again by digest); `/opt/praxis/prod/previous-image` names what ran before the last deploy. Roll back the image only: migrations are backward compatible for one release, so the older image runs on the newer schema. Never run a down step in prod: several destroy data (the erasure archive, announcements, the retention warnings, the audit chain's `actor_kind`). If a schema change itself must be undone, restore the backup taken before the deploy. Down steps are for local development only.
 

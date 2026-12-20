@@ -75,8 +75,10 @@ jobs:
       # ship; elsewhere they are reported and do not stop a release (ADR-0031).
       - name: Do the vulnerability scans block this run?
         id: strict
+        shell: bash # with pipefail: a script that fails must fail the step
         env:
           BASE_REF: ${{ github.base_ref }}
+        # Without an answer (the script failed) the scans block: see CODE below.
         run: bash .github/scripts/scans-block.sh | tee -a "$GITHUB_OUTPUT"
       - name: Vulnerable dependencies (Trivy)
         if: ${{ !cancelled() }}
@@ -135,6 +137,7 @@ jobs:
       # ship; elsewhere they are reported and do not stop a release (ADR-0031).
       - name: Do the vulnerability scans block this run?
         id: strict
+        shell: bash # with pipefail: a script that fails must fail the step
         env:
           BASE_REF: ${{ github.base_ref }}
         run: bash .github/scripts/scans-block.sh | tee -a "$GITHUB_OUTPUT"

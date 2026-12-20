@@ -55,6 +55,9 @@ describe.skipIf(process.platform === 'win32')('scans-block.sh', () => {
     [['infra/db/Dockerfile']],
     [['pnpm-workspace.yaml', 'docs/a.md']],
     [['.trivyignore.yaml']],
+    [['.dockerignore']],
+    [['tools/package-lock.json']],
+    [['tools/requirements.txt']],
   ])('blocks a pull request that changes what we ship: %j', (files) => {
     const env = { GITHUB_EVENT_NAME: 'pull_request', BASE_REF: 'main' };
     expect(code(pullRequest(files), env)).toBe('code=1');

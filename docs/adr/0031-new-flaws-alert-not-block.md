@@ -11,7 +11,7 @@ Blocking a release does not remove such a flaw from prod: prod already runs it. 
 ## Decision
 
 - **The scans always run and always print what they find.**
-- **They fail the run** on the nightly run (03:00 India time), which is how a new flaw is noticed, and on any pull request that changes what is shipped: a `package.json`, `pnpm-lock.yaml`, `pnpm-workspace.yaml`, a `Dockerfile`, or `.trivyignore.yaml`. So a change can never bring in a known flaw.
+- **They fail the run** on the nightly run (03:00 India time), which is how a new flaw is noticed, and on any pull request that changes what is shipped: a `package.json`, `pnpm-lock.yaml`, `pnpm-workspace.yaml`, `.npmrc`, any other lockfile Trivy reads, a `Dockerfile`, `.dockerignore`, or `.trivyignore.yaml`. So a change that brings in a known flaw through those files is stopped. A vendored binary copied into the repository is not covered; the nightly run finds it.
 - **Elsewhere they only report**: a pull request that touches none of those files, and a push to `main`.
 - One script decides, `.github/scripts/scans-block.sh`, tested in `scripts/scans-block.test.ts`. If it cannot decide, the scan blocks.
 - **A red nightly run is work with a deadline:** a critical finding within 2 days, a high one within 7 (`docs/RUNBOOK.md`, "A new security finding").
@@ -26,4 +26,4 @@ Blocking a release does not remove such a flaw from prod: prod already runs it. 
 
 - An urgent fix can be released while a new flaw in an untouched dependency is open.
 - A flaw can sit in prod for up to the deadline. It did before too; now the wait is bounded by a rule, not by how long a release stays blocked.
-- The nightly run must reach Kishan. Its failure email was missed for three nights in December 2026, so alerts go to his phone (`docs/RUNBOOK.md`, section 4, item 21).
+- The nightly run must reach Kishan. Today its failure is an email from GitHub, and that email was missed for three nights in December 2026. An alert to his phone is **not built yet**: it is an open item of Phase 20 (`docs/qa/phase-20.md`), and until then the nightly result is read every morning.
