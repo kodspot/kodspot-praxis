@@ -92,6 +92,14 @@ export const PERMISSIONS = {
     module: 'people',
     description: 'Read the audit log and check that its chain is unbroken',
   },
+  'stores.read': {
+    module: 'stores',
+    description: 'See the stores: what is in stock, what came in and what the practicals used',
+  },
+  'stores.manage': {
+    module: 'stores',
+    description: 'Keep a store you manage: receive, count and correct its stock',
+  },
   'reports.read': {
     module: 'core',
     description:
@@ -101,7 +109,13 @@ export const PERMISSIONS = {
 
 export type PermissionKey = keyof typeof PERMISSIONS;
 
-export const ROLE_KEYS = ['principal', 'professor', 'student', 'super_admin'] as const;
+export const ROLE_KEYS = [
+  'principal',
+  'professor',
+  'student',
+  'stores_manager',
+  'super_admin',
+] as const;
 export type RoleKey = (typeof ROLE_KEYS)[number];
 
 /** Given to a college's roles when the college is created. The principal can change them. */
@@ -132,6 +146,8 @@ export const DEFAULT_ROLES: Record<RoleKey, { name: string; permissions: Permiss
       'rights.manage',
       'audit.read',
       'reports.read',
+      'stores.read',
+      'stores.manage',
     ],
   },
   professor: {
@@ -168,11 +184,21 @@ export const DEFAULT_ROLES: Record<RoleKey, { name: string; permissions: Permiss
       'rights.raise',
     ],
   },
+  // Keeps the stores it is given (Phase 21; Kishan, 21 Dec 2026). It sees ingredients and the
+  // practicals' menus through the stores only: no people, no sheets, no batches.
+  stores_manager: {
+    name: 'Stores Manager',
+    permissions: ['profile.read', 'catalogue.read', 'stores.read', 'stores.manage', 'rights.raise'],
+  },
   super_admin: { name: 'Super-admin', permissions: ['profile.read'] },
 };
 
 /** What a principal may grant to one person on top of their role (SECURITY.md section 4). */
-export const GRANTABLE: readonly PermissionKey[] = ['catalogue.edit'];
+export const GRANTABLE: readonly PermissionKey[] = [
+  'catalogue.edit',
+  'stores.read',
+  'stores.manage',
+];
 
 /** What the API knows about the signed-in person on every request. */
 export interface RequestUser {

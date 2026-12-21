@@ -403,6 +403,7 @@ function AddPersonSheet({
             options={[
               { value: 'student', label: p.form.student },
               { value: 'professor', label: p.form.professor },
+              { value: 'stores_manager', label: p.form.storesManager },
             ]}
           />
           <TextField
@@ -660,6 +661,26 @@ function Grants({ person, recheck }: { person: Person; recheck: ReturnType<typeo
         });
       await queryClient.invalidateQueries({ queryKey: key });
     });
+  // The stores (Phase 21b): a professor sees or keeps them only when the principal allows it.
+  const allowed = (permission: string) =>
+    grants.data?.find(
+      (g) =>
+        g.permission === permission &&
+        g.effect === 'allow' &&
+        !g.revokedAt &&
+        (!g.validUntil || new Date(g.validUntil) > new Date()),
+    );
+  const storesGrant = (permissions: string[], on: boolean) =>
+    void action.run(async () => {
+      for (const permission of permissions) {
+        const grant = allowed(permission);
+        if (on && !grant)
+          await apiJson(`/api/people/${person.id}/grants`, 'POST', { permission, effect: 'allow' });
+        else if (!on && grant)
+          await apiJson(`/api/people/${person.id}/grants/${grant.id}/revoke`, 'POST');
+      }
+      await queryClient.invalidateQueries({ queryKey: key });
+    });
   return (
     <section className="flex flex-col gap-3">
       <h3 className="font-display text-lg font-semibold">{p.person.grantsTitle}</h3>
@@ -675,6 +696,22 @@ function Grants({ person, recheck }: { person: Person; recheck: ReturnType<typeo
         <>
           <Switch label={p.person.catalogue} checked={!denied} onCheckedChange={toggle} />
           <p className="text-sm text-text-muted">{p.person.catalogueHint}</p>
+          <Switch
+            label={p.person.storesManage}
+            checked={!!allowed('stores.manage')}
+            onCheckedChange={(on) =>
+              storesGrant(on ? ['stores.read', 'stores.manage'] : ['stores.manage'], on)
+            }
+          />
+          <p className="text-sm text-text-muted">{p.person.storesManageHint}</p>
+          <Switch
+            label={p.person.storesRead}
+            checked={!!allowed('stores.read') || !!allowed('stores.manage')}
+            onCheckedChange={(on) =>
+              storesGrant(on ? ['stores.read'] : ['stores.manage', 'stores.read'], on)
+            }
+          />
+          <p className="text-sm text-text-muted">{p.person.storesReadHint}</p>
         </>
       )}
       <Problem>{action.error}</Problem>
@@ -757,7 +794,9 @@ function PersonSummary({ person }: { person: Person }) {
     ? p.form.student
     : person.roles.includes('principal')
       ? p.person.principal
-      : p.form.professor;
+      : person.roles.includes('stores_manager')
+        ? p.form.storesManager
+        : p.form.professor;
   return (
     <section className="flex flex-col gap-4">
       <div className="flex items-center gap-4">

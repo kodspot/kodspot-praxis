@@ -741,7 +741,7 @@ async function checkImport(db: Db, csv: string) {
           field === 'dateOfBirth'
             ? 'Date of birth: write it as YYYY-MM-DD, for example 2008-05-14, or leave it empty.'
             : field === 'role'
-              ? 'Role: write student or professor.'
+              ? 'Role: write student, professor or stores_manager.'
               : `${COLUMN_LABELS[field] ?? field}: ${issue.message}`,
         );
       }

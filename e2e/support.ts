@@ -43,7 +43,7 @@ function isPerson(value: unknown): value is TestPerson {
 export async function makePerson(
   request: APIRequestContext,
   baseURL: string,
-  role: 'principal' | 'professor' | 'student',
+  role: 'principal' | 'professor' | 'student' | 'stores_manager',
   options: { mustChangePassword?: boolean; noticeAccepted?: boolean; ageConfirmed?: boolean } = {},
 ): Promise<TestPerson> {
   const secret = process.env.TEST_API_SECRET;

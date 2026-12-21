@@ -112,7 +112,7 @@ export async function loadRequestUser(
 }
 
 /** Role permissions, plus allow grants, minus deny grants. Expired or revoked rows do not count. */
-async function effectivePermissions(
+export async function effectivePermissions(
   db: Db,
   userId: string,
   now: Date,
