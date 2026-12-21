@@ -1479,6 +1479,7 @@ CREATE TABLE public.labs (
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
     poster_code text,
+    store_id uuid,
     CONSTRAINT labs_name_check CHECK (((length(name) >= 1) AND (length(name) <= 80))),
     CONSTRAINT labs_poster_code_check CHECK ((poster_code ~ '^[A-Za-z0-9_-]{22}$'::text)),
     CONSTRAINT labs_status_check CHECK ((status = ANY (ARRAY['active'::text, 'archived'::text])))
@@ -1874,6 +1875,42 @@ CREATE TABLE public.status_events (
 );
 
 ALTER TABLE ONLY public.status_events FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: store_managers; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.store_managers (
+    id uuid DEFAULT uuidv7() NOT NULL,
+    tenant_id uuid DEFAULT public.current_tenant_id() NOT NULL,
+    store_id uuid NOT NULL,
+    user_id uuid NOT NULL,
+    added_by uuid NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+ALTER TABLE ONLY public.store_managers FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: stores; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.stores (
+    id uuid DEFAULT uuidv7() NOT NULL,
+    tenant_id uuid DEFAULT public.current_tenant_id() NOT NULL,
+    name text NOT NULL,
+    is_default boolean DEFAULT false NOT NULL,
+    status text DEFAULT 'active'::text NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT stores_check CHECK (((NOT is_default) OR (status = 'active'::text))),
+    CONSTRAINT stores_name_check CHECK (((length(name) >= 1) AND (length(name) <= 80))),
+    CONSTRAINT stores_status_check CHECK ((status = ANY (ARRAY['active'::text, 'archived'::text])))
+);
+
+ALTER TABLE ONLY public.stores FORCE ROW LEVEL SECURITY;
 
 
 --
@@ -3238,6 +3275,38 @@ ALTER TABLE ONLY public.status_events
 
 
 --
+-- Name: store_managers store_managers_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.store_managers
+    ADD CONSTRAINT store_managers_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: store_managers store_managers_tenant_id_store_id_user_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.store_managers
+    ADD CONSTRAINT store_managers_tenant_id_store_id_user_id_key UNIQUE (tenant_id, store_id, user_id);
+
+
+--
+-- Name: stores stores_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.stores
+    ADD CONSTRAINT stores_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: stores stores_tenant_id_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.stores
+    ADD CONSTRAINT stores_tenant_id_id_key UNIQUE (tenant_id, id);
+
+
+--
 -- Name: subjects subjects_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -3943,6 +4012,27 @@ CREATE INDEX status_events_entity ON public.status_events USING btree (tenant_id
 
 
 --
+-- Name: store_managers_user; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX store_managers_user ON public.store_managers USING btree (tenant_id, user_id);
+
+
+--
+-- Name: stores_name; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX stores_name ON public.stores USING btree (tenant_id, lower(name)) WHERE (status = 'active'::text);
+
+
+--
+-- Name: stores_one_default; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX stores_one_default ON public.stores USING btree (tenant_id) WHERE is_default;
+
+
+--
 -- Name: tenant_domains_one_primary; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -4122,6 +4212,13 @@ CREATE TRIGGER set_updated_at BEFORE UPDATE ON public.rights_requests FOR EACH R
 --
 
 CREATE TRIGGER set_updated_at BEFORE UPDATE ON public.roles FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
+
+
+--
+-- Name: stores set_updated_at; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER set_updated_at BEFORE UPDATE ON public.stores FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
 
 
 --
@@ -4950,6 +5047,14 @@ ALTER TABLE ONLY public.lab_screens
 
 
 --
+-- Name: labs labs_store_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.labs
+    ADD CONSTRAINT labs_store_fkey FOREIGN KEY (tenant_id, store_id) REFERENCES public.stores(tenant_id, id);
+
+
+--
 -- Name: labs labs_tenant_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -5331,6 +5436,46 @@ ALTER TABLE ONLY public.status_events
 
 ALTER TABLE ONLY public.status_events
     ADD CONSTRAINT status_events_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES public.tenants(id);
+
+
+--
+-- Name: store_managers store_managers_tenant_id_added_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.store_managers
+    ADD CONSTRAINT store_managers_tenant_id_added_by_fkey FOREIGN KEY (tenant_id, added_by) REFERENCES public.users(tenant_id, id);
+
+
+--
+-- Name: store_managers store_managers_tenant_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.store_managers
+    ADD CONSTRAINT store_managers_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES public.tenants(id);
+
+
+--
+-- Name: store_managers store_managers_tenant_id_store_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.store_managers
+    ADD CONSTRAINT store_managers_tenant_id_store_id_fkey FOREIGN KEY (tenant_id, store_id) REFERENCES public.stores(tenant_id, id) ON DELETE CASCADE;
+
+
+--
+-- Name: store_managers store_managers_tenant_id_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.store_managers
+    ADD CONSTRAINT store_managers_tenant_id_user_id_fkey FOREIGN KEY (tenant_id, user_id) REFERENCES public.users(tenant_id, id);
+
+
+--
+-- Name: stores stores_tenant_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.stores
+    ADD CONSTRAINT stores_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES public.tenants(id);
 
 
 --
@@ -5878,6 +6023,18 @@ ALTER TABLE public.showcase_picks ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.status_events ENABLE ROW LEVEL SECURITY;
 
 --
+-- Name: store_managers; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.store_managers ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: stores; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.stores ENABLE ROW LEVEL SECURITY;
+
+--
 -- Name: subjects; Type: ROW SECURITY; Schema: public; Owner: -
 --
 
@@ -6238,6 +6395,20 @@ CREATE POLICY tenant_isolation ON public.status_events TO praxis_app USING ((ten
 
 
 --
+-- Name: store_managers tenant_isolation; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY tenant_isolation ON public.store_managers TO praxis_app USING ((tenant_id = public.current_tenant_id())) WITH CHECK ((tenant_id = public.current_tenant_id()));
+
+
+--
+-- Name: stores tenant_isolation; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY tenant_isolation ON public.stores TO praxis_app USING ((tenant_id = public.current_tenant_id())) WITH CHECK ((tenant_id = public.current_tenant_id()));
+
+
+--
 -- Name: subjects tenant_isolation; Type: POLICY; Schema: public; Owner: -
 --
 
@@ -6450,4 +6621,5 @@ INSERT INTO public.schema_migrations (version) VALUES
     ('20261217100000'),
     ('20261218090000'),
     ('20261218100000'),
-    ('20261221100000');
+    ('20261221100000'),
+    ('20261221110000');

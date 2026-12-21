@@ -28,7 +28,7 @@ const PersonEmail = z
 export const NewPersonInput = z.object({
   name: PersonName,
   email: PersonEmail,
-  role: z.enum(['student', 'professor']),
+  role: z.enum(['student', 'professor', 'stores_manager']),
   urn: z.string().trim().min(1).max(40).optional(),
   dateOfBirth: z.iso
     .date()

@@ -453,6 +453,7 @@ export interface Labs {
   name: string;
   poster_code: string | null;
   status: Generated<string>;
+  store_id: string | null;
   tenant_id: Generated<string>;
   updated_at: Generated<Timestamp>;
 }
@@ -684,6 +685,25 @@ export interface StatusEvents {
   reason: string | null;
   tenant_id: Generated<string>;
   to_status: string;
+}
+
+export interface StoreManagers {
+  added_by: string;
+  created_at: Generated<Timestamp>;
+  id: Generated<string>;
+  store_id: string;
+  tenant_id: Generated<string>;
+  user_id: string;
+}
+
+export interface Stores {
+  created_at: Generated<Timestamp>;
+  id: Generated<string>;
+  is_default: Generated<boolean>;
+  name: string;
+  status: Generated<string>;
+  tenant_id: Generated<string>;
+  updated_at: Generated<Timestamp>;
 }
 
 export interface Subjects {
@@ -920,6 +940,8 @@ export interface DB {
   share_events: ShareEvents;
   showcase_picks: ShowcasePicks;
   status_events: StatusEvents;
+  store_managers: StoreManagers;
+  stores: Stores;
   subjects: Subjects;
   syllabus_items: SyllabusItems;
   tenant_branding: TenantBranding;

@@ -1,0 +1,48 @@
+-- migrate:up
+
+-- A college's stores (Phase 21b; Kishan, 21 Dec 2026): where ingredients are kept, who manages
+-- each, and which store a lab's practicals draw from. One store is the default: a lab with no
+-- store of its own, and a practical with no lab, use it. A store is archived, never deleted.
+create table stores (
+  id uuid primary key default uuidv7(),
+  tenant_id uuid not null default current_tenant_id() references tenants (id),
+  name text not null check (length(name) between 1 and 80),
+  is_default boolean not null default false,
+  status text not null default 'active' check (status in ('active', 'archived')),
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  unique (tenant_id, id),
+  -- The default store is always in use.
+  check (not is_default or status = 'active')
+);
+create unique index stores_one_default on stores (tenant_id) where is_default;
+create unique index stores_name on stores (tenant_id, lower(name)) where status = 'active';
+call apply_tenant_policy('stores');
+create trigger set_updated_at before update on stores
+  for each row execute function set_updated_at();
+
+-- Who manages a store, beside the principal: any number of people per store.
+create table store_managers (
+  id uuid primary key default uuidv7(),
+  tenant_id uuid not null default current_tenant_id() references tenants (id),
+  store_id uuid not null,
+  user_id uuid not null,
+  added_by uuid not null,
+  created_at timestamptz not null default now(),
+  unique (tenant_id, store_id, user_id),
+  foreign key (tenant_id, store_id) references stores (tenant_id, id) on delete cascade,
+  foreign key (tenant_id, user_id) references users (tenant_id, id),
+  foreign key (tenant_id, added_by) references users (tenant_id, id)
+);
+create index store_managers_user on store_managers (tenant_id, user_id);
+call apply_tenant_policy('store_managers');
+
+-- The store a lab's practicals draw from; null, the college's default store.
+alter table labs add column store_id uuid;
+alter table labs add constraint labs_store_fkey
+  foreign key (tenant_id, store_id) references stores (tenant_id, id);
+
+-- migrate:down
+alter table labs drop column store_id;
+drop table store_managers;
+drop table stores;

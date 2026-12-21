@@ -47,6 +47,8 @@ export const SETTING_DEFAULTS = {
   // PRIVACY.md section 7, Rule 8(3): days an erased person's data waits in the locked archive
   // before it is erased for good. 365 (Kishan, 10 Dec 2026) is the cautious reading; 0 erases at once.
   'erasure.statutory_hold_days': 365,
+  // Phase 21: the stores are a module the principal turns on; off, nothing of them shows.
+  'stores.enabled': false,
   // PRIVACY.md section 7: a student's records are kept this many days after their course ends,
   // then erased after two warnings (30 days and 48 hours before).
   'retention.after_course_days': 365,
