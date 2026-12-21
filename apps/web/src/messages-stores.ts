@@ -72,7 +72,7 @@ export const st = {
     waitingLead:
       'Submitted sheets use these in a way the store cannot count by itself. Set how much one piece or spoon weighs, and they are counted at once.',
     waitingFree: (sheets: number) =>
-      `Not in the catalogue · ${sheets} ${sheets === 1 ? 'sheet' : 'sheets'}. Approve it in the Catalogue to count it.`,
+      `Typed in, not in the catalogue · ${sheets} ${sheets === 1 ? 'sheet' : 'sheets'}. Such lines are not counted; add it to the Catalogue so later practicals are.`,
     waitingUsed: (kind: string, own: string, sheets: number) =>
       `Used by the ${kind}, kept by ${own} · ${sheets} ${sheets === 1 ? 'sheet' : 'sheets'}`,
     kindWord: { mass: 'weight', volume: 'volume', count: 'piece' } as Record<string, string>,

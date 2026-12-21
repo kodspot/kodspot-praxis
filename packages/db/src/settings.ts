@@ -49,6 +49,9 @@ export const SETTING_DEFAULTS = {
   'erasure.statutory_hold_days': 365,
   // Phase 21: the stores are a module the principal turns on; off, nothing of them shows.
   'stores.enabled': false,
+  // Phase 21d: the college's day the stores were last turned on ('YYYY-MM-DD'). Practicals before
+  // it are never counted: they were cooked before the stores held any stock.
+  'stores.counted_from': '',
   // Phase 21e: the price a student's new sheet starts with for each line. 'catalogue': the
   // college's rate in the Catalogue (as before the stores); 'store': what the practical's store
   // last paid; 'none': no price, the students find their own. The principal's choice.
