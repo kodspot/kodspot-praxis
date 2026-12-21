@@ -122,7 +122,19 @@ async function levelOf(trx: Db, storeId: string, ingredientId: string): Promise<
  */
 export async function syncTeamUsage(trx: Db, team: Team): Promise<void> {
   if (!(await setting(trx, 'stores.enabled'))) return;
-  const store = await storeOfSession(trx, team.sessionId);
+  // One sync of a team at a time, before anything is read: two at once cannot both post the same
+  // difference (review, 21 Dec 2026). Only this takes team locks, always before store locks.
+  await sql`select pg_advisory_xact_lock(hashtext(${`usage:${team.sessionId}:${team.dishId}:${team.teamNo}`}))`.execute(
+    trx,
+  );
+  // A practical cooked before the stores were turned on is never counted.
+  const countedFrom = await setting(trx, 'stores.counted_from');
+  const day = await trx
+    .selectFrom('activity_sessions')
+    .select(sql<string>`scheduled_on::text`.as('on'))
+    .where('id', '=', team.sessionId)
+    .executeTakeFirst();
+  if (!day || (countedFrom !== '' && day.on < countedFrom)) return;
   // What is recorded for this team so far, by store and ingredient (used entries are negative).
   const recorded = await trx
     .selectFrom('stock_entries')
@@ -133,6 +145,23 @@ export async function syncTeamUsage(trx: Db, team: Team): Promise<void> {
     .where('team_no', '=', team.teamNo)
     .groupBy(['store_id', 'ingredient_id'])
     .execute();
+  // A team keeps the store its food came from: a lab later given another store does not move
+  // what was already used (review).
+  // A practical draws from one store: a new team of it uses the store its other teams drew from.
+  const store =
+    recorded.find((r) => milli(r.quantity) !== 0n)?.store_id ??
+    (
+      await trx
+        .selectFrom('stock_entries')
+        .select('store_id')
+        .where('kind', '=', 'used')
+        .where('session_id', '=', team.sessionId)
+        .orderBy('created_at')
+        .orderBy('id')
+        .limit(1)
+        .executeTakeFirst()
+    )?.store_id ??
+    (await storeOfSession(trx, team.sessionId));
   const stores = [...new Set([store, ...recorded.map((r) => r.store_id)])].toSorted();
   for (const id of stores)
     await sql`select pg_advisory_xact_lock(hashtext(${`stock:${id}`}))`.execute(trx);
@@ -189,12 +218,19 @@ export async function syncTeamUsage(trx: Db, team: Team): Promise<void> {
  */
 export async function syncAfter(db: Db, teams: readonly Team[]): Promise<void> {
   for (const team of teams) {
-    try {
-      await db.transaction().execute((trx) => syncTeamUsage(trx, team));
-    } catch (error) {
-      log.error(
-        `Stores: usage of a practical not recorded (session ${team.sessionId}): ${error instanceof Error ? error.message : 'error'}`,
-      );
+    // A deadlock or a busy pool passes: tried again a little later, three times in all. The sync
+    // is the same however often it runs.
+    for (let attempt = 1; attempt <= 3; attempt++) {
+      try {
+        await db.transaction().execute((trx) => syncTeamUsage(trx, team));
+        break;
+      } catch (error) {
+        if (attempt === 3)
+          log.error(
+            `Stores: usage of a practical not recorded (session ${team.sessionId}): ${error instanceof Error ? error.message : 'error'}`,
+          );
+        else await new Promise((done) => setTimeout(done, attempt * 500));
+      }
     }
   }
 }

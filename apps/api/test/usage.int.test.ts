@@ -28,6 +28,8 @@ let onion = '';
 let dish = '';
 let bakery = '';
 let sessionId = '';
+let batchId = '';
+let lab = '';
 
 type Method = 'GET' | 'POST' | 'PUT' | 'PATCH';
 const call = (method: Method, url: string, cookie: string, payload?: object) =>
@@ -120,7 +122,7 @@ beforeAll(async () => {
       }),
     )
   ).json<{ id: string }>().id;
-  const batchId = (
+  batchId = (
     await ok(
       call('POST', '/api/academic/batches', boss, {
         programmeId,
@@ -141,7 +143,7 @@ beforeAll(async () => {
     id: string;
   }>().id;
   await ok(call('PUT', `/api/stores/${bakery}/managers`, boss, { userIds: [storesManager.id] }));
-  const lab = (await ok(call('POST', '/api/labs', boss, { name: 'Bakery lab' }))).json<{
+  lab = (await ok(call('POST', '/api/labs', boss, { name: 'Bakery lab' }))).json<{
     id: string;
   }>().id;
   await ok(call('PUT', `/api/labs/${lab}/store`, boss, { storeId: bakery }));
@@ -175,10 +177,11 @@ afterAll(async () => {
   await closeDbs();
 });
 
+let alone = '';
+
 describe('Phase 21d: what the practicals used', () => {
   let together = '';
   let partner = '';
-  let alone = '';
 
   it('counts a team once, at the middle of its sheets, and a student cooking alone apart', async () => {
     together = await cook(0, 'ask', attaLine(500));
@@ -284,5 +287,51 @@ describe('Phase 21d: what the practicals used', () => {
     );
     expect(undo.statusCode).toBe(400);
     void together;
+  });
+
+  it('never counts a practical cooked before the stores were turned on (review)', async () => {
+    const before = await stockOf(atta);
+    const old = (
+      await ok(
+        call('POST', '/api/sessions', boss, {
+          kind: 'kitchen_lab',
+          batchId,
+          labId: lab,
+          scheduledOn: todayIn('Asia/Kolkata', new Date(Date.now() - 86_400_000)),
+          startTime: '08:00',
+          items: [{ dishId: dish, teamSize: 4 }],
+        }),
+      )
+    ).json<{ id: string }>().id;
+    const saved = sessionId;
+    sessionId = old;
+    try {
+      await cook(0, 'ask', attaLine(900));
+    } finally {
+      sessionId = saved;
+    }
+    expect((await stockOf(atta))?.quantity).toBe(before?.quantity);
+  });
+
+  it('keeps a team’s usage in the store its food came from when the lab is given another store (review)', async () => {
+    const before = await stockOf(atta);
+    const main = (await call('GET', '/api/stores', boss))
+      .json<{
+        stores: { id: string; isDefault: boolean }[];
+      }>()
+      .stores.find((x) => x.isDefault)?.id;
+    await ok(call('PUT', `/api/labs/${lab}/store`, boss, { storeId: null }));
+    try {
+      // The team counted again (a move back and forth) stays with the bakery store.
+      await ok(call('POST', `/api/records/${alone}/team`, teacher, { team: 'alone' }));
+      await ok(call('POST', `/api/records/${alone}/team`, teacher, { team: 1 }));
+      expect((await stockOf(atta))?.quantity).toBe(before?.quantity);
+      const inMain = (await call('GET', `/api/stores/${main}/stock`, boss))
+        .json<{ items: { ingredientId: string; recorded: boolean }[] }>()
+        .items.find((i) => i.ingredientId === atta);
+      expect(inMain?.recorded).toBe(false);
+    } finally {
+      await ok(call('PUT', `/api/labs/${lab}/store`, boss, { storeId: bakery }));
+    }
   });
 });

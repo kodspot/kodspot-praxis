@@ -27,6 +27,13 @@ function drawsFrom(storeId: string, isDefault: boolean) {
       where l.id = s.lab_id and st.status = 'active')))`;
 }
 
+/** The first day counted: the later of 120 days ago and the day the stores were turned on. */
+async function countFrom(db: Db): Promise<string> {
+  const ago = new Date(Date.now() - LOOK_BACK_DAYS * 86_400_000).toISOString().slice(0, 10);
+  const from = await setting(db, 'stores.counted_from');
+  return from > ago ? from : ago;
+}
+
 export function registerUsage(router: Router, db: Db): void {
   router.guarded({
     method: 'GET',
@@ -56,7 +63,7 @@ export function registerUsage(router: Router, db: Db): void {
         .executeTakeFirst();
       if (!store || (store.status !== ITEM_STATUS.active && !can(user, 'settings.manage')))
         throw new HttpError(404, 'not_found', 'There is no such store.');
-      const since = new Date(Date.now() - LOOK_BACK_DAYS * 86_400_000).toISOString().slice(0, 10);
+      const since = await countFrom(db);
       const rows = await sql<{
         ingredient_id: string | null;
         name: string;
@@ -177,8 +184,8 @@ export function registerUsage(router: Router, db: Db): void {
           requestId: req.id,
         });
       });
-      // Every team whose submitted sheets use it in that kind, lately: counted again.
-      const since = new Date(Date.now() - LOOK_BACK_DAYS * 86_400_000).toISOString().slice(0, 10);
+      // Every team whose submitted sheets use it in that kind, since the stores were on: counted again.
+      const since = await countFrom(db);
       const teams = await db
         .selectFrom('record_ingredient_lines as l')
         .innerJoin('work_records as r', 'r.id', 'l.record_id')
