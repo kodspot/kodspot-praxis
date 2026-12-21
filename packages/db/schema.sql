@@ -361,6 +361,27 @@ CREATE FUNCTION public.audit_row_text(r public.audit_log) RETURNS text
 
 
 --
+-- Name: clear_demo_stock(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.clear_demo_stock() RETURNS integer
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public', 'pg_temp'
+    AS $$
+declare
+  removed integer;
+begin
+  if not exists (select 1 from tenants where id = current_tenant_id() and slug like '%demo') then
+    raise exception 'clear_demo_stock: only a demo college';
+  end if;
+  delete from stock_entries where tenant_id = current_tenant_id();
+  get diagnostics removed = row_count;
+  delete from stock_bills where tenant_id = current_tenant_id();
+  return removed;
+end $$;
+
+
+--
 -- Name: college_ids(); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -1878,6 +1899,58 @@ ALTER TABLE ONLY public.status_events FORCE ROW LEVEL SECURITY;
 
 
 --
+-- Name: stock_bills; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.stock_bills (
+    id uuid DEFAULT uuidv7() NOT NULL,
+    tenant_id uuid DEFAULT public.current_tenant_id() NOT NULL,
+    store_id uuid NOT NULL,
+    received_on date NOT NULL,
+    supplier text,
+    bill_no text,
+    created_by uuid NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT stock_bills_bill_no_check CHECK (((length(bill_no) >= 1) AND (length(bill_no) <= 60))),
+    CONSTRAINT stock_bills_supplier_check CHECK (((length(supplier) >= 1) AND (length(supplier) <= 120)))
+);
+
+ALTER TABLE ONLY public.stock_bills FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: stock_entries; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.stock_entries (
+    id uuid DEFAULT uuidv7() NOT NULL,
+    tenant_id uuid DEFAULT public.current_tenant_id() NOT NULL,
+    store_id uuid NOT NULL,
+    ingredient_id uuid NOT NULL,
+    kind text NOT NULL,
+    quantity numeric(14,3) NOT NULL,
+    value_paise bigint NOT NULL,
+    entered_quantity numeric(12,3),
+    entered_unit_id uuid,
+    price_paise bigint,
+    bill_id uuid,
+    corrects_id uuid,
+    reason text,
+    created_by uuid NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT stock_entries_check CHECK (((kind <> 'received'::text) OR ((quantity > (0)::numeric) AND (price_paise IS NOT NULL) AND (bill_id IS NOT NULL)))),
+    CONSTRAINT stock_entries_check1 CHECK (((kind <> 'wastage'::text) OR ((quantity < (0)::numeric) AND (reason IS NOT NULL)))),
+    CONSTRAINT stock_entries_check2 CHECK (((kind <> 'correction'::text) OR ((corrects_id IS NOT NULL) AND (reason IS NOT NULL)))),
+    CONSTRAINT stock_entries_check3 CHECK (((kind = 'correction'::text) = (corrects_id IS NOT NULL))),
+    CONSTRAINT stock_entries_kind_check CHECK ((kind = ANY (ARRAY['received'::text, 'wastage'::text, 'count'::text, 'correction'::text]))),
+    CONSTRAINT stock_entries_price_paise_check CHECK (((price_paise >= 0) AND (price_paise <= 1000000000))),
+    CONSTRAINT stock_entries_reason_check CHECK (((length(reason) >= 1) AND (length(reason) <= 300)))
+);
+
+ALTER TABLE ONLY public.stock_entries FORCE ROW LEVEL SECURITY;
+
+
+--
 -- Name: store_managers; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -3275,6 +3348,38 @@ ALTER TABLE ONLY public.status_events
 
 
 --
+-- Name: stock_bills stock_bills_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.stock_bills
+    ADD CONSTRAINT stock_bills_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: stock_bills stock_bills_tenant_id_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.stock_bills
+    ADD CONSTRAINT stock_bills_tenant_id_id_key UNIQUE (tenant_id, id);
+
+
+--
+-- Name: stock_entries stock_entries_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.stock_entries
+    ADD CONSTRAINT stock_entries_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: stock_entries stock_entries_tenant_id_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.stock_entries
+    ADD CONSTRAINT stock_entries_tenant_id_id_key UNIQUE (tenant_id, id);
+
+
+--
 -- Name: store_managers store_managers_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -4009,6 +4114,20 @@ CREATE INDEX showcase_picks_dish ON public.showcase_picks USING btree (tenant_id
 --
 
 CREATE INDEX status_events_entity ON public.status_events USING btree (tenant_id, entity_type, entity_id, at);
+
+
+--
+-- Name: stock_entries_corrected_once; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX stock_entries_corrected_once ON public.stock_entries USING btree (tenant_id, corrects_id) WHERE (corrects_id IS NOT NULL);
+
+
+--
+-- Name: stock_entries_item; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX stock_entries_item ON public.stock_entries USING btree (tenant_id, store_id, ingredient_id, created_at);
 
 
 --
@@ -5439,6 +5558,86 @@ ALTER TABLE ONLY public.status_events
 
 
 --
+-- Name: stock_bills stock_bills_tenant_id_created_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.stock_bills
+    ADD CONSTRAINT stock_bills_tenant_id_created_by_fkey FOREIGN KEY (tenant_id, created_by) REFERENCES public.users(tenant_id, id);
+
+
+--
+-- Name: stock_bills stock_bills_tenant_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.stock_bills
+    ADD CONSTRAINT stock_bills_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES public.tenants(id);
+
+
+--
+-- Name: stock_bills stock_bills_tenant_id_store_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.stock_bills
+    ADD CONSTRAINT stock_bills_tenant_id_store_id_fkey FOREIGN KEY (tenant_id, store_id) REFERENCES public.stores(tenant_id, id);
+
+
+--
+-- Name: stock_entries stock_entries_tenant_id_bill_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.stock_entries
+    ADD CONSTRAINT stock_entries_tenant_id_bill_id_fkey FOREIGN KEY (tenant_id, bill_id) REFERENCES public.stock_bills(tenant_id, id);
+
+
+--
+-- Name: stock_entries stock_entries_tenant_id_corrects_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.stock_entries
+    ADD CONSTRAINT stock_entries_tenant_id_corrects_id_fkey FOREIGN KEY (tenant_id, corrects_id) REFERENCES public.stock_entries(tenant_id, id);
+
+
+--
+-- Name: stock_entries stock_entries_tenant_id_created_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.stock_entries
+    ADD CONSTRAINT stock_entries_tenant_id_created_by_fkey FOREIGN KEY (tenant_id, created_by) REFERENCES public.users(tenant_id, id);
+
+
+--
+-- Name: stock_entries stock_entries_tenant_id_entered_unit_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.stock_entries
+    ADD CONSTRAINT stock_entries_tenant_id_entered_unit_id_fkey FOREIGN KEY (tenant_id, entered_unit_id) REFERENCES public.units(tenant_id, id);
+
+
+--
+-- Name: stock_entries stock_entries_tenant_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.stock_entries
+    ADD CONSTRAINT stock_entries_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES public.tenants(id);
+
+
+--
+-- Name: stock_entries stock_entries_tenant_id_ingredient_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.stock_entries
+    ADD CONSTRAINT stock_entries_tenant_id_ingredient_id_fkey FOREIGN KEY (tenant_id, ingredient_id) REFERENCES public.ingredients(tenant_id, id);
+
+
+--
+-- Name: stock_entries stock_entries_tenant_id_store_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.stock_entries
+    ADD CONSTRAINT stock_entries_tenant_id_store_id_fkey FOREIGN KEY (tenant_id, store_id) REFERENCES public.stores(tenant_id, id);
+
+
+--
 -- Name: store_managers store_managers_tenant_id_added_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -6023,6 +6222,18 @@ ALTER TABLE public.showcase_picks ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.status_events ENABLE ROW LEVEL SECURITY;
 
 --
+-- Name: stock_bills; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.stock_bills ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: stock_entries; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.stock_entries ENABLE ROW LEVEL SECURITY;
+
+--
 -- Name: store_managers; Type: ROW SECURITY; Schema: public; Owner: -
 --
 
@@ -6395,6 +6606,20 @@ CREATE POLICY tenant_isolation ON public.status_events TO praxis_app USING ((ten
 
 
 --
+-- Name: stock_bills tenant_isolation; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY tenant_isolation ON public.stock_bills TO praxis_app USING ((tenant_id = public.current_tenant_id())) WITH CHECK ((tenant_id = public.current_tenant_id()));
+
+
+--
+-- Name: stock_entries tenant_isolation; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY tenant_isolation ON public.stock_entries TO praxis_app USING ((tenant_id = public.current_tenant_id())) WITH CHECK ((tenant_id = public.current_tenant_id()));
+
+
+--
 -- Name: store_managers tenant_isolation; Type: POLICY; Schema: public; Owner: -
 --
 
@@ -6622,4 +6847,5 @@ INSERT INTO public.schema_migrations (version) VALUES
     ('20261218090000'),
     ('20261218100000'),
     ('20261221100000'),
-    ('20261221110000');
+    ('20261221110000'),
+    ('20261221120000');

@@ -687,6 +687,35 @@ export interface StatusEvents {
   to_status: string;
 }
 
+export interface StockBills {
+  bill_no: string | null;
+  created_at: Generated<Timestamp>;
+  created_by: string;
+  id: Generated<string>;
+  received_on: string;
+  store_id: string;
+  supplier: string | null;
+  tenant_id: Generated<string>;
+}
+
+export interface StockEntries {
+  bill_id: string | null;
+  corrects_id: string | null;
+  created_at: Generated<Timestamp>;
+  created_by: string;
+  entered_quantity: Numeric | null;
+  entered_unit_id: string | null;
+  id: Generated<string>;
+  ingredient_id: string;
+  kind: string;
+  price_paise: Int8 | null;
+  quantity: Numeric;
+  reason: string | null;
+  store_id: string;
+  tenant_id: Generated<string>;
+  value_paise: Int8;
+}
+
 export interface StoreManagers {
   added_by: string;
   created_at: Generated<Timestamp>;
@@ -940,6 +969,8 @@ export interface DB {
   share_events: ShareEvents;
   showcase_picks: ShowcasePicks;
   status_events: StatusEvents;
+  stock_bills: StockBills;
+  stock_entries: StockEntries;
   store_managers: StoreManagers;
   stores: Stores;
   subjects: Subjects;
