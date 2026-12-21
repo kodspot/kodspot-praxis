@@ -241,6 +241,8 @@ export function registerUsage(router: Router, db: Db): void {
           notEstimated: z.array(z.string()),
         }),
       ),
+      /** Ingredients a recipe uses in a unit of another kind with no conversion: not in the estimate. */
+      notEstimated: z.array(z.string()),
       needs: z.array(
         z.object({
           ingredientId: z.string(),
@@ -253,7 +255,8 @@ export function registerUsage(router: Router, db: Db): void {
       ),
     }),
     handler: async ({ user, params, query }) => {
-      if (!(await setting(db, 'stores.enabled'))) return { practicals: [], needs: [] };
+      if (!(await setting(db, 'stores.enabled')))
+        return { practicals: [], notEstimated: [], needs: [] };
       const store = await db
         .selectFrom('stores')
         .select(['id', 'is_default', 'status'])
@@ -264,7 +267,8 @@ export function registerUsage(router: Router, db: Db): void {
       const zone = (await db.selectFrom('tenants').select('timezone').executeTakeFirstOrThrow())
         .timezone;
       const from = todayIn(zone);
-      const to = todayIn(zone, new Date(Date.now() + query.days * 86_400_000));
+      // "The next 7 days" is today and the 6 after it (review).
+      const to = todayIn(zone, new Date(Date.now() + (query.days - 1) * 86_400_000));
       const sessions = await sql<{
         id: string;
         on: string;
@@ -284,7 +288,7 @@ export function registerUsage(router: Router, db: Db): void {
           and ${drawsFrom(store.id, store.is_default)}
         order by s.starts_at`.execute(db);
       const ids = sessions.rows.map((s) => s.id);
-      if (ids.length === 0) return { practicals: [], needs: [] };
+      if (ids.length === 0) return { practicals: [], notEstimated: [], needs: [] };
       const [menu, lines] = await Promise.all([
         db
           .selectFrom('session_items as i')
@@ -321,12 +325,17 @@ export function registerUsage(router: Router, db: Db): void {
       ]);
       const paxOf = new Map(sessions.rows.map((s) => [s.id, s.pax]));
       const need = new Map<string, { name: string; dimension: string; quantity: bigint }>();
+      const unconverted = new Set<string>();
       for (const l of lines) {
         const item = menu.find((m) => m.session_id === l.session_id && m.dish_id === l.dish_id);
         if (!item || item.kind !== 'dish') continue;
         let base = toBase(milli(l.quantity), l.factor);
         if (l.unit_dimension !== l.dimension) {
-          if (l.conversion === null) continue;
+          // Said, not left out quietly: the estimate would be too low (review).
+          if (l.conversion === null) {
+            unconverted.add(l.name);
+            continue;
+          }
           base = toBase(base, l.conversion);
         }
         const pax = item.pax ?? paxOf.get(l.session_id) ?? item.base_pax;
@@ -364,6 +373,7 @@ export function registerUsage(router: Router, db: Db): void {
               .map((m) => m.name),
           };
         }),
+        notEstimated: [...unconverted].toSorted(),
         needs: [...need]
           .map(([ingredientId, n]) => ({
             ingredientId,

@@ -54,6 +54,7 @@ interface Coming {
     dishes: string[];
     notEstimated: string[];
   }[];
+  notEstimated: string[];
   needs: { ingredientId: string; name: string; dimension: string; need: string; inStock: string }[];
 }
 interface Entry {
@@ -970,8 +971,13 @@ function ComingPractical({ store }: { store: StoreSummary }) {
                 </li>
               ))}
             </ul>
+            {coming.data.notEstimated.length > 0 ? (
+              <p className="text-sm text-text-muted">{s.noConversion(coming.data.notEstimated)}</p>
+            ) : null}
             {short.length === 0 ? (
-              <p className="text-sm">{s.enough}</p>
+              <p className="text-sm">
+                {coming.data.notEstimated.length > 0 ? s.enoughOfRest : s.enough}
+              </p>
             ) : (
               <section className="flex flex-col gap-1">
                 <h3 className="text-sm font-semibold">{s.shortTitle}</h3>

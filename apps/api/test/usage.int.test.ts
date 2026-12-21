@@ -391,6 +391,30 @@ describe('Phase 21e: minimums, the coming practicals, and the price a sheet star
     expect(
       (await call('GET', `/api/stores/${bakery}/upcoming`, pupils[0]?.cookie ?? '')).statusCode,
     ).toBe(403);
+    // A recipe line in pieces of something kept by weight, with no weight set: named, not hidden.
+    const butter = (
+      await ok(
+        call('POST', '/api/catalogue/ingredients', boss, {
+          name: 'Butter',
+          defaultUnitId: units.kg,
+        }),
+      )
+    ).json<{ id: string }>().id;
+    await ok(
+      call('PATCH', `/api/catalogue/dishes/${dish}`, boss, {
+        code: 'CHP',
+        name: 'Chapati',
+        basePax: 4,
+        lines: [
+          { ingredientId: atta, quantity: 500, unitId: units.g },
+          { ingredientId: butter, quantity: 2, unitId: units.pc },
+        ],
+      }),
+    );
+    const again = (await call('GET', `/api/stores/${bakery}/upcoming`, keeper)).json<{
+      notEstimated: string[];
+    }>();
+    expect(again.notEstimated).toEqual(['Butter']);
   });
 
   it('starts a student’s sheet with the price the principal chose: the Catalogue’s, the store’s, or none', async () => {
@@ -431,6 +455,11 @@ describe('Phase 21e: minimums, the coming practicals, and the price a sheet star
     expect(await rateOn('none')).toBeNull();
     expect((await call('GET', '/api/settings/stores', boss)).json()).toEqual({
       enabled: true,
+      defaultRate: 'none',
+    });
+    // Switching the stores alone keeps the choice (review).
+    await ok(call('PUT', '/api/settings/stores', boss, { enabled: true }));
+    expect((await call('GET', '/api/settings/stores', boss)).json()).toMatchObject({
       defaultRate: 'none',
     });
     // Only the principal chooses.

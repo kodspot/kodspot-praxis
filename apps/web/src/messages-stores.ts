@@ -74,6 +74,9 @@ export const st = {
     noRecipe: (dishes: string[]) => `No recipe to estimate: ${dishes.join(', ')}`,
     short: (need: string, have: string) => `needs about ${need}, has ${have}`,
     enough: 'Enough in stock for these menus, by their recipes.',
+    enoughOfRest: 'Enough of everything else in stock, by the recipes.',
+    noConversion: (names: string[]) =>
+      `Not in the estimate (used by the piece or spoon, with no weight set yet): ${names.join(', ')}`,
     shortTitle: 'May run short',
     empty: 'No ingredient matches.',
     emptyCatalogue: 'Your catalogue has no ingredients yet. Add them in the Catalogue first.',

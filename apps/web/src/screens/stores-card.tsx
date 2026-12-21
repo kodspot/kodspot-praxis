@@ -49,9 +49,10 @@ export function StoresCard() {
   });
   const saveSettings = (change: { enabled?: boolean; defaultRate?: string }) =>
     void action.run(async () => {
+      // Only what was changed: the rate choice is never sent on a guess.
       await apiJson('/api/settings/stores', 'PUT', {
-        enabled: change.enabled ?? settings.data?.enabled ?? false,
-        defaultRate: change.defaultRate ?? settings.data?.defaultRate ?? 'catalogue',
+        enabled: change.enabled ?? stores.data?.enabled ?? false,
+        ...(change.defaultRate === undefined ? {} : { defaultRate: change.defaultRate }),
       });
       await Promise.all([
         refresh(),
