@@ -26,6 +26,7 @@ import { HttpError, type Router } from '../routes.ts';
 import { reviewOf, ReviewView, studentSees } from './marking.ts';
 import { photosOf, PhotoView } from './photos.ts';
 import { setting } from '../settings.ts';
+import { syncAfter } from '../stock-usage.ts';
 import { batchMembers, LabDay, uploadClosesAt } from './sessions.ts';
 
 setResourceRule(
@@ -994,7 +995,7 @@ export function registerRecords(router: Router, db: Db): void {
         throw new HttpError(404, 'not_found', 'There is no such sheet.');
       const sessionId = record.session_id;
       const dishId = record.dish_id;
-      return db.transaction().execute(async (trx) => {
+      const moved = await db.transaction().execute(async (trx) => {
         await sql`select pg_advisory_xact_lock(hashtext(${`places:${sessionId}:${dishId}`}))`.execute(
           trx,
         );
@@ -1022,8 +1023,15 @@ export function registerRecords(router: Router, db: Db): void {
             requestId: req.id,
           });
         }
-        return { teamNo };
+        return { teamNo, before: now.team_no };
       });
+      // A submitted sheet moved team changes what both teams used (Phase 21d).
+      if (moved.teamNo !== moved.before)
+        await syncAfter(db, [
+          { sessionId, dishId, teamNo: moved.before },
+          { sessionId, dishId, teamNo: moved.teamNo },
+        ]);
+      return { teamNo: moved.teamNo };
     },
   });
 
@@ -1365,6 +1373,15 @@ export function registerRecords(router: Router, db: Db): void {
           requestId: req.id,
         });
       });
+      // The stores count what this team used (Phase 21d), once the submission is saved.
+      const saved = await db
+        .selectFrom('work_records')
+        .select(['session_id', 'dish_id', 'team_no'])
+        .where('id', '=', record.id)
+        .executeTakeFirstOrThrow();
+      await syncAfter(db, [
+        { sessionId: saved.session_id, dishId: saved.dish_id, teamNo: saved.team_no },
+      ]);
       return view(db, user, record.id);
     },
   });

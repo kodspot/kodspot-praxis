@@ -95,7 +95,10 @@ async function levelOf(trx: Db, storeId: string, ingredientId: string): Promise<
       .where((eb) =>
         eb.not(
           eb.exists(
-            eb.selectFrom('stock_entries as c').select('c.id').whereRef('c.corrects_id', '=', 'e.id'),
+            eb
+              .selectFrom('stock_entries as c')
+              .select('c.id')
+              .whereRef('c.corrects_id', '=', 'e.id'),
           ),
         ),
       )
@@ -135,7 +138,10 @@ export async function syncTeamUsage(trx: Db, team: Team): Promise<void> {
     await sql`select pg_advisory_xact_lock(hashtext(${`stock:${id}`}))`.execute(trx);
   // Read under the locks: the sheets as they are, and the team's usage now.
   const target = new Map(
-    [...(await teamQuantities(trx, team))].map(([ingredient, values]) => [ingredient, median(values)]),
+    [...(await teamQuantities(trx, team))].map(([ingredient, values]) => [
+      ingredient,
+      median(values),
+    ]),
   );
   const now = await trx
     .selectFrom('stock_entries')

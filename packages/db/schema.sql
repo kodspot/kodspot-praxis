@@ -1955,20 +1955,15 @@ CREATE TABLE public.stock_entries (
     bill_id uuid,
     corrects_id uuid,
     reason text,
-    created_by uuid,
+    created_by uuid NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
-    session_id uuid,
-    dish_id uuid,
-    team_no smallint,
-    CONSTRAINT stock_entries_by_check CHECK (((kind = 'used'::text) = (created_by IS NULL))),
     CONSTRAINT stock_entries_check CHECK (((kind <> 'received'::text) OR ((quantity > (0)::numeric) AND (price_paise IS NOT NULL) AND (bill_id IS NOT NULL)))),
     CONSTRAINT stock_entries_check1 CHECK (((kind <> 'wastage'::text) OR ((quantity < (0)::numeric) AND (reason IS NOT NULL)))),
     CONSTRAINT stock_entries_check2 CHECK (((kind <> 'correction'::text) OR ((corrects_id IS NOT NULL) AND (reason IS NOT NULL)))),
     CONSTRAINT stock_entries_check3 CHECK (((kind = 'correction'::text) = (corrects_id IS NOT NULL))),
-    CONSTRAINT stock_entries_kind_check CHECK ((kind = ANY (ARRAY['received'::text, 'wastage'::text, 'count'::text, 'correction'::text, 'used'::text]))),
+    CONSTRAINT stock_entries_kind_check CHECK ((kind = ANY (ARRAY['received'::text, 'wastage'::text, 'count'::text, 'correction'::text]))),
     CONSTRAINT stock_entries_price_paise_check CHECK (((price_paise >= 0) AND (price_paise <= 1000000000))),
-    CONSTRAINT stock_entries_reason_check CHECK (((length(reason) >= 1) AND (length(reason) <= 300))),
-    CONSTRAINT stock_entries_used_check CHECK (((kind = 'used'::text) = ((session_id IS NOT NULL) AND (dish_id IS NOT NULL) AND (team_no IS NOT NULL))))
+    CONSTRAINT stock_entries_reason_check CHECK (((length(reason) >= 1) AND (length(reason) <= 300)))
 );
 
 ALTER TABLE ONLY public.stock_entries FORCE ROW LEVEL SECURITY;
@@ -4171,13 +4166,6 @@ CREATE INDEX stock_entries_item ON public.stock_entries USING btree (tenant_id, 
 
 
 --
--- Name: stock_entries_team; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX stock_entries_team ON public.stock_entries USING btree (tenant_id, session_id, dish_id, team_no) WHERE (kind = 'used'::text);
-
-
---
 -- Name: store_managers_user; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -5657,22 +5645,6 @@ ALTER TABLE ONLY public.stock_bills
 
 ALTER TABLE ONLY public.stock_bills
     ADD CONSTRAINT stock_bills_tenant_id_store_id_fkey FOREIGN KEY (tenant_id, store_id) REFERENCES public.stores(tenant_id, id);
-
-
---
--- Name: stock_entries stock_entries_dish_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.stock_entries
-    ADD CONSTRAINT stock_entries_dish_fkey FOREIGN KEY (tenant_id, dish_id) REFERENCES public.dishes(tenant_id, id);
-
-
---
--- Name: stock_entries stock_entries_session_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.stock_entries
-    ADD CONSTRAINT stock_entries_session_fkey FOREIGN KEY (tenant_id, session_id) REFERENCES public.activity_sessions(tenant_id, id);
 
 
 --

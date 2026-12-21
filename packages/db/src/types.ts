@@ -712,8 +712,7 @@ export interface StockEntries {
   bill_id: string | null;
   corrects_id: string | null;
   created_at: Generated<Timestamp>;
-  created_by: string | null;
-  dish_id: string | null;
+  created_by: string;
   entered_quantity: Numeric | null;
   entered_unit_id: string | null;
   id: Generated<string>;
@@ -722,9 +721,7 @@ export interface StockEntries {
   price_paise: Int8 | null;
   quantity: Numeric;
   reason: string | null;
-  session_id: string | null;
   store_id: string;
-  team_no: number | null;
   tenant_id: Generated<string>;
   value_paise: Int8;
 }
