@@ -4,11 +4,20 @@
 // shows ingredients and how many sheets, never a student. Setting a conversion counts the
 // waiting lines at once.
 import { sql, writeAudit, type Db } from '@praxis/db';
-import { can, ITEM_STATUS, suggestConversion } from '@praxis/shared';
+import {
+  can,
+  fromMilli,
+  ITEM_STATUS,
+  milli,
+  scale,
+  suggestConversion,
+  toBase,
+} from '@praxis/shared';
 import { z } from 'zod';
 import { HttpError, type Router } from '../routes.ts';
 import { setting } from '../settings.ts';
 import { syncAfter, type Team } from '../stock-usage.ts';
+import { todayIn } from './sessions.ts';
 
 const DIMENSIONS = ['mass', 'volume', 'count'] as const;
 /** How far back the list and a new conversion look: a term's practicals. */
@@ -18,7 +27,7 @@ const invalid = (path: string, message: string) =>
   new HttpError(400, 'invalid_request', message, [{ path, message }]);
 
 /** Practicals that draw from this store: its labs, and for the main store any other. */
-function drawsFrom(storeId: string, isDefault: boolean) {
+export function drawsFrom(storeId: string, isDefault: boolean) {
   return sql<boolean>`(
     exists (select 1 from labs l join stores st on st.id = l.store_id
             where l.id = s.lab_id and st.id = ${storeId} and st.status = 'active')
@@ -200,6 +209,164 @@ export function registerUsage(router: Router, db: Db): void {
       }));
       await syncAfter(db, list);
       return { counted: list.length };
+    },
+  });
+
+  // The practicals of the next days that draw from this store, and about how much of each
+  // ingredient their menus need (Phase 21e): each dish once, at the practical's pax, from its
+  // recipe. An estimate, said as one: who cooks separately, and what students change, is not
+  // known before the day. No student is named; a batch only by its name.
+  router.guarded({
+    method: 'GET',
+    url: '/api/stores/:id/upcoming',
+    permission: 'stores.read',
+    params: z.object({ id: z.uuid() }),
+    query: z.object({ days: z.coerce.number().int().min(1).max(14).default(7) }),
+    response: z.object({
+      practicals: z.array(
+        z.object({
+          on: z.string(),
+          startTime: z.string(),
+          lab: z.string().nullable(),
+          batch: z.string(),
+          dishes: z.array(z.string()),
+          /** Dishes on the menu with no recipe to estimate from. */
+          notEstimated: z.array(z.string()),
+        }),
+      ),
+      needs: z.array(
+        z.object({
+          ingredientId: z.string(),
+          name: z.string(),
+          dimension: z.string(),
+          /** About how much the menus need, and what is in this store, in the base unit. */
+          need: z.string(),
+          inStock: z.string(),
+        }),
+      ),
+    }),
+    handler: async ({ user, params, query }) => {
+      if (!(await setting(db, 'stores.enabled'))) return { practicals: [], needs: [] };
+      const store = await db
+        .selectFrom('stores')
+        .select(['id', 'is_default', 'status'])
+        .where('id', '=', params.id)
+        .executeTakeFirst();
+      if (!store || (store.status !== ITEM_STATUS.active && !can(user, 'settings.manage')))
+        throw new HttpError(404, 'not_found', 'There is no such store.');
+      const zone = (await db.selectFrom('tenants').select('timezone').executeTakeFirstOrThrow())
+        .timezone;
+      const from = todayIn(zone);
+      const to = todayIn(zone, new Date(Date.now() + query.days * 86_400_000));
+      const sessions = await sql<{
+        id: string;
+        on: string;
+        start: string;
+        lab: string | null;
+        batch: string;
+        pax: number | null;
+      }>`
+        select s.id, s.scheduled_on::text as on, to_char(s.starts_at at time zone ${zone}, 'HH24:MI') as start,
+               l.name as lab, b.name as batch, s.pax
+        from activity_sessions s
+        join batches b on b.id = s.batch_id
+        left join labs l on l.id = s.lab_id
+        where s.status <> 'archived'
+          and s.kind = 'kitchen_lab'
+          and s.scheduled_on between ${from}::date and ${to}::date
+          and ${drawsFrom(store.id, store.is_default)}
+        order by s.starts_at`.execute(db);
+      const ids = sessions.rows.map((s) => s.id);
+      if (ids.length === 0) return { practicals: [], needs: [] };
+      const [menu, lines] = await Promise.all([
+        db
+          .selectFrom('session_items as i')
+          .innerJoin('dishes as d', 'd.id', 'i.dish_id')
+          .select(['i.session_id', 'i.dish_id', 'i.pax', 'd.name', 'd.base_pax', 'd.kind'])
+          .where('i.session_id', 'in', ids)
+          .orderBy('i.position')
+          .execute(),
+        db
+          .selectFrom('dish_ingredients as di')
+          .innerJoin('session_items as i', 'i.dish_id', 'di.dish_id')
+          .innerJoin('ingredients as g', 'g.id', 'di.ingredient_id')
+          .innerJoin('units as own', 'own.id', 'g.default_unit_id')
+          .innerJoin('units as u', 'u.id', 'di.unit_id')
+          .leftJoin('ingredient_conversions as c', (join) =>
+            join
+              .onRef('c.ingredient_id', '=', 'g.id')
+              .onRef('c.from_dimension', '=', 'u.dimension'),
+          )
+          .select([
+            'i.session_id',
+            'di.dish_id',
+            'g.id as ingredient',
+            'g.name',
+            'own.dimension',
+            'u.dimension as unit_dimension',
+            sql<string>`di.quantity::text`.as('quantity'),
+            sql<string>`u.to_base_factor::text`.as('factor'),
+            sql<string | null>`c.factor::text`.as('conversion'),
+          ])
+          .where('i.session_id', 'in', ids)
+          .where('g.kind', '=', 'ingredient')
+          .execute(),
+      ]);
+      const paxOf = new Map(sessions.rows.map((s) => [s.id, s.pax]));
+      const need = new Map<string, { name: string; dimension: string; quantity: bigint }>();
+      for (const l of lines) {
+        const item = menu.find((m) => m.session_id === l.session_id && m.dish_id === l.dish_id);
+        if (!item || item.kind !== 'dish') continue;
+        let base = toBase(milli(l.quantity), l.factor);
+        if (l.unit_dimension !== l.dimension) {
+          if (l.conversion === null) continue;
+          base = toBase(base, l.conversion);
+        }
+        const pax = item.pax ?? paxOf.get(l.session_id) ?? item.base_pax;
+        const one = need.get(l.ingredient) ?? {
+          name: l.name,
+          dimension: l.dimension,
+          quantity: 0n,
+        };
+        one.quantity += scale(base, pax, item.base_pax);
+        need.set(l.ingredient, one);
+      }
+      const stock = new Map(
+        (
+          await db
+            .selectFrom('stock_entries')
+            .select(['ingredient_id', sql<string>`sum(quantity)::text`.as('quantity')])
+            .where('store_id', '=', store.id)
+            .where('ingredient_id', 'in', [...need.keys(), '00000000-0000-0000-0000-000000000000'])
+            .groupBy('ingredient_id')
+            .execute()
+        ).map((r) => [r.ingredient_id, milli(r.quantity)]),
+      );
+      const withRecipe = new Set(lines.map((l) => `${l.session_id}|${l.dish_id}`));
+      return {
+        practicals: sessions.rows.map((s) => {
+          const dishes = menu.filter((m) => m.session_id === s.id && m.kind === 'dish');
+          return {
+            on: s.on,
+            startTime: s.start,
+            lab: s.lab,
+            batch: s.batch,
+            dishes: dishes.map((m) => m.name),
+            notEstimated: dishes
+              .filter((m) => !withRecipe.has(`${s.id}|${m.dish_id}`))
+              .map((m) => m.name),
+          };
+        }),
+        needs: [...need]
+          .map(([ingredientId, n]) => ({
+            ingredientId,
+            name: n.name,
+            dimension: n.dimension,
+            need: fromMilli(n.quantity),
+            inStock: fromMilli(stock.get(ingredientId) ?? 0n),
+          }))
+          .toSorted((x, y) => x.name.localeCompare(y.name)),
+      };
     },
   });
 }

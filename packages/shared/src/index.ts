@@ -81,6 +81,7 @@ export {
   fromMilli,
   median,
   milli,
+  scale,
   showQuantity,
   suggestConversion,
   toBase,
