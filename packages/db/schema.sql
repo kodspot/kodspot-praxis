@@ -1366,6 +1366,25 @@ ALTER TABLE ONLY public.import_runs FORCE ROW LEVEL SECURITY;
 
 
 --
+-- Name: ingredient_conversions; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.ingredient_conversions (
+    id uuid DEFAULT uuidv7() NOT NULL,
+    tenant_id uuid DEFAULT public.current_tenant_id() NOT NULL,
+    ingredient_id uuid NOT NULL,
+    from_dimension text NOT NULL,
+    factor numeric(14,6) NOT NULL,
+    set_by uuid NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT ingredient_conversions_factor_check CHECK (((factor > (0)::numeric) AND (factor <= (100000)::numeric))),
+    CONSTRAINT ingredient_conversions_from_dimension_check CHECK ((from_dimension = ANY (ARRAY['mass'::text, 'volume'::text, 'count'::text])))
+);
+
+ALTER TABLE ONLY public.ingredient_conversions FORCE ROW LEVEL SECURITY;
+
+
+--
 -- Name: ingredient_rates; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -2916,6 +2935,22 @@ ALTER TABLE ONLY public.import_runs
 
 
 --
+-- Name: ingredient_conversions ingredient_conversions_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ingredient_conversions
+    ADD CONSTRAINT ingredient_conversions_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: ingredient_conversions ingredient_conversions_tenant_id_ingredient_id_from_dimensi_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ingredient_conversions
+    ADD CONSTRAINT ingredient_conversions_tenant_id_ingredient_id_from_dimensi_key UNIQUE (tenant_id, ingredient_id, from_dimension);
+
+
+--
 -- Name: ingredient_rates ingredient_rates_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -4278,6 +4313,13 @@ CREATE TRIGGER set_updated_at BEFORE UPDATE ON public.email_messages FOR EACH RO
 
 
 --
+-- Name: ingredient_conversions set_updated_at; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER set_updated_at BEFORE UPDATE ON public.ingredient_conversions FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
+
+
+--
 -- Name: ingredients set_updated_at; Type: TRIGGER; Schema: public; Owner: -
 --
 
@@ -5035,6 +5077,30 @@ ALTER TABLE ONLY public.import_runs
 
 ALTER TABLE ONLY public.import_runs
     ADD CONSTRAINT import_runs_tenant_id_started_by_fkey FOREIGN KEY (tenant_id, started_by) REFERENCES public.users(tenant_id, id);
+
+
+--
+-- Name: ingredient_conversions ingredient_conversions_tenant_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ingredient_conversions
+    ADD CONSTRAINT ingredient_conversions_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES public.tenants(id);
+
+
+--
+-- Name: ingredient_conversions ingredient_conversions_tenant_id_ingredient_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ingredient_conversions
+    ADD CONSTRAINT ingredient_conversions_tenant_id_ingredient_id_fkey FOREIGN KEY (tenant_id, ingredient_id) REFERENCES public.ingredients(tenant_id, id);
+
+
+--
+-- Name: ingredient_conversions ingredient_conversions_tenant_id_set_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ingredient_conversions
+    ADD CONSTRAINT ingredient_conversions_tenant_id_set_by_fkey FOREIGN KEY (tenant_id, set_by) REFERENCES public.users(tenant_id, id);
 
 
 --
@@ -6096,6 +6162,12 @@ ALTER TABLE public.erasure_archive ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.import_runs ENABLE ROW LEVEL SECURITY;
 
 --
+-- Name: ingredient_conversions; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.ingredient_conversions ENABLE ROW LEVEL SECURITY;
+
+--
 -- Name: ingredient_rates; Type: ROW SECURITY; Schema: public; Owner: -
 --
 
@@ -6456,6 +6528,13 @@ CREATE POLICY tenant_isolation ON public.erasure_archive TO praxis_app USING ((t
 --
 
 CREATE POLICY tenant_isolation ON public.import_runs TO praxis_app USING ((tenant_id = public.current_tenant_id())) WITH CHECK ((tenant_id = public.current_tenant_id()));
+
+
+--
+-- Name: ingredient_conversions tenant_isolation; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY tenant_isolation ON public.ingredient_conversions TO praxis_app USING ((tenant_id = public.current_tenant_id())) WITH CHECK ((tenant_id = public.current_tenant_id()));
 
 
 --
@@ -6848,4 +6927,5 @@ INSERT INTO public.schema_migrations (version) VALUES
     ('20261218100000'),
     ('20261221100000'),
     ('20261221110000'),
-    ('20261221120000');
+    ('20261221120000'),
+    ('20261221130000');
