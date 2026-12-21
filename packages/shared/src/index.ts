@@ -79,8 +79,10 @@ export * from './word.ts';
 export {
   countChange,
   fromMilli,
+  median,
   milli,
   showQuantity,
+  suggestConversion,
   toBase,
   valueOut,
   type StockLevel,

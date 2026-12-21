@@ -53,7 +53,8 @@ interface Entry {
   pricePaise: number | null;
   bill: { receivedOn: string; supplier: string | null; billNo: string | null } | null;
   reason: string | null;
-  by: string;
+  by: string | null;
+  practical: { on: string; dish: string; team: number } | null;
   at: string;
   correctsId: string | null;
   corrected: boolean;
@@ -179,6 +180,7 @@ function Register({ store }: { store: StoreSummary }) {
       ) : (
         <p className="text-sm text-text-muted">{s.readOnly}</p>
       )}
+      <Waiting store={store} mine={mine} onCounted={refresh} />
       {stock.data.items.length === 0 ? (
         <EmptyState title={s.emptyCatalogue} />
       ) : (
@@ -369,12 +371,15 @@ function ItemSheet({
                       e.bill ? s.bill(e.bill.supplier, e.bill.billNo) : null,
                       e.pricePaise === null ? null : s.paid(formatRupees(e.pricePaise)),
                       e.reason,
-                      s.by(e.by, when(e.at)),
+                      e.practical
+                        ? s.practical(e.practical.on, e.practical.dish, e.practical.team)
+                        : null,
+                      e.by ? s.by(e.by, when(e.at)) : when(e.at),
                     ]
                       .filter(Boolean)
                       .join(' · ')}
                   </span>
-                  {mine && e.kind !== 'correction' && !e.corrected && !form ? (
+                  {mine && e.kind !== 'correction' && e.kind !== 'used' && !e.corrected && !form ? (
                     <span>
                       <Button
                         variant="ghost"
@@ -695,5 +700,119 @@ function ReceiveSheet({
         </div>
       </form>
     </Sheet>
+  );
+}
+
+interface WaitingLine {
+  ingredientId: string | null;
+  name: string;
+  fromDimension: string | null;
+  ownDimension: string | null;
+  sheets: number;
+  suggestion: number | null;
+}
+
+/**
+ * What submitted sheets used in a way the store cannot count by itself (Phase 21d): free text,
+ * or pieces and spoons of something kept by weight. Whoever keeps the store sets the weight once;
+ * the waiting lines are counted at once. Shown only when there is something to show.
+ */
+function Waiting({
+  store,
+  mine,
+  onCounted,
+}: {
+  store: StoreSummary;
+  mine: boolean;
+  onCounted: () => Promise<unknown>;
+}) {
+  const queryClient = useQueryClient();
+  const action = useAction();
+  const [factor, setFactor] = useState<Record<string, string>>({});
+  const [notice, setNotice] = useState<string>();
+  const waiting = useQuery({
+    queryKey: ['stores', store.id, 'uncounted'],
+    queryFn: () => apiJson<WaitingLine[]>(`/api/stores/${store.id}/uncounted`),
+  });
+  // Quiet when it cannot load: the stock below still shows; the list returns with a refresh.
+  if (!waiting.data || waiting.data.length === 0) return notice ? <Notice>{notice}</Notice> : null;
+  return (
+    <section
+      aria-label={s.waitingTitle}
+      className="flex flex-col gap-3 rounded-md border border-warning/40 bg-surface-raised p-4"
+    >
+      <h2 className="font-semibold">{s.waitingTitle}</h2>
+      <p className="text-sm text-text-muted">{s.waitingLead}</p>
+      <Notice>{notice}</Notice>
+      <Problem>{action.error}</Problem>
+      <ul className="flex flex-col divide-y divide-border">
+        {waiting.data.map((w) => {
+          const key = `${w.ingredientId ?? w.name}|${w.fromDimension ?? ''}`;
+          const value = factor[key] ?? (w.suggestion === null ? '' : String(w.suggestion));
+          return (
+            <li key={key} className="flex flex-col gap-2 py-2">
+              <span>
+                <span className="font-semibold">{w.name}</span>
+                <span className="block text-sm text-text-muted">
+                  {w.ingredientId && w.fromDimension && w.ownDimension
+                    ? s.waitingUsed(
+                        s.kindWord[w.fromDimension] ?? w.fromDimension,
+                        s.kindWord[w.ownDimension] ?? w.ownDimension,
+                        w.sheets,
+                      )
+                    : s.waitingFree(w.sheets)}
+                </span>
+              </span>
+              {mine && w.ingredientId && w.fromDimension && w.ownDimension ? (
+                <form
+                  className="flex flex-wrap items-end gap-2"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    const from = w.fromDimension ?? '';
+                    void action.run(async () => {
+                      const done = await apiJson<{ counted: number }>(
+                        `/api/ingredients/${w.ingredientId}/conversions`,
+                        'PUT',
+                        { fromDimension: from, factor: Number(value) },
+                      );
+                      setNotice(s.countedFor(done.counted));
+                      await queryClient.invalidateQueries({
+                        queryKey: ['stores', store.id, 'uncounted'],
+                      });
+                      await onCounted();
+                    });
+                  }}
+                >
+                  <TextField
+                    className="w-40"
+                    label={s.conversionLabel(
+                      s.oneOf[w.fromDimension] ?? w.fromDimension,
+                      s.baseOf[w.ownDimension] ?? w.ownDimension,
+                    )}
+                    inputMode="decimal"
+                    value={value}
+                    onChange={(e) => setFactor((all) => ({ ...all, [key]: e.target.value }))}
+                  />
+                  {w.suggestion === null ? null : (
+                    <span className="pb-3 text-sm text-text-muted">
+                      {s.suggested(w.suggestion)}
+                    </span>
+                  )}
+                  <Button
+                    type="submit"
+                    variant="secondary"
+                    aria-label={s.setConversionOf(w.name)}
+                    loading={action.busy}
+                    disabled={!(Number(value) > 0)}
+                  >
+                    {s.setConversion}
+                  </Button>
+                </form>
+              ) : null}
+            </li>
+          );
+        })}
+      </ul>
+    </section>
   );
 }

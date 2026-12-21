@@ -8,6 +8,7 @@ import { z } from 'zod';
 import { effectivePermissions } from '../request-user.ts';
 import { HttpError, requireRecentCheck, uniqueOr409, type Router } from '../routes.ts';
 import { setSettings, setting } from '../settings.ts';
+import { todayIn } from './sessions.ts';
 
 const IdParams = z.object({ id: z.uuid() });
 const StoreName = z.string().trim().min(1).max(80);
@@ -138,6 +139,13 @@ export function registerStores(router: Router, db: Db): void {
       await db.transaction().execute(async (trx) => {
         await setSettings(trx, user.id, { 'stores.enabled': body.enabled });
         if (body.enabled) await defaultStore(trx);
+        // Turned on now: practicals from today on are counted, none before (review, 21 Dec 2026).
+        if (body.enabled && !before.enabled) {
+          const zone = (
+            await trx.selectFrom('tenants').select('timezone').executeTakeFirstOrThrow()
+          ).timezone;
+          await setSettings(trx, user.id, { 'stores.counted_from': todayIn(zone) });
+        }
         await writeAudit(trx, {
           actorId: user.id,
           action: 'settings.stores_changed',

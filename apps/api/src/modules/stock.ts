@@ -204,7 +204,10 @@ const EntryView = z.object({
     })
     .nullable(),
   reason: z.string().nullable(),
-  by: z.string(),
+  /** Who recorded it; null for what a practical used (Phase 21d), which names no person. */
+  by: z.string().nullable(),
+  /** For what a practical used: its day, the dish and the team (a number, never who). */
+  practical: z.object({ on: z.string(), dish: z.string(), team: z.number() }).nullable(),
   at: z.string(),
   correctsId: z.string().nullable(),
   /** Undone by a later correction. */
@@ -292,7 +295,9 @@ export function registerStock(router: Router, db: Db): void {
       if (store.status !== ITEM_STATUS.active && !can(user, 'settings.manage')) throw notFound();
       const rows = await db
         .selectFrom('stock_entries as e')
-        .innerJoin('users as u', 'u.id', 'e.created_by')
+        .leftJoin('users as u', 'u.id', 'e.created_by')
+        .leftJoin('activity_sessions as p', 'p.id', 'e.session_id')
+        .leftJoin('dishes as d', 'd.id', 'e.dish_id')
         .leftJoin('units as n', 'n.id', 'e.entered_unit_id')
         .leftJoin('stock_bills as b', 'b.id', 'e.bill_id')
         .select((eb) => [
@@ -308,6 +313,9 @@ export function registerStock(router: Router, db: Db): void {
           'b.bill_no',
           'e.reason',
           'u.name as by',
+          'p.scheduled_on',
+          'd.name as dish',
+          'e.team_no',
           'e.created_at',
           'e.corrects_id',
           eb
@@ -339,6 +347,10 @@ export function registerStock(router: Router, db: Db): void {
             : { receivedOn: r.received_on, supplier: r.supplier, billNo: r.bill_no },
         reason: r.reason,
         by: r.by,
+        practical:
+          r.scheduled_on === null || r.dish === null || r.team_no === null
+            ? null
+            : { on: r.scheduled_on, dish: r.dish, team: r.team_no },
         at: r.created_at.toISOString(),
         correctsId: r.corrects_id,
         corrected: Boolean(r.corrected),
@@ -525,6 +537,11 @@ export function registerStock(router: Router, db: Db): void {
           .where('e.store_id', '=', store.id)
           .executeTakeFirst();
         if (!entry) throw new HttpError(404, 'not_found', 'There is no such entry.');
+        if (entry.kind === 'used')
+          throw invalid(
+            'entryId',
+            'What a practical used follows its sheets. Count the stock to put it right instead.',
+          );
         if (entry.kind === 'correction')
           throw invalid(
             'entryId',

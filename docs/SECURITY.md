@@ -437,6 +437,10 @@ Field-level rules for the three default roles, as the API applies them (ASVS V8.
 | an ingredient's stock and worth in a store; its register: deliveries (bill, supplier, what was paid), wastage, counts, corrections, who recorded each and when (Phase 21c) | reads, every store, archived ones too | reads, active stores (`stores.read`) | — | Stores turned on |
 | a delivery, wastage, a count, a correction | writes, every store | writes, the stores given them (`stores.manage`) | — | Active store only. Entries are only added: the app role may not update or delete them (database grants); a correction undoes one entry once, with a reason. Each change of a store's stock takes the store's lock, so the weighted average is exact. Not in the audit log: the register is itself the record, with who and when |
 
+| what a practical used (Phase 21d): written by the server when a sheet is submitted or a student moves team, never by a person | reads | reads: day, dish and team number only, never a student | — | No student's id, name or email reaches the stores (tested). Not undone by hand |
+| not counted yet: ingredient, kind of unit, number of sheets | reads | reads | — | Counts only, no names |
+| an ingredient's conversion ("1 piece is 100 g") | reads, writes | reads; writes with `stores.manage` | — | Audited (`ingredient.conversion_set`); counts the waiting lines at once |
+
 A professor given `stores.read` or `stores.manage` by the principal's grant is treated as a Stores Manager for these rows.
 
 ### College settings

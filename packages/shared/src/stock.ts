@@ -94,3 +94,50 @@ export function showQuantity(quantityMilli: bigint, dimension: string): string {
   if (big && abs >= 1_000_000n) return `${sign}${decimal(divRound(abs, 1000n))} ${big[1]}`;
   return `${sign}${decimal(abs)} ${big ? big[0] : 'pcs'}`;
 }
+
+/**
+ * The middle value of a team's sheets for one ingredient (Phase 21d): one sheet's typo cannot
+ * move the stock far. With an even number, the halfway point of the two middle ones.
+ */
+export function median(values: readonly bigint[]): bigint {
+  if (values.length === 0) throw new Error('No values');
+  const sorted = values.toSorted((x, y) => (x < y ? -1 : x > y ? 1 : 0));
+  const mid = Math.floor(sorted.length / 2);
+  const upper = sorted[mid] ?? 0n;
+  if (sorted.length % 2 === 1) return upper;
+  return divRound((sorted[mid - 1] ?? 0n) + upper, 2n);
+}
+
+/** Usual weights, offered when a store sets how an ingredient used by the piece or spoon is kept. */
+export const CONVERSION_SUGGESTIONS: readonly {
+  words: readonly string[];
+  from: 'count' | 'volume';
+  to: 'mass' | 'volume';
+  factor: number;
+}[] = [
+  { words: ['egg'], from: 'count', to: 'mass', factor: 50 },
+  { words: ['onion'], from: 'count', to: 'mass', factor: 100 },
+  { words: ['tomato'], from: 'count', to: 'mass', factor: 100 },
+  { words: ['potato'], from: 'count', to: 'mass', factor: 150 },
+  { words: ['lemon', 'lime'], from: 'count', to: 'mass', factor: 50 },
+  { words: ['garlic'], from: 'count', to: 'mass', factor: 5 },
+  { words: ['chilli', 'chili'], from: 'count', to: 'mass', factor: 5 },
+  { words: ['carrot'], from: 'count', to: 'mass', factor: 80 },
+  { words: ['oil'], from: 'volume', to: 'mass', factor: 0.92 },
+  { words: ['ghee'], from: 'volume', to: 'mass', factor: 0.91 },
+  { words: ['milk'], from: 'volume', to: 'mass', factor: 1.03 },
+  { words: ['honey'], from: 'volume', to: 'mass', factor: 1.42 },
+  { words: ['sugar'], from: 'volume', to: 'mass', factor: 0.85 },
+  { words: ['salt'], from: 'volume', to: 'mass', factor: 1.2 },
+  { words: ['flour', 'maida', 'atta'], from: 'volume', to: 'mass', factor: 0.53 },
+];
+
+/** A usual weight for an ingredient's name, if one is known: a suggestion, never applied alone. */
+export function suggestConversion(name: string, from: string, to: string): number | null {
+  const lower = name.toLowerCase();
+  return (
+    CONVERSION_SUGGESTIONS.find(
+      (x) => x.from === from && x.to === to && x.words.some((w) => lower.includes(w)),
+    )?.factor ?? null
+  );
+}

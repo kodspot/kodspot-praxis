@@ -397,6 +397,16 @@ export interface ImportRuns {
   tenant_id: Generated<string>;
 }
 
+export interface IngredientConversions {
+  factor: Numeric;
+  from_dimension: string;
+  id: Generated<string>;
+  ingredient_id: string;
+  set_by: string;
+  tenant_id: Generated<string>;
+  updated_at: Generated<Timestamp>;
+}
+
 export interface IngredientRates {
   created_at: Generated<Timestamp>;
   id: Generated<string>;
@@ -702,7 +712,8 @@ export interface StockEntries {
   bill_id: string | null;
   corrects_id: string | null;
   created_at: Generated<Timestamp>;
-  created_by: string;
+  created_by: string | null;
+  dish_id: string | null;
   entered_quantity: Numeric | null;
   entered_unit_id: string | null;
   id: Generated<string>;
@@ -711,7 +722,9 @@ export interface StockEntries {
   price_paise: Int8 | null;
   quantity: Numeric;
   reason: string | null;
+  session_id: string | null;
   store_id: string;
+  team_no: number | null;
   tenant_id: Generated<string>;
   value_paise: Int8;
 }
@@ -947,6 +960,7 @@ export interface DB {
   email_messages: EmailMessages;
   erasure_archive: ErasureArchive;
   import_runs: ImportRuns;
+  ingredient_conversions: IngredientConversions;
   ingredient_rates: IngredientRates;
   ingredient_requests: IngredientRequests;
   ingredients: Ingredients;

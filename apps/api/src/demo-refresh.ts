@@ -101,6 +101,10 @@ export async function resetDemo(
         const result = await run();
         counts[table] = (counts[table] ?? 0) + Number(result[0]?.numDeletedRows ?? 0);
       };
+      // The stores' register points at sessions, dishes and ingredients; append-only, so a function
+      // of its own clears it, in a demo college only, before any of them goes (Phase 21c, 21d).
+      const cleared = await sql<{ n: number }>`select clear_demo_stock() as n`.execute(trx);
+      counts.stock_entries = cleared.rows[0]?.n ?? 0;
       await drop('showcase_picks', () => trx.deleteFrom('showcase_picks').execute());
       await drop('share_events', () => trx.deleteFrom('share_events').execute());
       await drop('pdf_export_items', () => trx.deleteFrom('pdf_export_items').execute());
@@ -136,10 +140,9 @@ export async function resetDemo(
       await drop('dish_revisions', () => trx.deleteFrom('dish_revisions').execute());
       await drop('dish_ingredients', () => trx.deleteFrom('dish_ingredients').execute());
       await drop('dishes', () => trx.deleteFrom('dishes').execute());
-      // The stores' register points at the ingredients; append-only, so a function of its own
-      // clears it, in a demo college only (Phase 21c).
-      const cleared = await sql<{ n: number }>`select clear_demo_stock() as n`.execute(trx);
-      counts.stock_entries = cleared.rows[0]?.n ?? 0;
+      await drop('ingredient_conversions', () =>
+        trx.deleteFrom('ingredient_conversions').execute(),
+      );
       await drop('ingredient_rates', () => trx.deleteFrom('ingredient_rates').execute());
       await drop('ingredients', () => trx.deleteFrom('ingredients').execute());
       await drop('import_runs', () => trx.deleteFrom('import_runs').execute());

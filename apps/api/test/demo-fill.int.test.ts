@@ -300,6 +300,61 @@ describe('refreshing a demo college', () => {
         .execute();
       return u.id;
     });
+    // The stores in use (Phase 21c, 21d): a delivery, a practical's usage and a conversion point at
+    // the ingredients, sessions and dishes the reset removes (review, 21 Dec 2026).
+    await runWithTenant(id, async () => {
+      const store = await db
+        .insertInto('stores')
+        .values({ name: 'Main store', is_default: true })
+        .returning('id')
+        .executeTakeFirstOrThrow();
+      const line = await db
+        .selectFrom('record_ingredient_lines as l')
+        .innerJoin('work_records as r', 'r.id', 'l.record_id')
+        .select(['l.ingredient_id', 'r.session_id', 'r.dish_id', 'r.team_no'])
+        .where('l.ingredient_id', 'is not', null)
+        .executeTakeFirstOrThrow();
+      const ingredient = line.ingredient_id ?? '';
+      const bill = await db
+        .insertInto('stock_bills')
+        .values({ store_id: store.id, received_on: '2026-12-01', created_by: principal.id })
+        .returning('id')
+        .executeTakeFirstOrThrow();
+      await db
+        .insertInto('stock_entries')
+        .values([
+          {
+            store_id: store.id,
+            ingredient_id: ingredient,
+            kind: 'received',
+            quantity: '1000.000',
+            value_paise: '5000',
+            price_paise: '5000',
+            bill_id: bill.id,
+            created_by: principal.id,
+          },
+          {
+            store_id: store.id,
+            ingredient_id: ingredient,
+            kind: 'used',
+            quantity: '-100.000',
+            value_paise: '-500',
+            session_id: line.session_id,
+            dish_id: line.dish_id,
+            team_no: line.team_no,
+          },
+        ])
+        .execute();
+      await db
+        .insertInto('ingredient_conversions')
+        .values({
+          ingredient_id: ingredient,
+          from_dimension: 'count',
+          factor: '50',
+          set_by: principal.id,
+        })
+        .execute();
+    });
     const photoKey = await runWithTenant(id, () =>
       db
         .selectFrom('media')
@@ -340,6 +395,8 @@ describe('refreshing a demo college', () => {
     expect(done.notRemoved).toEqual([]);
     expect(await count('work_records')).toBe(0);
     expect(await storage.get(photoKey)).toBeNull();
+    // The register went with them, through its own function.
+    expect(done.counts.stock_entries).toBe(2);
     // Removed records no longer count on the dashboard.
     const view = await runWithTenant(id, () => dashboard(db, new Date()));
     expect(view.records.weeks.reduce((sum, w) => sum + w.submitted, 0)).toBe(0);

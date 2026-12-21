@@ -78,3 +78,25 @@ Approved by Kishan on 21 Dec 2026 (`docs/phases/PLAN.md`, Phase 21).
 **Review of 21c, round 3: FAIL, fixed.** Holding the ingredient's row with a plain share lock could deadlock with a catalogue import (one transaction that updates many ingredients). It is now a key-share lock, which clashes only with the catalogue's change of unit kind, and a delivery takes its ingredients in one order. Stock and catalogue tests 31 passed.
 
 **CI, schema check: FAIL, fixed.** The committed `schema.sql` and `types.ts` of 21c held 21d's conversions table: they had been dumped from the PC's database while it held the next slice's migration. CI's check (a fresh database from this branch's migrations, compared with the committed files) caught it. They are now dumped from the database at exactly this branch's migrations. No real database was affected.
+
+## 21d: what the practicals used
+
+**What.**
+
+- Migration `20261221130000_stock_usage.sql`: `used` entries name the session, dish and team and no person; `ingredient_conversions`.
+- `apps/api/src/stock-usage.ts`: a team's usage worked out again (median of its submitted sheets per ingredient, in base units, with conversions), and the difference recorded as one `used` entry at the weighted average, under the locks of every store involved, in one order. It runs after a submission is saved, in its own transaction: a problem with the stores is logged and never undoes a student's submission.
+- Hooks: submit; the professor's move of a student (both teams).
+- Routes: `GET /api/stores/:id/uncounted` (counts, no names), `GET` and `PUT /api/ingredients/:id/conversions` (the latter counts the waiting lines at once, audited). Usage cannot be undone by hand.
+- The Stores screen: "Not counted yet" with a conversion form and a suggested weight; usage rows read "21 Dec 2026, Chapati, team 1".
+
+**Evidence (PC, 21 Dec 2026).**
+
+| Check | Result |
+|---|---|
+| Type-check, lint, format | clean |
+| Unit | 218 passed; median and suggested weights added to `stock.test.ts` |
+| Integration, all files | 512 passed; `apps/api/test/usage.int.test.ts` through the real flow (pick, write, submit, return, move): a team of two with 500 g and 600 g uses 550 g, worth ₹27.50 at 5 paise a gram; a student cooking alone 400 g apart; a returned sheet resubmitted with 700 g makes the team 600 g; moving the lone student into the team makes it 500 g and the empty team 0; 2 onions by the piece wait, are listed with the usual 100 g, a student may not set it, the Stores Manager sets it and 200 g is counted at once; the history names the dish and team and no person; no student's id or email in anything the stores read; usage not undone by hand |
+
+**Not checked:** the "Not counted yet" form in a browser (the stores browser tests cover the screen around it); on dev after the deploy. A returned sheet's usage stays until the team's next submission.
+
+**Review of 21d, round 1: FAIL, fixed.** (1) demo:reset would have failed once a demo college had usage or a conversion: the register is now cleared before sessions and dishes go, and conversions before ingredients (the demo reset test now holds a delivery, a practical's usage and a conversion). (2) Setting a conversion, or resubmitting an old sheet, could count practicals cooked before the stores were turned on: the day they are turned on is kept (`stores.counted_from`) and nothing before it is counted, listed or recounted. (3) A lab given another store moved its past usage: a team keeps the store its food came from, and a new team of a practical uses the store the practical already drew from. (4) Two syncs of one team could both post: a team lock is taken first. (5) The Stores screen promised that approving a typed-in ingredient would count it, which is not so: it now says such lines are not counted. A failed sync is tried three times before it is logged. Tests added for (1) to (3); integration 514, unit 218, browser 4 passed.

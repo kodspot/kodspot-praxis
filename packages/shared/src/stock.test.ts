@@ -1,5 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { countChange, fromMilli, milli, showQuantity, toBase, valueOut } from './stock.ts';
+import {
+  countChange,
+  fromMilli,
+  median,
+  milli,
+  showQuantity,
+  suggestConversion,
+  toBase,
+  valueOut,
+} from './stock.ts';
 
 describe('the stores’ arithmetic', () => {
   it('reads and writes quantities as exact thousandths', () => {
@@ -67,5 +76,23 @@ describe('the stores’ arithmetic', () => {
     expect(showQuantity(milli(30), 'count')).toBe('30 pcs');
     expect(showQuantity(-milli(200), 'mass')).toBe('−200 g');
     expect(showQuantity(milli('1234.5678'.slice(0, 8)), 'mass')).toBe('1.235 kg');
+  });
+
+  it('takes the middle value of a team’s sheets, so one typo cannot move the stock far', () => {
+    expect(median([milli(500)])).toBe(milli(500));
+    // 500 g, 500 g and a typo of 5 kg: 500 g.
+    expect(median([milli(500), milli(5000), milli(500)])).toBe(milli(500));
+    // Two sheets that differ: halfway.
+    expect(median([milli(400), milli(500)])).toBe(milli(450));
+    expect(median([1n, 2n])).toBe(2n);
+    expect(() => median([])).toThrow('No values');
+  });
+
+  it('suggests usual weights by name, and only for the kinds asked', () => {
+    expect(suggestConversion('Eggs', 'count', 'mass')).toBe(50);
+    expect(suggestConversion('Red onion', 'count', 'mass')).toBe(100);
+    expect(suggestConversion('Sunflower oil', 'volume', 'mass')).toBe(0.92);
+    expect(suggestConversion('Sunflower oil', 'count', 'mass')).toBeNull();
+    expect(suggestConversion('Saffron', 'count', 'mass')).toBeNull();
   });
 });
