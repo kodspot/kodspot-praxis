@@ -150,6 +150,7 @@ export const st = {
     item: (n: number) => `Item ${n}`,
     ingredient: 'Ingredient',
     choose: 'Choose…',
+    ingredientFirst: 'Pick the item first',
     price: 'Paid for it (₹)',
     addLine: 'Add another item',
     removeLine: (n: number) => `Remove item ${n}`,

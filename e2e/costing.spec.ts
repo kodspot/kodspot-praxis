@@ -12,6 +12,7 @@ import {
   tag,
   nowInCollege as startNow,
   todayInCollege as today,
+  choose,
 } from './support.ts';
 import { editLine, expectLine, ingredientRow } from './ingredient-table.ts';
 
@@ -96,7 +97,7 @@ test('a sheet is costed from the college rate and the student’s own rates', as
   await expect(sheet.getByText('No college rate yet')).toBeVisible();
   await sheet.getByLabel('Price (₹)', { exact: true }).fill('120');
   await sheet.getByLabel('For', { exact: true }).fill('1');
-  await sheet.getByLabel('Unit', { exact: true }).selectOption({ label: 'kg' });
+  await choose(sheet.getByLabel('Unit', { exact: true }), { label: 'kg' });
   await sheet.getByRole('button', { name: 'Set the college rate' }).click();
   await expect(sheet.getByText('College rate saved.')).toBeVisible();
 
@@ -113,7 +114,7 @@ test('a sheet is costed from the college rate and the student’s own rates', as
   const editor = pupil.getByRole('dialog');
   await editor.getByLabel('Price (₹)', { exact: true }).fill('650');
   await editor.getByLabel('For', { exact: true }).fill('1');
-  await editor.getByLabel('Pack unit').selectOption({ label: 'l' });
+  await choose(editor.getByLabel('Pack unit'), { label: 'l' });
   await editor.getByRole('radio', { name: 'Blinkit' }).click();
   await expect(editor.getByText('₹19.50')).toBeVisible();
   await editor.getByRole('button', { name: 'Save', exact: true }).click();

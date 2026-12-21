@@ -12,6 +12,7 @@ import {
   signIn,
   staffWithPasskey as staff,
   tag,
+  choose,
 } from './support.ts';
 
 test.skip(({ browserName }) => browserName !== 'chromium', 'Staff sign in with a virtual passkey');
@@ -37,7 +38,7 @@ test('a student asks to see their data; the principal answers; the student reads
   await signIn(pupil, student);
   await expect(pupil.getByRole('heading', { name: /Good to see you/ })).toBeVisible();
   await pupil.goto('/privacy');
-  await pupil.getByLabel('What do you want?').selectOption({ label: 'See my data' });
+  await choose(pupil.getByLabel('What do you want?'), { label: 'See my data' });
   await pupil.getByLabel('Details').fill('Please send me a copy of what you keep about me.');
   await pupil.getByRole('button', { name: 'Send the request' }).click();
   await expect(pupil.getByText(/Sent. Your college answers by/)).toBeVisible();
@@ -61,10 +62,10 @@ test('a student asks to see their data; the principal answers; the student reads
   await boss.getByRole('button', { name: 'Raise for someone' }).click();
   const raise = boss.getByRole('dialog');
   await raise.getByLabel('Find the person by name, email or URN').fill(`Rights ${t}`);
-  await raise
-    .getByLabel('Person', { exact: true })
-    .selectOption({ label: `Rights ${t} · ${student.email}` });
-  await raise.getByLabel('What do you want?').selectOption({ label: 'Correct my data' });
+  await choose(raise.getByLabel('Person', { exact: true }), {
+    label: `Rights ${t} · ${student.email}`,
+  });
+  await choose(raise.getByLabel('What do you want?'), { label: 'Correct my data' });
   await raise.getByLabel('Details').fill('The parent says the date of birth is wrong.');
   await raise.getByRole('button', { name: 'Send the request' }).click();
   await expect(raise.getByText(/Sent. Your college answers by/)).toBeVisible();
@@ -135,7 +136,7 @@ test('the next person at a shared computer never sees the last one’s screens, 
   await signIn(page, first);
   await expect(page.getByRole('heading', { name: /Good to see you/ })).toBeVisible();
   await page.goto('/privacy');
-  await page.getByLabel('What do you want?').selectOption({ label: 'See my data' });
+  await choose(page.getByLabel('What do you want?'), { label: 'See my data' });
   await page.getByLabel('Details').fill('Please send me a copy of what you keep about me.');
   await page.getByRole('button', { name: 'Send the request' }).click();
   await expect(page.getByText('See my data · Waiting')).toBeVisible();

@@ -1,6 +1,12 @@
 import { createHmac, randomBytes } from 'node:crypto';
 import { AxeBuilder } from '@axe-core/playwright';
-import { test as base, expect, type APIRequestContext, type Page } from '@playwright/test';
+import {
+  test as base,
+  expect,
+  type APIRequestContext,
+  type Locator,
+  type Page,
+} from '@playwright/test';
 
 /**
  * Every spec's `test`: the extra browser contexts a test opens (one per phone) are closed when it
@@ -243,4 +249,29 @@ export async function openAccount(page: Page): Promise<void> {
     if (await button.isVisible()) return button.click();
   }
   throw new Error('No visible account button');
+}
+
+/**
+ * Picks an option of one of the app's dropdowns (SelectField, Base UI's Select; 22 Dec 2026): opens
+ * it, then clicks the option by its value, or by its visible label. It replaces Playwright's
+ * `selectOption`, which works on a native select only.
+ */
+export async function choose(field: Locator, option: string | { label: string }): Promise<void> {
+  await field.click();
+  const list = field.page().getByRole('listbox');
+  const item =
+    typeof option === 'string'
+      ? list.locator(`[role="option"][data-value="${option}"]`)
+      : list.getByRole('option', { name: option.label, exact: true });
+  await item.click();
+  await expect(list).toBeHidden();
+}
+
+/** The labels a list offers, in order, as `toHaveText` on a native select's options checked them. */
+export async function expectOptions(field: Locator, labels: string[]): Promise<void> {
+  await field.click();
+  const list = field.page().getByRole('listbox');
+  await expect(list.getByRole('option')).toHaveText(labels);
+  await field.page().keyboard.press('Escape');
+  await expect(list).toBeHidden();
 }

@@ -12,6 +12,8 @@ import {
   makePerson,
   signIn,
   type TestPerson,
+  choose,
+  expectOptions,
 } from './support.ts';
 
 test.skip(({ browserName }) => browserName !== 'chromium', 'Staff sign in with a virtual passkey');
@@ -105,7 +107,7 @@ test('a professor plans and copies a lab; only that batch sees it today', async 
     .click();
   const syllabus = boss.getByRole('dialog');
   await syllabus.getByRole('button', { name: 'Add a dish' }).click();
-  await syllabus.getByLabel('Dish 1').selectOption({ label: `${dishNames[0]} · D0-${t}` });
+  await choose(syllabus.getByLabel('Dish 1'), { label: `${dishNames[0]} · D0-${t}` });
   await syllabus.getByRole('button', { name: 'Save' }).click();
   await expect(syllabus.getByText('Saved.')).toBeVisible();
   await expectAccessible(boss);
@@ -121,7 +123,7 @@ test('a professor plans and copies a lab; only that batch sees it today', async 
   await teacher.getByRole('button', { name: 'Plan a session' }).first().click();
   await expect(teacher.getByRole('heading', { name: 'When and where' })).toBeVisible();
   // Only the batch they teach is offered.
-  await expect(teacher.getByLabel('Batch').locator('option')).toHaveText([`P-${t} · Lab ${t} A`]);
+  await expectOptions(teacher.getByLabel('Batch'), [`P-${t} · Lab ${t} A`]);
   await teacher.getByLabel('Day', { exact: true }).fill(dayIn(0));
   await teacher.getByLabel('Starts at').fill('09:30');
   await teacher.getByRole('radio', { name: `Kitchen ${t}` }).click();

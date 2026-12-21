@@ -11,6 +11,7 @@ import {
   makePerson,
   pageApi as api,
   signIn,
+  choose,
 } from './support.ts';
 
 test.skip(({ browserName }) => browserName !== 'chromium', 'Staff sign in with a virtual passkey');
@@ -67,11 +68,13 @@ test('a principal adds an ingredient and a dish that uses it; a duplicate alias 
   await page.getByRole('tab', { name: 'Dishes' }).click();
   await page.getByRole('button', { name: 'Add a dish' }).first().click();
   sheet = page.getByRole('dialog');
+  // An item whose value is empty still shows its words (review of 22a).
+  await expect(sheet.getByLabel('Course', { exact: true })).toHaveText('No course yet');
   const code = `JR-${tag()}`;
   await sheet.getByLabel('Name', { exact: true }).fill('Jeera rice');
   await sheet.getByLabel('Code').fill(code);
   await sheet.getByRole('button', { name: 'Add an ingredient line' }).click();
-  await sheet.getByLabel('Ingredient 1').selectOption({ label: name });
+  await choose(sheet.getByLabel('Ingredient 1'), { label: name });
   await sheet.getByLabel('Quantity').fill('10');
   await sheet.getByLabel('Mise en place').fill('dry roasted');
   await expectAccessible(page);

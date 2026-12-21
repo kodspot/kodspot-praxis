@@ -11,6 +11,7 @@ import {
   signIn,
   staffWithPasskey,
   test,
+  choose,
 } from './support.ts';
 
 test.use({ baseURL: otherCollegeURL });
@@ -30,8 +31,8 @@ test('a college asks for a phone and a guardian; a student gives them first, the
   try {
     await page.goto('/settings');
     const card = page.getByRole('heading', { name: 'Profiles', exact: true }).locator('..');
-    await card.getByLabel('Phone number').selectOption('required');
-    await card.getByLabel('Parent or guardian’s contact (students)').selectOption('required');
+    await choose(card.getByLabel('Phone number'), 'required');
+    await choose(card.getByLabel('Parent or guardian’s contact (students)'), 'required');
     await card.getByRole('button', { name: 'Save' }).click();
     await expect(card.getByText('Saved.')).toBeVisible();
     await expectAccessible(page);
@@ -51,7 +52,7 @@ test('a college asks for a phone and a guardian; a student gives them first, the
     await expect(phone.getByText('Required by your college.').first()).toBeVisible();
     await phone.getByLabel('Phone number', { exact: true }).fill('+91 98765 43210');
     await phone.getByLabel('Their name').fill('Sunita Synthetic');
-    await phone.getByLabel('They are your').selectOption('mother');
+    await choose(phone.getByLabel('They are your'), 'mother');
     await phone.getByLabel('Their phone number').fill('98765 00000');
     await phone.getByRole('button', { name: 'Continue' }).click();
     await expect(phone.getByRole('heading', { name: /Good to see you/ })).toBeVisible();
@@ -66,7 +67,7 @@ test('a college asks for a phone and a guardian; a student gives them first, the
     await phone.getByRole('dialog').getByRole('link', { name: 'Profile' }).click();
     await expect(phone.getByRole('heading', { name: 'Profile', exact: true })).toBeVisible();
     await expect(phone.getByLabel('Phone number', { exact: true })).toHaveValue('+919876543210');
-    await phone.getByLabel('Blood group').selectOption('O+');
+    await choose(phone.getByLabel('Blood group'), 'O+');
     await phone.getByRole('button', { name: 'Save' }).click();
     await expect(phone.getByText('Saved.')).toBeVisible();
     await expectAccessible(phone);

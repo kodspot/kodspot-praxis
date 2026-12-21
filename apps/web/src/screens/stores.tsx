@@ -669,11 +669,14 @@ function ReceiveSheet({
                     error={action.issues[`lines.${i}.quantity`]}
                   />
                   <SelectField
-                    className="w-24"
+                    className="w-32"
                     label={s.unit}
                     value={l.unitId}
                     onChange={(e) => change(l.key, { unitId: e.target.value })}
                     options={fitting.map((u) => ({ value: u.id, label: u.code }))}
+                    // Units follow the item's kind (weight, volume, pieces): none before one is chosen
+                    // (Kishan, 22 Dec 2026: it looked as if it would not open).
+                    placeholder={l.ingredientId ? s.choose : s.ingredientFirst}
                     error={action.issues[`lines.${i}.unitId`]}
                   />
                   <TextField

@@ -60,8 +60,14 @@ test('a principal adds a student; the invite link sets their password, then the 
   await sheet.getByLabel('Email').fill(email);
   await sheet.getByLabel('URN').fill(`URN-${randomBytes(3).toString('hex')}`);
   await sheet.getByLabel('Date of birth').fill(nineteenYearsAgo());
+  const batch = sheet.getByLabel('Batch', { exact: true });
+  await batch.click();
+  await page.getByRole('listbox').getByRole('option').nth(1).click();
+  await expect(batch).not.toHaveText('Choose later');
   await sheet.getByRole('button', { name: 'Add', exact: true }).click();
   await expect(sheet.getByText('The invite email is on its way')).toBeVisible();
+  // The form is cleared for the next person, its lists too (review of 22a).
+  await expect(batch).toHaveText('Choose later');
   await page.keyboard.press('Escape');
   await expect(page.getByText(email)).toBeVisible();
 

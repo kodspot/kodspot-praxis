@@ -17,10 +17,10 @@ export {
   PasswordField,
   PaxScaler,
   QuantityField,
-  SelectField,
   TextAreaField,
   TextField,
 } from './components/fields.tsx';
+export { SelectField } from './components/select.tsx';
 export { ColumnChart, MeterList, StatTile } from './components/charts.tsx';
 export { Sheet, Switch, Tabs } from './components/controls.tsx';
 export { MotionProvider } from './components/motion.tsx';
