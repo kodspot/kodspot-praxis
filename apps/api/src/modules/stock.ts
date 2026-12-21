@@ -163,7 +163,9 @@ async function sameKind(trx: Db, ingredientId: string, dimension: string, path: 
     .innerJoin('units as u', 'u.id', 'i.default_unit_id')
     .select(['i.name', 'i.kind', 'u.dimension'])
     .where('i.id', '=', ingredientId)
-    .forShare('i')
+    // Key share: it clashes only with the catalogue's change of unit kind (for update), never with
+    // an import's ordinary updates, so it neither waits on an import nor deadlocks with one (review).
+    .forKeyShare('i')
     .executeTakeFirst();
   if (!now || now.kind !== 'ingredient' || now.dimension !== dimension)
     throw invalid(
@@ -390,7 +392,10 @@ export function registerStock(router: Router, db: Db): void {
       }
       return db.transaction().execute(async (trx) => {
         await lockStore(trx, user, store.id);
-        for (const [i, line] of lines.entries())
+        // In one order, so two deliveries of the same items never wait on each other in a circle.
+        for (const [i, line] of [...lines.entries()].toSorted(([, x], [, y]) =>
+          x.ingredientId.localeCompare(y.ingredientId),
+        ))
           await sameKind(trx, line.ingredientId, line.dimension, `lines.${i}.ingredientId`);
         const bill = await trx
           .insertInto('stock_bills')
