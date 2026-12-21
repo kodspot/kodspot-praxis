@@ -85,4 +85,10 @@ Not drilled: a rollback across a release that changed the schema (none was at ha
 
 **Review of 20d, round 1: FAIL, fixed.** The first version let Deploy pull the image by its commit tag and trust a label on it. Any workflow in the repository can push a tag and set a label, so a planted image could have been recorded as released and reached prod. The digest now travels in the CI run's own artifact. ARCHITECTURE.md and the open items were corrected too.
 
-**Proof** is the first run after the merge, recorded here: CI on `main` pushes the image, Deploy finds it, and dev's `/version` shows the digest CI pushed.
+**Proof, the first run after the merge (commit b2521bc, 21 Dec 2026).** CI run 50699471215 on `main`: the image job pushed `sha256:b088f25ad7d8…` and uploaded the digest artifact. Deploy run 50701136176 read `image=…sha256:b088f25ad7d8…` from that artifact; the VM logged "No new migration.", "dev runs …sha256:b088f25ad7d8…" and "released b2521bc… to dev". The same digest at all three places.
+
+## Releases
+
+**v0.7.1 on prod (21 Dec 2026, Kishan approved in GitHub; Deploy run 50689471218).** Tag on commit 6166d09 (20a and 20b). Before it, dev was checked as a user on that image: `/healthz`, `/readyz` 200, `/version` the deployed digest; a student, a professor and a principal signed in (staff with their passkeys) and opened their main screens with no server error and no console error; nothing was written. On prod the migration step logged "No new migration." on a database dbmate had migrated; prod runs `sha256:2844b27a76ea…`, the image dev ran for that commit; `/readyz` 200 and that digest at `/version` on praxis-demo and praxis-kle.
+
+**Not on prod yet:** 20c and 20d change no application code, but prod's deploy takes its scripts from the released commit, so the return-by-itself of `deploy.sh` reaches prod with the next release.
