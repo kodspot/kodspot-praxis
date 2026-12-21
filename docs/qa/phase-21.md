@@ -115,6 +115,12 @@ Approved by Kishan on 21 Dec 2026 (`docs/phases/PLAN.md`, Phase 21).
 
 **Review of 21e, round 1: FAIL, fixed.** (1) demo:reset did not remove minimums, so a demo college with one could not be reset: removed before ingredients, and the demo reset test now holds one. (2) A change of the stores' switch alone, an older screen, or a test cleanup set the principal's starting-price choice back to the Catalogue's: the choice is now written only when sent, and the card sends it only when changed (tested). (3) A recipe line in pieces of something kept by weight with no conversion was left out of the estimate quietly, so it could say "Enough in stock": such ingredients are now named as not in the estimate (tested). (4) "The next 7 days" covered 8: now today and the 6 after. (5) SPEC J3.11 said a Stores Manager never sees batches, while J3.14 shows batch names: J3.11 now says what Kishan decided.
 
+## Release
+
+**v0.8.0 on prod (22 Dec 2026, 06:57 India time, before classes; Kishan approved in GitHub; Deploy run 50747101204).** Tag on commit 4835198 (21a to 21e, and 20c and 20d). Dev had run that commit, with each of the five migrations applied by the migration runner as its slice merged. On prod the deploy took its backup, then logged "Applied: 20261221100000_record_teams.sql, 20261221110000_stores.sql, 20261221120000_stock_register.sql, 20261221130000_stock_usage.sql, 20261221140000_store_minimums.sql" and "prod runs …sha256:a0247caaef72…", the image dev ran; `/readyz` 200 and that digest at `/version` on praxis-kle and praxis-demo. This release also brings to prod the deploy that returns to the version before when the new one does not start (20c).
+
+Stores is off on prod until a principal turns it on (Settings → Stores).
+
 ## 21f: Stores in the demo college
 
 Asked by Kishan on 22 Dec 2026, to show Stores at praxis-demo. `demo:fill` now fills the main store after the practicals: the stores on (counted from before the first practical) and students' sheets starting with what the store paid; a delivery 12 days ago of every ingredient the held practicals list, about twice as much, at the demo catalogue's prices (₹40 a pack for one without a rate); what the held practicals used, worked out team by team by the app's own counting; 500 g of tomatoes wasted today; a second, dearer delivery of onions and potatoes today; three of the most used items with a minimum above their stock, so they show low. The combined practical, a draft, moved from 7 to 5 days ahead, so it is in the 7-day estimate. demo:reset removes it all.

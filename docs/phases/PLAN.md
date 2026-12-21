@@ -386,6 +386,8 @@ The college logo is tenant data. A placeholder is used until the real file arriv
 
 ## Phase 21: Stores
 
+**Status:** done, on prod as v0.8.0 (Kishan approved, 22 Dec 2026), PRs #103 to #107; evidence in `docs/qa/phase-21.md`. Slices 21e and 21f were built as one (21e).
+
 Approved by Kishan on 21 Dec 2026, after planning the same day. A college's stores: what came in, what the practicals used, what is left, at what cost. The decisions:
 
 - A new role, **Stores Manager** (the screen is **Stores**), which the principal can also give to a professor for one store. It sees the practicals (lab, time, batch, dishes) and never a student's name, sheet or the People screen. Professors read stock if the principal allows.
