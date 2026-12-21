@@ -182,6 +182,9 @@ export async function updateIngredient(
       dimension(current.default_unit_id) !==
         dimension(input.defaultUnitId ?? current.default_unit_id);
     if (otherKind) {
+      // Held, so a store's first delivery of it at the same moment sees the change, or this sees
+      // the delivery (review, 21 Dec 2026).
+      await trx.selectFrom('ingredients').select('id').where('id', '=', id).forUpdate().execute();
       const stocked = await trx
         .selectFrom('stock_entries')
         .select('id')

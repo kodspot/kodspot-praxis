@@ -152,6 +152,26 @@ async function lockStore(trx: Db, user: RequestUser, storeId: string): Promise<v
     throw new HttpError(403, 'forbidden', 'You do not keep this store.');
 }
 
+/**
+ * Under the store's lock, the ingredient's unit kind is read again and held: a change of it to
+ * another kind at the same moment either waits for this entry, or this entry sees it and stops
+ * (review, 21 Dec 2026).
+ */
+async function sameKind(trx: Db, ingredientId: string, dimension: string, path: string) {
+  const now = await trx
+    .selectFrom('ingredients as i')
+    .innerJoin('units as u', 'u.id', 'i.default_unit_id')
+    .select(['i.name', 'i.kind', 'u.dimension'])
+    .where('i.id', '=', ingredientId)
+    .forShare('i')
+    .executeTakeFirst();
+  if (!now || now.kind !== 'ingredient' || now.dimension !== dimension)
+    throw invalid(
+      path,
+      `${now?.name ?? 'This ingredient'} has just changed in the catalogue. Check it and try again.`,
+    );
+}
+
 const StockRow = z.object({
   ingredientId: z.string(),
   name: z.string(),
@@ -359,17 +379,19 @@ export function registerStock(router: Router, db: Db): void {
         throw invalid('receivedOn', 'A delivery cannot be in the future.');
       if (body.receivedOn < earliest)
         throw invalid('receivedOn', 'Record a delivery within 60 days of its date.');
-      const lines: ((typeof body.lines)[number] & { base: bigint })[] = [];
+      const lines: ((typeof body.lines)[number] & { base: bigint; dimension: string })[] = [];
       for (const [i, line] of body.lines.entries()) {
         const item = await stockable(db, line.ingredientId, `lines.${i}.ingredientId`);
         if (item.status !== ITEM_STATUS.active)
           throw invalid(`lines.${i}.ingredientId`, `${item.name} is archived in the catalogue.`);
         const base = await inBase(db, item, line.quantity, line.unitId, `lines.${i}.unitId`);
         if (base <= 0n) throw invalid(`lines.${i}.quantity`, 'Too small to record.');
-        lines.push({ ...line, base });
+        lines.push({ ...line, base, dimension: item.dimension });
       }
       return db.transaction().execute(async (trx) => {
         await lockStore(trx, user, store.id);
+        for (const [i, line] of lines.entries())
+          await sameKind(trx, line.ingredientId, line.dimension, `lines.${i}.ingredientId`);
         const bill = await trx
           .insertInto('stock_bills')
           .values({
@@ -433,6 +455,7 @@ export function registerStock(router: Router, db: Db): void {
       const typed = await inBase(db, item, body.quantity, body.unitId, 'unitId');
       return db.transaction().execute(async (trx) => {
         await lockStore(trx, user, store.id);
+        await sameKind(trx, item.id, item.dimension, 'ingredientId');
         const level = await levelOf(trx, store.id, item.id);
         if (body.kind === 'wastage' && typed === 0n)
           throw invalid('quantity', 'Too small to record.');
