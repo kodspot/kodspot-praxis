@@ -9,7 +9,7 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { createPerson } from '@praxis/auth';
 import { recordStatus, sql, writeAudit, type Db, type Queue } from '@praxis/db';
-import { lineCost, uuidv7, type RequestUser } from '@praxis/shared';
+import { fromMilli, lineCost, milli, toBase, uuidv7, type RequestUser } from '@praxis/shared';
 import { keyFor, mediaFileKeys, thumbKey, type Storage } from '@praxis/storage';
 import { createIngredient, saveDish } from './catalogue.ts';
 import { assignRole } from './colleges.ts';
@@ -26,6 +26,9 @@ import {
   STUDENTS,
 } from './demo-academy.ts';
 import { todayIn } from './modules/sessions.ts';
+import { defaultStore } from './modules/stores.ts';
+import { setSettings } from './settings.ts';
+import { syncTeamUsage } from './stock-usage.ts';
 import { isMinor, NewPersonInput, onboard } from './people.ts';
 import { preparePhoto } from './photo-prepare.ts';
 
@@ -249,6 +252,8 @@ export interface AcademyReport {
   records: number;
   photos: number;
   invited: string[];
+  /** The main store in use (Phase 21): deliveries, practicals' usage, items below their minimum. */
+  stock: { received: number; used: number; low: number };
 }
 
 /**
@@ -908,7 +913,19 @@ export async function fillAcademy(
       }
     }
 
+    // The stores in use (Phase 21; Kishan, 22 Dec 2026): a delivery before the first practical,
+    // what the held practicals used (worked out by the app's own counting, team by team), a
+    // wastage, a second delivery today at a higher price, and three items below their minimum.
+    const stock = await stockTheStore(trx, {
+      today,
+      timezone: tenant.timezone,
+      principalId: principal.id,
+      units,
+      items,
+    });
+
     const result: AcademyReport = {
+      stock,
       students: students.length,
       dishes: DISHES.length,
       activities: ACTIVITIES.length,
@@ -933,3 +950,229 @@ export async function fillAcademy(
 /** For the report: which address got an invite, without printing it whole. */
 export const masked = (email: string) =>
   `${email.slice(0, 3)}…@${email.split('@')[1] ?? ''} (${createHash('sha256').update(email).digest('hex').slice(0, 6)})`;
+
+/** A delivery's pack: a kilo or a litre, or a dozen pieces. */
+const pack = (dimension: string) => (dimension === 'count' ? milli(12) : milli(1000));
+
+/** The demo's main store, filled after its practicals (Phase 21). */
+async function stockTheStore(
+  trx: Db,
+  o: {
+    today: string;
+    timezone: string;
+    principalId: string;
+    units: Map<string, { id: string; code: string; dimension: string; to_base_factor: string }>;
+    items: Map<
+      string,
+      { id: string; rate: { pricePaise: number; quantity: number; unitId: string } | null }
+    >;
+  },
+): Promise<AcademyReport['stock']> {
+  const byId = new Map([...o.units.values()].map((u) => [u.id, u]));
+  // Counted from before the first practical; students start with what the store paid.
+  await setSettings(trx, o.principalId, {
+    'stores.enabled': true,
+    'stores.counted_from': addDays(o.today, -14),
+    'costing.default_rate': 'store',
+  });
+  const store = await defaultStore(trx);
+  const at = async (day: string, time: string) =>
+    (
+      await sql<{
+        at: Date;
+      }>`select (${day}::date + ${time}::time) at time zone ${o.timezone} as at`.execute(trx)
+    ).rows[0]?.at ?? new Date();
+  // What the held practicals' sheets list, in each ingredient's base unit: the first delivery
+  // brings about that much, in whole packs, so the store has enough with some to spare.
+  const listed = await sql<{
+    ingredient: string;
+    quantity: string;
+    factor: string;
+    own: string;
+    dimension: string;
+  }>`
+    select l.ingredient_id as ingredient, sum(l.quantity)::text as quantity,
+           u.to_base_factor::text as factor, own.dimension as own, u.dimension
+    from record_ingredient_lines l
+    join work_records r on r.id = l.record_id
+    join ingredients i on i.id = l.ingredient_id
+    join units own on own.id = i.default_unit_id
+    join units u on u.id = l.unit_id
+    where r.kind = 'food_production' and r.submitted_at is not null and i.kind = 'ingredient'
+    group by 1, 3, 4, 5`.execute(trx);
+  const need = new Map<string, bigint>();
+  for (const r of listed.rows) {
+    if (r.own !== r.dimension) continue;
+    need.set(r.ingredient, (need.get(r.ingredient) ?? 0n) + toBase(milli(r.quantity), r.factor));
+  }
+  const priceOf = (
+    rate: { pricePaise: number; quantity: number; unitId: string },
+    base: bigint,
+  ) => {
+    const unit = byId.get(rate.unitId);
+    const per = toBase(milli(rate.quantity), unit?.to_base_factor ?? '1');
+    return Number((BigInt(rate.pricePaise) * base + per / 2n) / per);
+  };
+  const deliver = async (
+    day: string,
+    supplier: string,
+    billNo: string,
+    lines: { id: string; base: bigint; paise: number }[],
+  ) => {
+    const when = await at(day, '09:00');
+    const bill = await trx
+      .insertInto('stock_bills')
+      .values({
+        store_id: store,
+        received_on: day,
+        supplier,
+        bill_no: billNo,
+        created_by: o.principalId,
+        created_at: when,
+      })
+      .returning('id')
+      .executeTakeFirstOrThrow();
+    for (const l of lines) {
+      await trx
+        .insertInto('stock_entries')
+        .values({
+          store_id: store,
+          ingredient_id: l.id,
+          kind: 'received',
+          quantity: fromMilli(l.base),
+          value_paise: String(l.paise),
+          entered_quantity: fromMilli(l.base),
+          entered_unit_id: itemUnit(l.id) || null,
+          price_paise: String(l.paise),
+          bill_id: bill.id,
+          created_by: o.principalId,
+          created_at: when,
+        })
+        .execute();
+    }
+    return lines.length;
+  };
+  // Each ingredient's own base unit, for what is typed on the bill.
+  const own = new Map(
+    (
+      await trx
+        .selectFrom('ingredients as i')
+        .innerJoin('units as u', 'u.id', 'i.default_unit_id')
+        .select(['i.id', 'u.dimension'])
+        .execute()
+    ).map((r) => [r.id, r.dimension]),
+  );
+  const baseUnit = new Map(
+    ['mass', 'volume', 'count'].map((d) => [
+      d,
+      [...o.units.values()].find(
+        (u) =>
+          u.dimension === d && Number(u.to_base_factor) === 1 && ['g', 'ml', 'pc'].includes(u.code),
+      )?.id ?? '',
+    ]),
+  );
+  const itemUnit = (id: string) => baseUnit.get(own.get(id) ?? 'mass') ?? '';
+  const first: { id: string; base: bigint; paise: number }[] = [];
+  for (const { id, rate } of o.items.values()) {
+    const wanted = need.get(id);
+    // Every ingredient the practicals use comes in, so none goes below zero; one with no rate in
+    // the catalogue at the price a small grocer asks for a pack (₹40).
+    if (!wanted) continue;
+    const size = pack(own.get(id) ?? 'mass');
+    // Twice what the sheets list, in whole packs.
+    const base = ((wanted * 2n + size - 1n) / size) * size;
+    first.push({ id, base, paise: rate ? priceOf(rate, base) : Number((4000n * base) / size) });
+  }
+  let received = await deliver(
+    addDays(o.today, -12),
+    'Belagavi Wholesale Traders',
+    'BWT-2291',
+    first,
+  );
+  // What the held practicals used: the app's own counting, team by team.
+  const teams = await trx
+    .selectFrom('work_records')
+    .select(['session_id', 'dish_id', 'team_no'])
+    .distinct()
+    .where('kind', '=', 'food_production')
+    .where('submitted_at', 'is not', null)
+    .execute();
+  for (const t of teams)
+    await syncTeamUsage(trx, { sessionId: t.session_id, dishId: t.dish_id, teamNo: t.team_no });
+  // Today: tomatoes bruised in the heat, and a second delivery of two items at a higher price.
+  const tomato = o.items.get('Tomato')?.id;
+  const level = async (id: string) =>
+    milli(
+      (
+        await trx
+          .selectFrom('stock_entries')
+          .select(sql<string>`coalesce(sum(quantity), 0)::text`.as('q'))
+          .where('store_id', '=', store)
+          .where('ingredient_id', '=', id)
+          .executeTakeFirstOrThrow()
+      ).q,
+    );
+  const valueOf = async (id: string) =>
+    BigInt(
+      (
+        await trx
+          .selectFrom('stock_entries')
+          .select(sql<string>`coalesce(sum(value_paise), 0)::text`.as('v'))
+          .where('store_id', '=', store)
+          .where('ingredient_id', '=', id)
+          .executeTakeFirstOrThrow()
+      ).v,
+    );
+  if (tomato) {
+    const q = await level(tomato);
+    const out = milli(500);
+    if (q > out) {
+      const v = await valueOf(tomato);
+      await trx
+        .insertInto('stock_entries')
+        .values({
+          store_id: store,
+          ingredient_id: tomato,
+          kind: 'wastage',
+          quantity: fromMilli(-out),
+          value_paise: String(-((v * out + q / 2n) / q)),
+          entered_quantity: '500.000',
+          entered_unit_id: itemUnit(tomato),
+          reason: 'Bruised in the heat',
+          created_by: o.principalId,
+        })
+        .execute();
+    }
+  }
+  const again = ['Onion', 'Potato']
+    .map((name) => o.items.get(name))
+    .filter(
+      (x): x is { id: string; rate: { pricePaise: number; quantity: number; unitId: string } } =>
+        !!x?.rate,
+    )
+    .map((x) => {
+      const base = milli(5000);
+      return { id: x.id, base, paise: Math.round(priceOf(x.rate, base) * 1.1) };
+    });
+  received += await deliver(o.today, 'Belagavi Wholesale Traders', 'BWT-2318', again);
+  // Three of the most used, set to keep more than is left: marked low.
+  const used = [...need].toSorted(([, x], [, y]) => (x > y ? -1 : x < y ? 1 : 0)).slice(0, 3);
+  for (const [id] of used) {
+    const left = await level(id);
+    await trx
+      .insertInto('store_items')
+      .values({
+        store_id: store,
+        ingredient_id: id,
+        min_quantity: fromMilli((left > 0n ? left : 0n) + pack(own.get(id) ?? 'mass')),
+        set_by: o.principalId,
+      })
+      .execute();
+  }
+  const usedEntries = await trx
+    .selectFrom('stock_entries')
+    .select(sql<number>`count(*)::int`.as('n'))
+    .where('kind', '=', 'used')
+    .executeTakeFirstOrThrow();
+  return { received, used: usedEntries.n, low: used.length };
+}

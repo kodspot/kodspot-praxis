@@ -673,7 +673,8 @@ export const PRACTICALS: readonly DemoPractical[] = [
     key: 'combined',
     subject: 'BHM302',
     lab: 'Food and Beverage Service Lab',
-    days: 7,
+    // Within the stores' 7-day look ahead, so the demo shows the estimate (Phase 21).
+    days: 5,
     time: '11:00',
     items: [
       ['IND-01', 2],

@@ -61,6 +61,49 @@ describe('refreshing a demo college', () => {
         now,
       }),
     );
+    // The stores in use (Phase 21): a delivery, the held practicals' usage counted by the app's
+    // own code, a wastage, a second delivery and three items below their minimum.
+    expect(report.stock).toMatchObject({ received: expect.any(Number), low: 3 });
+    expect(report.stock.received).toBeGreaterThan(10);
+    expect(report.stock.used).toBeGreaterThan(0);
+    const kinds = await runWithTenant(id, () =>
+      db
+        .selectFrom('stock_entries')
+        .select(['kind', (eb) => eb.fn.countAll<string>().as('n')])
+        .groupBy('kind')
+        .execute(),
+    );
+    expect(Object.fromEntries(kinds.map((k) => [k.kind, Number(k.n)]))).toMatchObject({
+      received: report.stock.received,
+      used: report.stock.used,
+      wastage: 1,
+    });
+    // Every ingredient's stock and value stay at or above zero after the practicals.
+    const levels = await runWithTenant(id, () =>
+      db
+        .selectFrom('stock_entries')
+        .select([
+          'ingredient_id',
+          (eb) => eb.fn.sum<string>('quantity').as('q'),
+          (eb) => eb.fn.sum<string>('value_paise').as('v'),
+        ])
+        .groupBy('ingredient_id')
+        .execute(),
+    );
+    for (const l of levels) {
+      expect(Number(l.q)).toBeGreaterThanOrEqual(0);
+      expect(Number(l.v)).toBeGreaterThanOrEqual(0);
+    }
+    const settings = await runWithTenant(id, () =>
+      db
+        .selectFrom('tenant_settings')
+        .select(['key', 'value'])
+        .where('key', 'like', '%.%')
+        .execute(),
+    );
+    const value = (key: string) => settings.find((x) => x.key === key)?.value;
+    expect(value('stores.enabled')).toBe(true);
+    expect(value('costing.default_rate')).toBe('store');
     expect(report).toMatchObject({ students: 26, dishes: 11, activities: 6, practicals: 3 });
     expect(report.records).toBeGreaterThan(40);
     expect(report.photos).toBeGreaterThan(10);
@@ -303,10 +346,11 @@ describe('refreshing a demo college', () => {
     // The stores in use (Phase 21c, 21d): a delivery, a practical's usage and a conversion point at
     // the ingredients, sessions and dishes the reset removes (review, 21 Dec 2026).
     await runWithTenant(id, async () => {
+      // The main store the fill made (one per college).
       const store = await db
-        .insertInto('stores')
-        .values({ name: 'Main store', is_default: true })
-        .returning('id')
+        .selectFrom('stores')
+        .select('id')
+        .where('is_default', '=', true)
         .executeTakeFirstOrThrow();
       const line = await db
         .selectFrom('record_ingredient_lines as l')
@@ -387,6 +431,13 @@ describe('refreshing a demo college', () => {
       records: await count('work_records'),
       audit: await count('audit_log'),
     };
+    const stockBefore = await runWithTenant(id, () =>
+      db
+        .selectFrom('stock_entries')
+        .select((eb) => eb.fn.countAll<string>().as('n'))
+        .executeTakeFirstOrThrow(),
+    ).then((r) => Number(r.n));
+    expect(stockBefore).toBeGreaterThan(2);
     const dry = await runWithTenant(id, () => resetDemo(db, storage, { dryRun: true }));
     expect(dry.counts.work_records).toBe(before.records);
     expect(dry.files).toBeGreaterThan(0);
@@ -404,8 +455,8 @@ describe('refreshing a demo college', () => {
     expect(done.notRemoved).toEqual([]);
     expect(await count('work_records')).toBe(0);
     expect(await storage.get(photoKey)).toBeNull();
-    // The register went with them, through its own function.
-    expect(done.counts.stock_entries).toBe(2);
+    // The register went with them, through its own function: every entry, the fill's and the two above.
+    expect(done.counts.stock_entries).toBe(stockBefore);
     // Removed records no longer count on the dashboard.
     const view = await runWithTenant(id, () => dashboard(db, new Date()));
     expect(view.records.weeks.reduce((sum, w) => sum + w.submitted, 0)).toBe(0);
