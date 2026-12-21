@@ -230,17 +230,31 @@ function StoreSheet({
                 />
               ) : !candidates.data ? (
                 <LoadingList rows={1} label={c.loading} />
-              ) : candidates.data.length === 0 ? (
+              ) : candidates.data.length === 0 && (store.managers ?? []).length === 0 ? (
                 <p className="text-sm text-text-muted">{c.noCandidates}</p>
               ) : (
-                candidates.data.map((x) => (
-                  <Switch
-                    key={x.id}
-                    label={`${x.name} · ${x.email}`}
-                    checked={managers.has(x.id)}
-                    onCheckedChange={(on) => setManagers((set) => toggle(set, x.id, on))}
-                  />
-                ))
+                <>
+                  {candidates.data.map((x) => (
+                    <Switch
+                      key={x.id}
+                      label={`${x.name} · ${x.email}`}
+                      checked={managers.has(x.id)}
+                      onCheckedChange={(on) => setManagers((set) => toggle(set, x.id, on))}
+                    />
+                  ))}
+                  {/* Still on the store but no longer allowed to keep stores (blocked, or their
+                      permission ended): shown so they can be taken off (review, 21 Dec 2026). */}
+                  {(store.managers ?? [])
+                    .filter((m) => !candidates.data.some((x) => x.id === m.id))
+                    .map((m) => (
+                      <Switch
+                        key={m.id}
+                        label={c.noLonger(m.name)}
+                        checked={managers.has(m.id)}
+                        onCheckedChange={(on) => setManagers((set) => toggle(set, m.id, on))}
+                      />
+                    ))}
+                </>
               )}
             </section>
             {store.isDefault ? null : (

@@ -24,6 +24,7 @@ export const st = {
     managersLead:
       'You manage every store. Add a Stores Manager on the People page, then give them a store here.',
     noCandidates: 'There is no Stores Manager yet. Add one on the People page.',
+    noLonger: (name: string) => `${name} (can no longer keep stores: turn off to take them off)`,
     labs: 'Labs that use it',
     labsLead: 'A lab uses one store. A lab you do not give to a store uses the main store.',
     noLabs: 'Your college has no labs yet.',

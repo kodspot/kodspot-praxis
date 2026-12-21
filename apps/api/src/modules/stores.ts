@@ -281,7 +281,18 @@ export function registerStores(router: Router, db: Db): void {
       requireRecentCheck(user);
       const userIds = [...new Set(body.userIds)];
       const now = new Date();
-      for (const id of userIds) {
+      // Only those newly given the store are checked: someone already on it who was blocked, or
+      // whose grant ended, must still be removable (review, 21 Dec 2026).
+      const already = new Set(
+        (
+          await db
+            .selectFrom('store_managers')
+            .select('user_id')
+            .where('store_id', '=', params.id)
+            .execute()
+        ).map((m) => m.user_id),
+      );
+      for (const id of userIds.filter((x) => !already.has(x))) {
         const person = await db
           .selectFrom('users')
           .select('id')
@@ -345,11 +356,13 @@ export function registerStores(router: Router, db: Db): void {
           .executeTakeFirst();
         if (!lab) throw new HttpError(404, 'not_found', 'There is no such lab.');
         if (body.storeId !== null) {
+          // Held until this change commits, so the store cannot be archived under it (review).
           const store = await trx
             .selectFrom('stores')
             .select(['id', 'is_default'])
             .where('id', '=', body.storeId)
             .where('status', '=', ITEM_STATUS.active)
+            .forShare()
             .executeTakeFirst();
           if (!store) throw invalid('storeId', 'Choose a store that is in use.');
         }

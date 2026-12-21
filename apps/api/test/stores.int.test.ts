@@ -5,6 +5,7 @@ import {
   closeDbs,
   newCollege,
   newPerson,
+  platformDb,
   signIn,
   startApp,
   strongSession,
@@ -18,6 +19,7 @@ let a: College;
 let b: College;
 let boss: string;
 let professor: string;
+let prof: Person;
 let keeper: Person;
 let keeperCookie: string;
 let pupil: Person;
@@ -42,7 +44,9 @@ const stores = async (cookie: string) =>
 beforeAll(async () => {
   app = await startApp();
   [a, b] = await Promise.all([newCollege(), newCollege()]);
-  const [principal, prof, foreignPrincipal] = await Promise.all([
+  let principal: Person;
+  let foreignPrincipal: Person;
+  [principal, prof, foreignPrincipal] = await Promise.all([
     newPerson(a, 'principal'),
     newPerson(a, 'professor'),
     newPerson(b, 'principal'),
@@ -155,5 +159,90 @@ describe('Phase 21b: the college’s stores', () => {
     expect((await change(main, { archived: true })).statusCode).toBe(400);
     expect((await change(main, { name: 'Theirs' }, foreignBoss, b)).statusCode).toBe(404);
     expect((await change(main, { name: 'Mine' }, keeperCookie)).statusCode).toBe(403);
+  });
+
+  it('lets the principal take off a manager who was blocked, and give a store to a professor they allow (review)', async () => {
+    const store = (await call('POST', '/api/stores', boss, { name: 'Pastry store' })).json<{
+      id: string;
+    }>().id;
+    const give = (userIds: string[]) =>
+      call('PUT', `/api/stores/${store}/managers`, boss, { userIds });
+    const other = await newPerson(a, 'stores_manager');
+    expect((await give([other.id])).statusCode).toBe(200);
+    // Blocked: no longer offered, and not given a store again, but still taken off.
+    await platformDb
+      .updateTable('users')
+      .set({ status: 'blocked' })
+      .where('id', '=', other.id)
+      .execute();
+    const candidates = async () =>
+      (await call('GET', '/api/stores/candidates', boss)).json<{ id: string }[]>().map((x) => x.id);
+    expect(await candidates()).not.toContain(other.id);
+    expect((await give([other.id])).statusCode).toBe(200);
+    expect((await give([])).statusCode).toBe(200);
+    expect((await give([other.id])).statusCode).toBe(400);
+    // A professor keeps stores only with the principal's grant.
+    expect(await candidates()).not.toContain(prof.id);
+    expect((await give([prof.id])).statusCode).toBe(400);
+    expect(
+      (
+        await call('POST', `/api/people/${prof.id}/grants`, boss, {
+          permission: 'stores.manage',
+          effect: 'allow',
+        })
+      ).statusCode,
+    ).toBe(200);
+    await call('POST', `/api/people/${prof.id}/grants`, boss, {
+      permission: 'stores.read',
+      effect: 'allow',
+    });
+    expect(await candidates()).toContain(prof.id);
+    expect((await give([prof.id])).statusCode).toBe(200);
+    const seen = await stores(professor);
+    expect(seen.stores.find((x) => x.id === store)?.mine).toBe(true);
+    // A grant of the stores goes to professors only, never to a student.
+    expect(
+      (
+        await call('POST', `/api/people/${pupil.id}/grants`, boss, {
+          permission: 'stores.manage',
+          effect: 'allow',
+        })
+      ).statusCode,
+    ).toBe(400);
+  });
+
+  it('never puts a Stores Manager in a batch (review)', async () => {
+    const programme = (
+      await call('POST', '/api/academic/programmes', boss, {
+        name: 'Stores test programme',
+        code: 'STP',
+        durationSemesters: 6,
+      })
+    ).json<{ id: string }>().id;
+    const batchId = (
+      await call('POST', '/api/academic/batches', boss, {
+        programmeId: programme,
+        name: 'Stores test batch',
+        startYear: 2026,
+        courseEndsOn: '2029-05-31',
+      })
+    ).json<{ id: string }>().id;
+    const added = await call('POST', '/api/people', boss, {
+      name: 'Store Keeper',
+      email: 'keeper.batch@example.com',
+      role: 'stores_manager',
+      batchId,
+    });
+    expect(added.statusCode).toBe(400);
+    expect(JSON.stringify(added.json())).toContain('A Stores Manager is not in a batch');
+    expect(
+      (
+        await call('POST', '/api/people', boss, {
+          name: 'Store Keeper',
+          email: 'keeper.nobatch@example.com',
+          role: 'stores_manager',
+        })
+      ).statusCode,
+    ).toBe(200);
   });
 });
