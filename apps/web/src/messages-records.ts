@@ -233,6 +233,19 @@ export const r = {
   start: (dish: string) => `Open ${dish}`,
   continue: (dish: string) => `Continue ${dish}`,
   view: (dish: string) => `See your ${dish}`,
+  // Who cooks a dish together (Phase 21a).
+  teamTitle: (dish: string) => `How are you cooking ${dish}?`,
+  teamLead:
+    'Students who cook a dish together are one team. Choose how you are cooking it; your professor can change it later.',
+  together: (students: number) =>
+    students === 1
+      ? 'Together with the student already on it'
+      : `Together with the ${students} students already on it`,
+  joinTeam: (no: number, students: number) =>
+    students === 1
+      ? `With the student cooking alone (${no})`
+      : `With team ${no} (${students} students)`,
+  alone: 'Separately, on my own',
   // Picking dishes (Phase 15e).
   places: (taken: number, places: number) =>
     taken >= places

@@ -43,6 +43,14 @@ const KEPT_REVISIONS = 20;
 const MAX_OPEN_REQUESTS = 20;
 const QUEUE = 200;
 const IdParams = z.object({ id: z.uuid() });
+/** Which team of a dish a sheet joins (Phase 21a): a team's number, or one of their own. */
+const TeamChoice = z.union([z.literal('alone'), z.number().int().min(1).max(40)]);
+/**
+ * A student's app also sends 'ask': if others are on the dish already, the server answers 409
+ * `choose_team` with the teams, and the student chooses. The server decides, not the menu the phone
+ * holds, which may be old or (a dish from the syllabus) not list the dish at all (review, 21 Dec 2026).
+ */
+const StudentTeamChoice = z.union([TeamChoice, z.literal('ask')]);
 const Name = z
   .string()
   .trim()
@@ -578,6 +586,52 @@ async function checkRefs(
 /** A numeric column, which PostgreSQL hands over as text. */
 const number = (value: string | number | null) => (value === null ? null : Number(value));
 
+/** The most teams one dish has in a practical: `work_records.team_no` allows 1 to 40. */
+const MAX_TEAMS = 40;
+
+/**
+ * The team a sheet joins on its dish (Phase 21a): the one asked for, a new one of their own, or the
+ * dish's first team. Call it holding the dish's places lock, so two new teams never share a number.
+ */
+async function teamFor(
+  trx: Db,
+  sessionId: string,
+  dishId: string,
+  team: number | 'alone' | 'ask' | undefined,
+  exceptRecordId?: string,
+): Promise<number> {
+  const rows = await trx
+    .selectFrom('work_records')
+    .select(['team_no', sql<number>`count(*)::int`.as('students')])
+    .where('session_id', '=', sessionId)
+    .where('dish_id', '=', dishId)
+    .$if(exceptRecordId !== undefined, (q) => q.where('id', '!=', exceptRecordId ?? ''))
+    .groupBy('team_no')
+    .orderBy('team_no')
+    .execute();
+  const teams = rows.map((r) => r.team_no);
+  if (team === 'ask') {
+    if (rows.length === 0) return 1;
+    // The teams go with the refusal, a count each and no names: `team.<number>` is its students.
+    throw new HttpError(
+      409,
+      'choose_team',
+      'Others are already on this dish. Say whether you cook it with them or separately.',
+      rows.map((r) => ({ path: `team.${r.team_no}`, message: String(r.students) })),
+    );
+  }
+  if (team === 'alone') {
+    // The lowest free number: a team that emptied gives its number back.
+    for (let no = 1; no <= MAX_TEAMS; no++) if (!teams.includes(no)) return no;
+    throw new HttpError(409, 'teams_full', 'This dish has as many teams as it can have.');
+  }
+  if (team !== undefined) {
+    if (!teams.includes(team)) throw invalid('team', 'That team is no longer there. Choose again.');
+    return team;
+  }
+  return teams.length > 0 ? Math.min(...teams) : 1;
+}
+
 /**
  * Makes a student's sheet for a dish of a practical, or finds the one already made (J4.1, J4.5).
  * A student taking a place on a menu dish waits for the dish's last place like everyone else
@@ -591,6 +645,8 @@ async function startSheet(
     studentId: string;
     onMenu: boolean;
     takesPlace: boolean;
+    /** A team's number to join, 'alone' for a team of their own; left out, the dish's first team. */
+    team?: number | 'alone' | 'ask' | undefined;
     actorId: string;
     action: 'record.created' | 'record.assigned';
     requestId: string;
@@ -624,11 +680,12 @@ async function startSheet(
       .selectAll()
       .where('id', '=', o.dishId)
       .executeTakeFirstOrThrow();
+    // One student at a time takes a place on this dish, so the last place goes to one only, and
+    // two students starting a team at once do not get the same number.
+    await sql`select pg_advisory_xact_lock(hashtext(${`places:${session.id}:${dish.id}`}))`.execute(
+      trx,
+    );
     if (o.takesPlace && item && item.team_size !== null) {
-      // One student at a time takes a place on this dish, so the last place goes to one only.
-      await sql`select pg_advisory_xact_lock(hashtext(${`places:${session.id}:${dish.id}`}))`.execute(
-        trx,
-      );
       const { taken } = await trx
         .selectFrom('work_records')
         .select(sql<number>`count(*)::int`.as('taken'))
@@ -642,6 +699,7 @@ async function startSheet(
           `All ${item.team_size} places for “${dish.name}” are taken. Pick another dish.`,
         );
     }
+    const teamNo = await teamFor(trx, session.id, dish.id, o.team);
     const { next } = await trx
       .selectFrom('work_records')
       .select(sql<number>`coalesce(max(sheet_no), 0) + 1`.as('next'))
@@ -655,6 +713,7 @@ async function startSheet(
         session_id: session.id,
         student_id: studentId,
         dish_id: dish.id,
+        team_no: teamNo,
         // An activity's record is its own kind: no costing, no cooking fields (ADR-0028).
         kind: dish.kind === 'activity' ? 'activity' : 'food_production',
         sheet_no: next,
@@ -714,7 +773,7 @@ async function startSheet(
       action: o.action,
       entityType: 'work_record',
       entityId: id,
-      after: { sessionId: session.id, dishId: dish.id, studentId },
+      after: { sessionId: session.id, dishId: dish.id, studentId, teamNo },
       requestId: o.requestId,
     });
     return { id };
@@ -727,7 +786,7 @@ export function registerRecords(router: Router, db: Db): void {
     method: 'POST',
     url: '/api/records',
     permission: 'records.write',
-    body: z.object({ sessionId: z.uuid(), dishId: z.uuid() }),
+    body: z.object({ sessionId: z.uuid(), dishId: z.uuid(), team: StudentTeamChoice.optional() }),
     response: z.object({ id: z.string() }),
     handler: async ({ user, body, req }) => {
       const session = await db
@@ -811,6 +870,7 @@ export function registerRecords(router: Router, db: Db): void {
         studentId: user.id,
         onMenu: !!onMenu,
         takesPlace: true,
+        team: body.team,
         actorId: user.id,
         action: 'record.created',
         requestId: req.id,
@@ -824,7 +884,12 @@ export function registerRecords(router: Router, db: Db): void {
     method: 'POST',
     url: '/api/records/assign',
     permission: 'sessions.manage',
-    body: z.object({ sessionId: z.uuid(), dishId: z.uuid(), studentId: z.uuid() }),
+    body: z.object({
+      sessionId: z.uuid(),
+      dishId: z.uuid(),
+      studentId: z.uuid(),
+      team: TeamChoice.optional(),
+    }),
     response: z.object({ id: z.string() }),
     handler: async ({ user, body, req }) => {
       const session = await db
@@ -893,9 +958,71 @@ export function registerRecords(router: Router, db: Db): void {
         studentId: body.studentId,
         onMenu: !!onMenu,
         takesPlace: false,
+        team: body.team,
         actorId: user.id,
         action: 'record.assigned',
         requestId: req.id,
+      });
+    },
+  });
+
+  // A professor moves a student to another team of the dish, or to a team of their own (Phase 21a):
+  // who cooked together decides what the stores count, and only the kitchen knows.
+  router.guarded({
+    method: 'POST',
+    url: '/api/records/:id/team',
+    permission: 'sessions.manage',
+    params: IdParams,
+    body: z.object({ team: TeamChoice }),
+    response: z.object({ teamNo: z.number() }),
+    handler: async ({ user, params, body, req }) => {
+      const record = await db
+        .selectFrom('work_records as r')
+        .innerJoin('activity_sessions as s', 's.id', 'r.session_id')
+        .select(['r.id', 'r.session_id', 'r.dish_id', 's.batch_id'])
+        .where('r.id', '=', params.id)
+        // A cancelled practical's sheets stay as they were, as for putting a student on a dish.
+        .where('s.status', '!=', SESSION_STATUS.archived)
+        .executeTakeFirst();
+      // A sheet of a batch they do not teach looks the same as one that does not exist.
+      if (
+        !record ||
+        record.session_id === null ||
+        record.dish_id === null ||
+        !can(user, 'sessions.manage', { ...(await batchMembers(db, record.batch_id)) })
+      )
+        throw new HttpError(404, 'not_found', 'There is no such sheet.');
+      const sessionId = record.session_id;
+      const dishId = record.dish_id;
+      return db.transaction().execute(async (trx) => {
+        await sql`select pg_advisory_xact_lock(hashtext(${`places:${sessionId}:${dishId}`}))`.execute(
+          trx,
+        );
+        // Read under the lock: another move of this sheet may have just finished (review).
+        const now = await trx
+          .selectFrom('work_records')
+          .select('team_no')
+          .where('id', '=', record.id)
+          .forUpdate()
+          .executeTakeFirstOrThrow();
+        const teamNo = await teamFor(trx, sessionId, dishId, body.team, record.id);
+        if (teamNo !== now.team_no) {
+          await trx
+            .updateTable('work_records')
+            .set({ team_no: teamNo })
+            .where('id', '=', record.id)
+            .execute();
+          await writeAudit(trx, {
+            actorId: user.id,
+            action: 'record.team_changed',
+            entityType: 'work_record',
+            entityId: record.id,
+            before: { teamNo: now.team_no },
+            after: { teamNo },
+            requestId: req.id,
+          });
+        }
+        return { teamNo };
       });
     },
   });

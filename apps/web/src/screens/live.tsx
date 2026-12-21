@@ -10,6 +10,7 @@ import {
   NoPermissionState,
   PageHeader,
   SelectField,
+  Sheet,
   StatTile,
   Tabs,
 } from '@praxis/ui';
@@ -29,6 +30,7 @@ interface LiveStudent {
   name: string;
   urn?: string | null;
   recordId: string;
+  teamNo: number;
   status: string;
   unpriced: number;
   photos: number;
@@ -115,7 +117,18 @@ function Board({
   published: boolean;
 }) {
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
+  const action = useAction();
   const [view, setView] = useState('dishes');
+  // The student whose team is being changed, with their dish (Phase 21a).
+  const [moving, setMoving] = useState<{ dishId: string; student: LiveStudent } | null>(null);
+  const movingDish = live.dishes.find((d) => d.dishId === moving?.dishId);
+  const move = (recordId: string, team: number | 'alone') =>
+    void action.run(async () => {
+      setMoving(null);
+      await apiJson(`/api/records/${recordId}/team`, 'POST', { team });
+      await queryClient.invalidateQueries({ queryKey: ['sessions', 'live', sessionId] });
+    });
   const all = live.dishes.flatMap((d) => d.students);
   const placed = new Set(all.map((x) => x.studentId)).size;
   const handedIn = all.filter((x) => x.status !== 'draft').length;
@@ -142,6 +155,46 @@ function Board({
         ]}
       />
       {view === 'photos' ? <PhotoWall live={live} /> : null}
+      <Problem>{action.error}</Problem>
+      {moving && movingDish ? (
+        <Sheet
+          open
+          onOpenChange={(next) => (next ? undefined : setMoving(null))}
+          title={p.live.moveTitle(moving.student.name)}
+          description={p.live.moveLead}
+        >
+          <div className="flex flex-col gap-2">
+            {[...new Set(movingDish.students.map((y) => y.teamNo))]
+              .filter((no) => no !== moving.student.teamNo)
+              .toSorted((m, n) => m - n)
+              .map((no) => (
+                <Button
+                  key={no}
+                  variant="secondary"
+                  wide
+                  onClick={() => move(moving.student.recordId, no)}
+                >
+                  {p.live.moveTo(
+                    no,
+                    movingDish.students
+                      .filter((y) => y.teamNo === no)
+                      .map((y) => y.name)
+                      .join(', '),
+                  )}
+                </Button>
+              ))}
+            {movingDish.students.filter((y) => y.teamNo === moving.student.teamNo).length > 1 ? (
+              <Button
+                variant="secondary"
+                wide
+                onClick={() => move(moving.student.recordId, 'alone')}
+              >
+                {p.live.moveAlone}
+              </Button>
+            ) : null}
+          </div>
+        </Sheet>
+      ) : null}
       <div className={`grid gap-4 md:grid-cols-2 ${view === 'photos' ? 'hidden' : ''}`}>
         {live.dishes.map((d) => (
           <section key={d.dishId} aria-label={d.name} className="min-w-0">
@@ -177,7 +230,26 @@ function Board({
                           {p.live.status[x.status] ?? x.status}
                         </Badge>
                       </div>
-                      <span className="flex flex-wrap gap-x-3 text-xs text-text-muted">
+                      <span className="flex flex-wrap items-center gap-x-3 text-xs text-text-muted">
+                        {/* With one student on the dish there is nothing to say or change. */}
+                        {d.students.length > 1 ? (
+                          <>
+                            <span>
+                              {d.students.filter((y) => y.teamNo === x.teamNo).length > 1
+                                ? p.live.team(x.teamNo)
+                                : p.live.alone}
+                            </span>
+                            <Button
+                              variant="ghost"
+                              className="-my-2 text-xs"
+                              aria-label={p.live.changeFor(x.name)}
+                              disabled={action.busy}
+                              onClick={() => setMoving({ dishId: d.dishId, student: x })}
+                            >
+                              {p.live.change}
+                            </Button>
+                          </>
+                        ) : null}
                         {x.unpriced > 0 ? (
                           <span className="text-warning">{p.live.unpriced(x.unpriced)}</span>
                         ) : null}

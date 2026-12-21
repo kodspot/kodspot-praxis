@@ -7,7 +7,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
 import { useState } from 'react';
 import { Problem, useAction } from '../action.tsx';
-import { apiJson } from '../api.ts';
+import { ApiError, apiJson } from '../api.ts';
 import { offlineFirst } from '../offline/sync.ts';
 import { r } from '../messages-records.ts';
 import { t } from '../messages.ts';
@@ -31,6 +31,12 @@ export function OpenDish({ session }: { session: Session }) {
   const queryClient = useQueryClient();
   const action = useAction();
   const [another, setAnother] = useState(false);
+  // A dish others are already on: the student says whether they cook it with them (Phase 21a).
+  const [choosing, setChoosing] = useState<{
+    id: string;
+    name: string;
+    teams: { no: number; students: number }[];
+  } | null>(null);
   const started = useQuery(
     offlineFirst<Started[]>(['records', session.id], `/api/records?sessionId=${session.id}`),
   );
@@ -39,14 +45,26 @@ export function OpenDish({ session }: { session: Session }) {
     queryFn: () => apiJson<Course[]>('/api/catalogue/courses'),
     staleTime: 600_000,
   });
-  const open = (dishId: string) =>
+  // The server says whether others are on the dish (409 choose_team, with the teams): the menu on
+  // this phone may be old, and a dish from the syllabus is not on it at all.
+  const open = (dish: { id: string; name: string }, team: number | 'alone' | 'ask' = 'ask') =>
     void action.run(async () => {
       try {
         const { id } = await apiJson<{ id: string }>('/api/records', 'POST', {
           sessionId: session.id,
-          dishId,
+          dishId: dish.id,
+          team,
         });
         await navigate({ to: '/records/$id', params: { id } });
+      } catch (error) {
+        if (!(error instanceof ApiError) || error.code !== 'choose_team') throw error;
+        setChoosing({
+          ...dish,
+          teams: Object.entries(error.issues)
+            .filter(([path]) => path.startsWith('team.'))
+            .map(([path, students]) => ({ no: Number(path.slice(5)), students: Number(students) }))
+            .toSorted((m, n) => m.no - n.no),
+        });
       } finally {
         // Places move as classmates pick: show them as they are now.
         void queryClient.invalidateQueries({ queryKey: ['sessions'] });
@@ -95,7 +113,7 @@ export function OpenDish({ session }: { session: Session }) {
           wide
           // Closed by this phone's clock is only a hint: the server's clock decides.
           disabled={action.busy || started.isPending || (!mine && full)}
-          onClick={() => open(d.id)}
+          onClick={() => open(d)}
         >
           {/* Handed in: there is nothing to continue, only to look at (acceptance, 14 Dec 2026). */}
           {mine
@@ -150,12 +168,51 @@ export function OpenDish({ session }: { session: Session }) {
         </Button>
       ) : null}
       <Problem>{action.error}</Problem>
+      {choosing ? (
+        <Sheet
+          open
+          onOpenChange={(next) => (next ? undefined : setChoosing(null))}
+          title={r.teamTitle(choosing.name)}
+          description={r.teamLead}
+        >
+          <div className="flex flex-col gap-2">
+            {choosing.teams.map((team, _, all) => (
+              <Button
+                key={team.no}
+                variant="secondary"
+                wide
+                disabled={action.busy}
+                onClick={() => {
+                  setChoosing(null);
+                  open(choosing, team.no);
+                }}
+              >
+                {all.length === 1 ? r.together(team.students) : r.joinTeam(team.no, team.students)}
+              </Button>
+            ))}
+            <Button
+              variant="secondary"
+              wide
+              disabled={action.busy}
+              onClick={() => {
+                setChoosing(null);
+                open(choosing, 'alone');
+              }}
+            >
+              {r.alone}
+            </Button>
+          </div>
+        </Sheet>
+      ) : null}
       {another && session.subjectId ? (
         <AnotherDish
           subjectId={session.subjectId}
           skip={new Set(session.dishes.map((d) => d.id))}
           busy={action.busy}
-          onPick={open}
+          onPick={(dish) => {
+            setAnother(false);
+            open(dish);
+          }}
           onClose={() => setAnother(false)}
         />
       ) : null}
@@ -173,7 +230,7 @@ function AnotherDish({
   subjectId: string;
   skip: ReadonlySet<string>;
   busy: boolean;
-  onPick: (dishId: string) => void;
+  onPick: (dish: { id: string; name: string }) => void;
   onClose: () => void;
 }) {
   const syllabus = useQuery({
@@ -209,7 +266,7 @@ function AnotherDish({
               variant="secondary"
               wide
               disabled={busy}
-              onClick={() => onPick(d.id)}
+              onClick={() => onPick({ id: d.id, name: d.name })}
             >
               {r.start(d.name)}
             </Button>

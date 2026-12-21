@@ -45,6 +45,8 @@ export interface Session {
     note: string | null;
     /** Students on this dish: its places taken. */
     taken: number;
+    /** Its teams so far, with how many students each has (Phase 21a). A menu kept on the phone from before teams has none. */
+    teams?: { no: number; students: number }[];
   }[];
 }
 

@@ -150,6 +150,16 @@ export const p = {
         : `${taken} of ${places} ${places === 1 ? 'place' : 'places'}`,
     notOnMenu: 'From the syllabus',
     nobody: 'Nobody yet.',
+    // Who cooks a dish together (Phase 21a).
+    team: (no: number) => `Team ${no}`,
+    alone: 'Cooking alone',
+    change: 'Change',
+    changeFor: (name: string) => `Change who ${name} cooks with`,
+    moveTitle: (name: string) => `Who does ${name} cook with?`,
+    moveLead:
+      'Students who cook a dish together are one team. The stores count a team’s ingredients once.',
+    moveTo: (no: number, names: string) => `With ${names} (team ${no})`,
+    moveAlone: 'Alone, separately',
     status: { draft: 'Writing', submitted: 'Handed in', reviewed: 'Reviewed' } as Record<
       string,
       string

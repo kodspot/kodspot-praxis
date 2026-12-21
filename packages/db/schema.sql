@@ -2190,6 +2190,7 @@ CREATE TABLE public.work_records (
     returned_at timestamp with time zone,
     costing_version smallint DEFAULT 1 NOT NULL,
     reference_method text DEFAULT ''::text NOT NULL,
+    team_no smallint DEFAULT 1 NOT NULL,
     CONSTRAINT work_records_base_pax_check CHECK (((base_pax >= 1) AND (base_pax <= 500))),
     CONSTRAINT work_records_check CHECK (((portion_size IS NULL) = (portion_unit_id IS NULL))),
     CONSTRAINT work_records_cooking_time_min_check CHECK (((cooking_time_min >= 0) AND (cooking_time_min <= 1440))),
@@ -2205,6 +2206,7 @@ CREATE TABLE public.work_records (
     CONSTRAINT work_records_sheet_no_check CHECK ((sheet_no > 0)),
     CONSTRAINT work_records_signoff_name_check CHECK (((length(signoff_name) >= 1) AND (length(signoff_name) <= 120))),
     CONSTRAINT work_records_status_check CHECK ((status = ANY (ARRAY['draft'::text, 'submitted'::text, 'reviewed'::text]))),
+    CONSTRAINT work_records_team_no_check CHECK (((team_no >= 1) AND (team_no <= 40))),
     CONSTRAINT work_records_temperature_c_check CHECK (((temperature_c >= '-40'::integer) AND (temperature_c <= 400))),
     CONSTRAINT work_records_yield_portions_check CHECK (((yield_portions >= 0) AND (yield_portions <= 5000)))
 );
@@ -6447,4 +6449,5 @@ INSERT INTO public.schema_migrations (version) VALUES
     ('20261217090000'),
     ('20261217100000'),
     ('20261218090000'),
-    ('20261218100000');
+    ('20261218100000'),
+    ('20261221100000');

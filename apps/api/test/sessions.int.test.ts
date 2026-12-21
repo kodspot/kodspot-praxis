@@ -63,6 +63,7 @@ interface Summary {
     teamSize: number | null;
     note: string | null;
     taken: number;
+    teams: { no: number; students: number }[];
   }[];
 }
 
@@ -615,6 +616,7 @@ describe('Phase 15d: the planner', () => {
       teamSize: 2,
       note: 'Strain twice.',
       taken: 0,
+      teams: [],
     });
     expect(body.items[1]).toMatchObject({ pax: null, teamSize: 3 });
     // A menu sent as dishes only, as every menu was before Phase 15d, has no team limit.
@@ -793,6 +795,7 @@ describe('Phase 15d: the planner', () => {
       teamSize: 4,
       note: 'Bake in batches.',
       taken: 0,
+      teams: [],
     });
     // Added as a dish only, as before Phase 15d: no team limit.
     expect(body.items[1]).toMatchObject({ dishId: dishes[1], teamSize: null });
@@ -921,6 +924,141 @@ const join = (cookie: string, sessionId: string, dishId: string) =>
   call('POST', '/api/records', cookie, { sessionId, dishId });
 const picking = (minutes: number) =>
   call('PUT', '/api/settings/practicals', boss, { pickingMinutes: minutes });
+
+describe('Phase 21a: who cooks a dish together (Kishan, 21 Dec 2026)', () => {
+  it('a student joins the dish’s team or cooks alone, within the professor’s places; the professor moves one', async () => {
+    const [p, q, r, s] = await classmates(4);
+    const dishId = dishes[0] ?? '';
+    const { id } = await plan(teacher, { dishIds: undefined, items: [{ dishId, teamSize: 3 }] });
+    const pick = (cookie: string | undefined, team?: number | 'alone') =>
+      call('POST', '/api/records', cookie ?? '', {
+        sessionId: id,
+        dishId,
+        ...(team === undefined ? {} : { team }),
+      });
+    const teams = async () => (await read(pupil, id)).body.items[0]?.teams;
+    // The first student is the dish's first team; an app from before teams joins it too.
+    const first = await pick(p?.cookie);
+    expect(first.statusCode).toBe(200);
+    expect((await pick(q?.cookie)).statusCode).toBe(200);
+    expect(await teams()).toEqual([{ no: 1, students: 2 }]);
+    // A third cooks the same dish separately: a team of their own.
+    const alone = await pick(r?.cookie, 'alone');
+    expect(alone.statusCode).toBe(200);
+    expect(await teams()).toEqual([
+      { no: 1, students: 2 },
+      { no: 2, students: 1 },
+    ]);
+    // The professor's places still count every student of the dish, alone or not.
+    const full = await pick(s?.cookie, 'alone');
+    expect(full.statusCode).toBe(409);
+    expect(full.json<{ error: string }>().error).toBe('full');
+    // Opening one's own sheet again changes no team, whatever is sent.
+    expect((await pick(p?.cookie, 'alone')).json<{ id: string }>().id).toBe(
+      first.json<{ id: string }>().id,
+    );
+    expect(await teams()).toEqual([
+      { no: 1, students: 2 },
+      { no: 2, students: 1 },
+    ]);
+    // The professor puts the fourth on the dish, in the second team; a team that is not there is refused.
+    const assign = (team: number | 'alone') =>
+      call('POST', '/api/records/assign', teacher, {
+        sessionId: id,
+        dishId,
+        studentId: s?.id,
+        team,
+      });
+    expect((await assign(9)).statusCode).toBe(400);
+    expect((await assign(2)).statusCode).toBe(200);
+    // The professor moves a student to a team of their own, and back into a team.
+    const move = (cookie: string, recordId: string, team: number | 'alone') =>
+      call('POST', `/api/records/${recordId}/team`, cookie, { team });
+    const sheet = first.json<{ id: string }>().id;
+    expect((await move(teacher, sheet, 'alone')).json()).toEqual({ teamNo: 3 });
+    expect((await move(teacher, sheet, 7)).statusCode).toBe(400);
+    expect((await move(teacher, sheet, 2)).json()).toEqual({ teamNo: 2 });
+    expect(await teams()).toEqual([
+      { no: 1, students: 1 },
+      { no: 2, students: 3 },
+    ]);
+    // A team that emptied gives its number back to the next one who cooks alone.
+    expect((await move(teacher, alone.json<{ id: string }>().id, 'alone')).json()).toEqual({
+      teamNo: 3,
+    });
+    // Not a student's to change, and not a professor's of another batch.
+    expect((await move(p?.cookie ?? '', sheet, 'alone')).statusCode).toBe(403);
+    const colleague = await strongSession(app, a, await newPerson(a, 'professor'));
+    expect((await move(colleague, sheet, 'alone')).statusCode).toBe(404);
+    // The live view says who is in which team.
+    const live = (await call('GET', `/api/sessions/${id}/live`, teacher)).json<{
+      dishes: { students: { studentId: string; teamNo: number }[] }[];
+    }>();
+    const byStudent = new Map(live.dishes[0]?.students.map((x) => [x.studentId, x.teamNo]));
+    expect([p, q, r, s].map((x) => byStudent.get(x?.id ?? ''))).toEqual([2, 1, 3, 2]);
+  });
+});
+
+describe('Phase 21a: the server asks, not the phone’s menu (review, 21 Dec 2026)', () => {
+  it('asks how a student cooks a dish others are on, a syllabus dish too; two at once get teams of their own', async () => {
+    const [p, q, r, s] = await classmates(4);
+    const dishId = dishes[1] ?? '';
+    const { id } = await plan(teacher, {
+      dishIds: undefined,
+      items: [{ dishId, teamSize: null }],
+      allowAlternateDish: true,
+      subjectId,
+    });
+    const pick = (cookie: string | undefined, dish: string, team: number | 'alone' | 'ask') =>
+      call('POST', '/api/records', cookie ?? '', { sessionId: id, dishId: dish, team });
+    // Nobody on it yet: there is nothing to ask.
+    expect((await pick(p?.cookie, dishId, 'ask')).statusCode).toBe(200);
+    // Someone is: the answer carries the teams as counts, and no sheet is made.
+    const asked = await pick(q?.cookie, dishId, 'ask');
+    expect(asked.statusCode).toBe(409);
+    expect(asked.json()).toMatchObject({
+      error: 'choose_team',
+      issues: [{ path: 'team.1', message: '1' }],
+    });
+    expect((await read(pupil, id)).body.items[0]?.taken).toBe(1);
+    // Two students cooking alone at the same moment: a team each, never one number twice.
+    const both = await Promise.all([q, r].map((x) => pick(x?.cookie, dishId, 'alone')));
+    expect(both.map((x) => x.statusCode)).toEqual([200, 200]);
+    expect((await read(pupil, id)).body.items[0]?.teams).toEqual([
+      { no: 1, students: 1 },
+      { no: 2, students: 1 },
+      { no: 3, students: 1 },
+    ]);
+    // The professor puts a student on the dish alone as well.
+    expect(
+      (
+        await call('POST', '/api/records/assign', teacher, {
+          sessionId: id,
+          dishId,
+          studentId: s?.id,
+          team: 'alone',
+        })
+      ).statusCode,
+    ).toBe(200);
+    expect((await read(pupil, id)).body.items[0]?.teams).toHaveLength(4);
+    // A dish from the syllabus, which no menu lists: asked the same way.
+    const other = dishes[2] ?? '';
+    await call('PUT', `/api/academic/subjects/${subjectId}/syllabus`, boss, { dishIds: [other] });
+    const mine = await pick(p?.cookie, other, 'ask');
+    expect(mine.statusCode).toBe(200);
+    const second = await pick(q?.cookie, other, 'ask');
+    expect(second.statusCode).toBe(409);
+    expect(second.json<{ error: string }>().error).toBe('choose_team');
+    expect((await pick(q?.cookie, other, 1)).statusCode).toBe(200);
+    // Another college cannot reach the sheet, and a cancelled practical's teams stay as they were.
+    const sheet = mine.json<{ id: string }>().id;
+    const move = (cookie: string, college = a) =>
+      call('POST', `/api/records/${sheet}/team`, cookie, { team: 'alone' }, college);
+    expect((await move(foreignBoss, b)).statusCode).toBe(404);
+    expect((await call('POST', `/api/sessions/${id}/cancel`, teacher)).statusCode).toBe(200);
+    expect((await move(teacher)).statusCode).toBe(404);
+  });
+});
 
 describe('Phase 15e: picking dishes with places', () => {
   it('J3.8: gives a dish its places, the last one to one student only, and shows them taken', async () => {
