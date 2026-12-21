@@ -16,6 +16,7 @@ import {
   tag,
   nowInCollege as startNow,
   todayInCollege as today,
+  choose,
 } from './support.ts';
 
 test.skip(({ browserName }) => browserName !== 'chromium', 'Staff sign in with a virtual passkey');
@@ -121,7 +122,7 @@ test('a professor reviews a class in one pass; the student sees only what the co
   for (let i = 1; i <= 10; i++) {
     await expect(teacher).toHaveURL(new RegExp(`/reviews/${records[i]}$`));
     await expect(teacher.getByText(`Rinse, cook, temper (${i}).`)).toBeVisible();
-    await teacher.getByLabel('Rating').selectOption('4');
+    await choose(teacher.getByLabel('Rating'), '4');
     await teacher.getByLabel('Marks out of 10').fill('8');
     const feedback = teacher.getByLabel("Chef's feedback");
     await feedback.fill(`Good work ${i}.`);

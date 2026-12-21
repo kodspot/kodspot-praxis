@@ -16,6 +16,7 @@ import {
   tag,
   nowInCollege as startNow,
   todayInCollege as today,
+  choose,
 } from './support.ts';
 
 test.skip(({ browserName }) => browserName !== 'chromium', 'Staff sign in with a virtual passkey');
@@ -150,7 +151,7 @@ test('a student shares a reviewed dish with a caption that fits the platform', a
   await expect(pupil.getByTestId('share-preview')).toBeVisible({ timeout: 15_000 });
   await expect(pupil.getByText(/college’s name is on the picture/)).toBeVisible();
   await pupil.getByRole('button', { name: 'Pass' }).click();
-  await pupil.getByLabel('Where').selectOption('threads');
+  await choose(pupil.getByLabel('Where'), 'threads');
   await pupil.getByLabel('Your words').fill('Crisp edges, soft middle #breakfast');
   // One topic tag on Threads: the student's own, so none is added.
   await expect(pupil.getByTestId('caption')).toHaveText('Crisp edges, soft middle #breakfast');
@@ -193,7 +194,7 @@ test('a student shares a reviewed dish with a caption that fits the platform', a
       },
     });
   });
-  await pupil.getByLabel('Where').selectOption('instagram_feed');
+  await choose(pupil.getByLabel('Where'), 'instagram_feed');
   await expect(pupil.getByTestId('share-preview')).toBeVisible({ timeout: 15_000 });
   await pupil.getByRole('button', { name: 'Share', exact: true }).last().click();
   await expect(pupil.getByText(/^Shared\./)).toBeVisible();

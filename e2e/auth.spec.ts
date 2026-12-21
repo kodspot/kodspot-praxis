@@ -7,6 +7,7 @@ import {
   expectAccessible,
   makePerson,
   signIn,
+  choose,
 } from './support.ts';
 
 test('a student signs in, sees their home, and signs out', async ({ page, request, baseURL }) => {
@@ -204,7 +205,7 @@ for (const [direction, mode] of ['Mise', 'Pass', 'Glasshouse'].flatMap(
     page,
   }) => {
     await page.goto('/dev/ui');
-    await page.getByLabel('Theme').selectOption({ label: direction });
+    await choose(page.getByLabel('Theme'), { label: direction });
     await page.getByRole('radiogroup', { name: 'Mode' }).getByRole('radio', { name: mode }).click();
     for (const screen of [
       'Student home',

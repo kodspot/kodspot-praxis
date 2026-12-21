@@ -5,15 +5,14 @@ import {
   useState,
   type InputHTMLAttributes,
   type ReactNode,
-  type SelectHTMLAttributes,
   type TextareaHTMLAttributes,
 } from 'react';
 import { cn } from './basics.tsx';
 
-const control =
+export const control =
   'min-h-12 w-full min-w-0 rounded-md border border-border bg-surface-raised px-4 text-base text-text placeholder:text-text-muted/70 transition-shadow focus:border-accent focus:outline-none focus:ring-3 focus:ring-accent/25 aria-invalid:border-danger';
 
-interface FieldProps {
+export interface FieldProps {
   label: string;
   description?: ReactNode;
   /** Shown as text next to the field, never as colour alone. */
@@ -47,48 +46,12 @@ export function TextField({
   );
 }
 
-/** The phone's own picker: the most usable choice list on a small screen. */
-export function SelectField({
-  label,
-  description,
-  error,
-  className,
-  options,
-  ...select
-}: FieldProps &
-  SelectHTMLAttributes<HTMLSelectElement> & {
-    options: { value: string; label: string }[];
-  }) {
-  return (
-    <Field.Root invalid={!!error} className={cn('flex min-w-0 flex-col gap-1.5', className)}>
-      <Field.Label className="text-sm font-semibold text-text">{label}</Field.Label>
-      <Field.Control
-        render={
-          <select
-            className={cn(control, 'appearance-auto pr-3')}
-            aria-invalid={!!error || undefined}
-            {...select}
-          >
-            {options.map((o) => (
-              <option key={o.value} value={o.value}>
-                {o.label}
-              </option>
-            ))}
-          </select>
-        }
-      />
-      {description ? (
-        <Field.Description className="text-sm text-text-muted">{description}</Field.Description>
-      ) : null}
-      {error ? (
-        <p role="alert" className="text-sm font-medium text-danger">
-          {error}
-        </p>
-      ) : null}
-    </Field.Root>
-  );
-}
-
+/**
+ * A choice from a list, in the app's own style (Kishan, 22 Dec 2026: every dropdown looks like the
+ * rest of Praxis; before, the phone's own picker). Base UI's Select: keyboard, touch and screen
+ * readers as a listbox. Called like the native one: `value` or `defaultValue`, `onChange` with
+ * `e.target.value`, and `name` for a form, through a hidden input.
+ */
 export function TextAreaField({
   label,
   description,

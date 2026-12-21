@@ -13,6 +13,7 @@ import {
   tag,
   nowInCollege as startNow,
   todayInCollege as today,
+  choose,
 } from './support.ts';
 
 test.skip(({ browserName }) => browserName !== 'chromium', 'Staff sign in with a virtual passkey');
@@ -60,7 +61,7 @@ test('a dish gets its course and method; a student starts from the reference met
   await expect(row).toContainText('Method missing');
   await row.click();
   const sheet = boss.getByRole('dialog');
-  await sheet.getByLabel('Course').selectOption({ label: 'Soup' });
+  await choose(sheet.getByLabel('Course'), { label: 'Soup' });
   await sheet.getByLabel('Preparation time (minutes)').fill('20');
   const method = 'Roast the tomatoes. Blend and strain. Finish with cream.';
   await sheet.getByLabel('Standard method').fill(method);

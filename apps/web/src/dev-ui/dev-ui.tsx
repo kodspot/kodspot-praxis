@@ -1,6 +1,6 @@
 // /dev/ui: every theme on sample screens, phone and laptop (DESIGN_SYSTEM.md section 3). On dev, and
 // on a demo college. "Use this look" keeps it on this device, as Appearance does.
-import { Button, cn } from '@praxis/ui';
+import { Button, cn, SelectField } from '@praxis/ui';
 import { Check, Laptop, Moon, Smartphone, Sun } from 'lucide-react';
 import { useEffect, useState, type ReactNode } from 'react';
 import type { Bootstrap } from '../api.ts';
@@ -116,20 +116,13 @@ export default function DevUi({ college }: { college: Bootstrap['tenant'] }) {
               </span>
             </h1>
           </div>
-          <label className="inline-flex items-center gap-2 text-sm font-semibold">
-            Theme
-            <select
-              value={direction}
-              onChange={(event) => choose(event.target.value)}
-              className="min-h-11 rounded-pill border border-border bg-surface-raised px-3 text-sm font-semibold text-text"
-            >
-              {THEMES.map((d) => (
-                <option key={d.key} value={d.key}>
-                  {d.name}
-                </option>
-              ))}
-            </select>
-          </label>
+          <SelectField
+            label="Theme"
+            className="w-48"
+            value={direction}
+            onChange={(event) => choose(event.target.value)}
+            options={THEMES.map((d) => ({ value: d.key, label: d.name }))}
+          />
           <Segmented
             label="Mode"
             value={mode}

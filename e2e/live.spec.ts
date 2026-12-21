@@ -12,6 +12,7 @@ import {
   tag,
   nowInCollege as startNow,
   todayInCollege,
+  choose,
 } from './support.ts';
 
 test.skip(({ browserName }) => browserName !== 'chromium', 'Staff sign in with a virtual passkey');
@@ -118,7 +119,7 @@ test('a professor watches a practical live and puts a student on a dish', async 
   await expectAccessible(teacher);
 
   // The student with no dish is put on the raita.
-  await teacher.getByRole('combobox').selectOption({ label: `Raita ${t} · 0 of 1 place` });
+  await choose(teacher.getByRole('combobox'), { label: `Raita ${t} · 0 of 1 place` });
   await teacher.getByRole('button', { name: /^Put on the dish: / }).click();
   await expect(teacher.getByText('Every student is on a dish.')).toBeVisible();
   await expect(raitaCard).toContainText('1 of 1 place');

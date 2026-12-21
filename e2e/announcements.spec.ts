@@ -16,6 +16,7 @@ import {
   signIn,
   staffWithPasskey as staff,
   tag,
+  choose,
 } from './support.ts';
 
 test.skip(({ browserName }) => browserName !== 'chromium', 'Staff sign in with a virtual passkey');
@@ -62,8 +63,8 @@ test('the principal reaches one batch, and sees who has read it', async ({
   const sheet = boss.getByRole('dialog');
   await sheet.getByLabel('Title').fill(title);
   await sheet.getByLabel('Message').fill('Bring clean whites.\nShoes polished.');
-  await sheet.getByLabel('Send to').selectOption('batch');
-  await sheet.getByLabel('Batch').selectOption({ label: batchName });
+  await choose(sheet.getByLabel('Send to'), 'batch');
+  await choose(sheet.getByLabel('Batch'), { label: batchName });
   // The button fades in as it becomes usable; checked once it has.
   await expect(sheet.getByRole('button', { name: 'Publish' })).toHaveCSS('opacity', '1');
   await expectAccessible(boss);

@@ -15,6 +15,7 @@ import {
   tag,
   awayFromNow,
   todayInCollege as today,
+  choose,
 } from './support.ts';
 
 test.skip(({ browserName }) => browserName !== 'chromium', 'Staff sign in with a virtual passkey');
@@ -109,7 +110,7 @@ test('a class is marked present with the rotating code, live, and corrected by h
   // A correction by hand, with a reason, in the entry's history.
   await teacher.getByRole('button', { name: 'Change' }).click();
   const sheet = teacher.getByRole('dialog');
-  await sheet.getByLabel('Attendance').selectOption('late');
+  await choose(sheet.getByLabel('Attendance'), 'late');
   await sheet.getByLabel('Reason').fill('Came in after the code closed');
   await sheet.getByRole('button', { name: 'Save' }).click();
   await expect(teacher.getByText('Late', { exact: true })).toBeVisible();

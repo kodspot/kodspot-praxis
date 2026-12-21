@@ -1,7 +1,16 @@
 // Setting up the college's structure in the browser (Kishan, 15 Dec 2026): every form explains
 // itself, says what is missing in plain words, offers only the programme's semesters, and each
 // item can be corrected or removed.
-import { expect, test, expectAccessible, makePerson, staffWithPasskey, tag } from './support.ts';
+import {
+  expect,
+  test,
+  expectAccessible,
+  makePerson,
+  staffWithPasskey,
+  tag,
+  choose,
+  expectOptions,
+} from './support.ts';
 
 test.skip(({ browserName }) => browserName !== 'chromium', 'Staff sign in with a virtual passkey');
 
@@ -48,13 +57,8 @@ test('a principal sets up a programme, corrects it, dates a semester and removes
 
   await renamed.getByRole('button', { name: 'Add a semester' }).click();
   const semester = sheet.getByLabel('Semester');
-  await expect(semester.locator('option')).toHaveText([
-    'Semester 1',
-    'Semester 2',
-    'Semester 3',
-    'Semester 4',
-  ]);
-  await semester.selectOption({ label: 'Semester 2' });
+  await expectOptions(semester, ['Semester 1', 'Semester 2', 'Semester 3', 'Semester 4']);
+  await choose(semester, { label: 'Semester 2' });
   await sheet.getByLabel('Starts on').fill('2026-12-01');
   await sheet.getByLabel('Ends on').fill('2027-04-30');
   await expectAccessible(page);

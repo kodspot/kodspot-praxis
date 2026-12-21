@@ -1,6 +1,7 @@
 // The record's ingredient table (Kishan, 13 Dec 2026): a row per ingredient, named in full, and an
 // editor that opens on a tap and changes nothing until Save.
 import { expect, type Locator, type Page } from '@playwright/test';
+import { choose } from './support.ts';
 
 const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
@@ -40,7 +41,7 @@ async function fill(dialog: Locator, change: LineChange) {
     await dialog.getByLabel('Ingredient', { exact: true }).fill(change.name);
   if (change.quantity !== undefined) await dialog.getByLabel('Quantity').fill(change.quantity);
   if (change.unit !== undefined)
-    await dialog.getByLabel('Unit', { exact: true }).selectOption({ label: change.unit });
+    await choose(dialog.getByLabel('Unit', { exact: true }), { label: change.unit });
   if (change.mise !== undefined) await dialog.getByLabel('Mise en place').fill(change.mise);
 }
 

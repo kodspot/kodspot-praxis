@@ -76,6 +76,8 @@ Every component supports: default, hover, focus-visible, active, disabled, and w
 | States | EmptyState, ErrorState, NoPermissionState, OfflineState, SyncChip |
 | Product | SessionCard, DishCard, IngredientLineRow, PaxScaler, PhotoGrid, StatusPill, QrDisplay, QrScanner, RosterList, ReviewPanel, MarksField, TemplatePicker, SharePreview, ConsentGate, InstallCoach, NotificationItem, AuditRow |
 
+**Select** (`SelectField`, Kishan, 22 Dec 2026): a styled list in the app's own glass popup on every device, not the phone's or the browser's built-in picker, so every dropdown looks the same. It is Base UI Select: arrow keys, typing to jump, Escape and screen readers work as before. A list with nothing to choose from is shown disabled with a placeholder that says why (Stores' Unit says "Pick the item first"). Tests pick with `choose()` in `e2e/support.ts`.
+
 Each component's section, written when it is built, has: purpose, props, states, accessibility notes, do and don't, and a link to its example at `/dev/ui`.
 
 ## 5. The five screen states

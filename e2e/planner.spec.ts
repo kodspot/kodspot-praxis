@@ -10,6 +10,7 @@ import {
   pageApi as api,
   staffWithPasskey as staff,
   tag,
+  choose,
 } from './support.ts';
 
 test.skip(({ browserName }) => browserName !== 'chromium', 'Staff sign in with a virtual passkey');
@@ -63,7 +64,7 @@ test('a professor builds a menu course by course and publishes it later', async 
 
   await boss.goto('/sessions/new');
   await expect(boss.getByRole('heading', { name: 'When and where' })).toBeVisible();
-  await boss.getByLabel('Batch').selectOption({ label: `P-${t} · Pastry ${t}` });
+  await choose(boss.getByLabel('Batch'), { label: `P-${t} · Pastry ${t}` });
   await boss.getByLabel('Day', { exact: true }).fill(dayIn(2));
   await boss.getByRole('radio', { name: `Pastry lab ${t}` }).click();
 

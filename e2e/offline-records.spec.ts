@@ -12,6 +12,7 @@ import {
   tag,
   nowInCollege as startNow,
   todayInCollege as today,
+  choose,
 } from './support.ts';
 import { editLine, expectLine, ingredientRow } from './ingredient-table.ts';
 
@@ -109,7 +110,7 @@ test('a record is edited, photographed and submitted offline, then syncs once', 
     .filter({ hasText: 'No connection: saved on this phone' });
   await ingredientRow(pupil, 1).click();
   const editor = pupil.getByRole('dialog');
-  await editor.getByLabel('Unit', { exact: true }).selectOption({ label: 'No unit' });
+  await choose(editor.getByLabel('Unit', { exact: true }), { label: 'No unit' });
   await editor.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(editor.getByText('Choose the unit for this quantity.')).toBeVisible();
   await editor.getByRole('button', { name: 'Cancel' }).click();

@@ -9,6 +9,7 @@ import {
   staffWithPasskey as staff,
   tag,
   test,
+  choose,
 } from './support.ts';
 
 test.skip(({ browserName }) => browserName !== 'chromium', 'Staff sign in with a virtual passkey');
@@ -37,7 +38,9 @@ test('the principal turns Stores on, adds a store and gives it to a Stores Manag
     // Turning it on is all a college with one store does.
     await expect(card.getByText('Used by every lab that has no store of its own.')).toBeVisible();
     // What a student's sheet starts with: the principal's choice (Phase 21e).
-    await expect(card.getByLabel('Price a student’s sheet starts with')).toHaveValue('catalogue');
+    await expect(card.getByLabel('Price a student’s sheet starts with')).toHaveText(
+      'The college’s rate in the Catalogue',
+    );
     await card.getByLabel('New store’s name').fill(`Bakery store ${t}`);
     await card.getByRole('button', { name: 'Add store' }).click();
     await card.getByRole('button', { name: `Set up Bakery store ${t}` }).click();
@@ -110,7 +113,7 @@ test('a Stores Manager receives a delivery, records wastage and undoes it', asyn
     await staff(keep, keeper);
     await keep.goto('/stores');
     // A Stores Manager starts on the store they keep.
-    await keep.getByLabel('Store').selectOption({ label: `Register store ${t}` });
+    await choose(keep.getByLabel('Store'), { label: `Register store ${t}` });
     await expect(keep.getByRole('button', { name: 'Receive' })).toBeVisible();
     await expectAccessible(keep);
 
@@ -118,15 +121,15 @@ test('a Stores Manager receives a delivery, records wastage and undoes it', asyn
     const bill = keep.getByRole('dialog');
     await bill.getByLabel('Supplier (optional)').fill('Belagavi Traders');
     const first = bill.getByRole('listitem', { name: 'Item 1' });
-    await first.getByLabel('Item 1: Ingredient').selectOption({ label: `Atta ${t}` });
+    await choose(first.getByLabel('Item 1: Ingredient'), { label: `Atta ${t}` });
     await first.getByLabel('Quantity').fill('2');
-    await first.getByLabel('Unit').selectOption({ label: 'kg' });
+    await choose(first.getByLabel('Unit'), { label: 'kg' });
     await first.getByLabel('Paid for it (₹)').fill('110');
     await bill.getByRole('button', { name: 'Add another item' }).click();
     const second = bill.getByRole('listitem', { name: 'Item 2' });
-    await second.getByLabel('Item 2: Ingredient').selectOption({ label: `Ghee ${t}` });
+    await choose(second.getByLabel('Item 2: Ingredient'), { label: `Ghee ${t}` });
     await second.getByLabel('Quantity').fill('500');
-    await second.getByLabel('Unit').selectOption({ label: 'ml' });
+    await choose(second.getByLabel('Unit'), { label: 'ml' });
     await second.getByLabel('Paid for it (₹)').fill('320');
     await expect(bill.getByText('Bill total ₹430.00')).toBeVisible();
     await expectAccessible(keep);
@@ -147,7 +150,7 @@ test('a Stores Manager receives a delivery, records wastage and undoes it', asyn
     const sheet = keep.getByRole('dialog');
     await sheet.getByRole('button', { name: 'Record wastage' }).click();
     await sheet.getByLabel('Quantity').fill('500');
-    await sheet.getByLabel('Unit').selectOption({ label: 'g' });
+    await choose(sheet.getByLabel('Unit'), { label: 'g' });
     await sheet.getByLabel('Reason').fill('Damp');
     await sheet.getByRole('button', { name: 'Save' }).click();
     await expect(sheet.getByText('1.5 kg')).toBeVisible();
@@ -162,7 +165,7 @@ test('a Stores Manager receives a delivery, records wastage and undoes it', asyn
     // A minimum above the stock marks it low (Phase 21e).
     await sheet.getByRole('button', { name: 'Set minimum' }).click();
     await sheet.getByLabel('Least to keep').fill('3');
-    await sheet.getByLabel('Unit').selectOption({ label: 'kg' });
+    await choose(sheet.getByLabel('Unit'), { label: 'kg' });
     await sheet.getByRole('button', { name: 'Save' }).click();
     await expect(sheet.getByText('Least to keep: 3 kg')).toBeVisible();
     await keep.keyboard.press('Escape');
