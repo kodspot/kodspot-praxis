@@ -397,16 +397,6 @@ export interface ImportRuns {
   tenant_id: Generated<string>;
 }
 
-export interface IngredientConversions {
-  factor: Numeric;
-  from_dimension: string;
-  id: Generated<string>;
-  ingredient_id: string;
-  set_by: string;
-  tenant_id: Generated<string>;
-  updated_at: Generated<Timestamp>;
-}
-
 export interface IngredientRates {
   created_at: Generated<Timestamp>;
   id: Generated<string>;
@@ -960,7 +950,6 @@ export interface DB {
   email_messages: EmailMessages;
   erasure_archive: ErasureArchive;
   import_runs: ImportRuns;
-  ingredient_conversions: IngredientConversions;
   ingredient_rates: IngredientRates;
   ingredient_requests: IngredientRequests;
   ingredients: Ingredients;
