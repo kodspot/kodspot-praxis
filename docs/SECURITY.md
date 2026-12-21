@@ -434,6 +434,9 @@ Field-level rules for the three default roles, as the API applies them (ASVS V8.
 | who manages a store | reads, writes (`settings.manage`, after a fresh passkey or code check) | reads only whether the store is theirs (`mine`), never who else manages it | — | Only active people who hold `stores.manage`; audited (`store.managers_changed`) |
 | who may be given a store (name and email) | reads | — | — | Active or invited people with `stores.manage` |
 
+| an ingredient's stock and worth in a store; its register: deliveries (bill, supplier, what was paid), wastage, counts, corrections, who recorded each and when (Phase 21c) | reads, every store, archived ones too | reads, active stores (`stores.read`) | — | Stores turned on |
+| a delivery, wastage, a count, a correction | writes, every store | writes, the stores given them (`stores.manage`) | — | Active store only. Entries are only added: the app role may not update or delete them (database grants); a correction undoes one entry once, with a reason. Each change of a store's stock takes the store's lock, so the weighted average is exact. Not in the audit log: the register is itself the record, with who and when |
+
 A professor given `stores.read` or `stores.manage` by the principal's grant is treated as a Stores Manager for these rows.
 
 ### College settings

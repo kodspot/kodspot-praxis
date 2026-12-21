@@ -38,6 +38,7 @@ import { registerRemoval } from './modules/removal.ts';
 import { registerRights } from './modules/rights.ts';
 import { registerAudit } from './modules/audit.ts';
 import { registerSessions } from './modules/sessions.ts';
+import { registerStock } from './modules/stock.ts';
 import { registerStores } from './modules/stores.ts';
 import { registerEmailEvents, type SnsFetch } from './modules/email-events.ts';
 import { registerTestApi } from './modules/test-api.ts';
@@ -372,6 +373,7 @@ export async function buildApp(
   registerCatalogue(router, o.db);
   registerSessions(router, o.db);
   registerStores(router, o.db);
+  registerStock(router, o.db);
   registerRecords(router, o.db);
   registerMarking(router, o.db);
   registerJournal(router, o.db, o.queue, o.storage);

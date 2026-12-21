@@ -165,6 +165,45 @@ export async function updateIngredient(
         { path: 'defaultUnitId', message: 'There is no such unit.' },
       ]);
   }
+  // Stock is kept in the kind of the ingredient's unit (Phase 21c): once a store has recorded any,
+  // the kind may not change, or "1000 g" would read as "1000 pieces" (review, 21 Dec 2026).
+  const kindChange = input.kind !== undefined && input.kind !== current.kind;
+  const unitChange =
+    input.defaultUnitId !== undefined && input.defaultUnitId !== current.default_unit_id;
+  if (kindChange || unitChange) {
+    const kinds = await trx
+      .selectFrom('units')
+      .select(['id', 'dimension'])
+      .where('id', 'in', [current.default_unit_id, input.defaultUnitId ?? current.default_unit_id])
+      .execute();
+    const dimension = (unitId: string) => kinds.find((u) => u.id === unitId)?.dimension;
+    const otherKind =
+      kindChange ||
+      dimension(current.default_unit_id) !==
+        dimension(input.defaultUnitId ?? current.default_unit_id);
+    if (otherKind) {
+      // Held, so a store's first delivery of it at the same moment sees the change, or this sees
+      // the delivery (review, 21 Dec 2026).
+      await trx.selectFrom('ingredients').select('id').where('id', '=', id).forUpdate().execute();
+      const stocked = await trx
+        .selectFrom('stock_entries')
+        .select('id')
+        .where('ingredient_id', '=', id)
+        .executeTakeFirst();
+      if (stocked)
+        throw new HttpError(
+          409,
+          'in_stock',
+          'A store has recorded stock of it by its present unit: its unit cannot change to another kind.',
+          [
+            {
+              path: kindChange ? 'kind' : 'defaultUnitId',
+              message: 'Use a unit of the same kind (g and kg, ml and l), or a new ingredient.',
+            },
+          ],
+        );
+    }
+  }
   await trx
     .updateTable('ingredients')
     .set({

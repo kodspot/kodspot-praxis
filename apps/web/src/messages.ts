@@ -83,6 +83,7 @@ export const t = {
     people: 'People',
     academic: 'Academic',
     catalogue: 'Catalogue',
+    stores: 'Stores',
     sessions: 'Sessions',
     privacy: 'Privacy',
     profile: 'Profile',

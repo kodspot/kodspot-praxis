@@ -48,3 +48,33 @@ Approved by Kishan on 21 Dec 2026 (`docs/phases/PLAN.md`, Phase 21).
 **Not checked:** on dev, after the deploy. There is no Stores screen yet: it comes with the register (21c).
 
 **Review of 21b, round 1: FAIL, fixed.** (1) A manager who was blocked, or whose grant ended, could not be taken off a store: the server checked everyone in the new list, and the sheet had no switch for them. Now only people newly given the store are checked, and the sheet lists such a manager with a switch to take them off. (2) Giving a lab to a store read the store without a lock, so an archive at the same moment could leave a lab on an archived store; the read now holds the store (`for share`). (3) A Stores Manager could be added with a batch, as batch faculty: refused, by the form and by the import. (4) The spec promised a professor could keep stores with the principal's grant, but the People sheet had no switch: it now has "Keep stores" and "See the stores". Tests added: a blocked manager removed and not given a store again, a professor given the grant appears, is given a store and sees it as theirs, a student refused the grant, a Stores Manager with a batch refused.
+
+## 21c: the register
+
+**What.**
+
+- Tables `stock_bills` and `stock_entries` (migration `20261221120000_stock_register.sql`, with a down step); the app role may not update or delete either. `clear_demo_stock()`, for demo:reset in a demo college only.
+- `packages/shared/src/stock.ts`: exact integer arithmetic (thousandths of a gram, millilitre or piece; paise), unit conversion, the weighted average, counts, and the friendly display (2.5 kg, 500 ml, 24 pcs).
+- Routes: the stock of a store, an ingredient's history, a delivery (one bill, up to 100 lines, each with what was paid), wastage, a count, and a correction. A change takes the store's lock.
+- The Stores screen (menu item for whoever may see the stores): a store picker when there are several, a search, "only what has stock", one compact row per ingredient (name, stock, worth); a row opens a sheet with the stock, the history, and, for whoever keeps the store, wastage, a count and undo. "Receive" opens the delivery form: the bill's details once, one compact row per item, a running bill total.
+
+**Evidence (PC, 21 Dec 2026).**
+
+| Check | Result |
+|---|---|
+| Type-check, lint, format | clean |
+| Unit, `packages/shared/src/stock.test.ts` | 6 passed: exact quantities, units, the average to the paisa (Kishan's example: 1 kg for ₹50, 500 g used takes ₹25), an empty store, counts, display |
+| Integration, all files | 505 passed; `apps/api/test/stock.int.test.ts`: off until turned on; a delivery in kg, ml and dozens kept as g, ml and pieces with what was paid and the bill; a unit of another kind, a future date, another store's keeper, a student and another college refused and nothing recorded; two deliveries at different prices then wastage and counts at the average (3 kg for ₹162, 1 kg spoilt takes ₹54, a count of 1.9 kg, a count of 0 leaves no value); a correction once, never of a correction; the app can neither update nor delete an entry; three wastages at the same moment add up at one average; an archived store refuses changes |
+| Browser, `e2e/stores.spec.ts`, phone and laptop | 4 passed: a Stores Manager receives a bill of two items (₹430 total), sees 2 kg worth ₹110 and 500 ml, records 500 g wastage (1.5 kg worth ₹82.50), undoes it; accessibility checked on the list, the delivery form and the item sheet |
+
+**Found while testing:** the accessibility check found the rows' spoken name ("Open Atta") was not what they show; the row's own text is its name now.
+
+**Not checked:** on dev, after the deploy. A unit such as a bunch is counted as pieces: mixing "bunch" and "pc" for one ingredient would add them as equal, so a store should keep one unit per such ingredient. The practicals' usage comes in 21d.
+
+**Review of 21c, round 1: FAIL, fixed.** (1) Undoing a delivery after stock had gone out took back exactly what was paid, though what went out had been valued with it in the average: the stock's value could end below zero and stay wrong. An entry is now undone only while nothing has left or been counted since (`moved_since`); after that a count puts the stock right. (2) Changing an ingredient's unit to another kind (kg to pieces), or its kind, would have made recorded grams read as pieces: refused once any store has stock of it (`in_stock`); a unit of the same kind (kg to g) is still fine. (3) Whether the store is in use and the person still keeps it was checked before the store's lock: every write now checks again under the lock, so an archive or a change of keepers at the same moment wins. Tests added for (1) and (2); 31 passed with the catalogue's.
+
+**Review of 21c, round 2: FAIL, fixed.** The three fixes held. One narrow race remained: a change of an ingredient's unit to another kind at the same moment as the very first delivery of it could both succeed. Now the catalogue holds the ingredient's row while it checks for stock, and each delivery or adjustment reads the ingredient's unit kind again under the store's lock and holds it: whichever comes second sees the other. Integration 507 passed, unit 216.
+
+**Review of 21c, round 3: FAIL, fixed.** Holding the ingredient's row with a plain share lock could deadlock with a catalogue import (one transaction that updates many ingredients). It is now a key-share lock, which clashes only with the catalogue's change of unit kind, and a delivery takes its ingredients in one order. Stock and catalogue tests 31 passed.
+
+**CI, schema check: FAIL, fixed.** The committed `schema.sql` and `types.ts` of 21c held 21d's conversions table: they had been dumped from the PC's database while it held the next slice's migration. CI's check (a fresh database from this branch's migrations, compared with the committed files) caught it. They are now dumped from the database at exactly this branch's migrations. No real database was affected.

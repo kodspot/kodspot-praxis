@@ -76,3 +76,12 @@ export { isPushEndpoint } from './push.ts';
 export * from './sharing.ts';
 export * from './costing.ts';
 export * from './word.ts';
+export {
+  countChange,
+  fromMilli,
+  milli,
+  showQuantity,
+  toBase,
+  valueOut,
+  type StockLevel,
+} from './stock.ts';

@@ -20,6 +20,7 @@ import {
   Megaphone,
   Scale,
   UserRound,
+  Warehouse,
 } from 'lucide-react';
 import { useEffect, useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
@@ -102,6 +103,9 @@ export function Shell({
       : []),
     ...(can(me, 'catalogue.read')
       ? [{ key: 'catalogue', label: t.nav.catalogue, icon: <ChefHat />, href: '/catalogue' }]
+      : []),
+    ...(can(me, 'stores.read')
+      ? [{ key: 'stores', label: t.nav.stores, icon: <Warehouse />, href: '/stores' }]
       : []),
     ...(can(me, 'announcements.publish')
       ? [
