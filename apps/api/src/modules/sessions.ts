@@ -170,6 +170,8 @@ const Summary = z.object({
       note: z.string().nullable(),
       /** Students on this dish: its places taken (Phase 15e). */
       taken: z.number(),
+      /** Its teams so far, by number, with how many students each has (Phase 21a). No names. */
+      teams: z.array(z.object({ no: z.number(), students: z.number() })),
     }),
   ),
 });
@@ -304,13 +306,21 @@ async function present(
       ? []
       : db
           .selectFrom('work_records')
-          .select(['session_id', 'dish_id', sql<number>`count(*)::int`.as('taken')])
+          .select(['session_id', 'dish_id', 'team_no', sql<number>`count(*)::int`.as('taken')])
           .where('session_id', 'in', sessionIds)
-          .groupBy(['session_id', 'dish_id'])
+          .groupBy(['session_id', 'dish_id', 'team_no'])
+          .orderBy('team_no')
           .execute(),
     setting(db, 'practical.picking_minutes'),
   ]);
-  const taken = new Map(onDishes.map((x) => [`${x.session_id}:${x.dish_id}`, x.taken]));
+  const teams = new Map<string, { no: number; students: number }[]>();
+  for (const x of onDishes) {
+    const key = `${x.session_id}:${x.dish_id}`;
+    teams.set(key, [...(teams.get(key) ?? []), { no: x.team_no, students: x.taken }]);
+  }
+  const taken = new Map(
+    [...teams].map(([key, list]) => [key, list.reduce((sum, one) => sum + one.students, 0)]),
+  );
   const now = Date.now();
   const published = (r: SessionRow) => r.published_at !== null && r.published_at.getTime() <= now;
   return (
@@ -369,6 +379,7 @@ async function present(
             teamSize: d.team_size,
             note: d.note,
             taken: taken.get(`${r.id}:${d.id}`) ?? 0,
+            teams: teams.get(`${r.id}:${d.id}`) ?? [],
           })),
         };
       })
@@ -1097,6 +1108,8 @@ export function registerSessions(router: Router, db: Db): void {
     /** Shown beside the name wherever staff see a student (Kishan, 15 Dec 2026). */
     urn: z.string().nullable(),
     recordId: z.string(),
+    /** Which team of the dish they cook in: students with one number cooked together (Phase 21a). */
+    teamNo: z.number(),
     status: z.string(),
     /** Lines with no amount that need a price: costing is not complete. */
     unpriced: z.number(),
@@ -1152,6 +1165,7 @@ export function registerSessions(router: Router, db: Db): void {
             'u.urn',
             'r.dish_id',
             'r.dish_name',
+            'r.team_no',
             'r.status',
             'r.updated_at',
             (eb) =>
@@ -1194,6 +1208,7 @@ export function registerSessions(router: Router, db: Db): void {
         name: r.name,
         urn: r.urn,
         recordId: r.id,
+        teamNo: r.team_no,
         status: r.status,
         unpriced: r.unpriced ?? 0,
         photos: (r.photo_ids ?? []).length,

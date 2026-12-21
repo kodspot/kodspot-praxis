@@ -31,6 +31,8 @@ export function OpenDish({ session }: { session: Session }) {
   const queryClient = useQueryClient();
   const action = useAction();
   const [another, setAnother] = useState(false);
+  // A dish others are already on: the student says whether they cook it with them (Phase 21a).
+  const [choosing, setChoosing] = useState<{ id: string; name: string } | null>(null);
   const started = useQuery(
     offlineFirst<Started[]>(['records', session.id], `/api/records?sessionId=${session.id}`),
   );
@@ -39,12 +41,13 @@ export function OpenDish({ session }: { session: Session }) {
     queryFn: () => apiJson<Course[]>('/api/catalogue/courses'),
     staleTime: 600_000,
   });
-  const open = (dishId: string) =>
+  const open = (dishId: string, team?: number | 'alone') =>
     void action.run(async () => {
       try {
         const { id } = await apiJson<{ id: string }>('/api/records', 'POST', {
           sessionId: session.id,
           dishId,
+          ...(team === undefined ? {} : { team }),
         });
         await navigate({ to: '/records/$id', params: { id } });
       } finally {
@@ -95,7 +98,7 @@ export function OpenDish({ session }: { session: Session }) {
           wide
           // Closed by this phone's clock is only a hint: the server's clock decides.
           disabled={action.busy || started.isPending || (!mine && full)}
-          onClick={() => open(d.id)}
+          onClick={() => (!mine && (it?.teams?.length ?? 0) > 0 ? setChoosing(d) : open(d.id))}
         >
           {/* Handed in: there is nothing to continue, only to look at (acceptance, 14 Dec 2026). */}
           {mine
@@ -150,6 +153,42 @@ export function OpenDish({ session }: { session: Session }) {
         </Button>
       ) : null}
       <Problem>{action.error}</Problem>
+      {choosing ? (
+        <Sheet
+          open
+          onOpenChange={(next) => (next ? undefined : setChoosing(null))}
+          title={r.teamTitle(choosing.name)}
+          description={r.teamLead}
+        >
+          <div className="flex flex-col gap-2">
+            {(item.get(choosing.id)?.teams ?? []).map((team, _, all) => (
+              <Button
+                key={team.no}
+                variant="secondary"
+                wide
+                disabled={action.busy}
+                onClick={() => {
+                  setChoosing(null);
+                  open(choosing.id, team.no);
+                }}
+              >
+                {all.length === 1 ? r.together(team.students) : r.joinTeam(team.no, team.students)}
+              </Button>
+            ))}
+            <Button
+              variant="secondary"
+              wide
+              disabled={action.busy}
+              onClick={() => {
+                setChoosing(null);
+                open(choosing.id, 'alone');
+              }}
+            >
+              {r.alone}
+            </Button>
+          </div>
+        </Sheet>
+      ) : null}
       {another && session.subjectId ? (
         <AnotherDish
           subjectId={session.subjectId}

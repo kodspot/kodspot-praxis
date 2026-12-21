@@ -863,6 +863,7 @@ export interface WorkRecords {
   status: Generated<string>;
   student_id: string;
   submitted_at: Timestamp | null;
+  team_no: Generated<number>;
   temperature_c: number | null;
   tenant_id: Generated<string>;
   updated_at: Generated<Timestamp>;

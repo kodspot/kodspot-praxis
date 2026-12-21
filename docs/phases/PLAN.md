@@ -383,3 +383,20 @@ The college logo is tenant data. A placeholder is used until the real file arriv
 **Slices.** 18a Names, logo, icons and the Settings card with icon previews. 18b The Dashboard (renamed from Today for staff) and its latest dish photos.
 
 **Exit criteria.** Merged with CI green and reviewer PASS, evidence in `docs/qa/phase-18.md`, dev running it. Prod only with Kishan's approval.
+
+## Phase 21: Stores
+
+Approved by Kishan on 21 Dec 2026, after planning the same day. A college's stores: what came in, what the practicals used, what is left, at what cost. The decisions:
+
+- A new role, **Stores Manager** (the screen is **Stores**), which the principal can also give to a professor for one store. It sees the practicals (lab, time, batch, dishes) and never a student's name, sheet or the People screen. Professors read stock if the principal allows.
+- All settings are the principal's: Stores on or off, the stores and who manages each (several stores, several managers; one "Main store" to start), which lab uses which store, whether students see default rates and whether those follow the latest purchase rate.
+- Usage counts when a sheet is **submitted**, not when it is reviewed; a sheet returned and submitted again replaces its earlier usage.
+- Students who cook a dish together are one **team**, counted once: the middle value of the team's submitted sheets. A student cooking alone counts by their own sheet. Sheets stay each student's own.
+- Value by weighted average, in whole paise. Stock in one base unit per ingredient; a unit of another kind (pieces, spoons) needs a conversion the Stores Manager sets once per ingredient, with suggestions; students never see what was not counted.
+- The register's entries are only added: received (a bill with many items and the price paid), used, wastage, stock count, transfer.
+- A minimum per ingredient, and an estimate for coming practicals from the menu and recipes, always labelled as an estimate.
+- Not built: purchase orders, supplier payments, GST, expiry dates.
+
+Slices: 21a teams when picking a dish; 21b stores, the role, permissions and the principal's settings; 21c the register (receive, wastage, count, opening stock by Excel); 21d usage from submitted sheets and conversions; 21e estimates, low stock and the dashboard; 21f rates for students. After launch: transfers between stores and the principal's cost comparison.
+
+Exit: each slice with tests, a review and evidence in `docs/qa/phase-21.md`; prod releases in the daytime with Kishan's approval.

@@ -65,16 +65,18 @@ test('students pick dishes with places; a full dish is closed to the rest', asyn
     );
   const soup = await dish('Tomato soup', 'soup');
   const kheer = await dish('Kheer', 'dessert');
-  await api(boss, 'POST', '/api/sessions', {
-    kind: 'kitchen_lab',
-    batchId,
-    scheduledOn: todayInCollege(),
-    startTime: startNow(),
-    items: [
-      { dishId: soup, teamSize: 1 },
-      { dishId: kheer, teamSize: 2 },
-    ],
-  });
+  const sessionId = idOf(
+    await api(boss, 'POST', '/api/sessions', {
+      kind: 'kitchen_lab',
+      batchId,
+      scheduledOn: todayInCollege(),
+      startTime: startNow(),
+      items: [
+        { dishId: soup, teamSize: 1 },
+        { dishId: kheer, teamSize: 2 },
+      ],
+    }),
+  );
 
   // The first student takes the soup's one place.
   const one = await (await browser.newContext()).newPage();
@@ -98,7 +100,27 @@ test('students pick dishes with places; a full dish is closed to the rest', asyn
   await expect(one.getByRole('button', { name: `Continue Tomato soup ${t}` })).toBeVisible();
   await expect(one.getByRole('region', { name: 'Dessert' })).toContainText('1 of 2 places taken');
   await one.getByRole('button', { name: `Open Kheer ${t}` }).click();
+  // Someone is on it already: the student says whether they cook it together (Phase 21a).
+  await expect(one.getByRole('dialog')).toContainText(`How are you cooking Kheer ${t}?`);
+  await expectAccessible(one);
+  await one.getByRole('button', { name: 'Together with the student already on it' }).click();
   await expect(one).toHaveURL(/\/records\//);
+
+  // The live view shows them as one team; the principal makes one of them cook alone.
+  await boss.goto(`/sessions/${sessionId}/live`);
+  const card = boss.getByRole('region', { name: `Kheer ${t}` });
+  await expect(card.getByText('Team 1')).toHaveCount(2);
+  await card
+    .getByRole('button', { name: /^Change who /u })
+    .first()
+    .click();
+  await expect(boss.getByRole('dialog')).toContainText(
+    'The stores count a team’s ingredients once.',
+  );
+  await expectAccessible(boss);
+  await boss.getByRole('button', { name: 'Alone, separately' }).click();
+  await expect(card.getByText('Cooking alone')).toHaveCount(2);
+  await expect(card.getByText('Team 1')).toHaveCount(0);
 });
 
 // Kishan, 13 Dec 2026: food cooked at an outside activity is recorded as in a lab (Phase 15h).
