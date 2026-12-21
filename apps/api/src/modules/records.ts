@@ -45,6 +45,12 @@ const QUEUE = 200;
 const IdParams = z.object({ id: z.uuid() });
 /** Which team of a dish a sheet joins (Phase 21a): a team's number, or one of their own. */
 const TeamChoice = z.union([z.literal('alone'), z.number().int().min(1).max(40)]);
+/**
+ * A student's app also sends 'ask': if others are on the dish already, the server answers 409
+ * `choose_team` with the teams, and the student chooses. The server decides, not the menu the phone
+ * holds, which may be old or (a dish from the syllabus) not list the dish at all (review, 21 Dec 2026).
+ */
+const StudentTeamChoice = z.union([TeamChoice, z.literal('ask')]);
 const Name = z
   .string()
   .trim()
@@ -591,18 +597,29 @@ async function teamFor(
   trx: Db,
   sessionId: string,
   dishId: string,
-  team: number | 'alone' | undefined,
+  team: number | 'alone' | 'ask' | undefined,
   exceptRecordId?: string,
 ): Promise<number> {
   const rows = await trx
     .selectFrom('work_records')
-    .select('team_no')
-    .distinct()
+    .select(['team_no', sql<number>`count(*)::int`.as('students')])
     .where('session_id', '=', sessionId)
     .where('dish_id', '=', dishId)
     .$if(exceptRecordId !== undefined, (q) => q.where('id', '!=', exceptRecordId ?? ''))
+    .groupBy('team_no')
+    .orderBy('team_no')
     .execute();
   const teams = rows.map((r) => r.team_no);
+  if (team === 'ask') {
+    if (rows.length === 0) return 1;
+    // The teams go with the refusal, a count each and no names: `team.<number>` is its students.
+    throw new HttpError(
+      409,
+      'choose_team',
+      'Others are already on this dish. Say whether you cook it with them or separately.',
+      rows.map((r) => ({ path: `team.${r.team_no}`, message: String(r.students) })),
+    );
+  }
   if (team === 'alone') {
     // The lowest free number: a team that emptied gives its number back.
     for (let no = 1; no <= MAX_TEAMS; no++) if (!teams.includes(no)) return no;
@@ -629,7 +646,7 @@ async function startSheet(
     onMenu: boolean;
     takesPlace: boolean;
     /** A team's number to join, 'alone' for a team of their own; left out, the dish's first team. */
-    team?: number | 'alone' | undefined;
+    team?: number | 'alone' | 'ask' | undefined;
     actorId: string;
     action: 'record.created' | 'record.assigned';
     requestId: string;
@@ -769,7 +786,7 @@ export function registerRecords(router: Router, db: Db): void {
     method: 'POST',
     url: '/api/records',
     permission: 'records.write',
-    body: z.object({ sessionId: z.uuid(), dishId: z.uuid(), team: TeamChoice.optional() }),
+    body: z.object({ sessionId: z.uuid(), dishId: z.uuid(), team: StudentTeamChoice.optional() }),
     response: z.object({ id: z.string() }),
     handler: async ({ user, body, req }) => {
       const session = await db
@@ -962,8 +979,10 @@ export function registerRecords(router: Router, db: Db): void {
       const record = await db
         .selectFrom('work_records as r')
         .innerJoin('activity_sessions as s', 's.id', 'r.session_id')
-        .select(['r.id', 'r.session_id', 'r.dish_id', 'r.team_no', 's.batch_id'])
+        .select(['r.id', 'r.session_id', 'r.dish_id', 's.batch_id'])
         .where('r.id', '=', params.id)
+        // A cancelled practical's sheets stay as they were, as for putting a student on a dish.
+        .where('s.status', '!=', SESSION_STATUS.archived)
         .executeTakeFirst();
       // A sheet of a batch they do not teach looks the same as one that does not exist.
       if (
@@ -979,8 +998,15 @@ export function registerRecords(router: Router, db: Db): void {
         await sql`select pg_advisory_xact_lock(hashtext(${`places:${sessionId}:${dishId}`}))`.execute(
           trx,
         );
+        // Read under the lock: another move of this sheet may have just finished (review).
+        const now = await trx
+          .selectFrom('work_records')
+          .select('team_no')
+          .where('id', '=', record.id)
+          .forUpdate()
+          .executeTakeFirstOrThrow();
         const teamNo = await teamFor(trx, sessionId, dishId, body.team, record.id);
-        if (teamNo !== record.team_no) {
+        if (teamNo !== now.team_no) {
           await trx
             .updateTable('work_records')
             .set({ team_no: teamNo })
@@ -991,7 +1017,7 @@ export function registerRecords(router: Router, db: Db): void {
             action: 'record.team_changed',
             entityType: 'work_record',
             entityId: record.id,
-            before: { teamNo: record.team_no },
+            before: { teamNo: now.team_no },
             after: { teamNo },
             requestId: req.id,
           });
