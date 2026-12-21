@@ -42,7 +42,19 @@ alter table labs add column store_id uuid;
 alter table labs add constraint labs_store_fkey
   foreign key (tenant_id, store_id) references stores (tenant_id, id);
 
+-- The Stores Manager role, for every college there already is: a college gets its roles when it is
+-- made, so one made before today has no such role to give. (The role's permissions are synced
+-- after the migrations, as for every role.)
+insert into roles (tenant_id, key, name, is_system)
+select t.tenant_id, 'stores_manager', 'Stores Manager', true
+from (select distinct tenant_id from roles where key = 'principal' and is_system) t
+where not exists (
+  select 1 from roles r where r.tenant_id = t.tenant_id and r.key = 'stores_manager'
+);
+
 -- migrate:down
+delete from user_roles where role_id in (select id from roles where key = 'stores_manager' and is_system);
+delete from roles where key = 'stores_manager' and is_system;
 alter table labs drop column store_id;
 drop table store_managers;
 drop table stores;

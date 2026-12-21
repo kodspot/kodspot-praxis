@@ -403,6 +403,7 @@ function AddPersonSheet({
             options={[
               { value: 'student', label: p.form.student },
               { value: 'professor', label: p.form.professor },
+              { value: 'stores_manager', label: p.form.storesManager },
             ]}
           />
           <TextField
@@ -757,7 +758,9 @@ function PersonSummary({ person }: { person: Person }) {
     ? p.form.student
     : person.roles.includes('principal')
       ? p.person.principal
-      : p.form.professor;
+      : person.roles.includes('stores_manager')
+        ? p.form.storesManager
+        : p.form.professor;
   return (
     <section className="flex flex-col gap-4">
       <div className="flex items-center gap-4">

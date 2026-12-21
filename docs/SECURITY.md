@@ -69,7 +69,7 @@ Sessions are server-side rows. The cookie is `__Host-` prefixed, HttpOnly, Secur
 | Role | Idle timeout | Absolute lifetime |
 |---|---|---|
 | Student | 7 days | 30 days |
-| Principal, professor | 12 hours | 7 days |
+| Principal, professor, Stores Manager | 12 hours | 7 days |
 | Super-admin | 30 minutes | 12 hours |
 
 - A person may be signed in on any number of devices at once; each is its own session, shown on the security screen with its device and last use. They can sign out of all other devices there at any time. The list comes from our own route and carries session ids only, never tokens or IP addresses.
@@ -100,25 +100,28 @@ Sessions are server-side rows. The cookie is `__Host-` prefixed, HttpOnly, Secur
 
 Default permissions by role:
 
-| Area | Principal | Professor | Student |
-|---|---|---|---|
-| People: add, block, delete, import | Yes | No | No |
-| Grant and revoke permissions | Yes | No | No |
-| Dashboard (`reports.read`): counts, rates and trends across the college, and the names of students whose attendance is low | Yes | No | No |
-| Catalogue: read | Yes | Yes | Yes |
-| Catalogue: edit, resolve ingredient requests | Yes | Only with the principal's grant | No |
-| Ingredient request: create | No | No | Yes |
-| Sessions: create and manage | All batches | Own batches | No |
-| Records: write | No | No | Own |
-| Records: read | All | Own batches | Own |
-| Attendance: open, close, correct | All batches | Own batches | No |
-| Attendance: scan | No | No | Self |
-| Review: rating, marks, feedback, sign-off | Read only | Own batches | No |
-| PDF export, share | No | No | Own |
-| Announcements: publish | Yes | No | No |
-| Showcase: pick | Yes | Own batches | No |
-| Modules, settings, audit view, parent letters | Yes | No | No |
-| Rights request: raise | Yes | Yes | Yes |
+| Area | Principal | Professor | Student | Stores Manager (Phase 21) |
+|---|---|---|---|---|
+| People: add, block, delete, import | Yes | No | No | No |
+| Grant and revoke permissions | Yes | No | No | No |
+| Dashboard (`reports.read`): counts, rates and trends across the college, and the names of students whose attendance is low | Yes | No | No | No |
+| Catalogue: read | Yes | Yes | Yes | Yes |
+| Catalogue: edit, resolve ingredient requests | Yes | Only with the principal's grant | No | No |
+| Ingredient request: create | No | No | Yes | No |
+| Sessions: create and manage | All batches | Own batches | No | No |
+| Records: write | No | No | Own | No |
+| Records: read | All | Own batches | Own | No |
+| Attendance: open, close, correct | All batches | Own batches | No | No |
+| Attendance: scan | No | No | Self | No |
+| Review: rating, marks, feedback, sign-off | Read only | Own batches | No | No |
+| PDF export, share | No | No | Own | No |
+| Announcements: publish | Yes | No | No | No |
+| Showcase: pick | Yes | Own batches | No | No |
+| Modules, settings, audit view, parent letters | Yes | No | No | No |
+| Rights request: raise | Yes | Yes | Yes | Yes |
+| Stores (Phase 21): read | All | Only with the principal's grant | No | All active stores |
+| Stores: keep (receive, count, correct) | All | Only with the principal's grant, the stores given | No | The stores the principal gives them |
+| Stores: set up (on or off, stores, managers, which lab uses which) | Yes | No | No | No |
 
 ## 5. Tenant isolation
 
@@ -423,6 +426,16 @@ Field-level rules for the three default roles, as the API applies them (ASVS V8.
 | bundle: status, expires at | reads | reads, own | reads, own | — |
 | bundle: the file | reads, with the fresh check when it is someone else's | reads, own | reads, own | Only while ready and not expired (7 days); each download audited |
 
+### Stores (Phase 21b)
+
+| Fields | Principal | Stores Manager | Professor, student | Depends on |
+|---|---|---|---|---|
+| a store's name, main store or not, archived or not, the labs that use it | reads, writes (`settings.manage`) | reads, active stores only | — | The main store cannot be archived; an archived store's labs go back to the main store. Audited (`store.created`, `store.changed`, `lab.store_changed`) |
+| who manages a store | reads, writes (`settings.manage`, after a fresh passkey or code check) | reads only whether the store is theirs (`mine`), never who else manages it | — | Only active people who hold `stores.manage`; audited (`store.managers_changed`) |
+| who may be given a store (name and email) | reads | — | — | Active or invited people with `stores.manage` |
+
+A professor given `stores.read` or `stores.manage` by the principal's grant is treated as a Stores Manager for these rows.
+
 ### College settings
 
 | Fields | Principal | Professor | Student | Depends on |
@@ -431,6 +444,7 @@ Field-level rules for the three default roles, as the API applies them (ASVS V8.
 | `sharing.reviewed_only` | reads, writes | — | — | Changes are audited |
 | `attendance.window_minutes`, `attendance.auto_minutes`, `attendance.user_verification`, `attendance.location`, `attendance.latitude`, `attendance.longitude`, `attendance.radius_m`, `attendance.selfie` | reads, writes | reads the three options on an open window | reads the three options on the scan screen | The location check needs a place and at least 50 metres. Changes are audited |
 | `practical.picking_minutes` | reads, writes (0 to 1440; 0 never closes) | — | — | Changes are audited. Students see only its effect, the time picking closes |
+| `stores.enabled` (Phase 21b) | reads, writes | — | — | Changes are audited; turning it on makes the college's main store. Those who hold `stores.read` read whether it is on |
 | `appearance.default_theme` | reads, writes (a theme's key) | reads | reads | Public on the college's host (the start-up answer), like the college's name. Changes are audited |
 | `showcase.picks_per_dish` | reads, writes (1 to 12) | reads (on a record's showcase panel) | — | Changes are audited. A lower number removes nothing; it stops new picks |
 | `journal.per_hour`, `ai.*`, `erasure.statutory_hold_days`, `retention.after_course_days` | — | — | — | Used by the server only; no API route reads or writes them |

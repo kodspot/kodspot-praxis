@@ -40,6 +40,7 @@ export const p = {
     role: 'Role',
     student: 'Student',
     professor: 'Professor',
+    storesManager: 'Stores Manager',
     urn: 'URN',
     urnHint: 'The university registration number. You can add it later.',
     birth: 'Date of birth',

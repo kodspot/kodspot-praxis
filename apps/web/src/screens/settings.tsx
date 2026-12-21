@@ -28,6 +28,7 @@ import { sc } from '../messages-showcase.ts';
 import { t } from '../messages.ts';
 import { Shell } from '../shell.tsx';
 import { BrandingCard } from './branding-card.tsx';
+import { StoresCard } from './stores-card.tsx';
 
 interface Marking {
   enabled: boolean;
@@ -61,6 +62,7 @@ export default function SettingsScreen({ data, me }: { data: Bootstrap; me: Me }
         <SharingCard />
         <AttendanceCard />
         <PracticalsCard />
+        <StoresCard />
         <ShowcaseCard />
         <ProfilesCard />
         <PicturesCard />
