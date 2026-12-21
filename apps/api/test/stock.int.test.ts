@@ -274,4 +274,45 @@ describe('Phase 21c: a store’s register', () => {
     expect((await call('GET', `/api/stores/${bakery}/stock`, boss)).statusCode).toBe(200);
     expect((await call('GET', `/api/stores/${bakery}/stock`, otherKeeper)).statusCode).toBe(404);
   });
+
+  it('undoes a delivery only while nothing has gone out since, so the value stays right (review)', async () => {
+    const ghee = (
+      await call('POST', '/api/catalogue/ingredients', boss, {
+        name: 'Ghee',
+        defaultUnitId: units.l,
+      })
+    ).json<{ id: string }>().id;
+    await receive(main, [{ ingredientId: ghee, quantity: 2, unitId: units.l, pricePaise: 100_00 }]);
+    await receive(main, [{ ingredientId: ghee, quantity: 1, unitId: units.l, pricePaise: 900_00 }]);
+    const typo = (await call('GET', `/api/stores/${main}/stock/${ghee}`, boss)).json<
+      { id: string }[]
+    >()[0]?.id;
+    await adjust(main, {
+      kind: 'wastage',
+      ingredientId: ghee,
+      quantity: 1,
+      unitId: units.l,
+      reason: 'Spilt',
+    });
+    const undo = await call('POST', `/api/stores/${main}/entries/${typo}/correct`, keeperCookie, {
+      reason: 'Typed ₹900, it was ₹90',
+    });
+    expect(undo.statusCode).toBe(409);
+    expect(undo.json<{ error: string }>().error).toBe('moved_since');
+    // The value is never below zero: a count puts it right instead.
+    const item = await itemOf(main, ghee);
+    expect(item?.valuePaise).toBeGreaterThan(0);
+  });
+
+  it('keeps an ingredient’s unit kind once a store has stock of it (review)', async () => {
+    const change = (body: object) =>
+      call('PATCH', `/api/catalogue/ingredients/${atta}`, boss, { name: 'Atta', ...body });
+    const refused = await change({ defaultUnitId: units.pc });
+    expect(refused.statusCode).toBe(409);
+    expect(refused.json<{ error: string }>().error).toBe('in_stock');
+    expect((await change({ kind: 'material' })).statusCode).toBe(409);
+    // The same kind is fine: grams instead of kilograms.
+    expect((await change({ defaultUnitId: units.g })).statusCode).toBe(200);
+    expect((await itemOf(main, atta))?.dimension).toBe('mass');
+  });
 });

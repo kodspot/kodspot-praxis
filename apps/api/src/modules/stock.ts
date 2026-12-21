@@ -134,8 +134,23 @@ async function levelOf(trx: Db, storeId: string, ingredientId: string): Promise<
   };
 }
 
-const lockStore = (trx: Db, storeId: string) =>
-  sql`select pg_advisory_xact_lock(hashtext(${`stock:${storeId}`}))`.execute(trx);
+/**
+ * Takes the store's lock, then checks again, under it, that the store is in use and this person
+ * still keeps it: an archive or a change of keepers at the same moment wins (review, 21 Dec 2026).
+ */
+async function lockStore(trx: Db, user: RequestUser, storeId: string): Promise<void> {
+  await sql`select pg_advisory_xact_lock(hashtext(${`stock:${storeId}`}))`.execute(trx);
+  const store = await trx
+    .selectFrom('stores')
+    .select('status')
+    .where('id', '=', storeId)
+    .forShare()
+    .executeTakeFirst();
+  if (store?.status !== ITEM_STATUS.active)
+    throw new HttpError(409, 'store_archived', 'This store is archived. Bring it back first.');
+  if (!(await managesStore(trx, user, storeId)))
+    throw new HttpError(403, 'forbidden', 'You do not keep this store.');
+}
 
 const StockRow = z.object({
   ingredientId: z.string(),
@@ -354,7 +369,7 @@ export function registerStock(router: Router, db: Db): void {
         lines.push({ ...line, base });
       }
       return db.transaction().execute(async (trx) => {
-        await lockStore(trx, store.id);
+        await lockStore(trx, user, store.id);
         const bill = await trx
           .insertInto('stock_bills')
           .values({
@@ -417,7 +432,7 @@ export function registerStock(router: Router, db: Db): void {
       const item = await stockable(db, body.ingredientId, 'ingredientId');
       const typed = await inBase(db, item, body.quantity, body.unitId, 'unitId');
       return db.transaction().execute(async (trx) => {
-        await lockStore(trx, store.id);
+        await lockStore(trx, user, store.id);
         const level = await levelOf(trx, store.id, item.id);
         if (body.kind === 'wastage' && typed === 0n)
           throw invalid('quantity', 'Too small to record.');
@@ -460,7 +475,7 @@ export function registerStock(router: Router, db: Db): void {
     handler: async ({ user, params, body }) => {
       const store = await keptStore(db, user, params.id);
       return db.transaction().execute(async (trx) => {
-        await lockStore(trx, store.id);
+        await lockStore(trx, user, store.id);
         const entry = await trx
           .selectFrom('stock_entries as e')
           .select((eb) => [
@@ -489,6 +504,23 @@ export function registerStock(router: Router, db: Db): void {
           );
         if (entry.corrected)
           throw new HttpError(409, 'already_corrected', 'This entry is already undone.');
+        // Undone exactly while nothing has left the store since: after that, what went out was
+        // valued with this entry in the average, and taking it back alone would leave the value
+        // wrong (review, 21 Dec 2026). A count puts the stock right instead.
+        const since = await trx
+          .selectFrom('stock_entries')
+          .select('id')
+          .where('store_id', '=', store.id)
+          .where('ingredient_id', '=', entry.ingredient_id)
+          .where('kind', '!=', 'received')
+          .where('id', '>', entry.id)
+          .executeTakeFirst();
+        if (since)
+          throw new HttpError(
+            409,
+            'moved_since',
+            'Stock of it has gone out or been counted since this entry. Count the stock to put it right instead.',
+          );
         const made = await trx
           .insertInto('stock_entries')
           .values({
