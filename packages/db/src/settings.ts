@@ -52,6 +52,10 @@ export const SETTING_DEFAULTS = {
   // Phase 21d: the college's day the stores were last turned on ('YYYY-MM-DD'). Practicals before
   // it are never counted: they were cooked before the stores held any stock.
   'stores.counted_from': '',
+  // Phase 21e: the price a student's new sheet starts with for each line. 'catalogue': the
+  // college's rate in the Catalogue (as before the stores); 'store': what the practical's store
+  // last paid; 'none': no price, the students find their own. The principal's choice.
+  'costing.default_rate': 'catalogue',
   // PRIVACY.md section 7: a student's records are kept this many days after their course ends,
   // then erased after two warnings (30 days and 48 hours before).
   'retention.after_course_days': 365,

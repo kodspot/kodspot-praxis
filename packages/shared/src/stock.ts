@@ -141,3 +141,9 @@ export function suggestConversion(name: string, from: string, to: string): numbe
     )?.factor ?? null
   );
 }
+
+/** A recipe's quantity for a practical's pax: base quantity × pax ÷ the recipe's own pax. */
+export function scale(quantityMilli: bigint, pax: number, basePax: number): bigint {
+  if (basePax <= 0) throw new Error('A recipe needs its pax');
+  return divRound(quantityMilli * BigInt(pax), BigInt(basePax));
+}

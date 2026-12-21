@@ -119,13 +119,32 @@ export function registerStores(router: Router, db: Db): void {
     },
   });
 
-  const Settings = z.object({ enabled: z.boolean() });
+  // What a student's new sheet starts with as each line's price (Phase 21e): the Catalogue's rate,
+  // what the practical's store last paid, or none.
+  const Settings = z.object({
+    enabled: z.boolean(),
+    // Left out, the principal's choice stays: an older screen, or a switch of the stores alone,
+    // must not set it back (review, 21 Dec 2026).
+    defaultRate: z.enum(['catalogue', 'store', 'none']).optional(),
+  });
+  const readSettings = async () => {
+    const rate = await setting(db, 'costing.default_rate');
+    return {
+      enabled: await setting(db, 'stores.enabled'),
+      defaultRate:
+        rate === 'store'
+          ? ('store' as const)
+          : rate === 'none'
+            ? ('none' as const)
+            : ('catalogue' as const),
+    };
+  };
   router.guarded({
     method: 'GET',
     url: '/api/settings/stores',
     permission: 'settings.manage',
     response: Settings,
-    handler: async () => ({ enabled: await setting(db, 'stores.enabled') }),
+    handler: readSettings,
   });
   // Turning the stores on makes the college's first store, so there is nothing else to set up.
   router.guarded({
@@ -135,9 +154,11 @@ export function registerStores(router: Router, db: Db): void {
     body: Settings,
     response: Settings,
     handler: async ({ user, body, req }) => {
-      const before = { enabled: await setting(db, 'stores.enabled') };
+      const before = await readSettings();
       await db.transaction().execute(async (trx) => {
         await setSettings(trx, user.id, { 'stores.enabled': body.enabled });
+        if (body.defaultRate !== undefined)
+          await setSettings(trx, user.id, { 'costing.default_rate': body.defaultRate });
         if (body.enabled) await defaultStore(trx);
         // Turned on now: practicals from today on are counted, none before (review, 21 Dec 2026).
         if (body.enabled && !before.enabled) {
@@ -155,7 +176,7 @@ export function registerStores(router: Router, db: Db): void {
           requestId: req.id,
         });
       });
-      return body;
+      return readSettings();
     },
   });
 

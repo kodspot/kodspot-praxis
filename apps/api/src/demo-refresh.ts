@@ -140,6 +140,7 @@ export async function resetDemo(
       await drop('dish_revisions', () => trx.deleteFrom('dish_revisions').execute());
       await drop('dish_ingredients', () => trx.deleteFrom('dish_ingredients').execute());
       await drop('dishes', () => trx.deleteFrom('dishes').execute());
+      await drop('store_items', () => trx.deleteFrom('store_items').execute());
       await drop('ingredient_conversions', () =>
         trx.deleteFrom('ingredient_conversions').execute(),
       );

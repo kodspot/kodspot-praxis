@@ -26,7 +26,7 @@ import { HttpError, type Router } from '../routes.ts';
 import { reviewOf, ReviewView, studentSees } from './marking.ts';
 import { photosOf, PhotoView } from './photos.ts';
 import { setting } from '../settings.ts';
-import { syncAfter } from '../stock-usage.ts';
+import { storeOfSession, syncAfter } from '../stock-usage.ts';
 import { batchMembers, LabDay, uploadClosesAt } from './sessions.ts';
 
 setResourceRule(
@@ -701,6 +701,13 @@ async function startSheet(
         );
     }
     const teamNo = await teamFor(trx, session.id, dish.id, o.team);
+    // The starting price of each line, as the principal chose (Phase 21e).
+    const rateSetting = await setting(trx, 'costing.default_rate');
+    const rateMode = rateSetting === 'store' || rateSetting === 'none' ? rateSetting : 'catalogue';
+    const rateStore =
+      rateMode === 'store' && (await setting(trx, 'stores.enabled'))
+        ? await storeOfSession(trx, session.id)
+        : null;
     const { next } = await trx
       .selectFrom('work_records')
       .select(sql<number>`coalesce(max(sheet_no), 0) + 1`.as('next'))
@@ -739,18 +746,47 @@ async function startSheet(
          rate_price_paise, rate_quantity, rate_unit_id, rate_source)
       select ${id}, di.ingredient_id, i.name, di.quantity, di.quantity, di.unit_id,
              di.unit_id, di.mise_en_place, di.position,
-             r.price_paise, r.pack_quantity, r.pack_unit_id,
-             case when r.price_paise is null then null else 'college' end
+             case when s.price_paise is not null then s.price_paise else r.price_paise end,
+             case when s.price_paise is not null then s.pack_quantity else r.pack_quantity end,
+             case when s.price_paise is not null then s.pack_unit_id else r.pack_unit_id end,
+             case when coalesce(s.price_paise, r.price_paise) is null then null else 'college' end
       from dish_ingredients di
       join ingredients i on i.id = di.ingredient_id
-      -- The college's rate as it is now: the sheet keeps this copy (Phase 15b).
+      -- The college's rate as it is now: the sheet keeps this copy (Phase 15b). Unless the
+      -- principal chose no starting price (Phase 21e).
       left join lateral (
         select x.price_paise, x.pack_quantity, x.pack_unit_id
         from ingredient_rates x
         where x.ingredient_id = di.ingredient_id
         order by x.created_at desc, x.id desc
         limit 1
-      ) r on ${dish.kind !== 'activity'}
+      ) r on ${dish.kind !== 'activity' && rateMode !== 'none'}
+      -- Or what the practical's store last paid (Phase 21e), as a price for 1 kg, 1 l or 1 piece:
+      -- a delivery can be far larger than a sheet's rate may be. Without one, the college's rate.
+      left join lateral (
+        select x.price_paise, x.pack_quantity, b.id as pack_unit_id
+        from (
+          select (case when own.dimension = 'count' then 1 else 1000 end) as pack_quantity,
+                 round(e.price_paise * (case when own.dimension = 'count' then 1 else 1000 end)
+                       / e.quantity)::bigint as price_paise,
+                 own.dimension
+          from stock_entries e
+          join units own on own.id = i.default_unit_id
+          where e.store_id = ${rateStore}::uuid
+            and e.ingredient_id = di.ingredient_id
+            and e.kind = 'received'
+            and not exists (select 1 from stock_entries c where c.corrects_id = e.id)
+          order by e.created_at desc, e.id desc
+          limit 1
+        ) x
+        join lateral (
+          select u2.id from units u2
+          where u2.dimension = x.dimension and u2.to_base_factor = 1
+          order by (u2.code in ('g', 'ml', 'pc')) desc, u2.code
+          limit 1
+        ) b on true
+        where x.price_paise between 0 and 100000000
+      ) s on ${dish.kind !== 'activity' && rateStore !== null}
       -- An activity's materials are never costed (ADR-0028): no rate is copied.
       where di.dish_id = ${dish.id}
       order by di.position`.execute(trx);

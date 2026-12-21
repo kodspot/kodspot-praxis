@@ -346,6 +346,15 @@ describe('refreshing a demo college', () => {
         ])
         .execute();
       await db
+        .insertInto('store_items')
+        .values({
+          store_id: store.id,
+          ingredient_id: ingredient,
+          min_quantity: '500.000',
+          set_by: principal.id,
+        })
+        .execute();
+      await db
         .insertInto('ingredient_conversions')
         .values({
           ingredient_id: ingredient,

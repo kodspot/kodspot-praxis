@@ -1975,6 +1975,24 @@ ALTER TABLE ONLY public.stock_entries FORCE ROW LEVEL SECURITY;
 
 
 --
+-- Name: store_items; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.store_items (
+    id uuid DEFAULT uuidv7() NOT NULL,
+    tenant_id uuid DEFAULT public.current_tenant_id() NOT NULL,
+    store_id uuid NOT NULL,
+    ingredient_id uuid NOT NULL,
+    min_quantity numeric(14,3) NOT NULL,
+    set_by uuid NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT store_items_min_quantity_check CHECK ((min_quantity > (0)::numeric))
+);
+
+ALTER TABLE ONLY public.store_items FORCE ROW LEVEL SECURITY;
+
+
+--
 -- Name: store_managers; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -3420,6 +3438,22 @@ ALTER TABLE ONLY public.stock_entries
 
 
 --
+-- Name: store_items store_items_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.store_items
+    ADD CONSTRAINT store_items_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: store_items store_items_tenant_id_store_id_ingredient_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.store_items
+    ADD CONSTRAINT store_items_tenant_id_store_id_ingredient_id_key UNIQUE (tenant_id, store_id, ingredient_id);
+
+
+--
 -- Name: store_managers store_managers_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -4385,6 +4419,13 @@ CREATE TRIGGER set_updated_at BEFORE UPDATE ON public.rights_requests FOR EACH R
 --
 
 CREATE TRIGGER set_updated_at BEFORE UPDATE ON public.roles FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
+
+
+--
+-- Name: store_items set_updated_at; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER set_updated_at BEFORE UPDATE ON public.store_items FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
 
 
 --
@@ -5732,6 +5773,38 @@ ALTER TABLE ONLY public.stock_entries
 
 
 --
+-- Name: store_items store_items_tenant_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.store_items
+    ADD CONSTRAINT store_items_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES public.tenants(id);
+
+
+--
+-- Name: store_items store_items_tenant_id_ingredient_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.store_items
+    ADD CONSTRAINT store_items_tenant_id_ingredient_id_fkey FOREIGN KEY (tenant_id, ingredient_id) REFERENCES public.ingredients(tenant_id, id);
+
+
+--
+-- Name: store_items store_items_tenant_id_set_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.store_items
+    ADD CONSTRAINT store_items_tenant_id_set_by_fkey FOREIGN KEY (tenant_id, set_by) REFERENCES public.users(tenant_id, id);
+
+
+--
+-- Name: store_items store_items_tenant_id_store_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.store_items
+    ADD CONSTRAINT store_items_tenant_id_store_id_fkey FOREIGN KEY (tenant_id, store_id) REFERENCES public.stores(tenant_id, id);
+
+
+--
 -- Name: store_managers store_managers_tenant_id_added_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -6334,6 +6407,12 @@ ALTER TABLE public.stock_bills ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.stock_entries ENABLE ROW LEVEL SECURITY;
 
 --
+-- Name: store_items; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.store_items ENABLE ROW LEVEL SECURITY;
+
+--
 -- Name: store_managers; Type: ROW SECURITY; Schema: public; Owner: -
 --
 
@@ -6727,6 +6806,13 @@ CREATE POLICY tenant_isolation ON public.stock_entries TO praxis_app USING ((ten
 
 
 --
+-- Name: store_items tenant_isolation; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY tenant_isolation ON public.store_items TO praxis_app USING ((tenant_id = public.current_tenant_id())) WITH CHECK ((tenant_id = public.current_tenant_id()));
+
+
+--
 -- Name: store_managers tenant_isolation; Type: POLICY; Schema: public; Owner: -
 --
 
@@ -6956,4 +7042,5 @@ INSERT INTO public.schema_migrations (version) VALUES
     ('20261221100000'),
     ('20261221110000'),
     ('20261221120000'),
-    ('20261221130000');
+    ('20261221130000'),
+    ('20261221140000');

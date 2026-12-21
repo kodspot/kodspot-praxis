@@ -729,6 +729,16 @@ export interface StockEntries {
   value_paise: Int8;
 }
 
+export interface StoreItems {
+  id: Generated<string>;
+  ingredient_id: string;
+  min_quantity: Numeric;
+  set_by: string;
+  store_id: string;
+  tenant_id: Generated<string>;
+  updated_at: Generated<Timestamp>;
+}
+
 export interface StoreManagers {
   added_by: string;
   created_at: Generated<Timestamp>;
@@ -985,6 +995,7 @@ export interface DB {
   status_events: StatusEvents;
   stock_bills: StockBills;
   stock_entries: StockEntries;
+  store_items: StoreItems;
   store_managers: StoreManagers;
   stores: Stores;
   subjects: Subjects;

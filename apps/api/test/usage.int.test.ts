@@ -335,3 +335,140 @@ describe('Phase 21d: what the practicals used', () => {
     }
   });
 });
+
+describe('Phase 21e: minimums, the coming practicals, and the price a sheet starts with', () => {
+  it('marks an ingredient low below its minimum, which only a keeper sets', async () => {
+    const set = (cookie: string, quantity: number | null) =>
+      call('PUT', `/api/stores/${bakery}/stock/${atta}/minimum`, cookie, {
+        quantity,
+        unitId: quantity === null ? null : units.kg,
+      });
+    expect((await set(pupils[0]?.cookie ?? '', 20)).statusCode).toBe(403);
+    expect((await set(keeper, 20)).json()).toEqual({ minQuantity: '20000.000' });
+    const item = async () =>
+      (await call('GET', `/api/stores/${bakery}/stock`, keeper))
+        .json<{ items: { ingredientId: string; minQuantity: string | null; low: boolean }[] }>()
+        .items.find((i) => i.ingredientId === atta);
+    expect(await item()).toMatchObject({ minQuantity: '20000.000', low: true });
+    // A minimum in a unit of another kind is refused.
+    expect(
+      (
+        await call('PUT', `/api/stores/${bakery}/stock/${atta}/minimum`, keeper, {
+          quantity: 2,
+          unitId: units.pc,
+        })
+      ).statusCode,
+    ).toBe(400);
+    expect((await set(keeper, 1)).json()).toEqual({ minQuantity: '1000.000' });
+    expect((await item())?.low).toBe(false);
+    expect((await set(keeper, null)).json()).toEqual({ minQuantity: null });
+    expect(await item()).toMatchObject({ minQuantity: null, low: false });
+  });
+
+  it('estimates what the coming practicals need, each dish once at its pax, and names no student', async () => {
+    const tomorrow = todayIn('Asia/Kolkata', new Date(Date.now() + 86_400_000));
+    await ok(
+      call('POST', '/api/sessions', boss, {
+        kind: 'kitchen_lab',
+        batchId,
+        labId: lab,
+        scheduledOn: tomorrow,
+        startTime: '09:00',
+        pax: 40,
+        items: [{ dishId: dish, teamSize: 4 }],
+      }),
+    );
+    const coming = (await call('GET', `/api/stores/${bakery}/upcoming`, keeper)).json<{
+      practicals: { on: string; batch: string; dishes: string[]; notEstimated: string[] }[];
+      needs: { ingredientId: string; need: string; inStock: string }[];
+    }>();
+    const day = coming.practicals.find((p) => p.on === tomorrow);
+    expect(day).toMatchObject({ batch: 'Usage batch', dishes: ['Chapati'], notEstimated: [] });
+    // Chapati is 500 g of atta for 4: for 40, 5 kg (today's practical too, at the recipe's pax).
+    const attaNeed = coming.needs.find((n) => n.ingredientId === atta);
+    expect(Number(attaNeed?.need)).toBeGreaterThanOrEqual(5000);
+    expect(JSON.stringify(coming)).not.toContain(pupils[0]?.person.email ?? '@');
+    expect(
+      (await call('GET', `/api/stores/${bakery}/upcoming`, pupils[0]?.cookie ?? '')).statusCode,
+    ).toBe(403);
+    // A recipe line in pieces of something kept by weight, with no weight set: named, not hidden.
+    const butter = (
+      await ok(
+        call('POST', '/api/catalogue/ingredients', boss, {
+          name: 'Butter',
+          defaultUnitId: units.kg,
+        }),
+      )
+    ).json<{ id: string }>().id;
+    await ok(
+      call('PATCH', `/api/catalogue/dishes/${dish}`, boss, {
+        code: 'CHP',
+        name: 'Chapati',
+        basePax: 4,
+        lines: [
+          { ingredientId: atta, quantity: 500, unitId: units.g },
+          { ingredientId: butter, quantity: 2, unitId: units.pc },
+        ],
+      }),
+    );
+    const again = (await call('GET', `/api/stores/${bakery}/upcoming`, keeper)).json<{
+      notEstimated: string[];
+    }>();
+    expect(again.notEstimated).toEqual(['Butter']);
+  });
+
+  it('starts a student’s sheet with the price the principal chose: the Catalogue’s, the store’s, or none', async () => {
+    let ahead = 2;
+    const rateOn = async (mode: string) => {
+      await ok(call('PUT', '/api/settings/stores', boss, { enabled: true, defaultRate: mode }));
+      // A fresh practical, so each student's sheet is new.
+      const id = (
+        await ok(
+          call('POST', '/api/sessions', boss, {
+            kind: 'kitchen_lab',
+            batchId,
+            labId: lab,
+            // Each on a day of its own, so no booking clashes with another in the lab.
+            scheduledOn: todayIn('Asia/Kolkata', new Date(Date.now() + ahead++ * 86_400_000)),
+            startTime: '10:00',
+            items: [{ dishId: dish, teamSize: 4 }],
+          }),
+        )
+      ).json<{ id: string }>().id;
+      const sheet = (
+        await ok(
+          call('POST', '/api/records', pupils[0]?.cookie ?? '', { sessionId: id, dishId: dish }),
+        )
+      ).json<{ id: string }>().id;
+      return (await call('GET', `/api/records/${sheet}`, pupils[0]?.cookie ?? '')).json<{
+        lines: { rate: { pricePaise: number; quantity: number; unitId: string } | null }[];
+      }>().lines[0]?.rate;
+    };
+    // The Catalogue has no rate for atta: nothing to start with.
+    expect(await rateOn('catalogue')).toBeNull();
+    // The store paid ₹500 for 10 kg: ₹50 a kilo, as 1000 g.
+    expect(await rateOn('store')).toMatchObject({
+      pricePaise: 5000,
+      quantity: 1000,
+      unitId: units.g,
+    });
+    expect(await rateOn('none')).toBeNull();
+    expect((await call('GET', '/api/settings/stores', boss)).json()).toEqual({
+      enabled: true,
+      defaultRate: 'none',
+    });
+    // Switching the stores alone keeps the choice (review).
+    await ok(call('PUT', '/api/settings/stores', boss, { enabled: true }));
+    expect((await call('GET', '/api/settings/stores', boss)).json()).toMatchObject({
+      defaultRate: 'none',
+    });
+    // Only the principal chooses.
+    expect(
+      (await call('PUT', '/api/settings/stores', keeper, { enabled: true, defaultRate: 'store' }))
+        .statusCode,
+    ).toBe(403);
+    await ok(
+      call('PUT', '/api/settings/stores', boss, { enabled: true, defaultRate: 'catalogue' }),
+    );
+  });
+});

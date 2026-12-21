@@ -4,6 +4,7 @@ import {
   fromMilli,
   median,
   milli,
+  scale,
   showQuantity,
   suggestConversion,
   toBase,
@@ -94,5 +95,14 @@ describe('the stores’ arithmetic', () => {
     expect(suggestConversion('Sunflower oil', 'volume', 'mass')).toBe(0.92);
     expect(suggestConversion('Sunflower oil', 'count', 'mass')).toBeNull();
     expect(suggestConversion('Saffron', 'count', 'mass')).toBeNull();
+  });
+
+  it('scales a recipe to a practical’s pax', () => {
+    // 500 g for 4, cooked for 10: 1.25 kg.
+    expect(scale(milli(500), 10, 4)).toBe(milli(1250));
+    expect(scale(milli(1), 1, 3)).toBe(333n);
+    expect(scale(1n, 1, 3)).toBe(0n);
+    expect(scale(2n, 1, 3)).toBe(1n);
+    expect(() => scale(milli(1), 1, 0)).toThrow('A recipe needs its pax');
   });
 });

@@ -186,6 +186,10 @@ const StockRow = z.object({
   valuePaise: z.number(),
   /** Anything recorded for it in this store yet. */
   recorded: z.boolean(),
+  /** The least to keep (Phase 21e), in the base unit; null when none is set. */
+  minQuantity: z.string().nullable(),
+  /** Below its minimum. */
+  low: z.boolean(),
 });
 
 const EntryView = z.object({
@@ -249,7 +253,11 @@ export function registerStock(router: Router, db: Db): void {
               .as('s'),
           (join) => join.onRef('s.ingredient_id', '=', 'i.id'),
         )
+        .leftJoin('store_items as m', (join) =>
+          join.onRef('m.ingredient_id', '=', 'i.id').on('m.store_id', '=', store.id),
+        )
         .select([
+          sql<string | null>`m.min_quantity::text`.as('min'),
           'i.id',
           'i.name',
           'i.category',
@@ -277,6 +285,8 @@ export function registerStock(router: Router, db: Db): void {
           quantity: fromMilli(milli(r.quantity ?? '0')),
           valuePaise: Number(r.value ?? 0),
           recorded: r.quantity !== null,
+          minQuantity: r.min === null ? null : fromMilli(milli(r.min)),
+          low: r.min !== null && milli(r.quantity ?? '0') < milli(r.min),
         })),
       };
     },
@@ -582,6 +592,51 @@ export function registerStock(router: Router, db: Db): void {
           .executeTakeFirstOrThrow();
         return { entryId: made.id };
       });
+    },
+  });
+
+  // The least to keep of an ingredient in a store (Phase 21e); null takes it away.
+  router.guarded({
+    method: 'PUT',
+    url: '/api/stores/:id/stock/:ingredientId/minimum',
+    permission: 'stores.manage',
+    params: z.object({ id: z.uuid(), ingredientId: z.uuid() }),
+    body: z.object({ quantity: Quantity.nullable(), unitId: z.uuid().nullable() }),
+    response: z.object({ minQuantity: z.string().nullable() }),
+    handler: async ({ user, params, body }) => {
+      const store = await keptStore(db, user, params.id);
+      const item = await stockable(db, params.ingredientId, 'ingredientId');
+      const base =
+        body.quantity === null
+          ? null
+          : await inBase(db, item, body.quantity, body.unitId ?? '', 'unitId');
+      if (base !== null && base <= 0n) throw invalid('quantity', 'Too small to keep.');
+      await db.transaction().execute(async (trx) => {
+        await lockStore(trx, user, store.id);
+        if (base === null)
+          await trx
+            .deleteFrom('store_items')
+            .where('store_id', '=', store.id)
+            .where('ingredient_id', '=', item.id)
+            .execute();
+        else
+          await trx
+            .insertInto('store_items')
+            .values({
+              store_id: store.id,
+              ingredient_id: item.id,
+              min_quantity: fromMilli(base),
+              set_by: user.id,
+            })
+            .onConflict((oc) =>
+              oc.columns(['tenant_id', 'store_id', 'ingredient_id']).doUpdateSet({
+                min_quantity: fromMilli(base),
+                set_by: user.id,
+              }),
+            )
+            .execute();
+      });
+      return { minQuantity: base === null ? null : fromMilli(base) };
     },
   });
 }

@@ -1,9 +1,17 @@
 import { Button, Card, LoadingList, PageHeader } from '@praxis/ui';
 import { useQuery } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
-import { FileUp, GraduationCap, ShieldCheck, UserPlus, UserRound, Users } from 'lucide-react';
+import {
+  FileUp,
+  GraduationCap,
+  ShieldCheck,
+  UserPlus,
+  UserRound,
+  Users,
+  Warehouse,
+} from 'lucide-react';
 import { lazy, Suspense, type ReactNode } from 'react';
-import { can, type Bootstrap, type Me } from '../api.ts';
+import { apiJson, can, type Bootstrap, type Me } from '../api.ts';
 import { t } from '../messages.ts';
 import { sessionsQuery } from '../sessions-data.ts';
 import { Shell } from '../shell.tsx';
@@ -72,11 +80,12 @@ export function HomeScreen({ data, me }: { data: Bootstrap; me: Me }) {
               </Button>
             </div>
           </Card>
-        ) : (
+        ) : can(me, 'sessions.read') ? (
           <Suspense fallback={<LoadingList rows={2} label={t.app.loading} />}>
             <Today me={me} onOpen={go('/sessions')} />
           </Suspense>
-        )}
+        ) : null}
+        {can(me, 'stores.read') ? <StoresTile onOpen={go('/stores')} /> : null}
         {can(me, 'academic.manage') ? (
           <Card className="flex flex-col gap-3 p-6">
             <CardTitle icon={<GraduationCap aria-hidden />}>{t.home.academicTitle}</CardTitle>
@@ -114,5 +123,42 @@ function CardTitle({ icon, children }: { icon: ReactNode; children: ReactNode })
       </span>
       <span className="min-w-0 truncate">{children}</span>
     </h2>
+  );
+}
+
+/**
+ * The stores at a glance (Phase 21e): for whoever keeps or sees them, how many ingredients are
+ * below their minimum in the store they keep. Shown only when the stores are on.
+ */
+function StoresTile({ onOpen }: { onOpen: () => void }) {
+  const stores = useQuery({
+    queryKey: ['stores'],
+    queryFn: () =>
+      apiJson<{ enabled: boolean; stores: { id: string; mine: boolean; isDefault: boolean }[] }>(
+        '/api/stores',
+      ),
+  });
+  const store =
+    stores.data?.stores.find((x) => x.mine && !x.isDefault) ??
+    stores.data?.stores.find((x) => x.mine) ??
+    stores.data?.stores[0];
+  const stock = useQuery({
+    queryKey: ['stores', store?.id, 'stock'],
+    queryFn: () => apiJson<{ items: { low: boolean }[] }>(`/api/stores/${store?.id}/stock`),
+    enabled: !!store && !!stores.data?.enabled,
+  });
+  if (!stores.data?.enabled) return null;
+  const low = stock.data?.items.filter((i) => i.low).length ?? 0;
+  return (
+    <Card className="flex flex-col gap-3 p-6">
+      <CardTitle icon={<Warehouse aria-hidden />}>{t.home.storesTitle}</CardTitle>
+      <p className="text-text-muted">{stock.data ? t.home.storesLow(low) : t.home.storesLead}</p>
+      <div className="mt-auto pt-2">
+        <Button variant="secondary" onClick={onOpen}>
+          <Warehouse aria-hidden className="size-4" />
+          {t.home.openStores}
+        </Button>
+      </div>
+    </Card>
   );
 }
