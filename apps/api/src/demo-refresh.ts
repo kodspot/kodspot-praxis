@@ -938,7 +938,16 @@ export async function fillAcademy(
       ...PLATFORM,
       action: 'demo.filled',
       entityType: 'tenant',
-      after: { ...result, invited: invited.length },
+      after: {
+        ...result,
+        invited: invited.length,
+        // The settings the fill turned on, as the principal's own change would be audited (review).
+        settings: {
+          storesEnabled: true,
+          countedFrom: addDays(today, -14),
+          defaultRate: 'store',
+        },
+      },
     });
     return result;
   });

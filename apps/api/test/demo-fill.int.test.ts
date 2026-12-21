@@ -357,6 +357,18 @@ describe('refreshing a demo college', () => {
         .innerJoin('work_records as r', 'r.id', 'l.record_id')
         .select(['l.ingredient_id', 'r.session_id', 'r.dish_id', 'r.team_no'])
         .where('l.ingredient_id', 'is not', null)
+        // One without the fill's own minimum, so the minimum below is new (review).
+        .where((eb) =>
+          eb.not(
+            eb.exists(
+              eb
+                .selectFrom('store_items as m')
+                .select('m.id')
+                .whereRef('m.ingredient_id', '=', 'l.ingredient_id'),
+            ),
+          ),
+        )
+        .orderBy('l.id')
         .executeTakeFirstOrThrow();
       const ingredient = line.ingredient_id ?? '';
       const bill = await db
