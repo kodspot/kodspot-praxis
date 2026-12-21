@@ -35,6 +35,14 @@ export const st = {
     restore: 'Bring this store back',
     archiveNote: 'Its labs go back to the main store. What it recorded is kept.',
     cancel: 'Cancel',
+    defaultRate: 'Price a student’s sheet starts with',
+    defaultRateHint:
+      'Each ingredient line of a new sheet starts with this price; the student may change it. What the store paid is always recorded for the college.',
+    rates: {
+      catalogue: 'The college’s rate in the Catalogue',
+      store: 'What the store last paid (the Catalogue’s rate where it paid nothing yet)',
+      none: 'No price: students find their own',
+    } as Record<string, string>,
   },
   screen: {
     title: 'Stores',
@@ -48,6 +56,25 @@ export const st = {
     store: 'Store',
     search: 'Search ingredients',
     onlyRecorded: 'Only what has stock or history',
+    onlyLow: 'Only what is low',
+    low: 'Low',
+    minimum: 'Least to keep',
+    minimumLead: 'Below this, it is marked low.',
+    minimumNone: 'No minimum set.',
+    minimumIs: (q: string) => `Least to keep: ${q}`,
+    setMinimum: 'Set minimum',
+    clearMinimum: 'Remove minimum',
+    // Coming practicals (Phase 21e)
+    comingTitle: 'Coming practicals, next 7 days',
+    comingLead:
+      'About how much their menus need, from each dish’s recipe at the practical’s pax, each dish cooked once. Who cooks separately, and what students change, is known only on the day.',
+    comingNone: 'No practical uses this store in the next 7 days.',
+    practicalLine: (on: string, time: string, lab: string | null, batch: string) =>
+      [on, time, lab, batch].filter(Boolean).join(' · '),
+    noRecipe: (dishes: string[]) => `No recipe to estimate: ${dishes.join(', ')}`,
+    short: (need: string, have: string) => `needs about ${need}, has ${have}`,
+    enough: 'Enough in stock for these menus, by their recipes.',
+    shortTitle: 'May run short',
     empty: 'No ingredient matches.',
     emptyCatalogue: 'Your catalogue has no ingredients yet. Add them in the Catalogue first.',
     readOnly: 'You can see this store. Only those who keep it can record in it.',

@@ -75,6 +75,7 @@ describe('Phase 21b: the college’s stores', () => {
       ).toBe(403);
     expect((await call('PUT', '/api/settings/stores', boss, { enabled: true })).json()).toEqual({
       enabled: true,
+      defaultRate: 'catalogue',
     });
     // Turning it on again makes no second store.
     await call('PUT', '/api/settings/stores', boss, { enabled: true });

@@ -114,6 +114,15 @@ export const t = {
     menu: 'Install the app',
   },
   home: {
+    storesTitle: 'Stores',
+    storesLead: 'What is in stock, what came in and what the practicals used.',
+    storesLow: (n: number) =>
+      n === 0
+        ? 'Nothing is below its minimum.'
+        : n === 1
+          ? '1 ingredient is below its minimum.'
+          : `${n} ingredients are below their minimum.`,
+    openStores: 'Open Stores',
     greeting: (name: string) => `Good to see you, ${name.split(' ')[0] ?? name}`,
     lead: 'Your lab journal lives here: today’s lab, your records and your chef’s feedback.',
     principalLead: 'Set up your college: its programmes and batches, then its people.',

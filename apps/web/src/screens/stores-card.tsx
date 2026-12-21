@@ -1,7 +1,17 @@
 // The principal's set-up of the stores (Phase 21b; Kishan, 21 Dec 2026): on or off, the stores,
 // who manages each, and which labs take their ingredients from it. Turning it on makes the main
 // store, so a college with one store sets up nothing else.
-import { Badge, Button, Card, ErrorState, LoadingList, Sheet, Switch, TextField } from '@praxis/ui';
+import {
+  Badge,
+  Button,
+  Card,
+  ErrorState,
+  LoadingList,
+  SelectField,
+  Sheet,
+  Switch,
+  TextField,
+} from '@praxis/ui';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { Notice, Problem, useAction, useRecheck } from '../action.tsx';
@@ -33,6 +43,21 @@ export function StoresCard() {
     queryKey: ['stores'],
     queryFn: () => apiJson<{ enabled: boolean; stores: Store[] }>('/api/stores'),
   });
+  const settings = useQuery({
+    queryKey: ['settings', 'stores'],
+    queryFn: () => apiJson<{ enabled: boolean; defaultRate: string }>('/api/settings/stores'),
+  });
+  const saveSettings = (change: { enabled?: boolean; defaultRate?: string }) =>
+    void action.run(async () => {
+      await apiJson('/api/settings/stores', 'PUT', {
+        enabled: change.enabled ?? settings.data?.enabled ?? false,
+        defaultRate: change.defaultRate ?? settings.data?.defaultRate ?? 'catalogue',
+      });
+      await Promise.all([
+        refresh(),
+        queryClient.invalidateQueries({ queryKey: ['settings', 'stores'] }),
+      ]);
+    });
   const refresh = () => queryClient.invalidateQueries({ queryKey: ['stores'] });
   return (
     <Card className="flex max-w-xl flex-col gap-4 p-5">
@@ -54,15 +79,24 @@ export function StoresCard() {
             <Switch
               label={c.enabled}
               checked={stores.data.enabled}
-              onCheckedChange={(enabled) =>
-                void action.run(async () => {
-                  await apiJson('/api/settings/stores', 'PUT', { enabled });
-                  await refresh();
-                })
-              }
+              onCheckedChange={(enabled) => saveSettings({ enabled })}
             />
             <p className="text-sm text-text-muted">{c.enabledHint}</p>
           </div>
+          {stores.data.enabled && settings.data ? (
+            <div>
+              <SelectField
+                label={c.defaultRate}
+                value={settings.data.defaultRate}
+                onChange={(e) => saveSettings({ defaultRate: e.target.value })}
+                options={['catalogue', 'store', 'none'].map((value) => ({
+                  value,
+                  label: c.rates[value] ?? value,
+                }))}
+              />
+              <p className="mt-1 text-sm text-text-muted">{c.defaultRateHint}</p>
+            </div>
+          ) : null}
           {stores.data.enabled ? (
             <>
               <ul className="flex flex-col divide-y divide-border">

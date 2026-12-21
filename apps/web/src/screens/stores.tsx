@@ -42,6 +42,19 @@ interface Item {
   quantity: string;
   valuePaise: number;
   recorded: boolean;
+  minQuantity: string | null;
+  low: boolean;
+}
+interface Coming {
+  practicals: {
+    on: string;
+    startTime: string;
+    lab: string | null;
+    batch: string;
+    dishes: string[];
+    notEstimated: string[];
+  }[];
+  needs: { ingredientId: string; name: string; dimension: string; need: string; inStock: string }[];
 }
 interface Entry {
   id: string;
@@ -135,6 +148,7 @@ function Register({ store }: { store: StoreSummary }) {
   const queryClient = useQueryClient();
   const [search, setSearch] = useState('');
   const [onlyRecorded, setOnlyRecorded] = useState(false);
+  const [onlyLow, setOnlyLow] = useState(false);
   const [open, setOpen] = useState<Item>();
   const [receiving, setReceiving] = useState(false);
   const [notice, setNotice] = useState<string>();
@@ -162,6 +176,7 @@ function Register({ store }: { store: StoreSummary }) {
   const shown = stock.data.items.filter(
     (i) =>
       (!onlyRecorded || i.recorded) &&
+      (!onlyLow || i.low) &&
       (!needle ||
         i.name.toLowerCase().includes(needle) ||
         (i.category ?? '').toLowerCase().includes(needle)),
@@ -181,6 +196,7 @@ function Register({ store }: { store: StoreSummary }) {
         <p className="text-sm text-text-muted">{s.readOnly}</p>
       )}
       <Waiting store={store} mine={mine} onCounted={refresh} />
+      <ComingPractical store={store} />
       {stock.data.items.length === 0 ? (
         <EmptyState title={s.emptyCatalogue} />
       ) : (
@@ -198,6 +214,9 @@ function Register({ store }: { store: StoreSummary }) {
               checked={onlyRecorded}
               onCheckedChange={setOnlyRecorded}
             />
+            {stock.data.items.some((i) => i.low) ? (
+              <Switch label={s.onlyLow} checked={onlyLow} onCheckedChange={setOnlyLow} />
+            ) : null}
           </div>
           {shown.length === 0 ? (
             <EmptyState title={s.empty} />
@@ -213,7 +232,10 @@ function Register({ store }: { store: StoreSummary }) {
                       onClick={() => setOpen(item)}
                     >
                       <span className="min-w-0">
-                        <span className="block truncate font-semibold">{item.name}</span>
+                        <span className="flex items-center gap-2">
+                          <span className="truncate font-semibold">{item.name}</span>
+                          {item.low ? <Badge tone="warning">{s.low}</Badge> : null}
+                        </span>
                         {item.category ? (
                           <span className="block truncate text-xs text-text-muted">
                             {item.category}
@@ -312,6 +334,7 @@ function ItemSheet({
           </span>
         </div>
         <Problem>{action.error}</Problem>
+        <Minimum store={store} item={item} mine={mine} units={units} onSaved={onChanged} />
         {mine && !form ? (
           <div className="flex flex-wrap gap-2">
             <Button variant="secondary" onClick={() => setForm('wastage')}>
@@ -814,5 +837,159 @@ function Waiting({
         })}
       </ul>
     </section>
+  );
+}
+
+/** The least to keep of an ingredient in a store (Phase 21e): below it, the row is marked low. */
+function Minimum({
+  store,
+  item,
+  mine,
+  units,
+  onSaved,
+}: {
+  store: StoreSummary;
+  item: Item;
+  mine: boolean;
+  units: Unit[];
+  onSaved: () => Promise<unknown>;
+}) {
+  const action = useAction();
+  const fitting = units.filter((u) => u.dimension === item.dimension);
+  const [editing, setEditing] = useState(false);
+  const [quantity, setQuantity] = useState('');
+  const [unitId, setUnitId] = useState(fitting[0]?.id ?? '');
+  const save = (value: number | null) =>
+    void action.run(async () => {
+      await apiJson(`/api/stores/${store.id}/stock/${item.ingredientId}/minimum`, 'PUT', {
+        quantity: value,
+        unitId: value === null ? null : unitId,
+      });
+      setEditing(false);
+      await onSaved();
+    });
+  return (
+    <section className="flex flex-col gap-2">
+      <span className="text-sm">
+        {item.minQuantity === null
+          ? s.minimumNone
+          : s.minimumIs(amount(item.minQuantity, item.dimension))}
+      </span>
+      <Problem>{action.error}</Problem>
+      {mine && editing ? (
+        <form
+          className="flex flex-wrap items-end gap-2"
+          onSubmit={(e) => {
+            e.preventDefault();
+            save(Number(quantity));
+          }}
+        >
+          <TextField
+            className="w-32"
+            label={s.minimum}
+            inputMode="decimal"
+            value={quantity}
+            onChange={(e) => setQuantity(e.target.value)}
+            error={action.issues.quantity}
+          />
+          <SelectField
+            className="w-24"
+            label={s.unit}
+            value={unitId}
+            onChange={(e) => setUnitId(e.target.value)}
+            options={fitting.map((u) => ({ value: u.id, label: u.code }))}
+          />
+          <Button type="submit" loading={action.busy} disabled={!(Number(quantity) > 0)}>
+            {s.save}
+          </Button>
+          <Button variant="ghost" onClick={() => setEditing(false)}>
+            {s.cancel}
+          </Button>
+        </form>
+      ) : mine ? (
+        <span className="flex flex-wrap gap-2">
+          <Button variant="ghost" className="-ml-3 text-sm" onClick={() => setEditing(true)}>
+            {s.setMinimum}
+          </Button>
+          {item.minQuantity === null ? null : (
+            <Button
+              variant="ghost"
+              className="text-sm"
+              disabled={action.busy}
+              onClick={() => save(null)}
+            >
+              {s.clearMinimum}
+            </Button>
+          )}
+        </span>
+      ) : null}
+    </section>
+  );
+}
+
+/**
+ * The practicals of the next days that draw from this store, and what may run short (Phase 21e).
+ * An estimate, said as one. Quiet when it cannot load: the stock below still shows.
+ */
+function ComingPractical({ store }: { store: StoreSummary }) {
+  const coming = useQuery({
+    queryKey: ['stores', store.id, 'upcoming'],
+    queryFn: () => apiJson<Coming>(`/api/stores/${store.id}/upcoming`),
+  });
+  if (!coming.data) return null;
+  const short = coming.data.needs.filter((n) => milli(n.need) > milli(n.inStock));
+  return (
+    <details
+      className="rounded-md border border-border bg-surface-raised p-4"
+      open={short.length > 0}
+    >
+      <summary className="cursor-pointer font-semibold">
+        {s.comingTitle}
+        {short.length > 0 ? (
+          <span className="ml-2">
+            <Badge tone="warning">{`${s.shortTitle}: ${short.length}`}</Badge>
+          </span>
+        ) : null}
+      </summary>
+      <div className="mt-3 flex flex-col gap-3">
+        {coming.data.practicals.length === 0 ? (
+          <p className="text-sm text-text-muted">{s.comingNone}</p>
+        ) : (
+          <>
+            <p className="text-sm text-text-muted">{s.comingLead}</p>
+            <ul className="flex flex-col gap-2">
+              {coming.data.practicals.map((p) => (
+                <li key={`${p.on}${p.startTime}${p.batch}`} className="flex flex-col">
+                  <span className="text-sm font-semibold">
+                    {s.practicalLine(p.on, p.startTime, p.lab, p.batch)}
+                  </span>
+                  <span className="text-sm text-text-muted">{p.dishes.join(', ')}</span>
+                  {p.notEstimated.length > 0 ? (
+                    <span className="text-xs text-text-muted">{s.noRecipe(p.notEstimated)}</span>
+                  ) : null}
+                </li>
+              ))}
+            </ul>
+            {short.length === 0 ? (
+              <p className="text-sm">{s.enough}</p>
+            ) : (
+              <section className="flex flex-col gap-1">
+                <h3 className="text-sm font-semibold">{s.shortTitle}</h3>
+                <ul className="flex flex-col divide-y divide-border">
+                  {short.map((n) => (
+                    <li key={n.ingredientId} className="flex flex-wrap justify-between gap-2 py-1">
+                      <span className="font-semibold">{n.name}</span>
+                      <span className="tabular text-sm">
+                        {s.short(amount(n.need, n.dimension), amount(n.inStock, n.dimension))}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            )}
+          </>
+        )}
+      </div>
+    </details>
   );
 }

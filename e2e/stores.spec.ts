@@ -36,6 +36,8 @@ test('the principal turns Stores on, adds a store and gives it to a Stores Manag
     await card.getByRole('switch', { name: 'Use Stores' }).click();
     // Turning it on is all a college with one store does.
     await expect(card.getByText('Used by every lab that has no store of its own.')).toBeVisible();
+    // What a student's sheet starts with: the principal's choice (Phase 21e).
+    await expect(card.getByLabel('Price a student’s sheet starts with')).toHaveValue('catalogue');
     await card.getByLabel('New store’s name').fill(`Bakery store ${t}`);
     await card.getByRole('button', { name: 'Add store' }).click();
     await card.getByRole('button', { name: `Set up Bakery store ${t}` }).click();
@@ -155,6 +157,18 @@ test('a Stores Manager receives a delivery, records wastage and undoes it', asyn
     await sheet.getByRole('button', { name: 'Undo', exact: true }).click();
     await expect(sheet.getByText('worth ₹110.00')).toBeVisible();
     await expect(sheet.getByText('Undone')).toBeVisible();
+    await expectAccessible(keep);
+
+    // A minimum above the stock marks it low (Phase 21e).
+    await sheet.getByRole('button', { name: 'Set minimum' }).click();
+    await sheet.getByLabel('Least to keep').fill('3');
+    await sheet.getByLabel('Unit').selectOption({ label: 'kg' });
+    await sheet.getByRole('button', { name: 'Save' }).click();
+    await expect(sheet.getByText('Least to keep: 3 kg')).toBeVisible();
+    await keep.keyboard.press('Escape');
+    await expect(keep.getByRole('button', { name: new RegExp(`^Atta ${t}`, 'u') })).toContainText(
+      'Low',
+    );
     await expectAccessible(keep);
   } finally {
     await api(page, 'PUT', '/api/settings/stores', {

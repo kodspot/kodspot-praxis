@@ -128,7 +128,17 @@ export async function syncTeamUsage(trx: Db, team: Team): Promise<void> {
     trx,
   );
   // A practical cooked before the stores were turned on is never counted.
-  const countedFrom = await setting(trx, 'stores.counted_from');
+  // A college that turned the stores on before this setting existed has none: the day its main
+  // store was made, when they were first turned on (review of 21d).
+  const countedFrom =
+    (await setting(trx, 'stores.counted_from')) ||
+    ((
+      await sql<{ on: string }>`
+        select (s.created_at at time zone t.timezone)::date::text as on
+        from stores s join tenants t on t.id = s.tenant_id
+        where s.is_default`.execute(trx)
+    ).rows[0]?.on ??
+      '');
   const day = await trx
     .selectFrom('activity_sessions')
     .select(sql<string>`scheduled_on::text`.as('on'))

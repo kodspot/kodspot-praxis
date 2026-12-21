@@ -439,6 +439,8 @@ Field-level rules for the three default roles, as the API applies them (ASVS V8.
 
 | what a practical used (Phase 21d): written by the server when a sheet is submitted or a student moves team, never by a person | reads | reads: day, dish and team number only, never a student | — | No student's id, name or email reaches the stores (tested). Not undone by hand |
 | not counted yet: ingredient, kind of unit, number of sheets | reads | reads | — | Counts only, no names |
+| an ingredient's minimum in a store, and whether it is low (Phase 21e) | reads, writes | reads; writes in the stores given them | — | |
+| coming practicals drawing from a store: day, time, lab, batch name, dishes; the estimated need per ingredient (Phase 21e) | reads | reads | — | No student, no sheet |
 | an ingredient's conversion ("1 piece is 100 g") | reads, writes | reads; writes with `stores.manage` | — | Audited (`ingredient.conversion_set`); counts the waiting lines at once |
 
 A professor given `stores.read` or `stores.manage` by the principal's grant is treated as a Stores Manager for these rows.
@@ -451,7 +453,7 @@ A professor given `stores.read` or `stores.manage` by the principal's grant is t
 | `sharing.reviewed_only` | reads, writes | — | — | Changes are audited |
 | `attendance.window_minutes`, `attendance.auto_minutes`, `attendance.user_verification`, `attendance.location`, `attendance.latitude`, `attendance.longitude`, `attendance.radius_m`, `attendance.selfie` | reads, writes | reads the three options on an open window | reads the three options on the scan screen | The location check needs a place and at least 50 metres. Changes are audited |
 | `practical.picking_minutes` | reads, writes (0 to 1440; 0 never closes) | — | — | Changes are audited. Students see only its effect, the time picking closes |
-| `stores.enabled` (Phase 21b) | reads, writes | — | — | Changes are audited; turning it on makes the college's main store. Those who hold `stores.read` read whether it is on |
+| `stores.enabled` (Phase 21b), `costing.default_rate` (Phase 21e) | reads, writes | — | — | Changes are audited; turning the stores on makes the college's main store and sets `stores.counted_from` (no practical before it is counted). Those who hold `stores.read` read whether the stores are on. Students see only the effect of the rate choice: the price a new sheet starts with |
 | `appearance.default_theme` | reads, writes (a theme's key) | reads | reads | Public on the college's host (the start-up answer), like the college's name. Changes are audited |
 | `showcase.picks_per_dish` | reads, writes (1 to 12) | reads (on a record's showcase panel) | — | Changes are audited. A lower number removes nothing; it stops new picks |
 | `journal.per_hour`, `ai.*`, `erasure.statutory_hold_days`, `retention.after_course_days` | — | — | — | Used by the server only; no API route reads or writes them |

@@ -100,3 +100,15 @@ Approved by Kishan on 21 Dec 2026 (`docs/phases/PLAN.md`, Phase 21).
 **Not checked:** the "Not counted yet" form in a browser (the stores browser tests cover the screen around it); on dev after the deploy. A returned sheet's usage stays until the team's next submission.
 
 **Review of 21d, round 1: FAIL, fixed.** (1) demo:reset would have failed once a demo college had usage or a conversion: the register is now cleared before sessions and dishes go, and conversions before ingredients (the demo reset test now holds a delivery, a practical's usage and a conversion). (2) Setting a conversion, or resubmitting an old sheet, could count practicals cooked before the stores were turned on: the day they are turned on is kept (`stores.counted_from`) and nothing before it is counted, listed or recounted. (3) A lab given another store moved its past usage: a team keeps the store its food came from, and a new team of a practical uses the store the practical already drew from. (4) Two syncs of one team could both post: a team lock is taken first. (5) The Stores screen promised that approving a typed-in ingredient would count it, which is not so: it now says such lines are not counted. A failed sync is tried three times before it is logged. Tests added for (1) to (3); integration 514, unit 218, browser 4 passed.
+
+## 21e: low stock, coming practicals, the home card, and the price a sheet starts with
+
+**What.**
+
+- `store_items` (migration `20261221140000_store_minimums.sql`): the least to keep per store and ingredient; the stock list says `low`; `PUT /api/stores/:id/stock/:ingredientId/minimum`.
+- `GET /api/stores/:id/upcoming`: the practicals of the next 7 days drawing from the store, and the estimated need per ingredient (each dish once, scaled to the practical's pax, conversions applied), with what is in stock.
+- `costing.default_rate` (`catalogue`, `store`, `none`), set by the principal in Settings → Stores. A new sheet's lines start with the Catalogue's rate (as before), the store's last purchase as a price for 1 kg, 1 l or 1 piece (the Catalogue's where it paid nothing), or no price.
+- The Stores screen: a "Low" mark and "Only what is low"; the minimum in an ingredient's sheet; "Coming practicals, next 7 days", open when something may run short. Home: a Stores card with how many are low; a Stores Manager's home no longer asks for the day's practicals, which it may not read.
+- A college that turned the stores on before `stores.counted_from` existed counts from the day its main store was made (review of 21d).
+
+**Evidence (PC, 21 Dec 2026).** `usage.int.test.ts` adds: a minimum only a keeper sets, refused in a unit of another kind, low above the stock and not below, removed; tomorrow's practical estimated at its pax (Chapati, 500 g for 4, at 40 pax: 5 kg) with no student in the answer, and a student refused; the three starting prices on a new sheet (none in the Catalogue; ₹50 a kilo, as 1000 g, from the store's ₹500 for 10 kg; none), and only the principal chooses. Browser: the minimum marks atta "Low"; the setting shows in Settings → Stores.
