@@ -56,7 +56,7 @@ Asked by Kishan on 21 Dec 2026, after four release stoppages in two weeks (the r
 
 **Evidence (PC, 21 Dec 2026).** `scripts/scans-block.test.ts`: 11 passed, run once with the Windows skip lifted (CI runs it on Linux): nightly blocks, a push never, six kinds of pull request that change what is shipped block, three that do not only report, and a pull request with no base named gives no answer, which the workflow reads as "block". Type-check, lint and format clean.
 
-**Not yet proved:** the return to the old version has not run on a server. The drill on dev (a version made to fail on purpose) is recorded below once done.
+**Proved on a server** by the drill on dev recorded below.
 
 **Review of 20c, round 1: FAIL, fixed.** (1) The new version's last log lines were printed, and so would have reached the Actions log of a public repository with client addresses in them: they now stay in a root-only file on the VM. (2) SECURITY.md still said 14 days for a high finding: now 7, as ADR-0031 and the RUNBOOK say. (3) ADR-0031 cited a phone alert that does not exist: it now says so. (4) More files make the scans block: other lockfiles Trivy reads, `.dockerignore`, `.npmrc`. (5) The wording promised more than the code does: only an API that does not start is caught, since the worker has no health check. The decision step now fails visibly when its script fails, and a return that itself fails says so.
 
@@ -89,6 +89,6 @@ Not drilled: a rollback across a release that changed the schema (none was at ha
 
 ## Releases
 
-**v0.7.1 on prod (21 Dec 2026, Kishan approved in GitHub; Deploy run 50689471218).** Tag on commit 6166d09 (20a and 20b). Before it, dev was checked as a user on that image: `/healthz`, `/readyz` 200, `/version` the deployed digest; a student, a professor and a principal signed in (staff with their passkeys) and opened their main screens with no server error and no console error; nothing was written. On prod the migration step logged "No new migration." on a database dbmate had migrated; prod runs `sha256:2844b27a76ea…`, the image dev ran for that commit; `/readyz` 200 and that digest at `/version` on praxis-demo and praxis-kle.
+**v0.7.1 on prod (21 Dec 2026, 05:51 India time, Kishan approved in GitHub; Deploy run 50689471218).** That hour is before any class but it is night work, the kind the rule written the same day (RUNBOOK section 6) asks to avoid: the release had been started before the rule was merged and was approved when Kishan was at the PC. From now on a prod release waits for the day. Tag on commit 6166d09 (20a and 20b). Before it, dev was checked as a user on that image: `/healthz`, `/readyz` 200, `/version` the deployed digest; a student, a professor and a principal signed in (staff with their passkeys) and opened their main screens with no server error and no console error; nothing was written. On prod the migration step logged "No new migration." on a database dbmate had migrated; prod runs `sha256:2844b27a76ea…`, the image dev ran for that commit; `/readyz` 200 and that digest at `/version` on praxis-demo and praxis-kle.
 
 **Not on prod yet:** 20c and 20d change no application code, but prod's deploy takes its scripts from the released commit, so the return-by-itself of `deploy.sh` reaches prod with the next release.
