@@ -113,7 +113,8 @@ test('a class is marked present with the rotating code, live, and corrected by h
   await choose(sheet.getByLabel('Attendance'), 'late');
   await sheet.getByLabel('Reason').fill('Came in after the code closed');
   await sheet.getByRole('button', { name: 'Save' }).click();
-  await expect(teacher.getByText('Late', { exact: true })).toBeVisible();
+  // In the roster, not in the closing sheet, whose list still shows the choice.
+  await expect(teacher.getByRole('main').getByText('Late', { exact: true })).toBeVisible();
   await teacher.getByRole('button', { name: 'History' }).click();
   await expect(teacher.getByRole('dialog')).toContainText('Came in after the code closed');
   await teacher.keyboard.press('Escape');
