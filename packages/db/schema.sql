@@ -1344,6 +1344,97 @@ ALTER TABLE ONLY public.erasure_archive FORCE ROW LEVEL SECURITY;
 
 
 --
+-- Name: function_items; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.function_items (
+    id uuid DEFAULT uuidv7() NOT NULL,
+    tenant_id uuid DEFAULT public.current_tenant_id() NOT NULL,
+    function_id uuid NOT NULL,
+    "position" integer NOT NULL,
+    name text NOT NULL,
+    dish_id uuid,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT function_items_name_check CHECK (((length(name) >= 1) AND (length(name) <= 120))),
+    CONSTRAINT function_items_position_check CHECK ((("position" >= 0) AND ("position" <= 79)))
+);
+
+ALTER TABLE ONLY public.function_items FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: functions; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.functions (
+    id uuid DEFAULT uuidv7() NOT NULL,
+    tenant_id uuid DEFAULT public.current_tenant_id() NOT NULL,
+    number_year integer NOT NULL,
+    number_seq integer NOT NULL,
+    status text DEFAULT 'draft'::text NOT NULL,
+    nature text NOT NULL,
+    party_name text,
+    bill_to text,
+    booked_by text,
+    party_mobile text,
+    id_copy_collected boolean DEFAULT false NOT NULL,
+    payment_mode text,
+    price_paise integer,
+    held_on date,
+    starts_at timestamp with time zone,
+    ends_at timestamp with time zone,
+    booked_on date,
+    lab_id uuid,
+    venue text,
+    lab_clash_accepted boolean DEFAULT false NOT NULL,
+    seating text,
+    pax_min integer,
+    pax_max integer,
+    service text,
+    vips text,
+    special_arrangements text,
+    entrance_exit text,
+    visitor_book text,
+    flowers text,
+    other_arrangements text,
+    note text,
+    in_charge_id uuid NOT NULL,
+    created_by uuid NOT NULL,
+    permitted jsonb,
+    permitted_by uuid,
+    permitted_at timestamp with time zone,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT functions_bill_to_check CHECK ((length(bill_to) <= 500)),
+    CONSTRAINT functions_booked_by_check CHECK ((length(booked_by) <= 120)),
+    CONSTRAINT functions_check CHECK (((ends_at IS NULL) OR (starts_at IS NULL) OR (ends_at > starts_at))),
+    CONSTRAINT functions_check1 CHECK (((pax_min IS NULL) OR (pax_max IS NULL) OR (pax_min <= pax_max))),
+    CONSTRAINT functions_entrance_exit_check CHECK ((length(entrance_exit) <= 500)),
+    CONSTRAINT functions_flowers_check CHECK ((length(flowers) <= 500)),
+    CONSTRAINT functions_nature_check CHECK (((length(nature) >= 1) AND (length(nature) <= 80))),
+    CONSTRAINT functions_note_check CHECK ((length(note) <= 2000)),
+    CONSTRAINT functions_number_seq_check CHECK ((number_seq > 0)),
+    CONSTRAINT functions_number_year_check CHECK (((number_year >= 2000) AND (number_year <= 2999))),
+    CONSTRAINT functions_other_arrangements_check CHECK ((length(other_arrangements) <= 1000)),
+    CONSTRAINT functions_party_mobile_check CHECK ((party_mobile ~ '^\+?[0-9]{7,15}$'::text)),
+    CONSTRAINT functions_party_name_check CHECK ((length(party_name) <= 120)),
+    CONSTRAINT functions_pax_max_check CHECK (((pax_max >= 1) AND (pax_max <= 10000))),
+    CONSTRAINT functions_pax_min_check CHECK (((pax_min >= 1) AND (pax_min <= 10000))),
+    CONSTRAINT functions_payment_mode_check CHECK ((length(payment_mode) <= 80)),
+    CONSTRAINT functions_price_paise_check CHECK (((price_paise >= 0) AND (price_paise <= 100000000))),
+    CONSTRAINT functions_seating_check CHECK ((length(seating) <= 120)),
+    CONSTRAINT functions_service_check CHECK ((length(service) <= 120)),
+    CONSTRAINT functions_special_arrangements_check CHECK ((length(special_arrangements) <= 1000)),
+    CONSTRAINT functions_status_check CHECK ((status = ANY (ARRAY['draft'::text, 'awaiting'::text, 'permitted'::text, 'refused'::text, 'withdrawn'::text, 'completed'::text, 'cancelled'::text]))),
+    CONSTRAINT functions_venue_check CHECK ((length(venue) <= 120)),
+    CONSTRAINT functions_vips_check CHECK ((length(vips) <= 500)),
+    CONSTRAINT functions_visitor_book_check CHECK ((length(visitor_book) <= 500))
+);
+
+ALTER TABLE ONLY public.functions FORCE ROW LEVEL SECURITY;
+
+
+--
 -- Name: import_runs; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -1583,7 +1674,7 @@ CREATE TABLE public.notifications (
     CONSTRAINT notifications_body_check CHECK ((length(body) <= 2000)),
     CONSTRAINT notifications_link_check CHECK ((link ~ '^/[A-Za-z0-9/_-]{0,200}$'::text)),
     CONSTRAINT notifications_title_check CHECK (((length(title) >= 1) AND (length(title) <= 200))),
-    CONSTRAINT notifications_type_check CHECK ((type = ANY (ARRAY['record_reviewed'::text, 'record_returned'::text, 'export_ready'::text, 'export_failed'::text, 'announcement'::text, 'rights_raised'::text, 'rights_updated'::text, 'rights_due'::text, 'retention_warning'::text, 'device_change_requested'::text, 'device_change_decided'::text])))
+    CONSTRAINT notifications_type_check CHECK ((type = ANY (ARRAY['record_reviewed'::text, 'record_returned'::text, 'export_ready'::text, 'export_failed'::text, 'announcement'::text, 'rights_raised'::text, 'rights_updated'::text, 'rights_due'::text, 'retention_warning'::text, 'device_change_requested'::text, 'device_change_decided'::text, 'function_awaiting'::text, 'function_decided'::text])))
 );
 
 ALTER TABLE ONLY public.notifications FORCE ROW LEVEL SECURITY;
@@ -2942,6 +3033,54 @@ ALTER TABLE ONLY public.erasure_archive
 
 
 --
+-- Name: function_items function_items_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.function_items
+    ADD CONSTRAINT function_items_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: function_items function_items_tenant_id_function_id_position_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.function_items
+    ADD CONSTRAINT function_items_tenant_id_function_id_position_key UNIQUE (tenant_id, function_id, "position");
+
+
+--
+-- Name: function_items function_items_tenant_id_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.function_items
+    ADD CONSTRAINT function_items_tenant_id_id_key UNIQUE (tenant_id, id);
+
+
+--
+-- Name: functions functions_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.functions
+    ADD CONSTRAINT functions_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: functions functions_tenant_id_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.functions
+    ADD CONSTRAINT functions_tenant_id_id_key UNIQUE (tenant_id, id);
+
+
+--
+-- Name: functions functions_tenant_id_number_year_number_seq_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.functions
+    ADD CONSTRAINT functions_tenant_id_number_year_number_seq_key UNIQUE (tenant_id, number_year, number_seq);
+
+
+--
 -- Name: import_runs import_runs_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -4044,6 +4183,20 @@ CREATE INDEX erasure_archive_due ON public.erasure_archive USING btree (tenant_i
 
 
 --
+-- Name: functions_day; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX functions_day ON public.functions USING btree (tenant_id, held_on);
+
+
+--
+-- Name: functions_lab; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX functions_lab ON public.functions USING btree (tenant_id, lab_id, starts_at) WHERE (lab_id IS NOT NULL);
+
+
+--
 -- Name: ingredient_rates_newest; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -4356,6 +4509,13 @@ CREATE TRIGGER set_updated_at BEFORE UPDATE ON public.dishes FOR EACH ROW EXECUT
 --
 
 CREATE TRIGGER set_updated_at BEFORE UPDATE ON public.email_messages FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
+
+
+--
+-- Name: functions set_updated_at; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER set_updated_at BEFORE UPDATE ON public.functions FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
 
 
 --
@@ -5114,6 +5274,70 @@ ALTER TABLE ONLY public.erasure_archive
 
 ALTER TABLE ONLY public.erasure_archive
     ADD CONSTRAINT erasure_archive_tenant_id_user_id_fkey FOREIGN KEY (tenant_id, user_id) REFERENCES public.users(tenant_id, id);
+
+
+--
+-- Name: function_items function_items_tenant_id_dish_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.function_items
+    ADD CONSTRAINT function_items_tenant_id_dish_id_fkey FOREIGN KEY (tenant_id, dish_id) REFERENCES public.dishes(tenant_id, id);
+
+
+--
+-- Name: function_items function_items_tenant_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.function_items
+    ADD CONSTRAINT function_items_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES public.tenants(id);
+
+
+--
+-- Name: function_items function_items_tenant_id_function_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.function_items
+    ADD CONSTRAINT function_items_tenant_id_function_id_fkey FOREIGN KEY (tenant_id, function_id) REFERENCES public.functions(tenant_id, id) ON DELETE CASCADE;
+
+
+--
+-- Name: functions functions_tenant_id_created_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.functions
+    ADD CONSTRAINT functions_tenant_id_created_by_fkey FOREIGN KEY (tenant_id, created_by) REFERENCES public.users(tenant_id, id);
+
+
+--
+-- Name: functions functions_tenant_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.functions
+    ADD CONSTRAINT functions_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES public.tenants(id);
+
+
+--
+-- Name: functions functions_tenant_id_in_charge_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.functions
+    ADD CONSTRAINT functions_tenant_id_in_charge_id_fkey FOREIGN KEY (tenant_id, in_charge_id) REFERENCES public.users(tenant_id, id);
+
+
+--
+-- Name: functions functions_tenant_id_lab_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.functions
+    ADD CONSTRAINT functions_tenant_id_lab_id_fkey FOREIGN KEY (tenant_id, lab_id) REFERENCES public.labs(tenant_id, id);
+
+
+--
+-- Name: functions functions_tenant_id_permitted_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.functions
+    ADD CONSTRAINT functions_tenant_id_permitted_by_fkey FOREIGN KEY (tenant_id, permitted_by) REFERENCES public.users(tenant_id, id);
 
 
 --
@@ -6257,6 +6481,18 @@ ALTER TABLE public.email_messages ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.erasure_archive ENABLE ROW LEVEL SECURITY;
 
 --
+-- Name: function_items; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.function_items ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: functions; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.functions ENABLE ROW LEVEL SECURITY;
+
+--
 -- Name: import_runs; Type: ROW SECURITY; Schema: public; Owner: -
 --
 
@@ -6628,6 +6864,20 @@ CREATE POLICY tenant_isolation ON public.email_messages TO praxis_app USING ((te
 --
 
 CREATE POLICY tenant_isolation ON public.erasure_archive TO praxis_app USING ((tenant_id = public.current_tenant_id())) WITH CHECK ((tenant_id = public.current_tenant_id()));
+
+
+--
+-- Name: function_items tenant_isolation; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY tenant_isolation ON public.function_items TO praxis_app USING ((tenant_id = public.current_tenant_id())) WITH CHECK ((tenant_id = public.current_tenant_id()));
+
+
+--
+-- Name: functions tenant_isolation; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY tenant_isolation ON public.functions TO praxis_app USING ((tenant_id = public.current_tenant_id())) WITH CHECK ((tenant_id = public.current_tenant_id()));
 
 
 --
@@ -7043,4 +7293,5 @@ INSERT INTO public.schema_migrations (version) VALUES
     ('20261221110000'),
     ('20261221120000'),
     ('20261221130000'),
-    ('20261221140000');
+    ('20261221140000'),
+    ('20261224090000');

@@ -21,6 +21,8 @@ Roles and permissions are data (`docs/DATA_MODEL.md`), so more roles can be adde
 | Principal (tenant admin) | Add, block and remove students and professors. Grant or revoke each professor's right to edit the catalogue. Edit the catalogue. See all work. Toggle modules. Decide whether students see ratings and marks. Send announcements. Pick showcase dishes. Record parent letters. | Reach another college's data. | Laptop and phone |
 | Professor | Create lab sessions for own batches. Open and close attendance. Review submissions: rating, marks, feedback, sign-off. Pick showcase dishes. Edit ingredients and dishes only if the principal permits. | Add or delete students. See batches that are not theirs. | Phone and laptop |
 | Student | Fill lab records, upload photos, use grammar help, export a PDF journal, share to social media, scan attendance. | Change the catalogue. See another student's records. | Phone (mid-range Android is common) |
+| Stores Manager (Phase 21) | Keep the stores the principal gives them. | See people, sheets or batches. | Laptop and phone |
+| Chef (Phase 23) | Read recipes; see the functions they are put on (from Phase 23b). | See people, sheets or batches; see a function's customer contact or price. | Phone and laptop |
 | KodSpot super-admin | Tenant setup, bulk data import, support. | Routine use of a college's data. Every support access is audited. | Laptop |
 
 ## 3. Words used in this repo
@@ -217,6 +219,21 @@ Criteria are numbered `J<journey>.<n>` and referenced from tests.
 - J12.4 Blocking or deleting more than 5 accounts in one action needs a passkey re-check and a typed confirmation.
 - J12.5 Every action in this journey writes an audit entry.
 
+### J13. Functions
+
+The lunches, meetings and parties the college caters for a customer, as its paper "Banquet Event Order / Function Prospectus" (Kishan, 24 Dec 2026; ADR-0032). Internal only: the customer never signs in. Phase 23a is the booking and the principal's permission; the menu from the Catalogue, the team, the printed prospectus, closing and the reports follow (Phases 23b to 23e).
+
+- J13.1 Functions is a module the principal turns on in Settings; off, its routes answer 404 and it shows nowhere. Everything else of it is set up inside Functions (Setup): in Phase 23a, what the prospectus number starts with, which only the principal changes.
+- J13.2 The principal plans and permits functions. A professor plans them only with the principal's "Plan functions" switch on the People page, and never permits. A Chef is a role of its own for a chef who is not a professor: staff, with a second factor, never in a batch, reading recipes; a professor who cooks needs no second account. Until the team exists (Phase 23b) a chef, and anyone who does not plan, sees no function.
+- J13.3 A function is saved as a draft with only its nature (meeting, lunch, in the college's words). The form holds every field of the paper: booking party, billing name and address, booked by, mobile, mode of payment, nature, date, timings, booking date, venue, seating plan, least and most guests, the menu in serving order, price per head, type of service, VIPs, special arrangements, entrance and exit, visitor book, flowers, any others, a note. Of the ID card only a tick that the copy was collected is kept, never the copy. It gets the next prospectus number of the year when made.
+- J13.4 The venue is one of the college's labs, or a place in words. A lab already taken at that time by a practical or another function is a clash: said in words, and booked only when told to ("Book anyway"), which is recorded.
+- J13.5 A function goes to the principal only when it names its booking party, date, timings, venue and most guests; the screen says what is missing. The principal is told in the inbox and by push, and permits it or refuses it with a reason; the planner is told either way. Planning goes on while it waits.
+- J13.6 After it is permitted, a change to the date, the timings, the venue, the price, the nature or to more guests than permitted goes back to the principal, who is told which; the earlier permission stands while the change waits, and stands again if the function is put back as permitted. Refusing the change ends the earlier permission too. The menu, the arrangements and fewer guests never need the principal again.
+- J13.7 The principal withdraws a permission at any time, with a reason. The function then says it is not permitted, keeps nothing of the earlier permission to work from, and the planner is told at once. It can be changed and sent again.
+- J13.8 A function is cancelled with a reason and kept; none is deleted, so the numbers have no gaps. A function can be copied as a new draft: its party, menu and arrangements, never its date, its permission or its ID tick.
+- J13.9 A save made from a copy someone else has since changed is refused, and says so; nothing is overwritten unseen.
+- J13.10 The booking party's name, address and mobile are seen only by those who plan functions and the principal. Inbox entries and the audit log never carry them. Another college sees nothing.
+
 ## 6. Modules
 
 Each module can be switched per tenant by the principal. A disabled module returns 404 from the API and disappears from navigation.
@@ -231,6 +248,8 @@ Each module can be switched per tenant by the principal. A disabled module retur
 | `sharing` | Share composer |
 | `announcements` | Announcements and push |
 | `showcase` | Picks and showcase display |
+| `stores` | Stores, the register, usage (Phase 21; off until the principal turns it on) |
+| `functions` | Functions the college caters (Phase 23; off until the principal turns it on) |
 
 ## 7. Tenant settings and defaults
 

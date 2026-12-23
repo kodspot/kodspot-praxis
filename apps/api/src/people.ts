@@ -29,7 +29,7 @@ export const NewPersonInput = z
   .object({
     name: PersonName,
     email: PersonEmail,
-    role: z.enum(['student', 'professor', 'stores_manager']),
+    role: z.enum(['student', 'professor', 'stores_manager', 'chef']),
     urn: z.string().trim().min(1).max(40).optional(),
     dateOfBirth: z.iso
       .date()
@@ -43,6 +43,11 @@ export const NewPersonInput = z
     // A Stores Manager never sees a batch (SPEC J3.11; review, 21 Dec 2026).
     path: ['batchId'],
     message: 'A Stores Manager is not in a batch. Leave the batch empty.',
+  })
+  .refine((p) => p.batchId === undefined || p.role !== 'chef', {
+    // Nor does a chef (SPEC J13.2).
+    path: ['batchId'],
+    message: 'A chef is not in a batch. Leave the batch empty.',
   });
 export type NewPersonInput = z.output<typeof NewPersonInput>;
 

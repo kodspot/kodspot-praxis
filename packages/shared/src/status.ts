@@ -34,6 +34,22 @@ export const SESSION_STATUS = {
 } as const;
 export type SessionStatus = (typeof SESSION_STATUS)[keyof typeof SESSION_STATUS];
 
+/**
+ * A function (Phase 23): a booking the college caters. Planned as a draft, sent to the principal,
+ * permitted or refused; a permission can be withdrawn. A permitted function sent again because
+ * its date, time, venue, price, kind or guest count changed is `awaiting` once more.
+ */
+export const FUNCTION_STATUS = {
+  draft: 'draft',
+  awaiting: 'awaiting',
+  permitted: 'permitted',
+  refused: 'refused',
+  withdrawn: 'withdrawn',
+  completed: 'completed',
+  cancelled: 'cancelled',
+} as const;
+export type FunctionStatus = (typeof FUNCTION_STATUS)[keyof typeof FUNCTION_STATUS];
+
 /** A student's record. Submitting (Phase 5) locks it; a review signs it off, a return reopens it. */
 export const RECORD_STATUS = {
   draft: 'draft',

@@ -69,7 +69,7 @@ Sessions are server-side rows. The cookie is `__Host-` prefixed, HttpOnly, Secur
 | Role | Idle timeout | Absolute lifetime |
 |---|---|---|
 | Student | 7 days | 30 days |
-| Principal, professor, Stores Manager | 12 hours | 7 days |
+| Principal, professor, Stores Manager, Chef | 12 hours | 7 days |
 | Super-admin | 30 minutes | 12 hours |
 
 - A person may be signed in on any number of devices at once; each is its own session, shown on the security screen with its device and last use. They can sign out of all other devices there at any time. The list comes from our own route and carries session ids only, never tokens or IP addresses.
@@ -122,6 +122,11 @@ Default permissions by role:
 | Stores (Phase 21): read | All | Only with the principal's grant | No | All active stores |
 | Stores: keep (receive, count, correct) | All | Only with the principal's grant, the stores given | No | The stores the principal gives them |
 | Stores: set up (on or off, stores, managers, which lab uses which) | Yes | No | No | No |
+| Functions (Phase 23a): plan (make, change, send, cancel, copy) | Yes | Only with the principal's grant | No | No |
+| Functions: permit, refuse, withdraw | Yes | No | No | No |
+| Functions: turn on or off, the number prefix | Yes | No | No | No |
+
+A Chef (Phase 23) is a fifth staff role: it reads the Catalogue and holds `functions.read`, which in Phase 23a shows it no function (it sees those it is put on from Phase 23b), and nothing else in this table.
 
 ## 5. Tenant isolation
 
@@ -445,6 +450,16 @@ Field-level rules for the three default roles, as the API applies them (ASVS V8.
 
 A professor given `stores.read` or `stores.manage` by the principal's grant is treated as a Stores Manager for these rows.
 
+### Functions (Phase 23a)
+
+| Fields | Principal | Professor with the grant | Chef, other professors, students, Stores Manager | Depends on |
+|---|---|---|---|---|
+| every field of a function, its menu, its history | reads, writes | reads, writes (every function of the college: planners cover for each other, and each change is audited) | — (a chef's list is empty; a function's address answers 404) | Not while completed or cancelled. A save from a stale copy is refused (409) |
+| the booking party's name, billing address, booked by, mobile | reads, writes | reads, writes | — | Never written to the audit log (it records which terms changed) or to an inbox entry |
+| status: send, cancel, copy | yes | yes | — | Send only when complete; cancel with a reason |
+| status: permit, refuse, withdraw | yes (`functions.permit`) | — | — | Refuse and withdraw with a reason; the planner is told |
+| who may be put in charge (name) | reads | reads | — | Active or invited people who hold `functions.manage` |
+
 ### College settings
 
 | Fields | Principal | Professor | Student | Depends on |
@@ -453,6 +468,7 @@ A professor given `stores.read` or `stores.manage` by the principal's grant is t
 | `sharing.reviewed_only` | reads, writes | — | — | Changes are audited |
 | `attendance.window_minutes`, `attendance.auto_minutes`, `attendance.user_verification`, `attendance.location`, `attendance.latitude`, `attendance.longitude`, `attendance.radius_m`, `attendance.selfie` | reads, writes | reads the three options on an open window | reads the three options on the scan screen | The location check needs a place and at least 50 metres. Changes are audited |
 | `practical.picking_minutes` | reads, writes (0 to 1440; 0 never closes) | — | — | Changes are audited. Students see only its effect, the time picking closes |
+| `functions.enabled`, `functions.number_prefix` (Phase 23a) | reads, writes | reads whether it is on and the prefix, with the grant | — | Changes are audited. Those who hold `functions.read` read whether it is on |
 | `stores.enabled` (Phase 21b), `costing.default_rate` (Phase 21e) | reads, writes | — | — | Changes are audited; turning the stores on makes the college's main store and sets `stores.counted_from` (no practical before it is counted). Those who hold `stores.read` read whether the stores are on. Students see only the effect of the rate choice: the price a new sheet starts with |
 | `appearance.default_theme` | reads, writes (a theme's key) | reads | reads | Public on the college's host (the start-up answer), like the college's name. Changes are audited |
 | `showcase.picks_per_dish` | reads, writes (1 to 12) | reads (on a record's showcase panel) | — | Changes are audited. A lower number removes nothing; it stops new picks |

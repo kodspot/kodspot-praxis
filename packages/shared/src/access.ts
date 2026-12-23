@@ -100,6 +100,18 @@ export const PERMISSIONS = {
     module: 'stores',
     description: 'Keep a store you manage: receive, count and correct its stock',
   },
+  'functions.read': {
+    module: 'functions',
+    description: 'See the functions you plan or are put on',
+  },
+  'functions.manage': {
+    module: 'functions',
+    description: "Plan and run the college's functions: the booking, the menu and the arrangements",
+  },
+  'functions.permit': {
+    module: 'functions',
+    description: 'Permit or refuse a function, and withdraw the permission',
+  },
   'reports.read': {
     module: 'core',
     description:
@@ -114,6 +126,7 @@ export const ROLE_KEYS = [
   'professor',
   'student',
   'stores_manager',
+  'chef',
   'super_admin',
 ] as const;
 export type RoleKey = (typeof ROLE_KEYS)[number];
@@ -148,6 +161,9 @@ export const DEFAULT_ROLES: Record<RoleKey, { name: string; permissions: Permiss
       'reports.read',
       'stores.read',
       'stores.manage',
+      'functions.read',
+      'functions.manage',
+      'functions.permit',
     ],
   },
   professor: {
@@ -190,6 +206,13 @@ export const DEFAULT_ROLES: Record<RoleKey, { name: string; permissions: Permiss
     name: 'Stores Manager',
     permissions: ['profile.read', 'catalogue.read', 'stores.read', 'stores.manage', 'rights.raise'],
   },
+  // Cooks for the college's functions (Phase 23; Kishan, 24 Dec 2026): a sign-in of its own for a
+  // chef who is not a professor. It sees recipes and the functions it is put on: no people, no
+  // sheets, no batches, and of a function never the customer's contact or the price.
+  chef: {
+    name: 'Chef',
+    permissions: ['profile.read', 'catalogue.read', 'functions.read', 'rights.raise'],
+  },
   super_admin: { name: 'Super-admin', permissions: ['profile.read'] },
 };
 
@@ -198,6 +221,9 @@ export const GRANTABLE: readonly PermissionKey[] = [
   'catalogue.edit',
   'stores.read',
   'stores.manage',
+  // A professor runs functions only when the principal allows it (Phase 23).
+  'functions.read',
+  'functions.manage',
 ];
 
 /** What the API knows about the signed-in person on every request. */

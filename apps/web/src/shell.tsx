@@ -20,6 +20,7 @@ import {
   Megaphone,
   Scale,
   UserRound,
+  PartyPopper,
   Warehouse,
 } from 'lucide-react';
 import { useEffect, useState, type ReactNode } from 'react';
@@ -38,6 +39,8 @@ const ROLE_NAMES: Record<string, string> = {
   principal: 'Principal',
   professor: 'Professor',
   student: 'Student',
+  stores_manager: 'Stores Manager',
+  chef: 'Chef',
   super_admin: 'Super-admin',
 };
 
@@ -64,6 +67,13 @@ export function Shell({
     queryKey: ['notifications', 'count'],
     queryFn: () => apiJson<{ unread: number }>('/api/notifications'),
     staleTime: 60_000,
+    retry: false,
+  });
+  const functionsOn = useQuery({
+    queryKey: ['functions', 'enabled'],
+    queryFn: () => apiJson<{ enabled: boolean }>('/api/functions'),
+    enabled: can(me, 'functions.read'),
+    staleTime: 5 * 60_000,
     retry: false,
   });
   const nav: NavItem[] = [
@@ -106,6 +116,10 @@ export function Shell({
       : []),
     ...(can(me, 'stores.read')
       ? [{ key: 'stores', label: t.nav.stores, icon: <Warehouse />, href: '/stores' }]
+      : []),
+    // Only while the college uses Functions: off, it shows nowhere (SPEC section 6).
+    ...(functionsOn.data?.enabled
+      ? [{ key: 'functions', label: t.nav.functions, icon: <PartyPopper />, href: '/functions' }]
       : []),
     ...(can(me, 'announcements.publish')
       ? [

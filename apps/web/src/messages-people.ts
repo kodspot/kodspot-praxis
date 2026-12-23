@@ -41,6 +41,7 @@ export const p = {
     student: 'Student',
     professor: 'Professor',
     storesManager: 'Stores Manager',
+    chef: 'Chef',
     urn: 'URN',
     urnHint: 'The university registration number. You can add it later.',
     birth: 'Date of birth',
@@ -89,6 +90,9 @@ export const p = {
     storesManage: 'Keep stores',
     storesManageHint:
       'Receive, count and correct stock in the stores you give them, in Settings → Stores. Includes seeing the stores.',
+    functionsManage: 'Plan functions',
+    functionsManageHint:
+      'Plan the functions the college caters, and send them to you for permission. They then see every student by name, URN and batch when choosing a team.',
     granted: 'Given',
     grant: 'Give',
     revoke: 'Take back',

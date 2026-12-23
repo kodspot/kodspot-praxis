@@ -136,5 +136,10 @@ export function field(form: FormData, name: string): string {
 
 export const isStaff = (me: Me) =>
   me.roles.some(
-    (r) => r === 'principal' || r === 'professor' || r === 'stores_manager' || r === 'super_admin',
+    (r) =>
+      r === 'principal' ||
+      r === 'professor' ||
+      r === 'stores_manager' ||
+      r === 'chef' ||
+      r === 'super_admin',
   );

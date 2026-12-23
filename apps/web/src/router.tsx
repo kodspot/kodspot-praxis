@@ -26,6 +26,7 @@ const PhoneRequestsScreen = lazy(() => import('./screens/phone-requests.tsx'));
 const AcademicScreen = lazy(() => import('./screens/academic.tsx'));
 const CatalogueScreen = lazy(() => import('./screens/catalogue.tsx'));
 const StoresScreen = lazy(() => import('./screens/stores.tsx'));
+const FunctionsScreen = lazy(() => import('./screens/functions.tsx'));
 const SessionsScreen = lazy(() => import('./screens/sessions.tsx'));
 const PlannerScreen = lazy(() => import('./screens/planner.tsx'));
 const LiveScreen = lazy(() => import('./screens/live.tsx'));
@@ -195,6 +196,8 @@ function Gate({ data, path }: { data: Bootstrap; path: string }) {
       <CatalogueScreen data={data} me={me} />
     ) : path === '/stores' ? (
       <StoresScreen data={data} me={me} />
+    ) : path.startsWith('/functions') ? (
+      <FunctionsScreen key={path} data={data} me={me} id={path.split('/')[2]} />
     ) : path === '/sessions/new' ? (
       <PlannerScreen key={path} data={data} me={me} mode="new" />
     ) : path.startsWith('/sessions/') && path.endsWith('/plan') ? (
@@ -291,6 +294,8 @@ const routeTree = rootRoute.addChildren(
     '/people/import',
     '/catalogue',
     '/stores',
+    '/functions',
+    '/functions/$id',
     '/sessions',
     '/records',
     '/records/$id',

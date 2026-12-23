@@ -404,6 +404,7 @@ function AddPersonSheet({
               { value: 'student', label: p.form.student },
               { value: 'professor', label: p.form.professor },
               { value: 'stores_manager', label: p.form.storesManager },
+              { value: 'chef', label: p.form.chef },
             ]}
           />
           <TextField
@@ -712,6 +713,12 @@ function Grants({ person, recheck }: { person: Person; recheck: ReturnType<typeo
             }
           />
           <p className="text-sm text-text-muted">{p.person.storesReadHint}</p>
+          <Switch
+            label={p.person.functionsManage}
+            checked={!!allowed('functions.manage')}
+            onCheckedChange={(on) => storesGrant(['functions.read', 'functions.manage'], on)}
+          />
+          <p className="text-sm text-text-muted">{p.person.functionsManageHint}</p>
         </>
       )}
       <Problem>{action.error}</Problem>
@@ -796,7 +803,9 @@ function PersonSummary({ person }: { person: Person }) {
       ? p.person.principal
       : person.roles.includes('stores_manager')
         ? p.form.storesManager
-        : p.form.professor;
+        : person.roles.includes('chef')
+          ? p.form.chef
+          : p.form.professor;
   return (
     <section className="flex flex-col gap-4">
       <div className="flex items-center gap-4">

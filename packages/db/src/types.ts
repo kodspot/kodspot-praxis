@@ -385,6 +385,57 @@ export interface ErasureArchive {
   user_id: string;
 }
 
+export interface FunctionItems {
+  created_at: Generated<Timestamp>;
+  dish_id: string | null;
+  function_id: string;
+  id: Generated<string>;
+  name: string;
+  position: number;
+  tenant_id: Generated<string>;
+}
+
+export interface Functions {
+  bill_to: string | null;
+  booked_by: string | null;
+  booked_on: string | null;
+  created_at: Generated<Timestamp>;
+  created_by: string;
+  ends_at: Timestamp | null;
+  entrance_exit: string | null;
+  flowers: string | null;
+  held_on: string | null;
+  id: Generated<string>;
+  id_copy_collected: Generated<boolean>;
+  in_charge_id: string;
+  lab_clash_accepted: Generated<boolean>;
+  lab_id: string | null;
+  nature: string;
+  note: string | null;
+  number_seq: number;
+  number_year: number;
+  other_arrangements: string | null;
+  party_mobile: string | null;
+  party_name: string | null;
+  pax_max: number | null;
+  pax_min: number | null;
+  payment_mode: string | null;
+  permitted: Json | null;
+  permitted_at: Timestamp | null;
+  permitted_by: string | null;
+  price_paise: number | null;
+  seating: string | null;
+  service: string | null;
+  special_arrangements: string | null;
+  starts_at: Timestamp | null;
+  status: Generated<string>;
+  tenant_id: Generated<string>;
+  updated_at: Generated<Timestamp>;
+  venue: string | null;
+  vips: string | null;
+  visitor_book: string | null;
+}
+
 export interface ImportRuns {
   created_at: Generated<Timestamp>;
   errors: Generated<Json>;
@@ -969,6 +1020,8 @@ export interface DB {
   dishes: Dishes;
   email_messages: EmailMessages;
   erasure_archive: ErasureArchive;
+  function_items: FunctionItems;
+  functions: Functions;
   import_runs: ImportRuns;
   ingredient_conversions: IngredientConversions;
   ingredient_rates: IngredientRates;

@@ -13,6 +13,7 @@ export {
   type ResourceRule,
   type RoleKey,
 } from './access.ts';
+export { changedTerms, functionNumber, type PermittedTerms } from './functions.ts';
 export { isTurnstileTestKey, parseEnv, parseWorkerEnv, type Env, type WorkerEnv } from './env.ts';
 export {
   NOTICE_VERSION,
@@ -46,6 +47,7 @@ export {
   RIGHTS_STATUS,
   RIGHTS_TYPES,
   REQUEST_STATUS,
+  FUNCTION_STATUS,
   SESSION_STATUS,
   USER_STATUS,
   type AssessmentStatus,
@@ -55,6 +57,7 @@ export {
   type RightsStatus,
   type RightsType,
   type ItemStatus,
+  type FunctionStatus,
   type SessionStatus,
   type UserStatus,
 } from './status.ts';

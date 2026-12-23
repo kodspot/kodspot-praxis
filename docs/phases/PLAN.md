@@ -402,3 +402,22 @@ Approved by Kishan on 21 Dec 2026, after planning the same day. A college's stor
 Slices: 21a teams when picking a dish; 21b stores, the role, permissions and the principal's settings; 21c the register (receive, wastage, count, opening stock by Excel); 21d usage from submitted sheets and conversions; 21e estimates, low stock and the dashboard; 21f rates for students. After launch: transfers between stores and the principal's cost comparison.
 
 Exit: each slice with tests, a review and evidence in `docs/qa/phase-21.md`; prod releases in the daytime with Kishan's approval.
+
+## Phase 23: Functions
+
+**Status:** 23a built (24 Dec 2026); evidence in `docs/qa/phase-23.md`. 23b to 23e to come.
+
+Approved by Kishan on 24 Dec 2026, after three rounds of planning the same day (ADR-0032). The college caters real functions (lunches, meetings, parties) as training, booked by a customer through a professor and run today on WhatsApp and a paper "Banquet Event Order / Function Prospectus". The decisions:
+
+- A module of its own, off until the principal turns it on; its setup lives inside Functions, not in the college's Settings. Internal only: no customer sign-in, guest list or payment.
+- A function is not a practical and belongs to no batch. Menu, team and arrangements are planned side by side; none waits for another.
+- The principal permits. After that, a change to the date, timings, venue, price, nature or more guests goes back to the principal; menu and team changes only inform. The planner may ask again by hand; the principal may withdraw at any time, and a withdrawn function is plainly not permitted.
+- A working plan and an official document are two things: "Issue" freezes a numbered version, prints come from an issued version, and the signed-copy tick names the version signed.
+- A Chef is a role of its own for a chef who is not a professor; "chef" on a function is a duty a professor can hold too.
+- Students from any batch are put on a function with a duty, told at once (provisional until it is permitted, then confirmed), and told of changes that concern them.
+- No attendance. At closing the in-charge confirms each person (worked, or did not come); one button fills the rest. Confirmed work is the person's function log, in My records, on the person's sheet and in the journal. No sheet, report or marks unless the college asks.
+- Reports: the prospectus PDF, a batch print for a period, the register, each person's contribution, a dashboard card.
+
+Slices: 23a the module, permissions, the Chef role, the form, the principal's permission, the list, setup, copy. 23b the menu from the Catalogue with what it needs and costs, the team and duties, updates, notifications, the chef's and student's views. 23c issued versions, the prospectus PDF, batch print. 23d closing and the function log. 23e the register, the contribution report, the dashboard card, Excel. Later: stock issued to a function and its real cost, a scan of the signed copy, payments received, written reports or marks, guest feedback.
+
+Exit: each slice with tests, a review and evidence in `docs/qa/phase-23.md`; prod releases in the daytime with Kishan's approval.
