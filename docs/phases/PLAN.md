@@ -405,7 +405,7 @@ Exit: each slice with tests, a review and evidence in `docs/qa/phase-21.md`; pro
 
 ## Phase 23: Functions
 
-**Status:** 23a built (24 Dec 2026); evidence in `docs/qa/phase-23.md`. 23b to 23e to come.
+**Status:** 23a and 23b built (24 Dec 2026); evidence in `docs/qa/phase-23.md`. 23c to 23e to come.
 
 Approved by Kishan on 24 Dec 2026, after three rounds of planning the same day (ADR-0032). The college caters real functions (lunches, meetings, parties) as training, booked by a customer through a professor and run today on WhatsApp and a paper "Banquet Event Order / Function Prospectus". The decisions:
 

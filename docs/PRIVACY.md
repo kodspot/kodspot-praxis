@@ -98,6 +98,7 @@ The retention engine is a nightly job. Every rule below is a tenant setting with
 | Catalogue import runs (who started them) | 1 year | Deleted (the nightly job, from Phase 13) |
 | Ingredient requests (who asked, who decided, the note) | 1 year after the decision; an open request no record uses, 1 year after it was made | Deleted; the lines that used it keep their text |
 | Auth sessions | Expiry + 30 days | Deleted |
+| That a person was put on a function, their duty and what was confirmed of their work (Phase 23b) | With the person | Erased with them, after the grace period; held in the locked archive with their other academic data; in their access bundle, without the customer |
 | A function's booking party: name, billing address, mobile (Phase 23a) | With the function. No period is set yet: the college confirms it (section 11, question 17) | Nothing is removed until then. Kishan's suggestion: the mobile and address a year after the function, the register line kept |
 | Logs | 400 days | Deleted |
 | Backups | 35 days | Deleted; erased data leaves the backups within 35 days |

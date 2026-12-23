@@ -26,6 +26,17 @@ import { BackLink } from '../back-link.tsx';
 import { dateLabel } from '../dates.ts';
 import { ListStates } from '../list-states.tsx';
 import { fn } from '../messages-functions.ts';
+import {
+  DutiesCard,
+  MemberPage,
+  NeedsCard,
+  TeamCard,
+  UpdatesCard,
+  type Member,
+  type MemberDetail,
+  type Needs,
+  type Update,
+} from './function-team.tsx';
 import { t } from '../messages.ts';
 import { Shell } from '../shell.tsx';
 
@@ -43,8 +54,14 @@ interface Summary {
   paxMax: number | null;
   inCharge: string;
   changeWaiting: boolean;
+  myDuty: string | null;
 }
 interface Detail extends Summary {
+  as: 'planner';
+  inCatalogue: boolean[];
+  team: Member[];
+  updates: Update[];
+  needs: Needs | null;
   billTo: string | null;
   bookedBy: string | null;
   partyMobile: string | null;
@@ -182,7 +199,7 @@ function All({ me }: { me: Me }) {
                     {[
                       f.place,
                       fn.list.guests(f.paxMin, f.paxMax),
-                      fn.list.inCharge(f.inCharge),
+                      f.myDuty ? fn.list.myDuty(f.myDuty) : fn.list.inCharge(f.inCharge),
                       f.number,
                     ]
                       .filter(Boolean)
@@ -297,6 +314,7 @@ function Setup() {
               </Button>
             ) : null}
           </Card>
+          <DutiesCard />
           <Card className="flex flex-col gap-2 p-5">
             <h2 className="font-display text-xl font-semibold">{fn.setup.whoTitle}</h2>
             <p className="text-text-muted">{fn.setup.who}</p>
@@ -314,9 +332,10 @@ function One({ id }: { id: string }) {
   const [asking, setAsking] = useState<'refuse' | 'withdraw' | 'cancel'>();
   const [reason, setReason] = useState('');
   const [clash, setClash] = useState<string>();
+  const [tab, setTab] = useState('plan');
   const one = useQuery({
     queryKey: ['functions', id],
-    queryFn: () => apiJson<Detail>(`/api/functions/${id}`),
+    queryFn: () => apiJson<Detail | MemberDetail>(`/api/functions/${id}`),
   });
   const back = <BackLink to="/functions" label={fn.form.back} />;
   const state =
@@ -339,6 +358,14 @@ function One({ id }: { id: string }) {
         {back}
         <PageHeader title={fn.list.title} />
         {state}
+      </>
+    );
+  // Someone on its team: their own page, with nothing of the booking party.
+  if (one.data.as === 'member')
+    return (
+      <>
+        {back}
+        <MemberPage f={one.data} />
       </>
     );
   const f = one.data;
@@ -437,26 +464,66 @@ function One({ id }: { id: string }) {
           ) : null}
         </div>
       </Card>
-      {/* A new copy from the server starts the form again: never an old copy over a newer one. */}
-      <Editor key={f.updatedAt} initial={fromDetail(f)} saved={f} readOnly={!f.may.edit} />
-      <Card className="mt-4 flex flex-col gap-2 p-5">
-        <h2 className="font-display text-lg font-semibold">{fn.detail.history}</h2>
-        <ul>
-          {f.history.map((h) => (
-            <li key={h.at + h.to} className="border-b border-border py-2 last:border-b-0">
-              <span className="font-medium">
-                {fn.detail.step(h.from ? fn.status(h.from) : null, fn.status(h.to))}
-              </span>
-              <span className="text-sm text-text-muted">
-                {' '}
-                · {when(h.at)}
-                {fn.detail.by(h.by)}
-              </span>
-              {h.reason ? <p className="text-sm">{h.reason}</p> : null}
-            </li>
-          ))}
-        </ul>
-      </Card>
+      <Tabs
+        value={tab}
+        onValueChange={setTab}
+        items={[
+          {
+            value: 'plan',
+            label: fn.tabs.plan,
+            content: (
+              <>
+                {/* A new copy from the server starts the form again: never an old copy over a newer one. */}
+                <Editor
+                  key={f.updatedAt}
+                  initial={fromDetail(f)}
+                  saved={f}
+                  readOnly={!f.may.edit}
+                />
+              </>
+            ),
+          },
+          {
+            value: 'team',
+            label: fn.tabs.teamCount(f.team.length),
+            content: <TeamCard id={f.id} team={f.team} readOnly={!f.may.edit} />,
+          },
+          {
+            value: 'needs',
+            label: fn.tabs.needs,
+            content: <NeedsCard needs={f.needs} pricePaise={f.pricePaise} />,
+          },
+          {
+            value: 'updates',
+            label: fn.tabs.updates,
+            content: <UpdatesCard id={f.id} updates={f.updates} readOnly={!f.may.edit} />,
+          },
+          {
+            value: 'history',
+            label: fn.detail.history,
+            content: (
+              <Card className="flex flex-col gap-2 p-5">
+                <h2 className="font-display text-lg font-semibold">{fn.detail.history}</h2>
+                <ul>
+                  {f.history.map((h) => (
+                    <li key={h.at + h.to} className="border-b border-border py-2 last:border-b-0">
+                      <span className="font-medium">
+                        {fn.detail.step(h.from ? fn.status(h.from) : null, fn.status(h.to))}
+                      </span>
+                      <span className="text-sm text-text-muted">
+                        {' '}
+                        · {when(h.at)}
+                        {fn.detail.by(h.by)}
+                      </span>
+                      {h.reason ? <p className="text-sm">{h.reason}</p> : null}
+                    </li>
+                  ))}
+                </ul>
+              </Card>
+            ),
+          },
+        ]}
+      />
       <Sheet
         open={!!asking}
         onOpenChange={(open) => (open ? undefined : setAsking(undefined))}

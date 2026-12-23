@@ -71,7 +71,7 @@ export function Shell({
   });
   const functionsOn = useQuery({
     queryKey: ['functions', 'enabled'],
-    queryFn: () => apiJson<{ enabled: boolean }>('/api/functions'),
+    queryFn: () => apiJson<{ show: boolean }>('/api/functions'),
     enabled: can(me, 'functions.read'),
     staleTime: 5 * 60_000,
     retry: false,
@@ -118,7 +118,7 @@ export function Shell({
       ? [{ key: 'stores', label: t.nav.stores, icon: <Warehouse />, href: '/stores' }]
       : []),
     // Only while the college uses Functions: off, it shows nowhere (SPEC section 6).
-    ...(functionsOn.data?.enabled
+    ...(functionsOn.data?.show
       ? [{ key: 'functions', label: t.nav.functions, icon: <PartyPopper />, href: '/functions' }]
       : []),
     ...(can(me, 'announcements.publish')

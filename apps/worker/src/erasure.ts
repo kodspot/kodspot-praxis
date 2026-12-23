@@ -21,6 +21,25 @@ import { expireBundles } from './bundle.ts';
 import { rightsNightly } from './rights.ts';
 import { courseEndNightly } from './retention.ts';
 
+/** The functions a person was put on: their duty, and what was confirmed of their work. */
+const functionLog = (db: Db, userId: string) =>
+  db
+    .selectFrom('function_assignments as a')
+    .innerJoin('functions as f', 'f.id', 'a.function_id')
+    .innerJoin('function_duties as d', 'd.id', 'a.duty_id')
+    .select([
+      'f.nature',
+      'f.held_on',
+      'f.status',
+      'd.name as duty',
+      'a.outcome',
+      'a.hours',
+      'a.confirmed_at',
+      'a.created_at',
+    ])
+    .where('a.user_id', '=', userId)
+    .execute();
+
 export interface RetentionDeps {
   db: Db;
   storage: Storage | undefined;
@@ -107,6 +126,8 @@ export async function erasePerson(
           : [],
         trx.selectFrom('attendance_entries').selectAll().where('student_id', '=', userId).execute(),
       ]);
+      // The functions they were put on, and what was confirmed of their work (Phase 23).
+      const functions = await functionLog(trx, userId);
       await trx
         .insertInto('erasure_archive')
         .values({
@@ -123,6 +144,7 @@ export async function erasePerson(
             lines,
             assessments,
             attendance,
+            functions,
             consents,
           }),
           object_keys: held,
@@ -165,6 +187,7 @@ export async function erasePerson(
       .where('user_id', '=', userId)
       .execute();
     await trx.deleteFrom('attendance_entries').where('student_id', '=', userId).execute();
+    await trx.deleteFrom('function_assignments').where('user_id', '=', userId).execute();
     await trx.deleteFrom('pdf_exports').where('user_id', '=', userId).execute();
     // The ledger is append-only for the app; erasure goes through its one narrow function. Before
     // the media: an entry may point at a parent-letter scan.

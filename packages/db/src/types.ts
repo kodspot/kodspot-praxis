@@ -385,6 +385,33 @@ export interface ErasureArchive {
   user_id: string;
 }
 
+export interface FunctionAssignments {
+  added_by: string;
+  confirmed_at: Timestamp | null;
+  confirmed_by: string | null;
+  created_at: Generated<Timestamp>;
+  duty_id: string;
+  function_id: string;
+  hours: Numeric | null;
+  id: Generated<string>;
+  outcome: string | null;
+  seen_at: Timestamp | null;
+  tenant_id: Generated<string>;
+  updated_at: Generated<Timestamp>;
+  user_id: string;
+}
+
+export interface FunctionDuties {
+  created_at: Generated<Timestamp>;
+  id: Generated<string>;
+  is_kitchen: Generated<boolean>;
+  name: string;
+  position: Generated<number>;
+  status: Generated<string>;
+  tenant_id: Generated<string>;
+  updated_at: Generated<Timestamp>;
+}
+
 export interface FunctionItems {
   created_at: Generated<Timestamp>;
   dish_id: string | null;
@@ -396,9 +423,11 @@ export interface FunctionItems {
 }
 
 export interface Functions {
+  actual_pax: number | null;
   bill_to: string | null;
   booked_by: string | null;
   booked_on: string | null;
+  changed_at: Generated<Timestamp>;
   created_at: Generated<Timestamp>;
   created_by: string;
   ends_at: Timestamp | null;
@@ -434,6 +463,17 @@ export interface Functions {
   venue: string | null;
   vips: string | null;
   visitor_book: string | null;
+}
+
+export interface FunctionUpdates {
+  audience: Generated<string>;
+  author_id: string | null;
+  body: string;
+  created_at: Generated<Timestamp>;
+  function_id: string;
+  id: Generated<string>;
+  kind: string;
+  tenant_id: Generated<string>;
 }
 
 export interface ImportRuns {
@@ -1020,7 +1060,10 @@ export interface DB {
   dishes: Dishes;
   email_messages: EmailMessages;
   erasure_archive: ErasureArchive;
+  function_assignments: FunctionAssignments;
+  function_duties: FunctionDuties;
   function_items: FunctionItems;
+  function_updates: FunctionUpdates;
   functions: Functions;
   import_runs: ImportRuns;
   ingredient_conversions: IngredientConversions;

@@ -98,6 +98,7 @@ describe('signing in', () => {
       permissions: [
         'attendance.scan',
         'catalogue.read',
+        'functions.read',
         'journal.export',
         'profile.read',
         'records.read',
