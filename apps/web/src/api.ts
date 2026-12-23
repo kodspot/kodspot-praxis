@@ -71,7 +71,7 @@ export const SIGNED_OUT = 'praxis:signed-out';
 
 export async function apiJson<T>(
   path: string,
-  method: 'GET' | 'POST' | 'PATCH' | 'PUT' = 'GET',
+  method: 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE' = 'GET',
   payload?: unknown,
 ): Promise<T> {
   const response = await fetch(path, {

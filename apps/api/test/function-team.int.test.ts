@@ -3,6 +3,8 @@
 // costs, the updates, and who is told of what (Kishan, 24 Dec 2026), through the API.
 import { runWithTenant } from '@praxis/db';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { collect } from '../../worker/src/bundle.ts';
+import { erasePerson } from '../../worker/src/erasure.ts';
 import {
   closeDbs,
   db,
@@ -32,7 +34,7 @@ let foreignBoss: string;
 let fid: string;
 const duty: Record<string, string> = {};
 
-type Method = 'GET' | 'POST' | 'PUT' | 'PATCH';
+type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
 const call = (method: Method, url: string, cookie: string, payload?: object, college = a) =>
   app.inject(college.host, { method, url, cookie, ...(payload ? { payload } : {}) });
 
@@ -96,8 +98,11 @@ const save = async (changes: object) =>
     ...changes,
     updatedAt: (await plan()).updatedAt,
   });
-const team = (people: { userId: string; dutyId: string }[], cookie = boss, id = fid) =>
-  call('PUT', `/api/functions/${id}/team`, cookie, { people });
+/** Puts a person on the function with a duty (or gives them another); null takes them off. */
+const place = (person: { id: string }, dutyId: string | null, cookie = boss, college = a) =>
+  dutyId
+    ? call('PUT', `/api/functions/${fid}/team/${person.id}`, cookie, { dutyId }, college)
+    : call('DELETE', `/api/functions/${fid}/team/${person.id}`, cookie, undefined, college);
 const inbox = (person: Person, type: string) =>
   runWithTenant(a.id, () =>
     db
@@ -233,14 +238,11 @@ describe('Phase 23b: a function’s team', () => {
       functions: [],
     });
     expect((await call('GET', `/api/functions/${fid}`, chef)).statusCode).toBe(404);
-    expect(
-      (
-        await team([
-          { userId: cook.id, dutyId: duty.Chef ?? '' },
-          { userId: waiter.id, dutyId: duty.Service ?? '' },
-        ])
-      ).statusCode,
-    ).toBe(200);
+    expect((await place(cook, duty.Chef ?? '')).statusCode).toBe(200);
+    // An id in capitals is the same person: put on once, told once (review).
+    expect((await place({ id: waiter.id.toUpperCase() }, duty.Service ?? '')).statusCode).toBe(200);
+    expect((await place(waiter, duty.Service ?? '')).statusCode).toBe(200);
+    expect(await inbox(waiter, 'function_assigned')).toHaveLength(1);
     // Told at once, and that it is provisional: the principal has not permitted it yet.
     for (const [person, as] of [
       [cook, 'Chef'],
@@ -257,25 +259,25 @@ describe('Phase 23b: a function’s team', () => {
       [waiter.id, 'Service', true],
     ]);
     // Only people of this college, once each, on a duty in use; and only by those who plan.
-    for (const people of [
-      [{ userId: foreigner.id, dutyId: duty.Chef ?? '' }],
-      [
-        { userId: cook.id, dutyId: duty.Chef ?? '' },
-        { userId: cook.id, dutyId: duty.Kitchen ?? '' },
-      ],
-      [
-        { userId: cook.id, dutyId: duty.Chef ?? '' },
-        { userId: waiter.id, dutyId: duty.Service ?? '' },
-        { userId: outsider.id, dutyId: duty.Bar ?? '' },
-      ],
-    ])
-      expect((await team(people)).statusCode).toBe(400);
-    expect((await team([], chef)).statusCode).toBe(403);
+    expect((await place(foreigner, duty.Chef ?? '')).statusCode).toBe(400);
+    expect((await place(outsider, duty.Bar ?? '')).statusCode).toBe(400);
+    expect((await place(outsider, duty.Service ?? '', chef)).statusCode).toBe(403);
     // The other college's principal finds no such function.
-    expect(
-      (await call('PUT', `/api/functions/${fid}/team`, foreignBoss, { people: [] }, b)).statusCode,
-    ).toBe(404);
+    expect((await place(foreigner, null, foreignBoss, b)).statusCode).toBe(404);
     expect((await plan()).team).toHaveLength(2);
+    // Two planners at once: one puts someone on while the other, on an older copy, takes someone
+    // else off. Neither undoes the other (review).
+    await Promise.all([place(outsider, duty.Kitchen ?? ''), place(outsider, duty.Kitchen ?? '')]);
+    expect((await plan()).team).toHaveLength(3);
+    await place(outsider, null);
+    expect((await plan()).team.map((m) => m.userId).toSorted()).toEqual(
+      [cook.id, waiter.id].toSorted(),
+    );
+    // A planner who puts themselves on has read it, and can say so again after a change.
+    await place(principal, duty['In charge'] ?? '');
+    expect(await plan()).toMatchObject({ mySeen: true });
+    await place(principal, null);
+    expect(await plan()).toMatchObject({ mySeen: null });
   });
 
   it('shows the team their function and never the customer, the price or the planners’ note', async () => {
@@ -412,20 +414,14 @@ describe('Phase 23b: a function’s team', () => {
       'Your place on a function is confirmed',
     );
     // Someone put on a permitted function is told it is confirmed.
-    await team([
-      { userId: cook.id, dutyId: duty.Chef ?? '' },
-      { userId: waiter.id, dutyId: duty['Buffet counter'] ?? '' },
-      { userId: outsider.id, dutyId: duty.Service ?? '' },
-    ]);
+    await place(waiter, duty['Buffet counter'] ?? '');
+    await place(outsider, duty.Service ?? '');
     expect((await inbox(outsider, 'function_assigned')).at(-1)?.body).toContain('It is confirmed.');
     expect((await inbox(waiter, 'function_assigned')).at(-1)).toMatchObject({
       title: 'Your duty at a function has changed',
     });
     // Taken off: told, and the function is theirs to read no more.
-    await team([
-      { userId: cook.id, dutyId: duty.Chef ?? '' },
-      { userId: waiter.id, dutyId: duty['Buffet counter'] ?? '' },
-    ]);
+    await place(outsider, null);
     expect((await inbox(outsider, 'function_assigned')).at(-1)?.title).toBe(
       'You are taken off a function',
     );
@@ -444,12 +440,49 @@ describe('Phase 23b: a function’s team', () => {
     });
   });
 
+  it('erases a person’s place on a function with them, and shows it in their own data without the customer (review)', async () => {
+    const mine = await runWithTenant(a.id, () => collect(db, waiter.id, new Date()));
+    expect(mine.data.functions).toHaveLength(1);
+    expect(mine.data.functions[0]).toMatchObject({ nature: 'Lunch', duty: 'Buffet counter' });
+    const written = JSON.stringify(mine.data.functions);
+    for (const secret of ['Synthetic Traders', '9876543210', '4 Test Road', '35000'])
+      expect(written).not.toContain(secret);
+
+    // A second student, put on and then erased: no place left, and the locked archive holds it.
+    const gone = await newPerson(a, 'student');
+    const other = (
+      await call('POST', '/api/functions', boss, { ...lunch, heldOn: '2031-09-01' })
+    ).json<{ id: string }>().id;
+    await call('PUT', `/api/functions/${other}/team/${gone.id}`, boss, { dutyId: duty.Service });
+    await call('POST', `/api/people/${gone.id}/delete`, boss, { reason: 'Asked to be erased' });
+    expect(
+      await runWithTenant(a.id, () =>
+        erasePerson({ db, storage: app.storage }, gone.id, new Date(Date.now() + 20 * 86_400_000)),
+      ),
+    ).toBe('erased');
+    expect(
+      await runWithTenant(a.id, () =>
+        db.selectFrom('function_assignments').select('id').where('user_id', '=', gone.id).execute(),
+      ),
+    ).toEqual([]);
+    // The locked archive holds them; no role of the app may read what it holds.
+    expect(
+      await runWithTenant(a.id, () =>
+        db.selectFrom('erasure_archive').select('id').where('user_id', '=', gone.id).execute(),
+      ),
+    ).not.toEqual([]);
+    // The function itself is untouched, and its team is one fewer.
+    expect(
+      (await call('GET', `/api/functions/${other}`, boss)).json<{ team: object[] }>().team,
+    ).toEqual([]);
+  });
+
   it('leaves the team of a cancelled function as it was', async () => {
     await call('POST', `/api/functions/${fid}/cancel`, boss, { reason: 'Called off' });
     expect((await inbox(waiter, 'function_changed')).at(-1)?.title).toBe(
       'A function you are on is cancelled',
     );
-    expect((await team([])).statusCode).toBe(409);
+    expect((await place(cook, null)).statusCode).toBe(409);
     expect((await plan()).team).toHaveLength(2);
   });
 });

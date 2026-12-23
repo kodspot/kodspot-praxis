@@ -527,45 +527,70 @@ export function registerFunctionTeam(router: Router, db: Db, queue: Queue, deps:
     },
   });
 
-  // --- The team, replaced as a whole: who is on the function and each one's duty. Each person
-  // is told at once of being put on, taken off, or given another duty.
-  router.guarded({
-    method: 'PUT',
-    url: '/api/functions/:id/team',
-    permission: 'functions.manage',
-    params: IdParams,
-    body: z.object({
-      people: z.array(z.object({ userId: z.uuid(), dutyId: z.uuid() })).max(150),
-    }),
-    response: z.object({ ok: z.literal(true) }),
-    handler: async ({ user, params, body, req }) => {
-      const want = new Map(body.people.map((p) => [p.userId, p.dutyId]));
-      if (want.size !== body.people.length)
-        throw invalid('people', 'A person is on a function once, with one duty.');
-      return db.transaction().execute(async (trx) => {
-        const fn = await deps.held(trx, user, params.id);
-        if (OVER.has(fn.status))
-          throw new HttpError(409, 'conflict', 'This function is over: its team stays as it is.');
-        const now = await trx
-          .selectFrom('function_assignments')
-          .select(['user_id', 'duty_id'])
+  // --- The team, one person at a time: put on with a duty (or given another), or taken off.
+  // One change a request, so two planners at work on one team never undo each other (review,
+  // 24 Dec 2026). The person is told at once.
+  const changeTeam = async (
+    user: RequestUser,
+    requestId: string,
+    functionId: string,
+    personId: string,
+    dutyId: string | null,
+  ) => {
+    // The college's duties exist before the transaction: making them needs one of its own.
+    await deps.requireOn();
+    await dutiesOf(db);
+    return db.transaction().execute(async (trx) => {
+      const fn = await deps.held(trx, user, functionId);
+      if (OVER.has(fn.status))
+        throw new HttpError(409, 'conflict', 'This function is over: its team stays as it is.');
+      const had = await trx
+        .selectFrom('function_assignments')
+        .select('duty_id')
+        .where('function_id', '=', fn.id)
+        .where('user_id', '=', personId)
+        .forUpdate()
+        .executeTakeFirst();
+      const link = `/functions/${fn.id}`;
+      let did: 'added' | 'moved' | 'removed';
+      let notice: { title: string; body: string; link: string };
+      if (dutyId === null) {
+        if (!had) return { ok: true as const };
+        await trx
+          .deleteFrom('function_assignments')
           .where('function_id', '=', fn.id)
+          .where('user_id', '=', personId)
           .execute();
-        const had = new Map(now.map((a) => [a.user_id, a.duty_id]));
-        const added = [...want.keys()].filter((id) => !had.has(id));
-        const removed = [...had.keys()].filter((id) => !want.has(id));
-        const moved = [...want.keys()].filter((id) => had.has(id) && had.get(id) !== want.get(id));
-        const duties = new Map((await dutiesOf(trx)).map((d) => [d.id, d]));
-        // A new place needs a duty in use; someone already there may keep an archived one.
-        for (const id of [...added, ...moved]) {
-          const duty = duties.get(want.get(id) ?? '');
-          if (!duty || duty.status !== 'active') throw invalid('people', 'Choose a duty in use.');
-        }
-        if (added.length > 0) {
-          const ok = await trx
+        did = 'removed';
+        notice = { title: 'You are taken off a function', body: fn.label, link: '/functions' };
+      } else {
+        if (had?.duty_id === dutyId) return { ok: true as const };
+        // A new place needs a duty in use.
+        const duty = await trx
+          .selectFrom('function_duties')
+          .select('name')
+          .where('id', '=', dutyId)
+          .where('status', '=', 'active')
+          .executeTakeFirst();
+        if (!duty) throw invalid('dutyId', 'Choose a duty in use.');
+        if (had) {
+          await trx
+            .updateTable('function_assignments')
+            .set({ duty_id: dutyId })
+            .where('function_id', '=', fn.id)
+            .where('user_id', '=', personId)
+            .execute();
+          did = 'moved';
+          notice = {
+            title: 'Your duty at a function has changed',
+            body: `${fn.label}: you are now on ${duty.name}.`,
+            link,
+          };
+        } else {
+          const person = await trx
             .selectFrom('users as u')
             .select('u.id')
-            .where('u.id', 'in', added)
+            .where('u.id', '=', personId)
             .where('u.status', 'in', ['active', 'invited'])
             .where((eb) =>
               eb.exists(
@@ -577,88 +602,79 @@ export function registerFunctionTeam(router: Router, db: Db, queue: Queue, deps:
                   .where('r.key', 'in', TEAM_ROLES),
               ),
             )
-            .execute();
-          if (ok.length !== added.length)
-            throw invalid('people', 'Only students and staff of your college go on a function.');
-        }
-        if (removed.length > 0)
-          await trx
-            .deleteFrom('function_assignments')
-            .where('function_id', '=', fn.id)
-            .where('user_id', 'in', removed)
-            .execute();
-        for (const id of moved)
-          await trx
-            .updateTable('function_assignments')
-            .set({ duty_id: want.get(id) ?? '' })
-            .where('function_id', '=', fn.id)
-            .where('user_id', '=', id)
-            .execute();
-        if (added.length > 0)
+            .executeTakeFirst();
+          if (!person)
+            throw invalid('userId', 'Only students and staff of your college go on a function.');
           await trx
             .insertInto('function_assignments')
-            .values(
-              added.map((id) => ({
-                function_id: fn.id,
-                user_id: id,
-                duty_id: want.get(id) ?? '',
-                added_by: user.id,
-              })),
-            )
+            .values({
+              function_id: fn.id,
+              user_id: personId,
+              duty_id: dutyId,
+              added_by: user.id,
+              // Whoever puts themselves on has read it.
+              seen_at: personId === user.id ? new Date() : null,
+            })
             .execute();
-        const dutyName = (id: string) => duties.get(want.get(id) ?? '')?.name ?? '';
-        const link = `/functions/${fn.id}`;
-        for (const id of added.filter((x) => x !== user.id))
-          await notify(trx, queue, user.tenantId, [id], {
-            type: 'function_assigned',
+          did = 'added';
+          notice = {
             title: 'You are put on a function',
-            body: `${fn.label}, as ${dutyName(id)}. ${fn.standing}`,
+            body: `${fn.label}, as ${duty.name}. ${fn.standing}`,
             link,
-          });
-        for (const id of moved.filter((x) => x !== user.id))
-          await notify(trx, queue, user.tenantId, [id], {
-            type: 'function_assigned',
-            title: 'Your duty at a function has changed',
-            body: `${fn.label}: you are now on ${dutyName(id)}.`,
-            link,
-          });
-        await notify(
-          trx,
-          queue,
-          user.tenantId,
-          removed.filter((x) => x !== user.id),
-          {
-            type: 'function_assigned',
-            title: 'You are taken off a function',
-            body: fn.label,
-            link: '/functions',
-          },
-        );
-        const parts = [
-          added.length ? `${added.length} put on` : '',
-          removed.length ? `${removed.length} taken off` : '',
-          moved.length ? `${moved.length} given another duty` : '',
-        ].filter(Boolean);
-        if (parts.length > 0) {
-          // No names: an update outlives the people in it.
-          await addUpdate(
-            trx,
-            fn.id,
-            { kind: 'team', body: `Team: ${parts.join(', ')}.`, audience: 'planners' },
-            user.id,
-          );
-          await writeAudit(trx, {
-            actorId: user.id,
-            action: 'function.team_changed',
-            entityType: 'function',
-            entityId: fn.id,
-            after: { added, removed, moved },
-            requestId: req.id,
-          });
+          };
         }
-        return { ok: true as const };
+      }
+      if (personId !== user.id)
+        await notify(trx, queue, user.tenantId, [personId], {
+          type: 'function_assigned',
+          ...notice,
+        });
+      // No names: an update outlives the people in it.
+      await addUpdate(
+        trx,
+        fn.id,
+        {
+          kind: 'team',
+          body:
+            did === 'added'
+              ? 'Team: 1 put on.'
+              : did === 'removed'
+                ? 'Team: 1 taken off.'
+                : 'Team: 1 given another duty.',
+          audience: 'planners',
+        },
+        user.id,
+      );
+      await writeAudit(trx, {
+        actorId: user.id,
+        action: 'function.team_changed',
+        entityType: 'function',
+        entityId: fn.id,
+        after: { [did]: personId, ...(dutyId ? { dutyId } : {}) },
+        requestId,
       });
-    },
+      return { ok: true as const };
+    });
+  };
+  // Ids in one letter case: Postgres compares them so, and so must we (review).
+  const MemberParams = z.object({ id: z.uuid().toLowerCase(), userId: z.uuid().toLowerCase() });
+  router.guarded({
+    method: 'PUT',
+    url: '/api/functions/:id/team/:userId',
+    permission: 'functions.manage',
+    params: MemberParams,
+    body: z.object({ dutyId: z.uuid().toLowerCase() }),
+    response: z.object({ ok: z.literal(true) }),
+    handler: ({ user, params, body, req }) =>
+      changeTeam(user, req.id, params.id, params.userId, body.dutyId),
+  });
+  router.guarded({
+    method: 'DELETE',
+    url: '/api/functions/:id/team/:userId',
+    permission: 'functions.manage',
+    params: MemberParams,
+    response: z.object({ ok: z.literal(true) }),
+    handler: ({ user, params, req }) => changeTeam(user, req.id, params.id, params.userId, null),
   });
 
   // --- A note in the function's updates, and who it is for: the planners only, the kitchen, or

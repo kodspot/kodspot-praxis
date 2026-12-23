@@ -130,16 +130,25 @@ export function TeamCard({
   });
   const active = (duties.data ?? []).filter((d) => d.status === 'active');
   const chosen = dutyId || active[0]?.id || '';
-  const put = (people: { userId: string; dutyId: string }[]) =>
+  // One person a request: two planners on one team never undo each other.
+  const change = (userId: string, to: string | null) =>
     void action.run(async () => {
-      await apiJson(`/api/functions/${id}/team`, 'PUT', { people });
+      await (to
+        ? apiJson(`/api/functions/${id}/team/${userId}`, 'PUT', { dutyId: to })
+        : apiJson(`/api/functions/${id}/team/${userId}`, 'DELETE'));
       await queryClient.invalidateQueries({ queryKey: ['functions'] });
     });
-  const now = team.map((p) => ({ userId: p.userId, dutyId: p.dutyId }));
   return (
     <Card className="flex flex-col gap-4 p-5">
       <p className="text-sm text-text-muted">{readOnly ? m.leadOver : m.lead}</p>
       <Problem>{action.error}</Problem>
+      {duties.error ? (
+        <ErrorState
+          title={navigator.onLine ? fn.list.unreachable : t.app.offlineAction}
+          onRetry={() => void duties.refetch()}
+          retryLabel={t.app.retry}
+        />
+      ) : null}
       {team.length === 0 ? (
         <p className="text-text-muted">{m.none}</p>
       ) : (
@@ -159,13 +168,7 @@ export function TeamCard({
                     label={m.dutyOf(p.name)}
                     className="w-44"
                     value={p.dutyId}
-                    onChange={(e) =>
-                      put(
-                        now.map((x) =>
-                          x.userId === p.userId ? { ...x, dutyId: e.target.value } : x,
-                        ),
-                      )
-                    }
+                    onChange={(e) => change(p.userId, e.target.value)}
                     options={[
                       ...active.map((d) => ({ value: d.id, label: d.name })),
                       // A duty since archived stays with whoever holds it.
@@ -178,7 +181,7 @@ export function TeamCard({
                     variant="ghost"
                     size="sm"
                     disabled={action.busy}
-                    onClick={() => put(now.filter((x) => x.userId !== p.userId))}
+                    onClick={() => change(p.userId, null)}
                   >
                     {m.remove}
                     <span className="sr-only"> {p.name}</span>
@@ -230,7 +233,7 @@ export function TeamCard({
                       variant="secondary"
                       size="sm"
                       disabled={action.busy || !chosen}
-                      onClick={() => put([...now, { userId: p.id, dutyId: chosen }])}
+                      onClick={() => change(p.id, chosen)}
                     >
                       {m.add}
                       <span className="sr-only"> {p.name}</span>

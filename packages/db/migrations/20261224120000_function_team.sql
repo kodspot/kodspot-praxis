@@ -71,7 +71,7 @@ create table function_updates (
 );
 create index function_updates_function on function_updates (tenant_id, function_id, created_at);
 call apply_tenant_policy('function_updates');
-revoke update on function_updates from praxis_app;
+revoke update, delete on function_updates from praxis_app;
 
 -- When the date, time, venue or menu last changed (what the team must read again), and how many
 -- guests came (set at closing, Phase 23d).

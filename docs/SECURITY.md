@@ -468,7 +468,7 @@ A professor given `stores.read` or `stores.manage` by the principal's grant is t
 | booking party, billing, mobile, payment, price, VIPs, the planners' note, the cost estimate | reads, writes | — | — | Never in the team's answer: the API builds it from its own list of fields |
 | the arrangements (free text) | reads, writes | staff read; students do not | — | |
 | about what the menu needs | reads, with its cost | the kitchen duties read, without cost | — | An estimate from the Catalogue's recipes |
-| the team: name, duty | reads, writes (`PUT /api/functions/:id/team`) | reads | — | Only active or invited students, professors, chefs and principals of the college; a duty in use. Audited with ids only (`function.team_changed`) |
+| the team: name, duty | reads, writes one person at a time (`PUT` and `DELETE /api/functions/:id/team/:userId`) | reads | — | Only active or invited students, professors, chefs and principals of the college; a duty in use. Audited with ids only (`function.team_changed`) |
 | a team member's URN and batch, who has read it, the closing | reads | — | — | |
 | finding people (`GET /api/functions/people`): name, URN, batch of any student, and staff | reads | — | — | Wider than a professor's own batches: the principal's "Plan functions" switch says so. At least two letters; 20 results |
 | updates | reads all, adds notes | reads those addressed to the team, or to the kitchen if theirs is a kitchen duty | — | The server's entries name no one |

@@ -35,7 +35,7 @@ const readable = (_key: string, value: unknown) =>
     : value;
 
 /** Everything Praxis keeps about the person, as plain values, and the files to add. */
-async function collect(db: Db, personId: string, now: Date) {
+export async function collect(db: Db, personId: string, now: Date) {
   const person = await db
     .selectFrom('users')
     .select(['id', 'name', 'email', 'urn', 'date_of_birth', 'minor_until', 'status', 'created_at'])

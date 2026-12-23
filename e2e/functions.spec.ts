@@ -142,8 +142,8 @@ test('a student put on a function reads their duty and nothing of the customer',
     const service = (Array.isArray(duties) ? duties : []).find(
       (d: unknown) => Reflect.get(Object(d), 'name') === 'Service',
     );
-    await api(page, 'PUT', `/api/functions/${id}/team`, {
-      people: [{ userId: student.id, dutyId: String(Reflect.get(Object(service), 'id')) }],
+    await api(page, 'PUT', `/api/functions/${id}/team/${student.id}`, {
+      dutyId: String(Reflect.get(Object(service), 'id')),
     });
 
     // The planner: the team with the student's duty, and what the menu needs.

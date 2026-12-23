@@ -60,6 +60,7 @@ interface Detail extends Summary {
   as: 'planner';
   inCatalogue: boolean[];
   team: Member[];
+  mySeen: boolean | null;
   updates: Update[];
   needs: Needs | null;
   billTo: string | null;
@@ -408,6 +409,16 @@ function One({ id }: { id: string }) {
         ) : null}
         {f.may.send && f.missing.length > 0 ? (
           <p className="text-sm text-text-muted">{fn.detail.missing(f.missing.join(', '))}</p>
+        ) : null}
+        {f.mySeen === false && f.may.edit ? (
+          <Button
+            variant="secondary"
+            className="self-start"
+            loading={action.busy}
+            onClick={() => step('seen')}
+          >
+            {fn.member.markSeen}
+          </Button>
         ) : null}
         <Problem>{asking ? undefined : action.error}</Problem>
         {clash ? (

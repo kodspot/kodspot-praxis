@@ -185,6 +185,8 @@ const View = Summary.extend({
   /** For each menu line, whether it is a dish of the Catalogue (its recipe can be scaled). */
   inCatalogue: z.array(z.boolean()),
   team: z.array(TeamMember),
+  /** The reader is on the team themselves: whether they have read it as it is now. */
+  mySeen: z.boolean().nullable(),
   updates: z.array(Update),
   needs: Needs.nullable(),
   billTo: z.string().nullable(),
@@ -547,6 +549,7 @@ const view = async (trx: Db, user: RequestUser, r: Row, prefix: string) => {
     as: 'planner' as const,
     inCatalogue: items.map((i) => i.dish_id !== null),
     team: team.map(({ kitchen: _kitchen, ...m }) => m),
+    mySeen: team.find((m) => m.userId === user.id)?.seen ?? null,
     updates,
     needs,
     billTo: r.bill_to,
