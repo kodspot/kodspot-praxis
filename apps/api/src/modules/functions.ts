@@ -1,0 +1,1208 @@
+// Functions (Phase 23a; Kishan, 24 Dec 2026): the lunches, meetings and parties the college
+// caters for a customer. A professor the principal allows plans one (the paper "Function
+// Prospectus", every field of it), the principal permits or refuses it, and may withdraw the
+// permission. A change to what was permitted (date, time, venue, price, kind, more guests) goes
+// back to the principal; the menu and the arrangements never do. Not a practical: no batch.
+// Only those who plan functions and the principal read one here; the chef and the students put on
+// a function come with the team (Phase 23b). The customer never signs in.
+import {
+  inTransaction,
+  QUEUES,
+  recordStatus,
+  sql,
+  writeAudit,
+  type Db,
+  type Queue,
+} from '@praxis/db';
+import {
+  can,
+  changedTerms,
+  FUNCTION_STATUS,
+  functionNumber,
+  SESSION_STATUS,
+  type PermissionKey,
+  type PermittedTerms,
+  type RequestUser,
+} from '@praxis/shared';
+import { z } from 'zod';
+import { effectivePermissions } from '../request-user.ts';
+import { HttpError, type Router } from '../routes.ts';
+import { setSettings, setting } from '../settings.ts';
+import { todayIn } from './sessions.ts';
+
+const S = FUNCTION_STATUS;
+const IdParams = z.object({ id: z.uuid() });
+const invalid = (path: string, message: string) =>
+  new HttpError(400, 'invalid_request', message, [{ path, message }]);
+const notFound = () => new HttpError(404, 'not_found', 'There is no such function.');
+const OFF = 'Functions are not in use at your college.';
+
+const Day = z.iso
+  .date()
+  .refine((d) => d >= '2000-01-01' && d <= '2100-12-31', 'Use a date from 2000 to 2100.');
+const Time = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Write the time as 12:30.');
+/** A line of the form: empty means not given. */
+const text = (max: number) =>
+  z
+    .string()
+    .trim()
+    .max(max)
+    .nullable()
+    .transform((v) => v || null);
+const Pax = z.number().int().min(1).max(10_000).nullable();
+const Reason = z.string().trim().min(3).max(500);
+
+const Changes = z
+  .object({
+    nature: z.string().trim().min(1).max(80),
+    partyName: text(120),
+    billTo: text(500),
+    bookedBy: text(120),
+    partyMobile: z
+      .string()
+      .nullable()
+      .transform((v) => v?.replace(/[\s-]/g, '') || null)
+      .refine((v) => v === null || /^\+?[0-9]{7,15}$/.test(v), {
+        message: 'Write the mobile number in digits, such as 9876543210.',
+      }),
+    idCopyCollected: z.boolean(),
+    paymentMode: text(80),
+    /** The price of the menu per head. */
+    pricePaise: z.number().int().min(0).max(100_000_000).nullable(),
+    heldOn: Day.nullable(),
+    startTime: Time.nullable(),
+    endTime: Time.nullable(),
+    bookedOn: Day.nullable(),
+    labId: z.uuid().nullable(),
+    venue: text(120),
+    seating: text(120),
+    paxMin: Pax,
+    paxMax: Pax,
+    service: text(120),
+    vips: text(500),
+    specialArrangements: text(1000),
+    entranceExit: text(500),
+    visitorBook: text(500),
+    flowers: text(500),
+    otherArrangements: text(1000),
+    note: text(2000),
+    /** The menu in serving order, one dish a line. */
+    menu: z.array(z.string().trim().min(1).max(120)).max(80),
+    /** Who plans it: left out, whoever makes it, or whoever has it now. */
+    inChargeId: z.uuid().optional(),
+    /** Told of a clash in the lab, and booking anyway. */
+    bookAnyway: z.boolean().default(false),
+  })
+  .superRefine((f, ctx) => {
+    const issue = (path: string, message: string) =>
+      ctx.addIssue({ code: 'custom', path: [path], message });
+    if (f.labId && f.venue) issue('venue', 'Choose a lab or write a place, not both.');
+    if (f.startTime && !f.heldOn) issue('heldOn', 'Give the date of the function with its time.');
+    if (f.endTime && !f.startTime) issue('startTime', 'Give the time the function starts.');
+    // shortcut: a function ends on the day it starts; one past midnight needs a second date field.
+    if (f.startTime && f.endTime && f.endTime <= f.startTime)
+      issue('endTime', 'The function ends after it starts.');
+    if (f.paxMin !== null && f.paxMax !== null && f.paxMin > f.paxMax)
+      issue('paxMax', 'The most guests cannot be fewer than the least.');
+  });
+type Changes = z.output<typeof Changes>;
+
+const Terms = z.object({
+  heldOn: z.string().nullable(),
+  startTime: z.string().nullable(),
+  endTime: z.string().nullable(),
+  labId: z.string().nullable(),
+  venue: z.string().nullable(),
+  pricePaise: z.number().nullable(),
+  nature: z.string(),
+  paxMax: z.number().nullable(),
+});
+
+const Summary = z.object({
+  id: z.string(),
+  number: z.string(),
+  status: z.string(),
+  nature: z.string(),
+  partyName: z.string().nullable(),
+  heldOn: z.string().nullable(),
+  startTime: z.string().nullable(),
+  endTime: z.string().nullable(),
+  place: z.string().nullable(),
+  paxMin: z.number().nullable(),
+  paxMax: z.number().nullable(),
+  inCharge: z.string(),
+  /** Permitted before, and a change to what was permitted now waits for the principal. */
+  changeWaiting: z.boolean(),
+});
+
+const View = Summary.extend({
+  billTo: z.string().nullable(),
+  bookedBy: z.string().nullable(),
+  partyMobile: z.string().nullable(),
+  idCopyCollected: z.boolean(),
+  paymentMode: z.string().nullable(),
+  pricePaise: z.number().nullable(),
+  bookedOn: z.string().nullable(),
+  labId: z.string().nullable(),
+  venue: z.string().nullable(),
+  labClashAccepted: z.boolean(),
+  seating: z.string().nullable(),
+  service: z.string().nullable(),
+  vips: z.string().nullable(),
+  specialArrangements: z.string().nullable(),
+  entranceExit: z.string().nullable(),
+  visitorBook: z.string().nullable(),
+  flowers: z.string().nullable(),
+  otherArrangements: z.string().nullable(),
+  note: z.string().nullable(),
+  menu: z.array(z.string()),
+  inChargeId: z.string(),
+  /** What the principal permitted, while that permission stands. */
+  permitted: Terms.nullable(),
+  permittedBy: z.string().nullable(),
+  permittedAt: z.string().nullable(),
+  /** The permitted terms that have changed since: what the principal is asked about. */
+  changed: z.array(z.string()),
+  /** What must be filled in before it can go to the principal. */
+  missing: z.array(z.string()),
+  updatedAt: z.string(),
+  history: z.array(
+    z.object({
+      from: z.string().nullable(),
+      to: z.string(),
+      by: z.string().nullable(),
+      reason: z.string().nullable(),
+      at: z.string(),
+    }),
+  ),
+  may: z.object({
+    edit: z.boolean(),
+    send: z.boolean(),
+    decide: z.boolean(),
+    withdraw: z.boolean(),
+    cancel: z.boolean(),
+  }),
+});
+
+/** Those who plan functions, and the principal who permits them. */
+const sees = (user: RequestUser) => can(user, 'functions.manage') || can(user, 'functions.permit');
+/** The most functions one list shows; the register (Phase 23e) reads any period in full. */
+const LIST_CAP = 300;
+const OVER: readonly string[] = [S.completed, S.cancelled];
+const NOT_BOOKED: readonly string[] = [S.cancelled, S.refused, S.withdrawn];
+
+const zoneOf = async (db: Db) =>
+  (await db.selectFrom('tenants').select('timezone').executeTakeFirstOrThrow()).timezone;
+const at = (day: string | null, time: string | null, zone: string) =>
+  day && time ? sql<Date>`(${day}::date + ${time}::time) at time zone ${zone}` : null;
+
+function rows(db: Db, zone: string) {
+  return db
+    .selectFrom('functions as f')
+    .leftJoin('labs as l', 'l.id', 'f.lab_id')
+    .innerJoin('users as ic', 'ic.id', 'f.in_charge_id')
+    .leftJoin('users as pb', 'pb.id', 'f.permitted_by')
+    .selectAll('f')
+    .select([
+      'l.name as lab_name',
+      'ic.name as in_charge_name',
+      'pb.name as permitted_by_name',
+      sql<string | null>`to_char(f.starts_at at time zone ${zone}, 'HH24:MI')`.as('start_time'),
+      sql<string | null>`to_char(f.ends_at at time zone ${zone}, 'HH24:MI')`.as('end_time'),
+    ]);
+}
+type Row = Awaited<ReturnType<ReturnType<typeof rows>['executeTakeFirstOrThrow']>>;
+
+const termsOf = (r: Row): PermittedTerms => ({
+  heldOn: r.held_on,
+  startTime: r.start_time,
+  endTime: r.end_time,
+  labId: r.lab_id,
+  venue: r.venue,
+  pricePaise: r.price_paise,
+  nature: r.nature,
+  paxMax: r.pax_max,
+});
+const permittedOf = (r: Row): PermittedTerms | null => Terms.safeParse(r.permitted).data ?? null;
+
+/** What the paper cannot go to the Registrar without. */
+function missingOf(r: Row): string[] {
+  return [
+    r.party_name ? null : 'the name of the booking party',
+    r.held_on ? null : 'the date',
+    r.start_time && r.end_time ? null : 'the timings',
+    r.lab_id || r.venue ? null : 'the venue',
+    r.pax_max ? null : 'the most guests expected',
+  ].filter((x) => x !== null);
+}
+
+const summary = (r: Row, prefix: string) => ({
+  id: r.id,
+  number: functionNumber(prefix, r.number_year, r.number_seq),
+  status: r.status,
+  nature: r.nature,
+  partyName: r.party_name,
+  heldOn: r.held_on,
+  startTime: r.start_time,
+  endTime: r.end_time,
+  place: r.lab_name ?? r.venue,
+  paxMin: r.pax_min,
+  paxMax: r.pax_max,
+  inCharge: r.in_charge_name,
+  changeWaiting: r.status === S.awaiting && r.permitted !== null,
+});
+
+/** Other bookings of the lab at that time: practicals and functions. A warning, as the planner's. */
+async function clashesWith(
+  trx: Db,
+  zone: string,
+  f: Pick<Changes, 'labId' | 'heldOn' | 'startTime' | 'endTime'>,
+  exceptId: string | null,
+): Promise<{ id: string; message: string }[]> {
+  const start = at(f.heldOn, f.startTime, zone);
+  const end = at(f.heldOn, f.endTime, zone);
+  if (!f.labId || !start || !end) return [];
+  // The planner's own lock: a practical and a function booked at one moment see each other.
+  await sql`select pg_advisory_xact_lock(hashtext(${`lab:${f.labId}`}))`.execute(trx);
+  const [practicals, functions] = await Promise.all([
+    trx
+      .selectFrom('activity_sessions as s')
+      .innerJoin('batches as b', 'b.id', 's.batch_id')
+      .select([
+        's.id',
+        'b.name as batch',
+        sql<string>`to_char(s.starts_at at time zone ${zone}, 'HH24:MI')`.as('from'),
+        sql<string>`to_char(coalesce(s.ends_at, s.starts_at + make_interval(mins => s.upload_window_minutes::int)) at time zone ${zone}, 'HH24:MI')`.as(
+          'to',
+        ),
+      ])
+      .where('s.status', '!=', SESSION_STATUS.archived)
+      .where('s.lab_id', '=', f.labId)
+      .where(sql<boolean>`s.starts_at < ${end}`)
+      .where(
+        sql<boolean>`${start} < coalesce(s.ends_at, s.starts_at + make_interval(mins => s.upload_window_minutes::int))`,
+      )
+      .orderBy('s.starts_at')
+      .limit(5)
+      .execute(),
+    trx
+      .selectFrom('functions as o')
+      .select([
+        'o.id',
+        'o.nature',
+        sql<string>`to_char(o.starts_at at time zone ${zone}, 'HH24:MI')`.as('from'),
+        sql<string>`to_char(o.ends_at at time zone ${zone}, 'HH24:MI')`.as('to'),
+      ])
+      .where('o.status', 'not in', NOT_BOOKED)
+      .$if(exceptId !== null, (q) => q.where('o.id', '!=', exceptId ?? ''))
+      .where('o.lab_id', '=', f.labId)
+      .where(sql<boolean>`o.starts_at < ${end}`)
+      .where(sql<boolean>`${start} < o.ends_at`)
+      .orderBy('o.starts_at')
+      .limit(5)
+      .execute(),
+  ]);
+  return [
+    ...practicals.map((p) => ({
+      id: p.id,
+      message: `The lab has a practical of ${p.batch} from ${p.from} to ${p.to}.`,
+    })),
+    ...functions.map((o) => ({
+      id: o.id,
+      message: `The lab has another function (${o.nature}) from ${o.from} to ${o.to}.`,
+    })),
+  ];
+}
+
+/** The form's columns, as stored. */
+const columns = (f: Changes, zone: string) => ({
+  nature: f.nature,
+  party_name: f.partyName,
+  bill_to: f.billTo,
+  booked_by: f.bookedBy,
+  party_mobile: f.partyMobile,
+  id_copy_collected: f.idCopyCollected,
+  payment_mode: f.paymentMode,
+  price_paise: f.pricePaise,
+  held_on: f.heldOn,
+  starts_at: at(f.heldOn, f.startTime, zone),
+  ends_at: at(f.heldOn, f.endTime, zone),
+  booked_on: f.bookedOn,
+  lab_id: f.labId,
+  venue: f.venue,
+  seating: f.seating,
+  pax_min: f.paxMin,
+  pax_max: f.paxMax,
+  service: f.service,
+  vips: f.vips,
+  special_arrangements: f.specialArrangements,
+  entrance_exit: f.entranceExit,
+  visitor_book: f.visitorBook,
+  flowers: f.flowers,
+  other_arrangements: f.otherArrangements,
+  note: f.note,
+});
+
+/**
+ * Everyone who holds a permission now: by a role or the principal's grant, unless a grant takes it
+ * away (as effectivePermissions works it out for one person). One query, however many people.
+ */
+async function holders(
+  db: Db,
+  permission: PermissionKey,
+  statuses: string[] = ['active'],
+): Promise<{ id: string; name: string }[]> {
+  const now = new Date();
+  return db
+    .selectFrom('users as u')
+    .select(['u.id', 'u.name'])
+    .where('u.status', 'in', statuses)
+    .where((eb) => {
+      const grant = (effect: string) =>
+        eb.exists(
+          eb
+            .selectFrom('user_permission_grants as g')
+            .select('g.id')
+            .whereRef('g.user_id', '=', 'u.id')
+            .where('g.permission_key', '=', permission)
+            .where('g.effect', '=', effect)
+            .where('g.revoked_at', 'is', null)
+            .where((e) => e.or([e('g.valid_until', 'is', null), e('g.valid_until', '>', now)])),
+        );
+      return eb.and([
+        eb.or([
+          eb.exists(
+            eb
+              .selectFrom('user_roles as ur')
+              .innerJoin('role_permissions as rp', 'rp.role_id', 'ur.role_id')
+              .select('ur.id')
+              .whereRef('ur.user_id', '=', 'u.id')
+              .where('rp.permission_key', '=', permission)
+              .where((e) => e.or([e('ur.valid_until', 'is', null), e('ur.valid_until', '>', now)])),
+          ),
+          grant('allow'),
+        ]),
+        eb.not(grant('deny')),
+      ]);
+    })
+    .orderBy('u.name')
+    .execute();
+}
+/** Whoever may permit a function. */
+const permitters = async (trx: Db) => (await holders(trx, 'functions.permit')).map((u) => u.id);
+
+/** "Lunch on 2026-05-23 (KLE/2026/004)": what an inbox entry says of a function. */
+const named = (r: Row, prefix: string) =>
+  `${r.nature}${r.held_on ? ` on ${r.held_on}` : ''} (${functionNumber(prefix, r.number_year, r.number_seq)})`;
+
+const view = async (trx: Db, user: RequestUser, r: Row, prefix: string) => {
+  const [items, history] = await Promise.all([
+    trx
+      .selectFrom('function_items')
+      .select('name')
+      .where('function_id', '=', r.id)
+      .orderBy('position')
+      .execute(),
+    trx
+      .selectFrom('status_events as e')
+      .leftJoin('users as u', 'u.id', 'e.actor_id')
+      .select(['e.from_status', 'e.to_status', 'u.name', 'e.reason', 'e.at'])
+      .where('e.entity_type', '=', 'function')
+      .where('e.entity_id', '=', r.id)
+      .orderBy('e.at')
+      .execute(),
+  ]);
+  const permitted = permittedOf(r);
+  const manage = can(user, 'functions.manage');
+  const permit = can(user, 'functions.permit');
+  const open = !OVER.includes(r.status);
+  return {
+    ...summary(r, prefix),
+    billTo: r.bill_to,
+    bookedBy: r.booked_by,
+    partyMobile: r.party_mobile,
+    idCopyCollected: r.id_copy_collected,
+    paymentMode: r.payment_mode,
+    pricePaise: r.price_paise,
+    bookedOn: r.booked_on,
+    labId: r.lab_id,
+    venue: r.venue,
+    labClashAccepted: r.lab_clash_accepted,
+    seating: r.seating,
+    service: r.service,
+    vips: r.vips,
+    specialArrangements: r.special_arrangements,
+    entranceExit: r.entrance_exit,
+    visitorBook: r.visitor_book,
+    flowers: r.flowers,
+    otherArrangements: r.other_arrangements,
+    note: r.note,
+    menu: items.map((i) => i.name),
+    inChargeId: r.in_charge_id,
+    permitted,
+    permittedBy: permitted ? r.permitted_by_name : null,
+    permittedAt: permitted && r.permitted_at ? new Date(r.permitted_at).toISOString() : null,
+    changed: permitted ? changedTerms(permitted, termsOf(r)) : [],
+    missing: missingOf(r),
+    updatedAt: new Date(r.updated_at).toISOString(),
+    history: history.map((h) => ({
+      from: h.from_status,
+      to: h.to_status,
+      by: h.name,
+      reason: h.reason,
+      at: new Date(h.at).toISOString(),
+    })),
+    may: {
+      edit: manage && open,
+      send: manage && [S.draft, S.refused, S.withdrawn].some((s) => s === r.status),
+      decide: permit && r.status === S.awaiting,
+      withdraw: permit && (r.status === S.permitted || (r.status === S.awaiting && !!permitted)),
+      cancel: manage && open,
+    },
+  };
+};
+
+const reread = (trx: Db, zone: string, id: string) =>
+  rows(trx, zone).where('f.id', '=', id).executeTakeFirstOrThrow();
+
+const replaceMenu = async (trx: Db, functionId: string, menu: string[]) => {
+  await trx.deleteFrom('function_items').where('function_id', '=', functionId).execute();
+  if (menu.length > 0)
+    await trx
+      .insertInto('function_items')
+      .values(menu.map((name, position) => ({ function_id: functionId, position, name })))
+      .execute();
+};
+
+const wrongStep = (message: string) => new HttpError(409, 'conflict', message);
+
+const planners = (row: Row) => Promise.resolve([row.in_charge_id, row.created_by]);
+
+/** Changed since the principal read it. */
+const stale = () =>
+  new HttpError(
+    409,
+    'stale',
+    'This function was changed while you had it open. Read it again, then decide.',
+  );
+
+export function registerFunctions(router: Router, db: Db, queue: Queue): void {
+  /** A module that is off answers 404 and shows nowhere (SPEC section 6). */
+  const requireOn = async () => {
+    if (!(await setting(db, 'functions.enabled'))) throw new HttpError(404, 'not_found', OFF);
+  };
+
+  /** Inbox entries, pushed by the same transaction's job. They name no customer. */
+  const tell = async (
+    trx: Db,
+    tenantId: string,
+    userIds: string[],
+    entry: {
+      type: 'function_awaiting' | 'function_decided';
+      title: string;
+      body: string;
+      link: string;
+    },
+  ) => {
+    const to = [...new Set(userIds)];
+    if (to.length === 0) return;
+    const made = await trx
+      .insertInto('notifications')
+      .values(to.map((userId) => ({ user_id: userId, ...entry })))
+      .returning('id')
+      .execute();
+    await queue.send(
+      QUEUES.push,
+      { tenantId, notificationIds: made.map((m) => m.id) },
+      { db: inTransaction(trx) },
+    );
+  };
+
+  /** The function, held for a change. Someone who may not see functions is told there is none. */
+  const held = async (trx: Db, user: RequestUser, zone: string, id: string) => {
+    await requireOn();
+    if (!sees(user)) throw notFound();
+    const row = await rows(trx, zone).where('f.id', '=', id).forUpdate('f').executeTakeFirst();
+    if (!row) throw notFound();
+    return row;
+  };
+
+  /** Whoever is given a function to plan must be allowed to plan functions. */
+  const requirePlanner = async (id: string) => {
+    const person = await db
+      .selectFrom('users')
+      .select('id')
+      .where('id', '=', id)
+      .where('status', 'in', ['active', 'invited'])
+      .executeTakeFirst();
+    if (!person || !(await effectivePermissions(db, id, new Date())).has('functions.manage'))
+      throw invalid('inChargeId', 'Choose someone who is allowed to plan functions.');
+  };
+
+  // --- The module's switch (the principal's Settings) and its own set-up (Functions → Setup).
+  const Switch = z.object({ enabled: z.boolean() });
+  router.guarded({
+    method: 'GET',
+    url: '/api/settings/functions',
+    permission: 'settings.manage',
+    response: Switch,
+    handler: async () => ({ enabled: await setting(db, 'functions.enabled') }),
+  });
+  router.guarded({
+    method: 'PUT',
+    url: '/api/settings/functions',
+    permission: 'settings.manage',
+    body: Switch,
+    response: Switch,
+    handler: async ({ user, body, req }) => {
+      const before = { enabled: await setting(db, 'functions.enabled') };
+      await db.transaction().execute(async (trx) => {
+        await setSettings(trx, user.id, { 'functions.enabled': body.enabled });
+        await writeAudit(trx, {
+          actorId: user.id,
+          action: 'settings.functions_changed',
+          entityType: 'tenant_settings',
+          before,
+          after: body,
+          requestId: req.id,
+        });
+      });
+      return body;
+    },
+  });
+
+  const Setup = z.object({
+    numberPrefix: z
+      .string()
+      .trim()
+      .max(40)
+      .regex(/^[A-Za-z0-9 ./-]*$/, 'Use letters, digits, spaces, dots, dashes and slashes.'),
+  });
+  router.guarded({
+    method: 'GET',
+    url: '/api/functions/setup',
+    permission: 'functions.read',
+    response: Setup.extend({ example: z.string(), mayChange: z.boolean() }),
+    handler: async ({ user }) => {
+      await requireOn();
+      if (!sees(user)) throw notFound();
+      const numberPrefix = await setting(db, 'functions.number_prefix');
+      const year = Number(todayIn(await zoneOf(db)).slice(0, 4));
+      return {
+        numberPrefix,
+        example: functionNumber(numberPrefix, year, 1),
+        mayChange: can(user, 'settings.manage'),
+      };
+    },
+  });
+  router.guarded({
+    method: 'PUT',
+    url: '/api/functions/setup',
+    permission: 'settings.manage',
+    body: Setup,
+    response: z.object({ ok: z.literal(true) }),
+    handler: async ({ user, body, req }) => {
+      await requireOn();
+      const before = { numberPrefix: await setting(db, 'functions.number_prefix') };
+      await db.transaction().execute(async (trx) => {
+        await setSettings(trx, user.id, { 'functions.number_prefix': body.numberPrefix });
+        await writeAudit(trx, {
+          actorId: user.id,
+          action: 'settings.functions_changed',
+          entityType: 'tenant_settings',
+          before,
+          after: body,
+          requestId: req.id,
+        });
+      });
+      return { ok: true as const };
+    },
+  });
+
+  // --- Reading.
+  // Whether the college uses functions at all (for the menu), and the list: what is to come (and
+  // what has no date yet), or what is past.
+  router.guarded({
+    method: 'GET',
+    url: '/api/functions',
+    permission: 'functions.read',
+    query: z.object({ when: z.enum(['coming', 'past']).default('coming') }),
+    response: z.object({
+      enabled: z.boolean(),
+      mayPlan: z.boolean(),
+      functions: z.array(Summary),
+      /** There are more than the list holds: the oldest (past) or the furthest (coming) are left out. */
+      capped: z.boolean(),
+    }),
+    handler: async ({ user, query }) => {
+      const enabled = await setting(db, 'functions.enabled');
+      const mayPlan = can(user, 'functions.manage');
+      // A chef or a student sees the functions they are put on: with the team, in Phase 23b.
+      if (!enabled || !sees(user)) return { enabled, mayPlan, functions: [], capped: false };
+      const zone = await zoneOf(db);
+      const today = todayIn(zone);
+      const prefix = await setting(db, 'functions.number_prefix');
+      const found =
+        query.when === 'past'
+          ? await rows(db, zone)
+              .where('f.held_on', '<', today)
+              .orderBy('f.held_on', 'desc')
+              .orderBy('f.starts_at', 'desc')
+              .limit(LIST_CAP + 1)
+              .execute()
+          : await rows(db, zone)
+              .where((eb) => eb.or([eb('f.held_on', '>=', today), eb('f.held_on', 'is', null)]))
+              .orderBy(sql`f.held_on asc nulls first`)
+              .orderBy('f.starts_at')
+              .limit(LIST_CAP + 1)
+              .execute();
+      return {
+        enabled,
+        mayPlan,
+        functions: found.slice(0, LIST_CAP).map((r) => summary(r, prefix)),
+        capped: found.length > LIST_CAP,
+      };
+    },
+  });
+
+  // Who may be given a function to plan: for the form's "In charge".
+  router.guarded({
+    method: 'GET',
+    url: '/api/functions/planners',
+    permission: 'functions.manage',
+    response: z.array(z.object({ id: z.string(), name: z.string() })),
+    handler: async () => {
+      await requireOn();
+      return holders(db, 'functions.manage', ['active', 'invited']);
+    },
+  });
+
+  router.guarded({
+    method: 'GET',
+    url: '/api/functions/:id',
+    permission: 'functions.read',
+    params: IdParams,
+    response: View,
+    handler: async ({ user, params }) => {
+      await requireOn();
+      if (!sees(user)) throw notFound();
+      const zone = await zoneOf(db);
+      const row = await rows(db, zone).where('f.id', '=', params.id).executeTakeFirst();
+      if (!row) throw notFound();
+      return view(db, user, row, await setting(db, 'functions.number_prefix'));
+    },
+  });
+
+  // --- Planning.
+  router.guarded({
+    method: 'POST',
+    url: '/api/functions',
+    permission: 'functions.manage',
+    body: Changes,
+    response: z.object({ id: z.string() }),
+    handler: async ({ user, body, req }) => {
+      await requireOn();
+      const inChargeId = body.inChargeId ?? user.id;
+      if (inChargeId !== user.id) await requirePlanner(inChargeId);
+      const zone = await zoneOf(db);
+      return db.transaction().execute(async (trx) => {
+        await requireLab(trx, body.labId, null);
+        const clashes = await clashesWith(trx, zone, body, null);
+        refuseClash(clashes, body.bookAnyway);
+        // One number at a time per college, so two functions made at once get two numbers.
+        await sql`select pg_advisory_xact_lock(hashtext('functions:number:' || current_tenant_id()::text))`.execute(
+          trx,
+        );
+        const year = Number(todayIn(zone).slice(0, 4));
+        const { next } = await trx
+          .selectFrom('functions')
+          .select(sql<number>`coalesce(max(number_seq), 0) + 1`.as('next'))
+          .where('number_year', '=', year)
+          .executeTakeFirstOrThrow();
+        const { id } = await trx
+          .insertInto('functions')
+          .values({
+            ...columns(body, zone),
+            number_year: year,
+            number_seq: next,
+            lab_clash_accepted: clashes.length > 0,
+            in_charge_id: inChargeId,
+            created_by: user.id,
+          })
+          .returning('id')
+          .executeTakeFirstOrThrow();
+        await replaceMenu(trx, id, body.menu);
+        await recordStatus(trx, {
+          entityType: 'function',
+          entityId: id,
+          from: null,
+          to: S.draft,
+          actorId: user.id,
+        });
+        await writeAudit(trx, {
+          actorId: user.id,
+          action: 'function.created',
+          entityType: 'function',
+          entityId: id,
+          // The booking party is personal data: the audit log, kept for good, names none of it.
+          after: { number: `${year}/${next}`, bookedOver: clashes.map((c) => c.id) },
+          requestId: req.id,
+        });
+        return { id };
+      });
+    },
+  });
+
+  // The whole form, saved. `updatedAt` is the copy the person was looking at: someone else's
+  // later save is never overwritten unseen.
+  router.guarded({
+    method: 'PUT',
+    url: '/api/functions/:id',
+    permission: 'functions.manage',
+    params: IdParams,
+    body: Changes.safeExtend({ updatedAt: z.iso.datetime() }),
+    response: z.object({ status: z.string() }),
+    handler: async ({ user, params, body, req }) => {
+      const zone = await zoneOf(db);
+      const prefix = await setting(db, 'functions.number_prefix');
+      return db.transaction().execute(async (trx) => {
+        const before = await held(trx, user, zone, params.id);
+        if (OVER.includes(before.status))
+          throw new HttpError(
+            409,
+            'conflict',
+            'This function is over: it can no longer be changed.',
+          );
+        if (new Date(before.updated_at).toISOString() !== body.updatedAt)
+          throw new HttpError(
+            409,
+            'stale',
+            'Someone else changed this function while you had it open. Open it again, then make your change.',
+          );
+        if (body.inChargeId && body.inChargeId !== before.in_charge_id)
+          await requirePlanner(body.inChargeId);
+        await requireLab(trx, body.labId, before.lab_id);
+        const clashes = await clashesWith(trx, zone, body, before.id);
+        refuseClash(clashes, body.bookAnyway);
+        await trx
+          .updateTable('functions')
+          .set({
+            ...columns(body, zone),
+            lab_clash_accepted: clashes.length > 0,
+            in_charge_id: body.inChargeId ?? before.in_charge_id,
+          })
+          .where('id', '=', before.id)
+          .execute();
+        const menuBefore = await trx
+          .selectFrom('function_items')
+          .select('name')
+          .where('function_id', '=', before.id)
+          .orderBy('position')
+          .execute();
+        await replaceMenu(trx, before.id, body.menu);
+        const after = await reread(trx, zone, before.id);
+        const fields = [
+          ...fieldsChanged(before, after),
+          ...(menuBefore.map((m) => m.name).join('\n') === body.menu.join('\n') ? [] : ['menu']),
+        ];
+        // What was permitted has changed: back to the principal. Put back as it was permitted,
+        // the permission stands again.
+        const permitted = permittedOf(after);
+        const changed = permitted ? changedTerms(permitted, termsOf(after)) : [];
+        const status =
+          after.status === S.permitted && changed.length > 0
+            ? S.awaiting
+            : after.status === S.awaiting && permitted && changed.length === 0
+              ? S.permitted
+              : after.status;
+        if (status !== after.status) {
+          await trx.updateTable('functions').set({ status }).where('id', '=', after.id).execute();
+          await recordStatus(trx, {
+            entityType: 'function',
+            entityId: after.id,
+            from: after.status,
+            to: status,
+            actorId: user.id,
+            reason:
+              status === S.awaiting
+                ? `Changed after it was permitted: ${changed.join(', ')}.`
+                : 'Put back as it was permitted.',
+          });
+          if (status === S.awaiting)
+            await tell(
+              trx,
+              user.tenantId,
+              (await permitters(trx)).filter((p) => p !== user.id),
+              {
+                type: 'function_awaiting',
+                title: 'A permitted function has changed',
+                body: `${named(after, prefix)}: ${changed.join(', ')}. It waits for your permission again.`,
+                link: `/functions/${after.id}`,
+              },
+            );
+        }
+        await writeAudit(trx, {
+          actorId: user.id,
+          action: 'function.changed',
+          entityType: 'function',
+          entityId: after.id,
+          // Which fields changed, by name: never the booking party's details themselves.
+          before: { status: before.status },
+          after: { status, fields, bookedOver: clashes.map((c) => c.id) },
+          requestId: req.id,
+        });
+        return { status };
+      });
+    },
+  });
+
+  /** One step of a function's life, with its history, audit entry and who is told. */
+  const step = async (
+    user: RequestUser,
+    requestId: string,
+    id: string,
+    move: (row: Row, trx: Db, zone: string) => Step | Promise<Step>,
+  ) => {
+    const zone = await zoneOf(db);
+    const prefix = await setting(db, 'functions.number_prefix');
+    return db.transaction().execute(async (trx) => {
+      const row = await held(trx, user, zone, id);
+      const next = await move(row, trx, zone);
+      await trx
+        .updateTable('functions')
+        .set({ status: next.to, ...next.set })
+        .where('id', '=', row.id)
+        .execute();
+      await recordStatus(trx, {
+        entityType: 'function',
+        entityId: row.id,
+        from: row.status,
+        to: next.to,
+        actorId: user.id,
+        ...(next.reason ? { reason: next.reason } : {}),
+      });
+      if (next.tell) {
+        const { to, type, title } = await next.tell(trx, row);
+        await tell(
+          trx,
+          user.tenantId,
+          to.filter((p) => p !== user.id),
+          {
+            type,
+            title,
+            // The reason is free text and may name the customer: it stays in the function's
+            // history, which only planners and the principal read (review, 24 Dec 2026).
+            body: `${named(row, prefix)}${next.reason ? '. The reason is on the function.' : ''}`,
+            link: `/functions/${row.id}`,
+          },
+        );
+      }
+      await writeAudit(trx, {
+        actorId: user.id,
+        action: `function.${next.to}`,
+        entityType: 'function',
+        entityId: row.id,
+        before: { status: row.status },
+        after: { status: next.to },
+        requestId,
+      });
+      return { status: next.to };
+    });
+  };
+  const Stepped = z.object({ status: z.string() });
+
+  router.guarded({
+    method: 'POST',
+    url: '/api/functions/:id/send',
+    permission: 'functions.manage',
+    params: IdParams,
+    body: z.object({ bookAnyway: z.boolean().default(false) }).optional(),
+    response: Stepped,
+    handler: ({ user, params, body, req }) =>
+      step(user, req.id, params.id, async (row, trx, zone) => {
+        if (![S.draft, S.refused, S.withdrawn].some((s) => s === row.status))
+          throw wrongStep('This function has already been sent to the principal.');
+        const missing = missingOf(row);
+        if (missing.length > 0)
+          throw invalid('missing', `Before it goes to the principal, add ${missing.join(', ')}.`);
+        const clashes = row.lab_clash_accepted
+          ? []
+          : await clashesWith(
+              trx,
+              zone,
+              {
+                labId: row.lab_id,
+                heldOn: row.held_on,
+                startTime: row.start_time,
+                endTime: row.end_time,
+              },
+              row.id,
+            );
+        refuseClash(clashes, body?.bookAnyway ?? false);
+        if (clashes.length > 0)
+          await trx
+            .updateTable('functions')
+            .set({ lab_clash_accepted: true })
+            .where('id', '=', row.id)
+            .execute();
+        return {
+          to: S.awaiting,
+          tell: async () => ({
+            to: await permitters(trx),
+            type: 'function_awaiting',
+            title: 'A function waits for your permission',
+          }),
+        };
+      }),
+  });
+
+  router.guarded({
+    method: 'POST',
+    url: '/api/functions/:id/decide',
+    permission: 'functions.permit',
+    params: IdParams,
+    body: z.discriminatedUnion('decision', [
+      // `updatedAt` is the copy the principal read: terms changed since are never permitted unseen.
+      z.object({ decision: z.literal('permit'), updatedAt: z.iso.datetime() }),
+      z.object({ decision: z.literal('refuse'), reason: Reason }),
+    ]),
+    response: Stepped,
+    handler: ({ user, params, body, req }) =>
+      step(user, req.id, params.id, (row) => {
+        if (row.status !== S.awaiting)
+          throw wrongStep('This function is not waiting for a decision.');
+        if (body.decision === 'permit') {
+          if (new Date(row.updated_at).toISOString() !== body.updatedAt) throw stale();
+          const missing = missingOf(row);
+          if (missing.length > 0)
+            throw invalid('missing', `It cannot be permitted without ${missing.join(', ')}.`);
+        }
+        return body.decision === 'permit'
+          ? {
+              to: S.permitted,
+              set: {
+                permitted: JSON.stringify(termsOf(row)),
+                permitted_by: user.id,
+                permitted_at: new Date(),
+              },
+              tell: async () => ({
+                to: await planners(row),
+                type: 'function_decided',
+                title: 'Your function is permitted',
+              }),
+            }
+          : {
+              // Refusing a change to a permitted function ends the earlier permission too: no one
+              // works on from terms the principal has said no to.
+              to: S.refused,
+              reason: body.reason,
+              set: { permitted: null, permitted_by: null, permitted_at: null },
+              tell: async () => ({
+                to: await planners(row),
+                type: 'function_decided',
+                title: 'Your function is not permitted',
+              }),
+            };
+      }),
+  });
+
+  router.guarded({
+    method: 'POST',
+    url: '/api/functions/:id/withdraw',
+    permission: 'functions.permit',
+    params: IdParams,
+    body: z.object({ reason: Reason }),
+    response: Stepped,
+    handler: ({ user, params, body, req }) =>
+      step(user, req.id, params.id, (row) => {
+        if (!(row.status === S.permitted || (row.status === S.awaiting && row.permitted !== null)))
+          throw wrongStep('This function has no permission to withdraw.');
+        return {
+          to: S.withdrawn,
+          reason: body.reason,
+          set: { permitted: null, permitted_by: null, permitted_at: null },
+          tell: async () => ({
+            to: await planners(row),
+            type: 'function_decided',
+            title: 'The permission for your function is withdrawn',
+          }),
+        };
+      }),
+  });
+
+  router.guarded({
+    method: 'POST',
+    url: '/api/functions/:id/cancel',
+    permission: 'functions.manage',
+    params: IdParams,
+    body: z.object({ reason: Reason }),
+    response: Stepped,
+    handler: ({ user, params, body, req }) =>
+      step(user, req.id, params.id, (row) => {
+        if (OVER.includes(row.status)) throw wrongStep('This function is already over.');
+        return {
+          to: S.cancelled,
+          reason: body.reason,
+          set: { permitted: null, permitted_by: null, permitted_at: null },
+          // The principal hears of it only if it had reached them.
+          ...(row.status === S.draft
+            ? {}
+            : {
+                tell: async (trx: Db) => ({
+                  to: [...(await permitters(trx)), ...(await planners(row))],
+                  type: 'function_decided' as const,
+                  title: 'A function is cancelled',
+                }),
+              }),
+        };
+      }),
+  });
+
+  // A past function as the start of a new one: its party, menu and arrangements, never its date,
+  // its permission or its ID tick.
+  router.guarded({
+    method: 'POST',
+    url: '/api/functions/:id/copy',
+    permission: 'functions.manage',
+    params: IdParams,
+    response: z.object({ id: z.string() }),
+    handler: async ({ user, params, req }) => {
+      const zone = await zoneOf(db);
+      return db.transaction().execute(async (trx) => {
+        const from = await held(trx, user, zone, params.id);
+        await sql`select pg_advisory_xact_lock(hashtext('functions:number:' || current_tenant_id()::text))`.execute(
+          trx,
+        );
+        const year = Number(todayIn(zone).slice(0, 4));
+        const { next } = await trx
+          .selectFrom('functions')
+          .select(sql<number>`coalesce(max(number_seq), 0) + 1`.as('next'))
+          .where('number_year', '=', year)
+          .executeTakeFirstOrThrow();
+        const { id } = await trx
+          .insertInto('functions')
+          .values({
+            number_year: year,
+            number_seq: next,
+            nature: from.nature,
+            party_name: from.party_name,
+            bill_to: from.bill_to,
+            booked_by: from.booked_by,
+            party_mobile: from.party_mobile,
+            payment_mode: from.payment_mode,
+            price_paise: from.price_paise,
+            lab_id: from.lab_id,
+            venue: from.venue,
+            seating: from.seating,
+            pax_min: from.pax_min,
+            pax_max: from.pax_max,
+            service: from.service,
+            vips: from.vips,
+            special_arrangements: from.special_arrangements,
+            entrance_exit: from.entrance_exit,
+            visitor_book: from.visitor_book,
+            flowers: from.flowers,
+            other_arrangements: from.other_arrangements,
+            note: from.note,
+            in_charge_id: user.id,
+            created_by: user.id,
+          })
+          .returning('id')
+          .executeTakeFirstOrThrow();
+        await trx
+          .insertInto('function_items')
+          .columns(['function_id', 'position', 'name', 'dish_id'])
+          .expression((eb) =>
+            eb
+              .selectFrom('function_items')
+              .select([sql<string>`${id}::uuid`.as('function_id'), 'position', 'name', 'dish_id'])
+              .where('function_id', '=', from.id),
+          )
+          .execute();
+        await recordStatus(trx, {
+          entityType: 'function',
+          entityId: id,
+          from: null,
+          to: S.draft,
+          actorId: user.id,
+        });
+        await writeAudit(trx, {
+          actorId: user.id,
+          action: 'function.created',
+          entityType: 'function',
+          entityId: id,
+          after: { number: `${year}/${next}`, copiedFrom: from.id },
+          requestId: req.id,
+        });
+        return { id };
+      });
+    },
+  });
+}
+
+/** The form's fields that differ between two copies of a function: names only, for the audit log. */
+function fieldsChanged(before: Row, after: Row): string[] {
+  const keys = [
+    'nature',
+    'party_name',
+    'bill_to',
+    'booked_by',
+    'party_mobile',
+    'id_copy_collected',
+    'payment_mode',
+    'price_paise',
+    'held_on',
+    'starts_at',
+    'ends_at',
+    'booked_on',
+    'lab_id',
+    'venue',
+    'seating',
+    'pax_min',
+    'pax_max',
+    'service',
+    'vips',
+    'special_arrangements',
+    'entrance_exit',
+    'visitor_book',
+    'flowers',
+    'other_arrangements',
+    'note',
+    'in_charge_id',
+  ] as const;
+  return keys.filter((k) => String(before[k]) !== String(after[k]));
+}
+
+/** The venue's lab is one of the college's, and in use unless the function is in it already. */
+async function requireLab(trx: Db, labId: string | null, present: string | null): Promise<void> {
+  if (!labId || labId === present) return;
+  const lab = await trx
+    .selectFrom('labs')
+    .select('id')
+    .where('id', '=', labId)
+    .where('status', '=', 'active')
+    .executeTakeFirst();
+  if (!lab) throw invalid('labId', 'Choose a lab that is in use.');
+}
+
+/** What one step of a function's life does: where it goes, what is set, who is told. */
+interface Step {
+  to: string;
+  reason?: string;
+  set?: { permitted: string | null; permitted_by: string | null; permitted_at: Date | null };
+  tell?: (
+    trx: Db,
+    row: Row,
+  ) => Promise<{ to: string[]; type: 'function_awaiting' | 'function_decided'; title: string }>;
+}
+
+/** Told of a clash and not booking anyway: the clashes in words, as the planner answers. */
+function refuseClash(clashes: { message: string }[], bookAnyway: boolean): void {
+  if (clashes.length > 0 && !bookAnyway)
+    throw new HttpError(
+      409,
+      'clash',
+      clashes.map((c) => c.message).join(' '),
+      clashes.map(({ message }) => ({ path: 'labId', message })),
+    );
+}

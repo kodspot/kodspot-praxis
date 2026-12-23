@@ -16,7 +16,13 @@ const LIMITS: Record<'student' | 'staff' | 'super_admin', SessionLimits> = {
 };
 
 /** The roles that count as staff: MFA is mandatory for them. */
-export const STAFF_ROLES = new Set(['principal', 'professor', 'stores_manager', 'super_admin']);
+export const STAFF_ROLES = new Set([
+  'principal',
+  'professor',
+  'stores_manager',
+  'chef',
+  'super_admin',
+]);
 
 export function sessionLimits(roleKeys: readonly string[]): SessionLimits {
   const classes = roleKeys.map((key): keyof typeof LIMITS =>

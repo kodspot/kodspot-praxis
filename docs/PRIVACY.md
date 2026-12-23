@@ -98,6 +98,7 @@ The retention engine is a nightly job. Every rule below is a tenant setting with
 | Catalogue import runs (who started them) | 1 year | Deleted (the nightly job, from Phase 13) |
 | Ingredient requests (who asked, who decided, the note) | 1 year after the decision; an open request no record uses, 1 year after it was made | Deleted; the lines that used it keep their text |
 | Auth sessions | Expiry + 30 days | Deleted |
+| A function's booking party: name, billing address, mobile (Phase 23a) | With the function. No period is set yet: the college confirms it (section 11, question 17) | Nothing is removed until then. Kishan's suggestion: the mobile and address a year after the function, the register line kept |
 | Logs | 400 days | Deleted |
 | Backups | 35 days | Deleted; erased data leaves the backups within 35 days |
 | Date of birth | Until the 18th birthday | Cleared |
@@ -178,4 +179,5 @@ The college's principal told Kishan that the college looks after the legal side:
 13. A professor's or the principal's own access request returns what Praxis keeps about them as a person (their profile, sign-ins, inbox and so on). It does not list what they did as staff: the reviews they signed (their name stays on each), the sessions they planned, the announcements they wrote. Should a staff member's bundle include those?
 14. Blood group is health information. A college may make it required of students, for an emergency in the kitchen. Is education (safety) a sound basis, including for students under 18 under the educational exemption, or must it be consent?
 15. A student gives a parent's or guardian's name and phone number: the personal data of someone who is not a user. Is the college's education basis enough, and must the privacy notice say so?
+17. Functions (Phase 23): the college keeps the name, billing address and mobile number of a customer who books a function, someone who is not a user and is given no notice inside Praxis. What is the basis, must the customer be told on the paper prospectus, and how long may the college keep these after the function? Until the college answers, Praxis removes none of it.
 16. The locked archive (section 7) holds the academic and consent data of an erased person, but not their sign-in sessions, devices, inbox or profile. Is that enough for Rule 8(3), which speaks of personal data, traffic data and processing logs? The server's logs are kept 400 days either way.

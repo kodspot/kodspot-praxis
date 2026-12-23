@@ -84,6 +84,7 @@ export const t = {
     academic: 'Academic',
     catalogue: 'Catalogue',
     stores: 'Stores',
+    functions: 'Functions',
     sessions: 'Sessions',
     privacy: 'Privacy',
     profile: 'Profile',
