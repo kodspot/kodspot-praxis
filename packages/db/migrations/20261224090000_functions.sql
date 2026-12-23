@@ -107,12 +107,16 @@ alter table notifications add constraint notifications_type_check
     'function_awaiting', 'function_decided'));
 
 -- migrate:down
+-- Rollback note: someone whose only role was Chef is left with no role, and so can do nothing
+-- until the principal removes them or gives them another.
 delete from notifications where type in ('function_awaiting', 'function_decided');
 alter table notifications drop constraint notifications_type_check;
 alter table notifications add constraint notifications_type_check
   check (type in ('record_reviewed', 'record_returned', 'export_ready', 'export_failed',
     'announcement', 'rights_raised', 'rights_updated', 'rights_due', 'retention_warning',
     'device_change_requested', 'device_change_decided'));
+delete from status_events where entity_type = 'function';
+delete from tenant_settings where key like 'functions.%';
 delete from user_permission_grants where permission_key like 'functions.%';
 delete from role_permissions where permission_key like 'functions.%';
 delete from user_roles where role_id in (select id from roles where key = 'chef' and is_system);

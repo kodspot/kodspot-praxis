@@ -111,6 +111,9 @@ const save = async (id: string, changes: object, cookie = professor) => {
 };
 const step = (id: string, what: string, cookie: string, payload?: object) =>
   call('POST', `/api/functions/${id}/${what}`, cookie, payload);
+/** The principal permits the copy they have just read. */
+const permit = async (id: string, cookie = boss) =>
+  step(id, 'decide', cookie, { decision: 'permit', updatedAt: (await read(id)).updatedAt });
 const inbox = (person: Person, type: string) =>
   runWithTenant(a.id, () =>
     db
@@ -278,11 +281,14 @@ describe('Phase 23a: functions', () => {
     expect(
       (await step(id, 'decide', boss, { decision: 'refuse', reason: 'The hall is taken.' })).json(),
     ).toEqual({ status: 'refused' });
-    expect((await inbox(prof, 'function_decided')).at(-1)?.body).toContain('The hall is taken.');
+    expect((await inbox(prof, 'function_decided')).at(-1)?.body).not.toContain(
+      'The hall is taken.',
+    );
+    expect((await read(id, professor)).history.at(-1)?.reason).toBe('The hall is taken.');
     expect((await read(id, professor)).may).toMatchObject({ send: true, decide: false });
 
     await step(id, 'send', professor);
-    expect((await step(id, 'decide', boss, { decision: 'permit' })).json()).toEqual({
+    expect((await permit(id)).json()).toEqual({
       status: 'permitted',
     });
     const now = await read(id);
@@ -294,13 +300,13 @@ describe('Phase 23a: functions', () => {
       'awaiting',
       'permitted',
     ]);
-    expect((await step(id, 'decide', boss, { decision: 'permit' })).statusCode).toBe(409);
+    expect((await permit(id)).statusCode).toBe(409);
   });
 
   it('sends a change to what was permitted back to the principal, and nothing else', async () => {
     const id = await make();
     await step(id, 'send', professor);
-    await step(id, 'decide', boss, { decision: 'permit' });
+    await permit(id);
 
     // The menu, the note and fewer guests are the planner's own.
     expect(
@@ -326,7 +332,7 @@ describe('Phase 23a: functions', () => {
     });
     expect((await read(id)).changed).toEqual(['venue', 'price', 'guests']);
     // The principal permits the new terms: they are what is permitted now.
-    await step(id, 'decide', boss, { decision: 'permit' });
+    await permit(id);
     expect(await read(id)).toMatchObject({
       status: 'permitted',
       changed: [],
@@ -338,7 +344,7 @@ describe('Phase 23a: functions', () => {
     const id = await make();
     await step(id, 'send', professor);
     expect((await step(id, 'withdraw', boss, { reason: 'Too early' })).statusCode).toBe(409);
-    await step(id, 'decide', boss, { decision: 'permit' });
+    await permit(id);
     expect((await step(id, 'withdraw', professor, { reason: 'No' })).statusCode).toBe(403);
     expect((await step(id, 'withdraw', boss, {})).statusCode).toBe(400);
     expect(
@@ -356,7 +362,7 @@ describe('Phase 23a: functions', () => {
 
     // Permitted again, changed, and the change refused: the earlier permission ends with it.
     await step(id, 'send', professor);
-    await step(id, 'decide', boss, { decision: 'permit' });
+    await permit(id);
     await save(id, { heldOn: '2031-06-01' });
     await step(id, 'decide', boss, { decision: 'refuse', reason: 'Not on that day.' });
     expect(await read(id)).toMatchObject({ status: 'refused', permitted: null });
@@ -409,7 +415,7 @@ describe('Phase 23a: functions', () => {
   it('cancels with a reason, never deletes, and copies a past function without its date', async () => {
     const id = await make({ ...lunch, idCopyCollected: true });
     await step(id, 'send', professor);
-    await step(id, 'decide', boss, { decision: 'permit' });
+    await permit(id);
     expect((await step(id, 'cancel', professor, {})).statusCode).toBe(400);
     expect(
       (await step(id, 'cancel', professor, { reason: 'The customer called it off.' })).json(),
@@ -440,6 +446,56 @@ describe('Phase 23a: functions', () => {
       permitted: null,
     });
     expect(copy.number).not.toBe(cancelled.number);
+  });
+
+  it('permits only the copy the principal read, and only a complete one (review)', async () => {
+    const id = await make();
+    await step(id, 'send', professor);
+    const seen = await read(id);
+    // The planner raises the price while the principal reads: that click permits nothing.
+    await save(id, { pricePaise: 99_000 });
+    const late = await step(id, 'decide', boss, { decision: 'permit', updatedAt: seen.updatedAt });
+    expect(late.statusCode).toBe(409);
+    expect(late.json<{ error: string }>().error).toBe('stale');
+    expect((await step(id, 'decide', boss, { decision: 'permit' })).statusCode).toBe(400);
+    // Emptied while it waits, it cannot be permitted at all.
+    await save(id, { heldOn: null, startTime: null, endTime: null });
+    const empty = await permit(id);
+    expect(empty.statusCode).toBe(400);
+    expect(empty.json<{ message: string }>().message).toContain('the date');
+    expect((await read(id)).status).toBe('awaiting');
+  });
+
+  it('answers a lab that is not the college’s, and a date no calendar has, with 400 (review)', async () => {
+    const foreignLab = (
+      await call('POST', '/api/labs', foreignBoss, { name: 'Other college lab' }, b)
+    ).json<{ id: string }>().id;
+    for (const body of [
+      { ...lunch, venue: null, labId: foreignLab },
+      { ...lunch, venue: null, labId: '0198a2b0-0000-7000-8000-000000000002' },
+      { ...lunch, heldOn: '0000-01-01' },
+      { ...lunch, bookedOn: '9999-12-31' },
+    ])
+      expect((await call('POST', '/api/functions', professor, body)).statusCode).toBe(400);
+  });
+
+  it('looks at the lab again when a refused function is sent again (review)', async () => {
+    const labId = (await call('POST', '/api/labs', boss, { name: 'Function resend lab' })).json<{
+      id: string;
+    }>().id;
+    const inLab = { ...lunch, venue: null, labId, heldOn: '2031-08-01' };
+    const first = await make(inLab);
+    await step(first, 'send', professor);
+    await step(first, 'decide', boss, { decision: 'refuse', reason: 'Not this week.' });
+    // Refused, it holds no booking: another function takes the lab unwarned.
+    await make(inLab);
+    const again = await step(first, 'send', professor);
+    expect(again.statusCode).toBe(409);
+    expect(again.json<{ error: string }>().error).toBe('clash');
+    expect((await step(first, 'send', professor, { bookAnyway: true })).json()).toEqual({
+      status: 'awaiting',
+    });
+    expect((await read(first)).labClashAccepted).toBe(true);
   });
 
   it('keeps the booking party out of the audit log', async () => {

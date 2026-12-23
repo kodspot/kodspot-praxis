@@ -313,6 +313,7 @@ function One({ id }: { id: string }) {
   const action = useAction();
   const [asking, setAsking] = useState<'refuse' | 'withdraw' | 'cancel'>();
   const [reason, setReason] = useState('');
+  const [clash, setClash] = useState<string>();
   const one = useQuery({
     queryKey: ['functions', id],
     queryFn: () => apiJson<Detail>(`/api/functions/${id}`),
@@ -343,7 +344,21 @@ function One({ id }: { id: string }) {
   const f = one.data;
   const step = (what: string, body?: object) =>
     void action.run(async () => {
-      const made = await apiJson<{ id?: string }>(`/api/functions/${id}/${what}`, 'POST', body);
+      setClash(undefined);
+      let made: { id?: string };
+      try {
+        made = await apiJson<{ id?: string }>(`/api/functions/${id}/${what}`, 'POST', body);
+      } catch (failure) {
+        // The lab was taken while this function held no booking: said, and sent only when told.
+        if (what === 'send' && failure instanceof ApiError && failure.code === 'clash') {
+          setClash(failure.message);
+          return;
+        }
+        // Changed while the principal read it: the page takes the new copy before the next try.
+        if (failure instanceof ApiError && failure.code === 'stale')
+          await queryClient.invalidateQueries({ queryKey: ['functions'] });
+        throw failure;
+      }
       setAsking(undefined);
       setReason('');
       await queryClient.invalidateQueries({ queryKey: ['functions'] });
@@ -368,6 +383,20 @@ function One({ id }: { id: string }) {
           <p className="text-sm text-text-muted">{fn.detail.missing(f.missing.join(', '))}</p>
         ) : null}
         <Problem>{asking ? undefined : action.error}</Problem>
+        {clash ? (
+          <div role="alert" className="flex flex-col gap-2 rounded-md border border-warning p-4">
+            <p className="font-semibold">{fn.form.clashTitle}</p>
+            <p>{clash}</p>
+            <Button
+              variant="secondary"
+              className="self-start"
+              loading={action.busy}
+              onClick={() => step('send', { bookAnyway: true })}
+            >
+              {fn.detail.sendAnyway}
+            </Button>
+          </div>
+        ) : null}
         <div className="flex flex-wrap gap-2">
           {f.may.send ? (
             <Button
@@ -380,7 +409,10 @@ function One({ id }: { id: string }) {
           ) : null}
           {f.may.decide ? (
             <>
-              <Button loading={action.busy} onClick={() => step('decide', { decision: 'permit' })}>
+              <Button
+                loading={action.busy}
+                onClick={() => step('decide', { decision: 'permit', updatedAt: f.updatedAt })}
+              >
                 {fn.detail.permit}
               </Button>
               <Button variant="secondary" onClick={() => setAsking('refuse')}>

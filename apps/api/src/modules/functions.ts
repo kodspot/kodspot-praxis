@@ -37,7 +37,9 @@ const invalid = (path: string, message: string) =>
 const notFound = () => new HttpError(404, 'not_found', 'There is no such function.');
 const OFF = 'Functions are not in use at your college.';
 
-const Day = z.iso.date();
+const Day = z.iso
+  .date()
+  .refine((d) => d >= '2000-01-01' && d <= '2100-12-31', 'Use a date from 2000 to 2100.');
 const Time = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Write the time as 12:30.');
 /** A line of the form: empty means not given. */
 const text = (max: number) =>
@@ -476,6 +478,14 @@ const wrongStep = (message: string) => new HttpError(409, 'conflict', message);
 
 const planners = (row: Row) => Promise.resolve([row.in_charge_id, row.created_by]);
 
+/** Changed since the principal read it. */
+const stale = () =>
+  new HttpError(
+    409,
+    'stale',
+    'This function was changed while you had it open. Read it again, then decide.',
+  );
+
 export function registerFunctions(router: Router, db: Db, queue: Queue): void {
   /** A module that is off answers 404 and shows nowhere (SPEC section 6). */
   const requireOn = async () => {
@@ -696,6 +706,7 @@ export function registerFunctions(router: Router, db: Db, queue: Queue): void {
       if (inChargeId !== user.id) await requirePlanner(inChargeId);
       const zone = await zoneOf(db);
       return db.transaction().execute(async (trx) => {
+        await requireLab(trx, body.labId, null);
         const clashes = await clashesWith(trx, zone, body, null);
         refuseClash(clashes, body.bookAnyway);
         // One number at a time per college, so two functions made at once get two numbers.
@@ -770,6 +781,7 @@ export function registerFunctions(router: Router, db: Db, queue: Queue): void {
           );
         if (body.inChargeId && body.inChargeId !== before.in_charge_id)
           await requirePlanner(body.inChargeId);
+        await requireLab(trx, body.labId, before.lab_id);
         const clashes = await clashesWith(trx, zone, body, before.id);
         refuseClash(clashes, body.bookAnyway);
         await trx
@@ -849,21 +861,13 @@ export function registerFunctions(router: Router, db: Db, queue: Queue): void {
     user: RequestUser,
     requestId: string,
     id: string,
-    move: (row: Row) => {
-      to: string;
-      reason?: string;
-      set?: { permitted: string | null; permitted_by: string | null; permitted_at: Date | null };
-      tell?: (
-        trx: Db,
-        row: Row,
-      ) => Promise<{ to: string[]; type: 'function_awaiting' | 'function_decided'; title: string }>;
-    },
+    move: (row: Row, trx: Db, zone: string) => Step | Promise<Step>,
   ) => {
     const zone = await zoneOf(db);
     const prefix = await setting(db, 'functions.number_prefix');
     return db.transaction().execute(async (trx) => {
       const row = await held(trx, user, zone, id);
-      const next = move(row);
+      const next = await move(row, trx, zone);
       await trx
         .updateTable('functions')
         .set({ status: next.to, ...next.set })
@@ -886,7 +890,9 @@ export function registerFunctions(router: Router, db: Db, queue: Queue): void {
           {
             type,
             title,
-            body: `${named(row, prefix)}${next.reason ? `: ${next.reason}` : ''}`,
+            // The reason is free text and may name the customer: it stays in the function's
+            // history, which only planners and the principal read (review, 24 Dec 2026).
+            body: `${named(row, prefix)}${next.reason ? '. The reason is on the function.' : ''}`,
             link: `/functions/${row.id}`,
           },
         );
@@ -910,17 +916,38 @@ export function registerFunctions(router: Router, db: Db, queue: Queue): void {
     url: '/api/functions/:id/send',
     permission: 'functions.manage',
     params: IdParams,
+    body: z.object({ bookAnyway: z.boolean().default(false) }).optional(),
     response: Stepped,
-    handler: ({ user, params, req }) =>
-      step(user, req.id, params.id, (row) => {
+    handler: ({ user, params, body, req }) =>
+      step(user, req.id, params.id, async (row, trx, zone) => {
         if (![S.draft, S.refused, S.withdrawn].some((s) => s === row.status))
           throw wrongStep('This function has already been sent to the principal.');
         const missing = missingOf(row);
         if (missing.length > 0)
           throw invalid('missing', `Before it goes to the principal, add ${missing.join(', ')}.`);
+        const clashes = row.lab_clash_accepted
+          ? []
+          : await clashesWith(
+              trx,
+              zone,
+              {
+                labId: row.lab_id,
+                heldOn: row.held_on,
+                startTime: row.start_time,
+                endTime: row.end_time,
+              },
+              row.id,
+            );
+        refuseClash(clashes, body?.bookAnyway ?? false);
+        if (clashes.length > 0)
+          await trx
+            .updateTable('functions')
+            .set({ lab_clash_accepted: true })
+            .where('id', '=', row.id)
+            .execute();
         return {
           to: S.awaiting,
-          tell: async (trx) => ({
+          tell: async () => ({
             to: await permitters(trx),
             type: 'function_awaiting',
             title: 'A function waits for your permission',
@@ -935,7 +962,8 @@ export function registerFunctions(router: Router, db: Db, queue: Queue): void {
     permission: 'functions.permit',
     params: IdParams,
     body: z.discriminatedUnion('decision', [
-      z.object({ decision: z.literal('permit') }),
+      // `updatedAt` is the copy the principal read: terms changed since are never permitted unseen.
+      z.object({ decision: z.literal('permit'), updatedAt: z.iso.datetime() }),
       z.object({ decision: z.literal('refuse'), reason: Reason }),
     ]),
     response: Stepped,
@@ -943,6 +971,12 @@ export function registerFunctions(router: Router, db: Db, queue: Queue): void {
       step(user, req.id, params.id, (row) => {
         if (row.status !== S.awaiting)
           throw wrongStep('This function is not waiting for a decision.');
+        if (body.decision === 'permit') {
+          if (new Date(row.updated_at).toISOString() !== body.updatedAt) throw stale();
+          const missing = missingOf(row);
+          if (missing.length > 0)
+            throw invalid('missing', `It cannot be permitted without ${missing.join(', ')}.`);
+        }
         return body.decision === 'permit'
           ? {
               to: S.permitted,
@@ -1137,6 +1171,29 @@ function fieldsChanged(before: Row, after: Row): string[] {
     'in_charge_id',
   ] as const;
   return keys.filter((k) => String(before[k]) !== String(after[k]));
+}
+
+/** The venue's lab is one of the college's, and in use unless the function is in it already. */
+async function requireLab(trx: Db, labId: string | null, present: string | null): Promise<void> {
+  if (!labId || labId === present) return;
+  const lab = await trx
+    .selectFrom('labs')
+    .select('id')
+    .where('id', '=', labId)
+    .where('status', '=', 'active')
+    .executeTakeFirst();
+  if (!lab) throw invalid('labId', 'Choose a lab that is in use.');
+}
+
+/** What one step of a function's life does: where it goes, what is set, who is told. */
+interface Step {
+  to: string;
+  reason?: string;
+  set?: { permitted: string | null; permitted_by: string | null; permitted_at: Date | null };
+  tell?: (
+    trx: Db,
+    row: Row,
+  ) => Promise<{ to: string[]; type: 'function_awaiting' | 'function_decided'; title: string }>;
 }
 
 /** Told of a clash and not booking anyway: the clashes in words, as the planner answers. */
