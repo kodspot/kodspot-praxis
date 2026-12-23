@@ -265,8 +265,8 @@ describe('Phase 23b: a function’s team', () => {
     // The other college's principal finds no such function.
     expect((await place(foreigner, null, foreignBoss, b)).statusCode).toBe(404);
     expect((await plan()).team).toHaveLength(2);
-    // Two planners at once: one puts someone on while the other, on an older copy, takes someone
-    // else off. Neither undoes the other (review).
+    // The same change sent twice at once (two planners, or a double tap) is made once. A change
+    // names one person, so no planner's older copy can take someone else off (review).
     await Promise.all([place(outsider, duty.Kitchen ?? ''), place(outsider, duty.Kitchen ?? '')]);
     expect((await plan()).team).toHaveLength(3);
     await place(outsider, null);
