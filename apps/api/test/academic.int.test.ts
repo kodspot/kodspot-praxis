@@ -318,6 +318,22 @@ describe('J1.15 corrections that touch other data', () => {
     });
     // A batch whose course end is far off takes students as before.
     expect((await addStudent(batchId)).statusCode).toBe(200);
+    // A student moved out of a batch by mistake can be put back, whatever its course end (review).
+    await runWithTenant(a.id, () =>
+      db
+        .insertInto('batch_members')
+        .values({
+          batch_id: oldBatch,
+          user_id: student,
+          member_kind: 'student',
+          joined_on: daysAgo(30),
+          left_on: daysAgo(1),
+        })
+        .execute(),
+    );
+    expect(
+      (await call('POST', `/api/people/${student}/batch`, boss, { batchId: oldBatch })).statusCode,
+    ).toBe(200);
   });
 
   it('files practicals under a semester by its dates, and keeps the dates while a practical belongs to them', async () => {

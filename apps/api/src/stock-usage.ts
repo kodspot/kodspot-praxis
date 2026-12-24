@@ -32,17 +32,18 @@ export async function storeOfSession(trx: Db, sessionId: string): Promise<string
 
 /**
  * The most of one ingredient a sheet is taken at, per guest it cooks for, in thousandths of the
- * base unit: a kilogram or a litre, or ten pieces (audit A2). More is a slip (kg for g) or worse:
- * it is not taken from the store, and waits in "Not counted yet" for the keeper, who counts the
- * shelf instead. Kept in step with the uncounted list in modules/usage.ts.
+ * base unit: ten kilograms or litres, or a hundred pieces (audit A2). Far above any real recipe
+ * (milk for khoa, oil for frying, a big batch on a small sheet), and far below a slip of kg for g
+ * (a thousand times): such a line is not taken from the store and waits in "Not counted yet" until
+ * the sheet is returned and corrected. Kept in step with the uncounted list in modules/usage.ts.
  */
 export const PER_GUEST_LIMIT: Record<string, bigint> = {
-  mass: 1_000_000n,
-  volume: 1_000_000n,
-  count: 10_000n,
-  bunch: 10_000n,
-  sprig: 10_000n,
-  pinch: 10_000n,
+  mass: 10_000_000n,
+  volume: 10_000_000n,
+  count: 100_000n,
+  bunch: 100_000n,
+  sprig: 100_000n,
+  pinch: 100_000n,
 };
 
 /** Each counted sheet's quantity of each ingredient it can be counted for, in base units. */
@@ -271,4 +272,39 @@ export async function syncAfter(db: Db, teams: readonly Team[]): Promise<void> {
       }
     }
   }
+}
+
+/**
+ * Every team of a submitted food sheet counted again under today's rules: what one wrote is
+ * recorded, what it should not have taken is given back (admin stores:recount, after the audit of
+ * 25 Dec 2026). Only the differences are written, so a second run writes nothing.
+ */
+export async function recountStores(
+  db: Db,
+): Promise<{ enabled: boolean; teams: number; entries: number }> {
+  if (!(await setting(db, 'stores.enabled'))) return { enabled: false, teams: 0, entries: 0 };
+  const count = async () =>
+    Number(
+      (
+        await db
+          .selectFrom('stock_entries')
+          .select((eb) => eb.fn.countAll<string>().as('n'))
+          .where('kind', '=', 'used')
+          .executeTakeFirstOrThrow()
+      ).n,
+    );
+  const before = await count();
+  const teams = await db
+    .selectFrom('work_records')
+    .select(['session_id as sessionId', 'dish_id as dishId', 'team_no as teamNo'])
+    .where('kind', '=', 'food_production')
+    .where('submitted_at', 'is not', null)
+    .where('dish_id', 'is not', null)
+    .distinct()
+    .execute();
+  const list = teams.flatMap((t) =>
+    t.dishId ? [{ sessionId: t.sessionId, dishId: t.dishId, teamNo: t.teamNo }] : [],
+  );
+  for (const team of list) await db.transaction().execute((trx) => syncTeamUsage(trx, team));
+  return { enabled: true, teams: list.length, entries: (await count()) - before };
 }

@@ -102,12 +102,13 @@ export const st = {
     practical: (on: string, dish: string, team: number) => `${on}, ${dish}, team ${team}`,
     // Not counted yet (Phase 21d)
     worthLabel: 'Worth of it all, ₹ (optional)',
+    worthInvalid: 'Write the worth in rupees, such as 1200 or 1200.50.',
     worthHint: 'Leave empty to keep the store’s average. Needed for stock never received here.',
     waitingTitle: 'Not counted yet',
     waitingLead:
       'Submitted sheets use these in a way the store cannot count by itself. Set how much one piece or spoon weighs, and they are counted at once.',
     waitingTooMuch: (sheets: number) =>
-      `More than ${sheets === 1 ? 'a sheet' : `${sheets} sheets`} could have used for its guests (perhaps kg written for g): not taken from the store. Count the shelf to put the stock right.`,
+      `More than ${sheets === 1 ? 'a sheet' : `${sheets} sheets`} could have used for its guests (perhaps kg written for g): not taken from the store. Ask the professor to return the sheet for correction; once it is submitted again, what it used is taken.`,
     waitingFree: (sheets: number) =>
       `Typed in, not in the catalogue · ${sheets} ${sheets === 1 ? 'sheet' : 'sheets'}. Such lines are not counted; add it to the Catalogue so later practicals are.`,
     waitingUsed: (kind: string, own: string, sheets: number) =>

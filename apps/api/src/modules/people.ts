@@ -348,7 +348,16 @@ export function registerPeople(
           .forUpdate()
           .executeTakeFirst();
         if (current?.batch_id === body.batchId) return;
-        await requireOpenBatch(trx, body.batchId);
+        // Back into a batch they were in: its course end already counts for their records, so
+        // putting a mistaken move right is never refused (review).
+        const before = await trx
+          .selectFrom('batch_members')
+          .select('id')
+          .where('user_id', '=', params.id)
+          .where('batch_id', '=', body.batchId)
+          .where('member_kind', '=', 'student')
+          .executeTakeFirst();
+        if (!before) await requireOpenBatch(trx, body.batchId);
         // History is kept: the old membership is closed, not changed (J1.4).
         if (current) {
           await trx

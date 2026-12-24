@@ -11,7 +11,9 @@ from (
            upper(regexp_replace(normalize(urn, NFKC), '[[:space:]\u200B-\u200D\u2060\uFEFF]', '', 'g'))) as n
   from users where urn is not null
 ) c
-where u.id = c.id and c.n = 1 and u.urn <> c.one;
+where u.id = c.id and c.n = 1 and u.urn <> c.one
+  -- One that would come out empty or too long (users_urn_check) is left too (review).
+  and length(c.one) between 1 and 40;
 
 -- migrate:down
 select 1;

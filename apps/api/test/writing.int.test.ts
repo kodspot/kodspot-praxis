@@ -295,7 +295,7 @@ describe('J5.2: improve my method', () => {
     // Its own tap: the later tests count the day's taps as they were.
     await setSetting('ai.daily_limit', (await usedToday()) + 1);
     const answer = await improve(
-      `Chef ${chefName} showed us the roux; ${classmateName} and I plated 12 portions. Notes ${t}`,
+      `Chef ${chefName} showed us the roux; ${classmateName} and I plated 12 portions. Later Meera helped and Naik${t} tasted. Notes ${t}`,
     ).finally(() => clearSetting('ai.daily_limit'));
     expect(answer.statusCode).toBe(200);
     const out = sent.at(-1) ?? '';

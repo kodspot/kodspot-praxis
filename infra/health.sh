@@ -24,6 +24,10 @@ broken="$(count worker 'AUDIT CHAIN BROKEN')"
 refused="$(count api 'sign-in step refused')"
 ((refused < 50)) || problems+=("prod: $refused sign-in steps refused in 16 minutes")
 
+# The copies of the containers' logs that deploy.sh keeps go after 400 days, whether or not a
+# release comes (SECURITY.md section 13; review of audit A12).
+find /opt/praxis/prod/logs /opt/praxis/dev/logs -name '*.log.gz' -mtime +400 -delete 2>/dev/null || true
+
 # One line per fault, "key|text": a fault counts only if its key is still there after a pause.
 services() {
   local env svc state

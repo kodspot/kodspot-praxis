@@ -6,6 +6,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   closeDbs,
   db,
+  platformDb,
   newCollege,
   newPerson,
   signIn,
@@ -282,5 +283,32 @@ describe('Phase 23c: a function’s prospectus', () => {
     expect(Reflect.get(Object(kept.snapshot), 'notes')).toEqual(
       expect.arrayContaining([expect.stringContaining('for training purposes only')]),
     );
+    // And prints with them now that the college's notes are different.
+    const printed = await call('GET', `/api/functions/${fid}/prospectus?version=4`, boss);
+    expect(printed.statusCode).toBe(200);
+    // A version issued before versions kept their notes (its snapshot has none) still prints,
+    // with the college's notes of today (review).
+    const old = await platformDb
+      .selectFrom('function_versions')
+      .select(['snapshot', 'issued_by'])
+      .where('function_id', '=', fid)
+      .where('version_no', '=', 4)
+      .executeTakeFirstOrThrow();
+    const withoutNotes: unknown = JSON.parse(JSON.stringify(old.snapshot), (key, value: unknown) =>
+      key === 'notes' ? undefined : value,
+    );
+    await platformDb
+      .insertInto('function_versions')
+      .values({
+        tenant_id: a.id,
+        function_id: fid,
+        version_no: 99,
+        snapshot: JSON.stringify(withoutNotes),
+        issued_by: old.issued_by,
+      })
+      .execute();
+    const legacy = await call('GET', `/api/functions/${fid}/prospectus?version=99`, boss);
+    expect(legacy.statusCode).toBe(200);
+    expect(pages(legacy.rawPayload)).toBe(1);
   });
 });

@@ -199,6 +199,7 @@ describe('retention at course end', () => {
               principals.map((p) => p.user_id),
             )
             .where('type', '=', 'retention_warning')
+            .orderBy('id')
             .execute(),
       );
     const before = (await staffNotes()).length;
@@ -210,9 +211,21 @@ describe('retention at course end', () => {
     expect(notes).toHaveLength(before + principals.length);
     expect(notes.at(-1)).toMatchObject({
       link: '/academic',
-      body: expect.stringMatching(/1 student/),
+      body: expect.stringMatching(/^1 student was told tonight/),
     });
     // Never a student's name, and once: the next night tells no one again.
+    const name = await runWithTenant(
+      a.id,
+      async () =>
+        (
+          await db
+            .selectFrom('users')
+            .select('name')
+            .where('id', '=', student.id)
+            .executeTakeFirstOrThrow()
+        ).name,
+    );
+    expect(notes.at(-1)?.body).not.toContain(name);
     expect(notes.at(-1)?.body).not.toContain(student.email);
     await night(new Date(now + DAY));
     expect(await staffNotes()).toHaveLength(before + principals.length);

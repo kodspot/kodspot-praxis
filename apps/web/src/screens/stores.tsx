@@ -514,7 +514,11 @@ function Adjust({
           inputMode="decimal"
           value={worth}
           onChange={(e) => setWorth(e.target.value)}
-          error={action.issues.worthPaise}
+          error={
+            worth.trim() !== '' && rupeesToPaise(worth) === null
+              ? s.worthInvalid
+              : action.issues.worthPaise
+          }
         />
       ) : null}
       <TextField
@@ -527,7 +531,11 @@ function Adjust({
         <Button
           type="submit"
           loading={action.busy}
-          disabled={quantity.trim() === '' || Number.isNaN(Number(quantity))}
+          disabled={
+            quantity.trim() === '' ||
+            Number.isNaN(Number(quantity)) ||
+            (worth.trim() !== '' && rupeesToPaise(worth) === null)
+          }
         >
           {s.save}
         </Button>

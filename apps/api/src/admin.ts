@@ -5,6 +5,7 @@
 //                               [--dishes dishes.csv] [--dry-run] [--update]
 //   pnpm admin demo:reset --host praxis-demo.kodspot.app [--confirm]
 //   pnpm admin demo:fill --host praxis-demo.kodspot.app [--professor-email …] [--student-email …]
+//   pnpm admin stores:recount --host praxis.kodspot.app
 //   pnpm admin account:lock --host praxis.kodspot.app --email … --reason "…"
 //   pnpm admin account:reopen --host praxis.kodspot.app --email … --reason "…"
 import { randomBytes } from 'node:crypto';
@@ -15,6 +16,7 @@ import { createPerson } from '@praxis/auth';
 import { createDb, createQueue, runWithTenant, sql, writeAudit } from '@praxis/db';
 import { storageFor } from '@praxis/storage';
 import { importCatalogue } from './catalogue-import.ts';
+import { recountStores } from './stock-usage.ts';
 import { fillAcademy, masked, resetDemo } from './demo-refresh.ts';
 import { lockAccount, reopenAccount } from './incident.ts';
 import { invitePrincipal, PrincipalInput } from './people.ts';
@@ -64,6 +66,34 @@ if (command === 'catalogue:import') {
     );
     for (const p of report.problems) console.log(`  ${p.file} row ${p.line}: ${p.message}`);
     process.exitCode = report.problems.length > 0 ? 1 : 0;
+  } finally {
+    await appDb.destroy();
+  }
+  process.exit();
+}
+
+if (command === 'stores:recount') {
+  // Every submitted sheet's usage counted again under today's rules (audit of 25 Dec 2026): a sheet
+  // above the limit a guest (A2) gives back what it took, and a line resolved from a request before
+  // that release (A3) is taken at last. Only differences are written: running it twice changes
+  // nothing. The app role, in that college's context.
+  const appUrl = process.env.DATABASE_URL_APP;
+  if (!appUrl) throw new Error('DATABASE_URL_APP is not set');
+  const { values } = parseArgs({ args: rest, options: { host: { type: 'string' } } });
+  if (!values.host) throw new Error('--host is required');
+  const appDb = createDb(appUrl, { max: 2 });
+  try {
+    const { rows } = await sql<{
+      id: string | null;
+    }>`select resolve_tenant(${values.host.toLowerCase()}) as id`.execute(appDb);
+    const tenantId = rows[0]?.id;
+    if (!tenantId) throw new Error(`There is no college at ${values.host}.`);
+    const report = await runWithTenant(tenantId, () => recountStores(appDb));
+    console.log(
+      report.enabled
+        ? `Stores recounted: ${report.teams} teams of submitted sheets, ${report.entries} entries written.`
+        : 'Stores are off at this college: nothing to recount.',
+    );
   } finally {
     await appDb.destroy();
   }
@@ -218,7 +248,7 @@ if (!url) throw new Error('DATABASE_URL_PLATFORM is not set');
 
 if (command !== 'tenant:create') {
   console.error(
-    'Usage: pnpm admin tenant:create … [--invite-principal] | principal:invite --host … --email … [--name …] [--another] | catalogue:import --host … [--ingredients …] [--dishes …] [--dry-run] [--update] | demo:reset --host … [--confirm] | demo:fill --host … [--professor-email …] [--student-email …] | account:lock|account:reopen --host … --email … --reason …',
+    'Usage: pnpm admin tenant:create … [--invite-principal] | principal:invite --host … --email … [--name …] [--another] | catalogue:import --host … [--ingredients …] [--dishes …] [--dry-run] [--update] | demo:reset --host … [--confirm] | demo:fill --host … [--professor-email …] [--student-email …] | account:lock|account:reopen --host … --email … --reason … | stores:recount --host …',
   );
   process.exit(1);
 }

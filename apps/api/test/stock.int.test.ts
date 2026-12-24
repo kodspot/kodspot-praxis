@@ -391,5 +391,25 @@ describe('Audit A6: Save pressed again after a lost answer', () => {
     await adjust(main, waste);
     await adjust(main, waste);
     expect((await itemOf(main, ghee))?.quantity).toBe('3500.000');
+    // The same sheet sent again with other values: refused, and the first stands (review).
+    const changed = await receive(
+      main,
+      [{ ingredientId: ghee, quantity: 3, unitId: units.kg, pricePaise: 120_000 }],
+      keeperCookie,
+      { clientId: sheet },
+    );
+    expect(changed.statusCode).toBe(409);
+    expect(changed.json<{ error: string }>().error).toBe('already_saved');
+    expect((await adjust(main, { ...waste, quantity: 600 })).statusCode).toBe(409);
+    expect((await itemOf(main, ghee))?.quantity).toBe('3500.000');
+    // Nothing on the shelf is worth nothing.
+    const empty = await adjust(main, {
+      kind: 'count',
+      ingredientId: ghee,
+      quantity: 0,
+      unitId: units.kg,
+      worthPaise: 500,
+    });
+    expect(empty.statusCode).toBe(400);
   });
 });

@@ -5,8 +5,11 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { milli } from '@praxis/shared';
 import { todayIn } from '../src/modules/sessions.ts';
+import { recountStores } from '../src/stock-usage.ts';
+import { runWithTenant } from '@praxis/db';
 import {
   closeDbs,
+  db,
   newCollege,
   newPerson,
   signIn,
@@ -606,5 +609,43 @@ describe('Audit A4: a bunch, a sprig and a pinch are not one piece', () => {
       ).json(),
     ).toEqual({ counted: 1 });
     expect((await stockOf(leaves))?.quantity).toBe('9.800');
+  });
+});
+
+describe('Admin stores:recount (review of the audit fixes)', () => {
+  it('gives back what an over-limit sheet took before the limit, and takes a line resolved before the fix', async () => {
+    const before = (await stockOf(atta))?.quantity ?? '0';
+    // As an older release left it: a sheet of 999 kg, its usage taken in full.
+    const big = await cook(await another(), 'alone', [
+      { ingredientId: atta, name: 'Atta', quantity: 999, unit: 'kg' },
+    ]);
+    await runWithTenant(a.id, async () => {
+      const r = await db
+        .selectFrom('work_records')
+        .select(['session_id', 'dish_id', 'team_no'])
+        .where('id', '=', big)
+        .executeTakeFirstOrThrow();
+      await db
+        .insertInto('stock_entries')
+        .values({
+          store_id: bakery,
+          ingredient_id: atta,
+          kind: 'used',
+          quantity: '-999000',
+          value_paise: '-4995000',
+          session_id: r.session_id,
+          dish_id: r.dish_id ?? '',
+          team_no: r.team_no,
+          created_by: null,
+        })
+        .execute();
+    });
+    expect(milli((await stockOf(atta))?.quantity ?? '0')).toBe(milli(before) - 999_000_000n);
+    const report = await runWithTenant(a.id, () => recountStores(db));
+    expect(report.enabled).toBe(true);
+    expect(report.entries).toBeGreaterThan(0);
+    expect((await stockOf(atta))?.quantity).toBe(before);
+    // A second run writes nothing.
+    expect((await runWithTenant(a.id, () => recountStores(db))).entries).toBe(0);
   });
 });

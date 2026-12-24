@@ -29,6 +29,41 @@ const Quantity = z.number().min(0.001).max(999_999);
 const Reason = z.string().trim().min(1).max(300);
 /** The id a sheet makes when it opens: the same sheet sent again records nothing more (audit A6). */
 const ClientId = z.uuid().optional();
+/** The same sheet sent again with other values: what it first recorded stands (review). */
+const savedOtherwise = () =>
+  new HttpError(
+    409,
+    'already_saved',
+    'This sheet was already saved, with other values. Close it, check the register, and record any difference as a new entry.',
+  );
+/** One line as a sheet sent it and as it was recorded, for comparing the two. */
+const lineKey = (
+  ingredientId: string,
+  quantity: string | number,
+  unitId: string | null,
+  price?: string | number | null,
+) => `${ingredientId}|${fromMilli(milli(String(quantity)))}|${unitId ?? ''}|${price ?? ''}`;
+/** What was recorded under a sheet's id, as keys, sorted. */
+const recordedUnder = async (trx: Db, clientId: string) =>
+  (
+    await trx
+      .selectFrom('stock_entries')
+      .select([
+        'id',
+        'store_id',
+        'kind',
+        'ingredient_id',
+        'function_id',
+        'entered_unit_id',
+        'price_paise',
+        sql<string>`entered_quantity::text`.as('entered'),
+      ])
+      .where('client_id', '=', clientId)
+      .execute()
+  ).map((r) => ({
+    ...r,
+    key: lineKey(r.ingredient_id, r.entered ?? '0', r.entered_unit_id, r.price_paise),
+  }));
 const invalid = (path: string, message: string) =>
   new HttpError(400, 'invalid_request', message, [{ path, message }]);
 const notFound = () => new HttpError(404, 'not_found', 'There is no such store.');
@@ -432,10 +467,34 @@ export function registerStock(router: Router, db: Db): void {
         if (body.clientId) {
           const sent = await trx
             .selectFrom('stock_bills')
-            .select('id')
+            .select(['id', 'store_id'])
             .where('client_id', '=', body.clientId)
             .executeTakeFirst();
-          if (sent) return { billId: sent.id };
+          if (sent) {
+            // A bill may list an item twice: its lines are read by the bill, not the sheet's id.
+            const before = (
+              await trx
+                .selectFrom('stock_entries')
+                .select([
+                  'ingredient_id',
+                  'entered_unit_id',
+                  'price_paise',
+                  sql<string>`entered_quantity::text`.as('entered'),
+                ])
+                .where('bill_id', '=', sent.id)
+                .where('kind', '=', 'received')
+                .execute()
+            )
+              .map((r) =>
+                lineKey(r.ingredient_id, r.entered ?? '0', r.entered_unit_id, r.price_paise),
+              )
+              .toSorted();
+            const now = body.lines
+              .map((l) => lineKey(l.ingredientId, l.quantity, l.unitId, l.pricePaise))
+              .toSorted();
+            if (sent.store_id !== store.id || before.join() !== now.join()) throw savedOtherwise();
+            return { billId: sent.id };
+          }
         }
         // In one order, so two deliveries of the same items never wait on each other in a circle.
         for (const [i, line] of [...lines.entries()].toSorted(([, x], [, y]) =>
@@ -531,21 +590,34 @@ export function registerStock(router: Router, db: Db): void {
         await sameKind(trx, item.id, item.dimension, 'ingredientId');
         const level = await levelOf(trx, store.id, item.id);
         if (body.clientId) {
-          const sent = await trx
-            .selectFrom('stock_entries')
-            .select('id')
-            .where('client_id', '=', body.clientId)
-            .executeTakeFirst();
-          if (sent)
+          const [sent] = await recordedUnder(trx, body.clientId);
+          if (sent) {
+            if (
+              sent.store_id !== store.id ||
+              sent.kind !== body.kind ||
+              sent.key !== lineKey(item.id, body.quantity, body.unitId, null)
+            )
+              throw savedOtherwise();
             return {
               entryId: sent.id,
               quantity: fromMilli(level.quantity),
               valuePaise: Number(level.valuePaise),
             };
+          }
         }
         if (body.kind === 'wastage' && typed === 0n)
           throw invalid('quantity', 'Too small to record.');
         const counted = body.kind === 'count' ? countChange(level, typed) : null;
+        if (
+          body.kind === 'count' &&
+          body.worthPaise !== undefined &&
+          typed === 0n &&
+          body.worthPaise > 0
+        )
+          throw invalid(
+            'worthPaise',
+            'Nothing on the shelf is worth nothing: leave the worth empty.',
+          );
         // Stock found with nothing to value it by would come in at ₹0 and halve every later
         // average (audit A5): its worth is asked.
         if (
@@ -633,12 +705,24 @@ export function registerStock(router: Router, db: Db): void {
       return db.transaction().execute(async (trx) => {
         await lockStore(trx, user, store.id);
         if (body.clientId) {
-          const sent = await trx
-            .selectFrom('stock_entries')
-            .select('id')
-            .where('client_id', '=', body.clientId)
-            .executeTakeFirst();
-          if (sent) return { entries: lines.length };
+          const sent = await recordedUnder(trx, body.clientId);
+          if (sent.length > 0) {
+            const before = sent.map((r) => r.key).toSorted();
+            const now = lines
+              .map((l) => lineKey(l.ingredientId, l.quantity, l.unitId, null))
+              .toSorted();
+            if (
+              sent.some(
+                (r) =>
+                  r.store_id !== store.id ||
+                  r.kind !== body.kind ||
+                  r.function_id !== body.functionId,
+              ) ||
+              before.join() !== now.join()
+            )
+              throw savedOtherwise();
+            return { entries: lines.length };
+          }
         }
         // Held, so a withdrawal or a cancellation at the same moment waits or is seen.
         const fn = await trx
