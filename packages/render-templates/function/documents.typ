@@ -110,6 +110,8 @@
   linebreak()
   text(9pt, fill: muted, data.subtitle)
   v(3mm)
+  // Twelve columns on a landscape page: a size smaller than the prospectus.
+  set text(size: 8.5pt)
   table(
     columns: data.widths.map(w => w * 1fr),
     inset: 4pt,

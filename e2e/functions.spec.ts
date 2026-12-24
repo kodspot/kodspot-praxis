@@ -11,6 +11,7 @@ import {
   staffWithPasskey as staff,
   tag,
   test,
+  todayInCollege,
 } from './support.ts';
 
 test.skip(({ browserName }) => browserName !== 'chromium', 'Staff sign in with a virtual passkey');
@@ -250,6 +251,105 @@ test('the planner issues a version of the prospectus, prints it and ticks the si
     await page.getByRole('switch', { name: 'Signed copy of version 1 is on file' }).click();
     await expect(page.getByText(/^Ticked /)).toBeVisible();
     await expect(page.getByText('Version 1 is not signed yet.')).toHaveCount(0);
+  } finally {
+    await api(page, 'PUT', '/api/settings/functions', {
+      enabled: Reflect.get(Object(before), 'enabled') === true,
+    });
+  }
+});
+
+// Phase 23d and 23e: the function is completed person by person, shows in the register, and is
+// in the student's own record of functions.
+test('a function is completed person by person, registered, and in the student’s record', async ({
+  page,
+  browser,
+  request,
+  baseURL,
+}) => {
+  const t = tag();
+  const base = String(baseURL);
+  const [principal, student] = await Promise.all([
+    makePerson(request, base, 'principal'),
+    makePerson(request, base, 'student'),
+  ]);
+  await staff(page, principal);
+  const before = await api(page, 'GET', '/api/settings/functions');
+  try {
+    await api(page, 'PUT', '/api/settings/functions', { enabled: true });
+    const made = await api(page, 'POST', '/api/functions', {
+      nature: `Tea ${t}`,
+      partyName: 'Synthetic Traders',
+      billTo: null,
+      bookedBy: null,
+      partyMobile: null,
+      idCopyCollected: false,
+      paymentMode: null,
+      pricePaise: null,
+      // Held today, in the college's own day.
+      heldOn: todayInCollege(),
+      startTime: '10:00',
+      endTime: '11:00',
+      bookedOn: null,
+      labId: null,
+      venue: 'Basic Training Restaurant',
+      seating: null,
+      paxMin: null,
+      paxMax: 12,
+      service: null,
+      vips: null,
+      specialArrangements: null,
+      entranceExit: null,
+      visitorBook: null,
+      flowers: null,
+      otherArrangements: null,
+      note: null,
+      menu: [],
+    });
+    const id = String(Reflect.get(Object(made), 'id'));
+    const duties: unknown = await api(page, 'GET', '/api/functions/duties');
+    const service = (Array.isArray(duties) ? duties : []).find(
+      (d: unknown) => Reflect.get(Object(d), 'name') === 'Service',
+    );
+    await api(page, 'PUT', `/api/functions/${id}/team/${student.id}`, {
+      dutyId: String(Reflect.get(Object(service), 'id')),
+    });
+    await page.goto(`/functions/${id}`);
+    await page.getByRole('button', { name: 'Send to the principal' }).click();
+    await page.getByRole('button', { name: 'Permit', exact: true }).click();
+    await expect(page.getByText('The principal has permitted it.')).toBeVisible();
+
+    // No one has worked until it is said: the button waits for each person.
+    await page.getByRole('tab', { name: 'Complete' }).click();
+    await expect(page.getByText('1 person is not said yet.')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Complete the function' })).toBeDisabled();
+    await expectAccessible(page);
+    await page.getByRole('button', { name: 'Mark the rest as worked' }).click();
+    await page.getByLabel('Guests who came').fill('11');
+    await page.getByRole('button', { name: 'Complete the function' }).click();
+    await expect(page.getByText('This function is completed.')).toBeVisible();
+
+    // The register of this month has it, with its paper.
+    await page.goto('/functions');
+    await page.getByRole('tab', { name: 'Register' }).click();
+    const row = page.getByRole('listitem').filter({ hasText: `Tea ${t}` });
+    await expect(row).toContainText('Completed');
+    await expect(row).toContainText('11');
+    await expectAccessible(page);
+    const download = page.waitForEvent('download');
+    await page.getByRole('button', { name: 'Print the register' }).click();
+    expect((await download).suggestedFilename()).toMatch(/^register-of-functions-.*\.pdf$/);
+    await page.getByRole('tab', { name: 'Reports' }).click();
+    await expect(page.getByRole('heading', { name: 'Students' })).toBeVisible();
+
+    // The student finds it in their own records.
+    const pupil = await (await browser.newContext()).newPage();
+    await signIn(pupil, student);
+    await expect(pupil.getByRole('heading', { name: 'Sign in' })).toHaveCount(0);
+    await pupil.goto('/records');
+    await expect(pupil.getByRole('heading', { name: 'Functions' })).toBeVisible();
+    await expect(pupil.getByText(`Tea ${t}`)).toBeVisible();
+    await expect(pupil.getByText('Service · 1 hour')).toBeVisible();
+    await expectAccessible(pupil);
   } finally {
     await api(page, 'PUT', '/api/settings/functions', {
       enabled: Reflect.get(Object(before), 'enabled') === true,

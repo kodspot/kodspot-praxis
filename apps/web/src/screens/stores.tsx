@@ -23,6 +23,7 @@ import { apiJson, can, type Bootstrap, type Me } from '../api.ts';
 import { st } from '../messages-stores.ts';
 import { t } from '../messages.ts';
 import { Shell } from '../shell.tsx';
+import { ComingFunctions } from './function-records.tsx';
 
 const s = st.screen;
 
@@ -198,6 +199,7 @@ function Register({ store }: { store: StoreSummary }) {
       )}
       <Waiting store={store} mine={mine} onCounted={refresh} />
       <ComingPractical store={store} />
+      <ComingFunctions />
       {stock.data.items.length === 0 ? (
         <EmptyState title={s.emptyCatalogue} />
       ) : (

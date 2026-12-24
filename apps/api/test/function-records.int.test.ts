@@ -1,0 +1,344 @@
+// Phase 23d and 23e, what a function leaves behind: closing it person by person, each person's
+// record of functions, the register, the report of who did what, and the stores' view of the
+// functions to come (Kishan, 24 Dec 2026), through the API.
+import { runWithTenant } from '@praxis/db';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import {
+  closeDbs,
+  db,
+  newCollege,
+  newPerson,
+  signIn,
+  startApp,
+  strongSession,
+  type College,
+  type Person,
+  type TestApp,
+} from './helpers.ts';
+
+let app: TestApp;
+let a: College;
+let b: College;
+let principal: Person;
+let cook: Person;
+let one: Person;
+let two: Person;
+let boss: string;
+let chef: string;
+let first: string;
+let second: string;
+let stranger: string;
+let teacher: string;
+let keeper: string;
+let foreignBoss: string;
+let fid: string;
+const duty: Record<string, string> = {};
+
+type Method = 'GET' | 'POST' | 'PUT';
+const call = (method: Method, url: string, cookie: string, payload?: object, college = a) =>
+  app.inject(college.host, { method, url, cookie, ...(payload ? { payload } : {}) });
+const day = (plus = 0) =>
+  new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(
+    new Date(Date.now() + plus * 86_400_000),
+  );
+const lunch = {
+  nature: 'Lunch',
+  partyName: 'Synthetic Traders',
+  billTo: 'Synthetic Traders, 4 Test Road',
+  bookedBy: null,
+  partyMobile: '9876543210',
+  idCopyCollected: true,
+  paymentMode: null,
+  pricePaise: 35_000,
+  heldOn: day(),
+  startTime: '12:30',
+  endTime: '14:00',
+  bookedOn: null,
+  labId: null,
+  venue: 'Basic Training Restaurant',
+  seating: null,
+  paxMin: null,
+  paxMax: 20,
+  service: 'Buffet',
+  vips: null,
+  specialArrangements: null,
+  entranceExit: null,
+  visitorBook: null,
+  flowers: null,
+  otherArrangements: null,
+  note: null,
+  menu: ['Jeera rice'],
+};
+const make = async (changes: object = {}) =>
+  (await call('POST', '/api/functions', boss, { ...lunch, ...changes })).json<{ id: string }>().id;
+const permit = async (id: string) => {
+  await call('POST', `/api/functions/${id}/send`, boss);
+  const updatedAt = (await call('GET', `/api/functions/${id}`, boss)).json<{ updatedAt: string }>()
+    .updatedAt;
+  return call('POST', `/api/functions/${id}/decide`, boss, { decision: 'permit', updatedAt });
+};
+const close = (people: object[], actualPax: number | null = 18, cookie = boss, id = fid) =>
+  call('POST', `/api/functions/${id}/close`, cookie, { actualPax, people });
+interface Log {
+  enabled: boolean;
+  hours: number;
+  entries: { nature: string; duty: string; hours: number; guests: number; confirmedBy: string }[];
+}
+const log = async (cookie: string, userId?: string) =>
+  call('GET', `/api/functions/log${userId ? `?userId=${userId}` : ''}`, cookie);
+const inbox = (person: Person) =>
+  runWithTenant(a.id, () =>
+    db
+      .selectFrom('notifications')
+      .select('title')
+      .where('user_id', '=', person.id)
+      .where('title', '=', 'Your work at a function is confirmed')
+      .execute(),
+  );
+const period = `from=${day()}&to=${day()}`;
+const isPdf = (r: { statusCode: number; rawPayload: Buffer }) =>
+  r.statusCode === 200 && r.rawPayload.subarray(0, 5).toString() === '%PDF-';
+
+beforeAll(async () => {
+  app = await startApp();
+  [a, b] = await Promise.all([newCollege(), newCollege()]);
+  let outsider: Person;
+  let prof: Person;
+  let stores: Person;
+  let foreign: Person;
+  [principal, cook, one, two, outsider, prof, stores, foreign] = await Promise.all([
+    newPerson(a, 'principal'),
+    newPerson(a, 'chef'),
+    newPerson(a, 'student'),
+    newPerson(a, 'student'),
+    newPerson(a, 'student'),
+    newPerson(a, 'professor'),
+    newPerson(a, 'stores_manager'),
+    newPerson(b, 'principal'),
+  ]);
+  [boss, chef, teacher, keeper, foreignBoss] = await Promise.all([
+    strongSession(app, a, principal),
+    strongSession(app, a, cook),
+    strongSession(app, a, prof),
+    strongSession(app, a, stores),
+    strongSession(app, b, foreign),
+  ]);
+  [first, second, stranger] = await Promise.all([
+    signIn(app, a, one).then((s) => s.cookie),
+    signIn(app, a, two).then((s) => s.cookie),
+    signIn(app, a, outsider).then((s) => s.cookie),
+  ]);
+  await call('PUT', '/api/settings/functions', boss, { enabled: true });
+  await call('PUT', '/api/settings/functions', foreignBoss, { enabled: true }, b);
+  for (const d of (await call('GET', '/api/functions/duties', boss)).json<
+    { id: string; name: string }[]
+  >())
+    duty[d.name] = d.id;
+  fid = await make();
+  for (const [person, as] of [
+    [cook, 'Chef'],
+    [one, 'Service'],
+    [two, 'Kitchen'],
+  ] as const)
+    await call('PUT', `/api/functions/${fid}/team/${person.id}`, boss, { dutyId: duty[as] });
+});
+afterAll(async () => {
+  await app.close();
+  await closeDbs();
+});
+
+describe('Phase 23d and 23e: what a function leaves behind', () => {
+  it('is completed only once permitted and held, with every person said one by one', async () => {
+    const all = [
+      { userId: cook.id, outcome: 'worked', hours: 3 },
+      { userId: one.id, outcome: 'worked' },
+      { userId: two.id, outcome: 'absent' },
+    ];
+    // Not permitted yet.
+    expect((await close(all)).statusCode).toBe(409);
+    await permit(fid);
+    // A function still to come is not completed.
+    const later = await make({ heldOn: day(3) });
+    await permit(later);
+    const early = await close([], null, boss, later);
+    expect(early.statusCode).toBe(409);
+    expect(early.json<{ message: string }>().message).toContain('has not been held yet');
+    // No one has worked because nobody said otherwise: each person is said.
+    const partly = await close([all[0] ?? {}]);
+    expect(partly.statusCode).toBe(400);
+    expect(partly.json<{ message: string }>().message).toContain('2 are left');
+    expect((await close([...all, { userId: principal.id, outcome: 'worked' }])).statusCode).toBe(
+      400,
+    );
+    expect((await close(all, 18, chef)).statusCode).toBe(403);
+    expect((await close(all, 18, foreignBoss)).statusCode).toBe(401);
+
+    expect((await close(all)).json()).toEqual({ status: 'completed' });
+    const page = (await call('GET', `/api/functions/${fid}`, boss)).json<{
+      status: string;
+      team: { userId: string; outcome: string; hours: number | null }[];
+      history: { to: string }[];
+    }>();
+    expect(page.status).toBe('completed');
+    expect(page.history.at(-1)?.to).toBe('completed');
+    expect(Object.fromEntries(page.team.map((m) => [m.userId, [m.outcome, m.hours]]))).toEqual({
+      [cook.id]: ['worked', 3],
+      // Left out, the function's own length: 12:30 to 14:00.
+      [one.id]: ['worked', 1.5],
+      [two.id]: ['absent', null],
+    });
+    // Told that it is in their record: those who worked, not the one who did not come.
+    expect(await inbox(one)).toHaveLength(1);
+    expect(await inbox(two)).toHaveLength(0);
+    // A completed function's plan and team stay as they are.
+    expect(
+      (await call('PUT', `/api/functions/${fid}/team/${two.id}`, boss, { dutyId: duty.Service }))
+        .statusCode,
+    ).toBe(409);
+  });
+
+  it('is corrected by saying it again, and tells only whoever is newly confirmed', async () => {
+    expect(
+      (
+        await close([
+          { userId: cook.id, outcome: 'worked', hours: 3 },
+          { userId: one.id, outcome: 'worked' },
+          { userId: two.id, outcome: 'worked', hours: 1 },
+        ])
+      ).json(),
+    ).toEqual({ status: 'completed' });
+    expect(await inbox(one)).toHaveLength(1);
+    expect(await inbox(two)).toHaveLength(1);
+  });
+
+  it('never touches attendance', async () => {
+    expect(
+      await runWithTenant(a.id, () => db.selectFrom('attendance_entries').select('id').execute()),
+    ).toEqual([]);
+  });
+
+  it('gives each person their own record of functions, and staff the record of those they may see', async () => {
+    const mine = (await log(first)).json<Log>();
+    expect(mine).toMatchObject({ enabled: true, hours: 1.5 });
+    expect(mine.entries).toEqual([
+      expect.objectContaining({
+        nature: 'Lunch',
+        duty: 'Service',
+        hours: 1.5,
+        guests: 18,
+        confirmedBy: 'Synthetic Person',
+      }),
+    ]);
+    // Nothing of the customer is in a person's record.
+    expect(JSON.stringify(mine)).not.toContain('Synthetic Traders');
+    expect((await log(second)).json<Log>()).toMatchObject({ hours: 1 });
+    expect((await log(stranger)).json<Log>().entries).toEqual([]);
+    // Another student's record is not a student's to read; nor a professor's who does not teach them.
+    expect((await log(first, two.id)).statusCode).toBe(404);
+    expect((await log(teacher, two.id)).statusCode).toBe(404);
+    // The principal, and whoever plans, read anyone's.
+    expect((await log(boss, two.id)).json<Log>().entries).toHaveLength(1);
+    expect((await log(boss, cook.id)).json<Log>().hours).toBe(3);
+    // On paper: their own for anyone, another's only for those who may read it.
+    expect(isPdf(await call('GET', '/api/functions/log/paper', first))).toBe(true);
+    expect(isPdf(await call('GET', `/api/functions/log/paper?userId=${one.id}`, boss))).toBe(true);
+    expect((await call('GET', `/api/functions/log/paper?userId=${two.id}`, first)).statusCode).toBe(
+      404,
+    );
+  });
+
+  it('keeps the register of a period, on screen and on paper, for those who plan only', async () => {
+    const rows = (await call('GET', `/api/functions/register?${period}`, boss)).json<{
+      rows: {
+        id: string;
+        status: string;
+        actualPax: number;
+        people: number;
+        worked: number;
+        version: number | null;
+      }[];
+    }>().rows;
+    expect(rows.find((r) => r.id === fid)).toMatchObject({
+      status: 'completed',
+      actualPax: 18,
+      people: 3,
+      worked: 3,
+      version: null,
+    });
+    expect(isPdf(await call('GET', `/api/functions/register/paper?${period}`, boss))).toBe(true);
+    for (const cookie of [chef, first, teacher]) {
+      expect((await call('GET', `/api/functions/register?${period}`, cookie)).statusCode).toBe(404);
+      expect(
+        (await call('GET', `/api/functions/register/paper?${period}`, cookie)).statusCode,
+      ).toBe(404);
+      expect((await call('GET', `/api/functions/contributions?${period}`, cookie)).statusCode).toBe(
+        404,
+      );
+    }
+    expect(
+      (await call('GET', `/api/functions/register?from=${day(2)}&to=${day()}`, boss)).statusCode,
+    ).toBe(400);
+    // The other college's register is its own.
+    expect(
+      (await call('GET', `/api/functions/register?${period}`, foreignBoss, undefined, b)).json(),
+    ).toEqual({ rows: [] });
+  });
+
+  it('reports who did what over a period: staff first, hours, duties, and who was in charge', async () => {
+    const people = (await call('GET', `/api/functions/contributions?${period}`, boss)).json<{
+      people: {
+        userId: string;
+        student: boolean;
+        worked: number;
+        hours: number;
+        absent: number;
+        duties: { duty: string; count: number }[];
+        inChargeOf: number;
+      }[];
+    }>().people;
+    const of = (id: string) => people.find((p) => p.userId === id);
+    expect(of(cook.id)).toMatchObject({
+      student: false,
+      worked: 1,
+      hours: 3,
+      duties: [{ duty: 'Chef', count: 1 }],
+    });
+    expect(of(principal.id)).toMatchObject({ student: false, worked: 0, inChargeOf: 1 });
+    expect(of(one.id)).toMatchObject({ student: true, worked: 1, hours: 1.5, absent: 0 });
+    expect(of(two.id)).toMatchObject({ worked: 1, hours: 1 });
+    expect(people.map((p) => p.student)).toEqual([false, false, true, true]);
+    expect(isPdf(await call('GET', `/api/functions/contributions/paper?${period}`, boss))).toBe(
+      true,
+    );
+    // A period with nothing in it.
+    expect(
+      (
+        await call('GET', '/api/functions/contributions?from=2030-01-01&to=2030-01-31', boss)
+      ).json(),
+    ).toEqual({ people: [] });
+  });
+
+  it('shows the stores the permitted functions to come and what they need, never the customer', async () => {
+    const coming = (cookie: string) => call('GET', '/api/stores/functions', cookie);
+    // The stores are off: nothing.
+    expect((await coming(boss)).json()).toEqual([]);
+    await call('PUT', '/api/settings/stores', boss, { enabled: true });
+    const seen = await coming(keeper);
+    expect(seen.statusCode).toBe(200);
+    // The function three days on, permitted in the first test; the completed one is past.
+    expect(seen.json()).toEqual([
+      expect.objectContaining({ on: day(3), nature: 'Lunch', pax: 20, menu: ['Jeera rice'] }),
+    ]);
+    for (const secret of ['Synthetic Traders', '9876543210', 'pricePaise', '35000'])
+      expect(seen.body).not.toContain(secret);
+    expect((await coming(first)).statusCode).toBe(403);
+  });
+
+  it('answers with nothing while the college does not use Functions', async () => {
+    await call('PUT', '/api/settings/functions', boss, { enabled: false });
+    expect((await log(first)).json()).toEqual({ enabled: false, hours: 0, entries: [] });
+    expect((await call('GET', `/api/functions/register?${period}`, boss)).statusCode).toBe(404);
+    expect((await call('GET', '/api/stores/functions', keeper)).json()).toEqual([]);
+    expect((await call('GET', '/api/functions/log/paper', first)).statusCode).toBe(404);
+  });
+});
