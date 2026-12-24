@@ -238,18 +238,19 @@ const View = Summary.extend({
 });
 
 /** Those who plan functions, and the principal who permits them. */
-const sees = (user: RequestUser) => can(user, 'functions.manage') || can(user, 'functions.permit');
+export const sees = (user: RequestUser) =>
+  can(user, 'functions.manage') || can(user, 'functions.permit');
 /** The most functions one list shows; the register (Phase 23e) reads any period in full. */
 const LIST_CAP = 300;
 const OVER: readonly string[] = [S.completed, S.cancelled];
 const NOT_BOOKED: readonly string[] = [S.cancelled, S.refused, S.withdrawn];
 
-const zoneOf = async (db: Db) =>
+export const zoneOf = async (db: Db) =>
   (await db.selectFrom('tenants').select('timezone').executeTakeFirstOrThrow()).timezone;
 const at = (day: string | null, time: string | null, zone: string) =>
   day && time ? sql<Date>`(${day}::date + ${time}::time) at time zone ${zone}` : null;
 
-function rows(db: Db, zone: string) {
+export function rows(db: Db, zone: string) {
   return db
     .selectFrom('functions as f')
     .leftJoin('labs as l', 'l.id', 'f.lab_id')
@@ -264,7 +265,7 @@ function rows(db: Db, zone: string) {
       sql<string | null>`to_char(f.ends_at at time zone ${zone}, 'HH24:MI')`.as('end_time'),
     ]);
 }
-type Row = Awaited<ReturnType<ReturnType<typeof rows>['executeTakeFirstOrThrow']>>;
+export type Row = Awaited<ReturnType<ReturnType<typeof rows>['executeTakeFirstOrThrow']>>;
 
 const termsOf = (r: Row): PermittedTerms => ({
   heldOn: r.held_on,
@@ -717,6 +718,8 @@ export function registerFunctions(router: Router, db: Db, queue: Queue): void {
       .trim()
       .max(40)
       .regex(/^[A-Za-z0-9 ./-]*$/, 'Use letters, digits, spaces, dots, dashes and slashes.'),
+    /** The lines printed at the foot of every prospectus, one a line (Phase 23c). */
+    printNotes: z.string().trim().max(600).optional(),
   });
   router.guarded({
     method: 'GET',
@@ -730,6 +733,7 @@ export function registerFunctions(router: Router, db: Db, queue: Queue): void {
       const year = Number(todayIn(await zoneOf(db)).slice(0, 4));
       return {
         numberPrefix,
+        printNotes: await setting(db, 'functions.print_notes'),
         example: functionNumber(numberPrefix, year, 1),
         mayChange: can(user, 'settings.manage'),
       };
@@ -743,9 +747,15 @@ export function registerFunctions(router: Router, db: Db, queue: Queue): void {
     response: z.object({ ok: z.literal(true) }),
     handler: async ({ user, body, req }) => {
       await requireOn();
-      const before = { numberPrefix: await setting(db, 'functions.number_prefix') };
+      const before = {
+        numberPrefix: await setting(db, 'functions.number_prefix'),
+        printNotes: await setting(db, 'functions.print_notes'),
+      };
       await db.transaction().execute(async (trx) => {
         await setSettings(trx, user.id, { 'functions.number_prefix': body.numberPrefix });
+        // Left out, the notes stay as they are.
+        if (body.printNotes !== undefined)
+          await setSettings(trx, user.id, { 'functions.print_notes': body.printNotes });
         await writeAudit(trx, {
           actorId: user.id,
           action: 'settings.functions_changed',

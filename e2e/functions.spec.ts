@@ -187,3 +187,72 @@ test('a student put on a function reads their duty and nothing of the customer',
     });
   }
 });
+
+// Phase 23c: the prospectus. The plan is issued as a numbered version, printed from it, and the
+// signed copy is ticked on that version.
+test('the planner issues a version of the prospectus, prints it and ticks the signed copy', async ({
+  page,
+  request,
+  baseURL,
+}) => {
+  const t = tag();
+  const principal = await makePerson(request, String(baseURL), 'principal');
+  await staff(page, principal);
+  const before = await api(page, 'GET', '/api/settings/functions');
+  try {
+    await api(page, 'PUT', '/api/settings/functions', { enabled: true });
+    const made = await api(page, 'POST', '/api/functions', {
+      nature: `Banquet ${t}`,
+      partyName: 'Synthetic Traders',
+      billTo: null,
+      bookedBy: null,
+      partyMobile: null,
+      idCopyCollected: false,
+      paymentMode: null,
+      pricePaise: null,
+      heldOn: '2031-07-15',
+      startTime: '19:00',
+      endTime: '21:00',
+      bookedOn: null,
+      labId: null,
+      venue: 'Basic Training Restaurant',
+      seating: null,
+      paxMin: null,
+      paxMax: 40,
+      service: null,
+      vips: null,
+      specialArrangements: null,
+      entranceExit: null,
+      visitorBook: null,
+      flowers: null,
+      otherArrangements: null,
+      note: null,
+      menu: ['Veg biryani'],
+    });
+    const id = String(Reflect.get(Object(made), 'id'));
+    await page.goto(`/functions/${id}`);
+    await page.getByRole('tab', { name: 'Prospectus' }).click();
+    await expect(page.getByText('No version is issued yet.')).toBeVisible();
+    // Not permitted yet: nothing to issue, only the working plan to print.
+    await expect(page.getByRole('button', { name: 'Issue version 1' })).toHaveCount(0);
+    await page.getByRole('button', { name: 'Send to the principal' }).click();
+    await page.getByRole('button', { name: 'Permit', exact: true }).click();
+    await page.getByRole('button', { name: 'Issue version 1' }).click();
+    await expect(page.getByText('Version 1 is the plan as it is now.')).toBeVisible();
+    await expect(page.getByText('In force')).toBeVisible();
+    await expect(page.getByText('Version 1 is not signed yet.')).toBeVisible();
+    await expectAccessible(page);
+
+    const download = page.waitForEvent('download');
+    await page.getByRole('button', { name: 'Print Version 1' }).click();
+    expect((await download).suggestedFilename()).toMatch(/^prospectus-.*-v1\.pdf$/);
+
+    await page.getByRole('switch', { name: 'Signed copy of version 1 is on file' }).click();
+    await expect(page.getByText(/^Ticked /)).toBeVisible();
+    await expect(page.getByText('Version 1 is not signed yet.')).toHaveCount(0);
+  } finally {
+    await api(page, 'PUT', '/api/settings/functions', {
+      enabled: Reflect.get(Object(before), 'enabled') === true,
+    });
+  }
+});

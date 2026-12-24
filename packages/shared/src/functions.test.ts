@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { changedTerms, functionNumber, type PermittedTerms } from './functions.ts';
+import { changedTerms, functionNumber, prospectusStamp, type PermittedTerms } from './functions.ts';
 
 const permitted: PermittedTerms = {
   heldOn: '2026-05-23',
@@ -47,5 +47,36 @@ describe('functionNumber', () => {
     expect(functionNumber('KLEGSHMCT/', 2026, 7)).toBe('KLEGSHMCT/2026/007');
     expect(functionNumber('', 2026, 123)).toBe('2026/123');
     expect(functionNumber('  ', 2027, 1000)).toBe('2027/1000');
+  });
+});
+
+describe('prospectusStamp', () => {
+  const latest = { version: 2, latest: 2, samePermission: true };
+  it('leaves only the latest version of a standing permission unmarked', () => {
+    expect(prospectusStamp('permitted', true, latest)).toBeNull();
+    expect(prospectusStamp('completed', true, latest)).toBeNull();
+    // A change waits for the principal: the earlier permission, and its paper, still stand.
+    expect(prospectusStamp('awaiting', true, latest)).toBeNull();
+  });
+  it('marks an older version, the working plan and a draft', () => {
+    expect(prospectusStamp('permitted', true, { ...latest, version: 1, latest: 3 })).toBe(
+      'REPLACED BY VERSION 3',
+    );
+    expect(prospectusStamp('permitted', true, null)).toBe('NOT ISSUED');
+    expect(prospectusStamp('draft', false, null)).toBe('DRAFT');
+    expect(prospectusStamp('awaiting', false, null)).toBe('DRAFT');
+  });
+  it('marks a version issued under a permission that is no longer the one in force (review)', () => {
+    // Withdrawn and permitted again, or permitted again for changed terms.
+    expect(prospectusStamp('permitted', true, { ...latest, samePermission: false })).toBe(
+      'ISSUED UNDER AN EARLIER PERMISSION',
+    );
+  });
+  it('never lets a paper of a function that is not permitted look as if it were', () => {
+    for (const printing of [null, latest]) {
+      expect(prospectusStamp('withdrawn', false, printing)).toBe('PERMISSION WITHDRAWN');
+      expect(prospectusStamp('refused', false, printing)).toBe('NOT PERMITTED');
+      expect(prospectusStamp('cancelled', false, printing)).toBe('CANCELLED');
+    }
   });
 });

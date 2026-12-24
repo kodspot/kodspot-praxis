@@ -41,6 +41,7 @@ import { registerSessions } from './modules/sessions.ts';
 import { registerStock } from './modules/stock.ts';
 import { registerUsage } from './modules/usage.ts';
 import { registerStores } from './modules/stores.ts';
+import { registerFunctionPapers } from './modules/function-papers.ts';
 import { registerFunctions } from './modules/functions.ts';
 import { registerEmailEvents, type SnsFetch } from './modules/email-events.ts';
 import { registerTestApi } from './modules/test-api.ts';
@@ -376,6 +377,7 @@ export async function buildApp(
   registerSessions(router, o.db);
   registerStores(router, o.db);
   registerFunctions(router, o.db, o.queue);
+  registerFunctionPapers(router, o.db, o.storage, o.typst);
   registerStock(router, o.db);
   registerUsage(router, o.db);
   registerRecords(router, o.db);
