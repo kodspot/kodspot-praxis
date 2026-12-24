@@ -150,3 +150,5 @@ Left as designed: a function of today can be completed before its hour (J13.22 a
 | Browser: `functions.spec.ts` on laptop and phone, and the two home-line tests | 10 and 2 passed |
 
 **Review of the small fixes, round 1: FAIL, fixed.** (1) The day was written "24 May 2031" through Intl, not as the screens write it: it is now "24-May-2031", months spelled in the code as `apps/web/src/dates.ts` does. (2) The duty picker had no test: `e2e/functions.spec.ts` now has one ("Put on" waits until a duty is chosen).
+
+**Review of the small fixes, round 2: PASS.** Noted by the reviewer: no test of its own for the stores manager's home line (the chef's and the professor's are tested; the three share one branch).
