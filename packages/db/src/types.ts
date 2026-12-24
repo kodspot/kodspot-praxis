@@ -476,6 +476,18 @@ export interface FunctionUpdates {
   tenant_id: Generated<string>;
 }
 
+export interface FunctionVersions {
+  function_id: string;
+  id: Generated<string>;
+  issued_at: Generated<Timestamp>;
+  issued_by: string;
+  signed_at: Timestamp | null;
+  signed_by: string | null;
+  snapshot: Json;
+  tenant_id: Generated<string>;
+  version_no: number;
+}
+
 export interface ImportRuns {
   created_at: Generated<Timestamp>;
   errors: Generated<Json>;
@@ -1064,6 +1076,7 @@ export interface DB {
   function_duties: FunctionDuties;
   function_items: FunctionItems;
   function_updates: FunctionUpdates;
+  function_versions: FunctionVersions;
   functions: Functions;
   import_runs: ImportRuns;
   ingredient_conversions: IngredientConversions;

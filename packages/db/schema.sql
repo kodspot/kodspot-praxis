@@ -1430,6 +1430,27 @@ ALTER TABLE ONLY public.function_updates FORCE ROW LEVEL SECURITY;
 
 
 --
+-- Name: function_versions; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.function_versions (
+    id uuid DEFAULT uuidv7() NOT NULL,
+    tenant_id uuid DEFAULT public.current_tenant_id() NOT NULL,
+    function_id uuid NOT NULL,
+    version_no integer NOT NULL,
+    snapshot jsonb NOT NULL,
+    issued_by uuid NOT NULL,
+    issued_at timestamp with time zone DEFAULT now() NOT NULL,
+    signed_at timestamp with time zone,
+    signed_by uuid,
+    CONSTRAINT function_versions_check CHECK (((signed_at IS NULL) = (signed_by IS NULL))),
+    CONSTRAINT function_versions_version_no_check CHECK (((version_no >= 1) AND (version_no <= 999)))
+);
+
+ALTER TABLE ONLY public.function_versions FORCE ROW LEVEL SECURITY;
+
+
+--
 -- Name: functions; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -3180,6 +3201,30 @@ ALTER TABLE ONLY public.function_updates
 
 ALTER TABLE ONLY public.function_updates
     ADD CONSTRAINT function_updates_tenant_id_id_key UNIQUE (tenant_id, id);
+
+
+--
+-- Name: function_versions function_versions_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.function_versions
+    ADD CONSTRAINT function_versions_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: function_versions function_versions_tenant_id_function_id_version_no_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.function_versions
+    ADD CONSTRAINT function_versions_tenant_id_function_id_version_no_key UNIQUE (tenant_id, function_id, version_no);
+
+
+--
+-- Name: function_versions function_versions_tenant_id_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.function_versions
+    ADD CONSTRAINT function_versions_tenant_id_id_key UNIQUE (tenant_id, id);
 
 
 --
@@ -5542,6 +5587,38 @@ ALTER TABLE ONLY public.function_updates
 
 
 --
+-- Name: function_versions function_versions_tenant_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.function_versions
+    ADD CONSTRAINT function_versions_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES public.tenants(id);
+
+
+--
+-- Name: function_versions function_versions_tenant_id_function_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.function_versions
+    ADD CONSTRAINT function_versions_tenant_id_function_id_fkey FOREIGN KEY (tenant_id, function_id) REFERENCES public.functions(tenant_id, id) ON DELETE CASCADE;
+
+
+--
+-- Name: function_versions function_versions_tenant_id_issued_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.function_versions
+    ADD CONSTRAINT function_versions_tenant_id_issued_by_fkey FOREIGN KEY (tenant_id, issued_by) REFERENCES public.users(tenant_id, id);
+
+
+--
+-- Name: function_versions function_versions_tenant_id_signed_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.function_versions
+    ADD CONSTRAINT function_versions_tenant_id_signed_by_fkey FOREIGN KEY (tenant_id, signed_by) REFERENCES public.users(tenant_id, id);
+
+
+--
 -- Name: functions functions_tenant_id_created_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -6746,6 +6823,12 @@ ALTER TABLE public.function_items ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.function_updates ENABLE ROW LEVEL SECURITY;
 
 --
+-- Name: function_versions; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.function_versions ENABLE ROW LEVEL SECURITY;
+
+--
 -- Name: functions; Type: ROW SECURITY; Schema: public; Owner: -
 --
 
@@ -7151,6 +7234,13 @@ CREATE POLICY tenant_isolation ON public.function_items TO praxis_app USING ((te
 --
 
 CREATE POLICY tenant_isolation ON public.function_updates TO praxis_app USING ((tenant_id = public.current_tenant_id())) WITH CHECK ((tenant_id = public.current_tenant_id()));
+
+
+--
+-- Name: function_versions tenant_isolation; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY tenant_isolation ON public.function_versions TO praxis_app USING ((tenant_id = public.current_tenant_id())) WITH CHECK ((tenant_id = public.current_tenant_id()));
 
 
 --
@@ -7575,4 +7665,5 @@ INSERT INTO public.schema_migrations (version) VALUES
     ('20261221130000'),
     ('20261221140000'),
     ('20261224090000'),
-    ('20261224120000');
+    ('20261224120000'),
+    ('20261224150000');

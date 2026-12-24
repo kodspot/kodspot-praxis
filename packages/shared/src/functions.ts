@@ -38,3 +38,21 @@ export function functionNumber(prefix: string, year: number, seq: number): strin
   const head = prefix.trim().replace(/\/+$/, '');
   return head ? `${head}/${tail}` : tail;
 }
+
+/**
+ * What is written across a printed prospectus so it is never taken for a standing permission
+ * (Phase 23c): nothing only on the latest issued version of a function whose permission stands.
+ * `stands`: permitted, completed, or permitted with a change waiting for the principal.
+ */
+export function prospectusStamp(
+  status: string,
+  stands: boolean,
+  printing: { version: number; latest: number } | null,
+): string | null {
+  if (status === 'cancelled') return 'CANCELLED';
+  if (status === 'withdrawn') return 'PERMISSION WITHDRAWN';
+  if (status === 'refused') return 'NOT PERMITTED';
+  if (!stands) return 'DRAFT';
+  if (!printing) return 'NOT ISSUED';
+  return printing.version < printing.latest ? `REPLACED BY VERSION ${printing.latest}` : null;
+}

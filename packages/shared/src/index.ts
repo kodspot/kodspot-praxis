@@ -13,7 +13,7 @@ export {
   type ResourceRule,
   type RoleKey,
 } from './access.ts';
-export { changedTerms, functionNumber, type PermittedTerms } from './functions.ts';
+export { changedTerms, functionNumber, prospectusStamp, type PermittedTerms } from './functions.ts';
 export { isTurnstileTestKey, parseEnv, parseWorkerEnv, type Env, type WorkerEnv } from './env.ts';
 export {
   NOTICE_VERSION,

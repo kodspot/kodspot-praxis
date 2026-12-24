@@ -475,6 +475,16 @@ A professor given `stores.read` or `stores.manage` by the principal's grant is t
 | duties | reads, adds, archives, marks as kitchen (`functions.manage`) | — | — | Audited |
 | "I have read this" | — | writes their own | — | |
 
+### A function's prospectus (Phase 23c)
+
+| Fields | Principal, professor with the grant | Someone on the team, anyone else | Depends on |
+|---|---|---|---|
+| issued versions: number, when, by whom, the signed-copy tick | reads | — (404) | |
+| issue a version | writes (`functions.manage`) | — | Only while the function is permitted and no change waits; refused when nothing on the paper changed. Audited (`function.issued`) |
+| the signed-copy tick | writes (`functions.manage`) | — | On one version; audited (`function.signed_copy`) |
+| the prospectus as a PDF (a version, or the working plan), and a period's as one PDF | reads | — | Carries the booking party's details: only for those who may read them on screen. Made on request, never stored; `cache-control: private, no-store`; rate-limited; each print audited (`function.printed`, `function.printed_many`) |
+| `functions.print_notes` | the principal writes; planners read | — | Audited |
+
 ### College settings
 
 | Fields | Principal | Professor | Student | Depends on |

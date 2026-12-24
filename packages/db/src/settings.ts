@@ -61,6 +61,10 @@ export const SETTING_DEFAULTS = {
   // What a prospectus number starts with ("KLEGSHMCT"), set in Functions → Setup; the year and a
   // running number follow.
   'functions.number_prefix': '',
+  // The lines at the foot of every printed prospectus, one a line: the college's own words, as on
+  // its paper form (Phase 23c).
+  'functions.print_notes':
+    'Note: These types of events are organized by the students for training purposes only.\nFor office use only: not to consider booking if the rules and regulations copy is not accepted and signed.',
   // PRIVACY.md section 7: a student's records are kept this many days after their course ends,
   // then erased after two warnings (30 days and 48 hours before).
   'retention.after_course_days': 365,

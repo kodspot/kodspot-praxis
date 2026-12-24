@@ -54,3 +54,28 @@ Approved by Kishan on 24 Dec 2026 (`docs/phases/PLAN.md`, Phase 23; ADR-0032).
 **Review of 23b, round 1: FAIL, fixed.** No data reached a team member that should not. (1) The team was saved as a whole list, so a planner on an older copy took off people a colleague had just put on, and they were told so: the team now changes one person a request. (2) The first team change in a college with no duties yet would have answered 500: the duties are made before the transaction. (3) An id in capitals was taken for another person: ids are lower-cased at the door. (4) A planner on the team could never be shown as having read it: whoever puts themselves on has read it, and the planner's page has the button. (5) Erasure and the access data had no test: one now erases a student who is on a function (no place left, a row in the locked archive, whose content no role of the app can read, the function untouched) and reads a student's own data (their duty, nothing of the customer). Also: the app may no longer delete an update. `function-team.int.test.ts` has 10 tests.
 
 **Review of 23b, round 2: PASS.**
+
+## 23c: issued versions, the printed prospectus, the signed-copy tick, a period's prospectuses
+
+**What.**
+
+- Migration `20261224150000_function_versions.sql`: `function_versions`; the app may add a version and set the tick, nothing else. Down step included.
+- `apps/api/src/modules/function-papers.ts`: a function's versions, issue, the signed-copy tick, one prospectus as a PDF (a version or the working plan), and a period's prospectuses as one PDF.
+- `apps/api/src/function-print.ts` and `packages/render-templates/function/documents.typ`: one Typst template for the module's papers, rendered in the API on request as the lab poster is, never stored.
+- What is written across a page: DRAFT, NOT ISSUED, REPLACED BY VERSION n, NOT PERMITTED, PERMISSION WITHDRAWN, CANCELLED. So a paper printed after the principal withdraws cannot be taken for a standing permission (Kishan, 24 Dec 2026).
+- A version freezes the paper's fields in words, with staff as ids and no team: nothing of a student is in a version, so erasure has nothing to reach there.
+- The notes at the foot of the paper are the college's own (`functions.print_notes`), set by the principal in Functions → Setup.
+- Screens: a Prospectus tab on the function's page; the notes in Setup.
+
+**Evidence (PC, 24 Dec 2026).**
+
+| Check | Result |
+|---|---|
+| Type-check, lint, format, web build | clean |
+| Unit, 43 files | 227 passed; new: what is written across a page (`prospectusStamp`): nothing on the latest version of a standing permission, and a mark on an older version, the working plan, a draft, and a refused, withdrawn or cancelled function whatever is printed |
+| Integration, all 47 files | 548 passed. The new `apps/api/test/function-papers.int.test.ts` (7 tests): no version before the permission, issue refused then; version 1, no second version of an unchanged paper, version 2 after a new menu, no issue while a new date waits for the principal, version 3 once it is permitted (J13.17); the tick on version 2 only, by whom, unticked, an unknown version 404 (J13.19); a chef and a student on the team, and another college, get 404 on versions and both PDFs and cannot issue (J13.21); a version and the working plan each come as a one-page PDF, never cached (J13.18); a month's prospectuses as one PDF of two pages, the draft left out, an empty day 404, a period the wrong way round or outside the calendar 400 (J13.20); a withdrawn function's paper no longer in force, not issued again, still printed; the principal's notes, kept when an older screen sends only the prefix |
+| Browser, `e2e/functions.spec.ts`, laptop and phone | 6 passed: the new test issues version 1 after the permission, downloads its PDF, ticks the signed copy, with the accessibility check |
+
+A sample page was rendered and read by eye: the college's header, the numbered fields in the paper's order, the signature spaces, the notes, the version line, and "PERMISSION WITHDRAWN" across a withdrawn function's page.
+
+**Not checked:** a printed sheet of paper (Kishan checks a printed copy, as for the journal's designs); the logo on the page (the test colleges have none). What is written across a page is tested as a rule (`prospectusStamp`), and on the page only by reading the sample: the PDF's text is compressed.

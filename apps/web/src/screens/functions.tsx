@@ -37,6 +37,7 @@ import {
   type Needs,
   type Update,
 } from './function-team.tsx';
+import { PapersCard } from './function-papers.tsx';
 import { t } from '../messages.ts';
 import { Shell } from '../shell.tsx';
 
@@ -257,11 +258,12 @@ function Setup() {
   const queryClient = useQueryClient();
   const action = useAction();
   const [prefix, setPrefix] = useState<string>();
+  const [notes, setNotes] = useState<string>();
   const [notice, setNotice] = useState<string>();
   const setup = useQuery({
     queryKey: ['functions', 'setup'],
     queryFn: () =>
-      apiJson<{ numberPrefix: string; example: string; mayChange: boolean }>(
+      apiJson<{ numberPrefix: string; printNotes: string; example: string; mayChange: boolean }>(
         '/api/functions/setup',
       ),
   });
@@ -312,6 +314,40 @@ function Setup() {
                 }
               >
                 {fn.setup.save}
+              </Button>
+            ) : null}
+          </Card>
+          <Card className="flex flex-col gap-3 p-5">
+            <h2 className="font-display text-xl font-semibold">{fn.setup.notesTitle}</h2>
+            <TextAreaField
+              mono={false}
+              label={fn.setup.notes}
+              description={setup.data.mayChange ? fn.setup.notesHint : fn.setup.principalOnly}
+              rows={4}
+              maxLength={600}
+              disabled={!setup.data.mayChange}
+              value={notes ?? setup.data.printNotes}
+              error={action.issues.printNotes}
+              onChange={(e) => setNotes(e.target.value)}
+            />
+            {setup.data.mayChange ? (
+              <Button
+                className="self-start"
+                loading={action.busy}
+                disabled={notes === undefined}
+                onClick={() =>
+                  void action.run(async () => {
+                    await apiJson('/api/functions/setup', 'PUT', {
+                      numberPrefix: setup.data.numberPrefix,
+                      printNotes: notes ?? '',
+                    });
+                    await queryClient.invalidateQueries({ queryKey: ['functions'] });
+                    setNotes(undefined);
+                    setNotice(fn.setup.saved);
+                  })
+                }
+              >
+                {fn.setup.saveNotes}
               </Button>
             ) : null}
           </Card>
@@ -503,6 +539,11 @@ function One({ id }: { id: string }) {
             value: 'needs',
             label: fn.tabs.needs,
             content: <NeedsCard needs={f.needs} pricePaise={f.pricePaise} />,
+          },
+          {
+            value: 'papers',
+            label: fn.tabs.papers,
+            content: <PapersCard id={f.id} number={f.number} mayEdit={f.may.edit} />,
           },
           {
             value: 'updates',
