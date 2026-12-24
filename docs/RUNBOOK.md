@@ -97,6 +97,8 @@ Done 6 and 7 December 2026 (ADR-0009, ADR-0017, ADR-0023). Kishan keeps a privat
 5. The VM takes a backup, migrates (the syncs run with the migrations), deploys the digest dev ran, and waits until every service is healthy.
 6. Check `/version`, sign in, open a record.
 
+**Logs kept across releases:** before a release or a rollback replaces the API and worker containers, `deploy.sh` copies each one's log to `/opt/praxis/<env>/logs/<service>-<time>.log.gz` (root-only), and deletes copies older than 400 days. Read one with `sudo zcat` (audit A12).
+
 **A migration that fails:** its output goes to the root-only `/opt/praxis/<env>/migrate.log` and is never printed (a database error names the row it failed on, and the deploy's output is in the public Actions log; audit A13). The release stops before the new version starts; the old version keeps running on the schema as it was, since a failed migration rolls back.
 
 **An API that does not start:** `deploy.sh` waits three minutes for the new version to become healthy. If it does not, it starts the version that ran before, keeps the new one's last log lines in the root-only `/opt/praxis/<env>/failed-start.log` (never printed: they can carry client addresses), and fails; the commit is then not recorded as released. The worker has no health check yet, so a worker that keeps restarting is not caught here (open item, `docs/qa/phase-20.md`).
