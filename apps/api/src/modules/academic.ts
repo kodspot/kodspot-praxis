@@ -1,6 +1,6 @@
 // The college's academic structure (J1): programmes, batches, terms, subjects, and who teaches
 // which batch. Everyone with academic.read sees it; academic.manage changes it.
-import { setting, sql, writeAudit, type Db, type JsonObject } from '@praxis/db';
+import { sql, writeAudit, type Db, type JsonObject } from '@praxis/db';
 import { can, ITEM_STATUS, setResourceRule, type RequestUser } from '@praxis/shared';
 import { z } from 'zod';
 import { HttpError, requireRecentCheck, type Router } from '../routes.ts';

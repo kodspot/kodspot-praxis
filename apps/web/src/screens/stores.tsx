@@ -751,6 +751,8 @@ interface WaitingLine {
   ownDimension: string | null;
   sheets: number;
   suggestion: number | null;
+  /** More than a sheet could have used: not taken; the keeper counts the shelf. */
+  tooMuch: boolean;
 }
 
 /**
@@ -788,20 +790,22 @@ function Waiting({
       <Problem>{action.error}</Problem>
       <ul className="flex flex-col divide-y divide-border">
         {waiting.data.map((w) => {
-          const key = `${w.ingredientId ?? w.name}|${w.fromDimension ?? ''}`;
+          const key = `${w.ingredientId ?? w.name}|${w.fromDimension ?? ''}|${w.tooMuch ? 'much' : ''}`;
           const value = factor[key] ?? (w.suggestion === null ? '' : String(w.suggestion));
           return (
             <li key={key} className="flex flex-col gap-2 py-2">
               <span>
                 <span className="font-semibold">{w.name}</span>
                 <span className="block text-sm text-text-muted">
-                  {w.ingredientId && w.fromDimension && w.ownDimension
-                    ? s.waitingUsed(
-                        s.kindWord[w.fromDimension] ?? w.fromDimension,
-                        s.kindWord[w.ownDimension] ?? w.ownDimension,
-                        w.sheets,
-                      )
-                    : s.waitingFree(w.sheets)}
+                  {w.tooMuch
+                    ? s.waitingTooMuch(w.sheets)
+                    : w.ingredientId && w.fromDimension && w.ownDimension
+                      ? s.waitingUsed(
+                          s.kindWord[w.fromDimension] ?? w.fromDimension,
+                          s.kindWord[w.ownDimension] ?? w.ownDimension,
+                          w.sheets,
+                        )
+                      : s.waitingFree(w.sheets)}
                 </span>
               </span>
               {mine && w.ingredientId && w.fromDimension && w.ownDimension ? (

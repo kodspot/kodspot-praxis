@@ -104,6 +104,8 @@ export const st = {
     waitingTitle: 'Not counted yet',
     waitingLead:
       'Submitted sheets use these in a way the store cannot count by itself. Set how much one piece or spoon weighs, and they are counted at once.',
+    waitingTooMuch: (sheets: number) =>
+      `More than ${sheets === 1 ? 'a sheet' : `${sheets} sheets`} could have used for its guests (perhaps kg written for g): not taken from the store. Count the shelf to put the stock right.`,
     waitingFree: (sheets: number) =>
       `Typed in, not in the catalogue · ${sheets} ${sheets === 1 ? 'sheet' : 'sheets'}. Such lines are not counted; add it to the Catalogue so later practicals are.`,
     waitingUsed: (kind: string, own: string, sheets: number) =>

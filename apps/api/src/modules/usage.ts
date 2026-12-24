@@ -16,7 +16,7 @@ import {
 import { z } from 'zod';
 import { HttpError, type Router } from '../routes.ts';
 import { setting } from '../settings.ts';
-import { syncAfter, type Team } from '../stock-usage.ts';
+import { PER_GUEST_LIMIT, syncAfter, type Team } from '../stock-usage.ts';
 import { todayIn } from './sessions.ts';
 
 const DIMENSIONS = ['mass', 'volume', 'count'] as const;
@@ -61,6 +61,8 @@ export function registerUsage(router: Router, db: Db): void {
         sheets: z.number(),
         /** A usual weight, offered, never applied alone. */
         suggestion: z.number().nullable(),
+        /** More than a sheet could have used (audit A2): count the shelf instead. */
+        tooMuch: z.boolean(),
       }),
     ),
     handler: async ({ user, params }) => {
@@ -104,17 +106,58 @@ export function registerUsage(router: Router, db: Db): void {
         group by 1, 2, 3, 4
         order by 5 desc, 2
         limit 200`.execute(db);
-      return rows.rows.map((r) => ({
-        ingredientId: r.ingredient_id,
-        name: r.name,
-        fromDimension: r.from_dimension,
-        ownDimension: r.own_dimension,
-        sheets: r.sheets,
-        suggestion:
-          r.from_dimension && r.own_dimension
-            ? suggestConversion(r.name, r.from_dimension, r.own_dimension)
-            : null,
-      }));
+      // Sheets that put more of an ingredient than the limit per guest (stock-usage.ts): not taken.
+      const over = await sql<{ ingredient_id: string; name: string; sheets: number }>`
+        select x.ingredient_id, x.name, count(*)::int as sheets
+        from (
+          select l.ingredient_id, i.name, r.id
+          from record_ingredient_lines l
+          join work_records r on r.id = l.record_id
+          join activity_sessions s on s.id = r.session_id
+          join ingredients i on i.id = l.ingredient_id
+          join units own on own.id = i.default_unit_id
+          join units u on u.id = l.unit_id
+          left join ingredient_conversions c
+            on c.ingredient_id = i.id and c.from_dimension = u.dimension
+          where r.kind = 'food_production'
+            and r.submitted_at is not null
+            and s.scheduled_on >= ${since}
+            and l.removed_at is null
+            and l.quantity is not null
+            and i.kind = 'ingredient'
+            and (u.dimension = own.dimension or c.id is not null)
+            and ${drawsFrom(store.id, store.is_default)}
+          group by l.ingredient_id, i.name, r.id, r.pax, own.dimension
+          having sum(l.quantity * u.to_base_factor
+                     * case when u.dimension = own.dimension then 1 else c.factor end)
+                 > max(r.pax) * case own.dimension when 'count' then ${Number(PER_GUEST_LIMIT.count) / 1000}::numeric else ${Number(PER_GUEST_LIMIT.mass) / 1000}::numeric end
+        ) x
+        group by 1, 2
+        order by 3 desc, 2
+        limit 200`.execute(db);
+      return [
+        ...over.rows.map((r) => ({
+          ingredientId: r.ingredient_id,
+          name: r.name,
+          fromDimension: null,
+          ownDimension: null,
+          sheets: r.sheets,
+          suggestion: null,
+          tooMuch: true,
+        })),
+        ...rows.rows.map((r) => ({
+          ingredientId: r.ingredient_id,
+          name: r.name,
+          fromDimension: r.from_dimension,
+          ownDimension: r.own_dimension,
+          sheets: r.sheets,
+          suggestion:
+            r.from_dimension && r.own_dimension
+              ? suggestConversion(r.name, r.from_dimension, r.own_dimension)
+              : null,
+          tooMuch: false,
+        })),
+      ];
     },
   });
 

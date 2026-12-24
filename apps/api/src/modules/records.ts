@@ -26,7 +26,7 @@ import { HttpError, type Router } from '../routes.ts';
 import { reviewOf, ReviewView, studentSees } from './marking.ts';
 import { photosOf, PhotoView } from './photos.ts';
 import { setting } from '../settings.ts';
-import { storeOfSession, syncAfter } from '../stock-usage.ts';
+import { storeOfSession, syncAfter, type Team } from '../stock-usage.ts';
 import { batchMembers, LabDay, uploadClosesAt } from './sessions.ts';
 
 setResourceRule(
@@ -1716,8 +1716,9 @@ export function registerRecords(router: Router, db: Db): void {
       z.object({ action: z.literal('reject'), note: z.string().trim().max(500).optional() }),
     ]),
     response: z.object({ ingredientId: z.string().nullable() }),
-    handler: async ({ user, params, body, req }) =>
-      db.transaction().execute(async (trx) => {
+    handler: async ({ user, params, body, req }) => {
+      let teams: Team[] = [];
+      const done = await db.transaction().execute(async (trx) => {
         // The records first, then the request: the order a record save takes them in, so the
         // two never wait on each other in a circle.
         await sql`
@@ -1737,6 +1738,7 @@ export function registerRecords(router: Router, db: Db): void {
           throw new HttpError(409, 'resolved', 'This request has already been dealt with.');
         let ingredient: { id: string; name: string } | null = null;
         let aliasAdded = false;
+        teams = [];
         if (body.action === 'add') {
           const { id } = await createIngredient(
             trx,
@@ -1806,6 +1808,25 @@ export function registerRecords(router: Router, db: Db): void {
             update work_records r set lines_version = lines_version + 1
             where exists (select 1 from record_ingredient_lines l
                           where l.record_id = r.id and l.request_id = ${request.id})`.execute(trx);
+          // The submitted sheets whose line is now an ingredient: their teams are counted again
+          // below, so the stores take what was used (audit A3).
+          teams = await trx
+            .selectFrom('work_records as r')
+            .select(['r.session_id as sessionId', 'r.dish_id as dishId', 'r.team_no as teamNo'])
+            .where('r.kind', '=', 'food_production')
+            .where('r.submitted_at', 'is not', null)
+            .where('r.dish_id', 'is not', null)
+            .where((eb) =>
+              eb.exists(
+                eb
+                  .selectFrom('record_ingredient_lines as l')
+                  .select('l.id')
+                  .whereRef('l.record_id', '=', 'r.id')
+                  .where('l.request_id', '=', request.id),
+              ),
+            )
+            .distinct()
+            .execute();
         }
         await recordStatus(trx, {
           entityType: 'ingredient_request',
@@ -1830,6 +1851,9 @@ export function registerRecords(router: Router, db: Db): void {
           requestId: req.id,
         });
         return { ingredientId: ingredient?.id ?? null };
-      }),
+      });
+      await syncAfter(db, teams);
+      return done;
+    },
   });
 }

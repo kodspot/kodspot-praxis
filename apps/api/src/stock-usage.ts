@@ -30,6 +30,18 @@ export async function storeOfSession(trx: Db, sessionId: string): Promise<string
   return row?.id ?? (await defaultStore(trx));
 }
 
+/**
+ * The most of one ingredient a sheet is taken at, per guest it cooks for, in thousandths of the
+ * base unit: a kilogram or a litre, or ten pieces (audit A2). More is a slip (kg for g) or worse:
+ * it is not taken from the store, and waits in "Not counted yet" for the keeper, who counts the
+ * shelf instead. Kept in step with the uncounted list in modules/usage.ts.
+ */
+export const PER_GUEST_LIMIT: Record<string, bigint> = {
+  mass: 1_000_000n,
+  volume: 1_000_000n,
+  count: 10_000n,
+};
+
 /** Each counted sheet's quantity of each ingredient it can be counted for, in base units. */
 async function teamQuantities(trx: Db, team: Team): Promise<Map<string, bigint[]>> {
   const lines = await trx
@@ -43,6 +55,7 @@ async function teamQuantities(trx: Db, team: Team): Promise<Map<string, bigint[]
     )
     .select([
       'r.id as record',
+      'r.pax',
       'i.id as ingredient',
       sql<string>`l.quantity::text`.as('quantity'),
       sql<string>`u.to_base_factor::text`.as('unit_factor'),
@@ -61,6 +74,7 @@ async function teamQuantities(trx: Db, team: Team): Promise<Map<string, bigint[]
     .where('i.kind', '=', 'ingredient')
     .execute();
   const perSheet = new Map<string, Map<string, bigint>>();
+  const limits = new Map<string, bigint>();
   for (const l of lines) {
     if (l.quantity === null) continue;
     const inUnitBase = toBase(milli(l.quantity), l.unit_factor);
@@ -71,8 +85,19 @@ async function teamQuantities(trx: Db, team: Team): Promise<Map<string, bigint[]
     const sheet = perSheet.get(l.ingredient) ?? new Map<string, bigint>();
     sheet.set(l.record, (sheet.get(l.record) ?? 0n) + base);
     perSheet.set(l.ingredient, sheet);
+    limits.set(
+      `${l.record}|${l.ingredient}`,
+      (PER_GUEST_LIMIT[l.own_dimension] ?? 0n) * BigInt(l.pax),
+    );
   }
-  return new Map([...perSheet].map(([ingredient, sheets]) => [ingredient, [...sheets.values()]]));
+  return new Map(
+    [...perSheet].map(([ingredient, sheets]) => [
+      ingredient,
+      [...sheets]
+        .filter(([record, quantity]) => quantity <= (limits.get(`${record}|${ingredient}`) ?? 0n))
+        .map(([, quantity]) => quantity),
+    ]),
+  );
 }
 
 async function levelOf(trx: Db, storeId: string, ingredientId: string): Promise<StockLevel> {
@@ -177,10 +202,10 @@ export async function syncTeamUsage(trx: Db, team: Team): Promise<void> {
     await sql`select pg_advisory_xact_lock(hashtext(${`stock:${id}`}))`.execute(trx);
   // Read under the locks: the sheets as they are, and the team's usage now.
   const target = new Map(
-    [...(await teamQuantities(trx, team))].map(([ingredient, values]) => [
-      ingredient,
-      median(values),
-    ]),
+    [...(await teamQuantities(trx, team))]
+      // Every sheet of the team over the limit for it: nothing is taken (audit A2).
+      .filter(([, values]) => values.length > 0)
+      .map(([ingredient, values]) => [ingredient, median(values)]),
   );
   const now = await trx
     .selectFrom('stock_entries')
