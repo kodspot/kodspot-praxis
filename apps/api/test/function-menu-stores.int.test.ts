@@ -36,7 +36,7 @@ let mainCourse: string;
 let dessert: string;
 let units: Record<string, string>;
 
-type Method = 'GET' | 'POST' | 'PUT';
+type Method = 'GET' | 'POST' | 'PUT' | 'PATCH';
 const call = (method: Method, url: string, cookie: string, payload?: object, college = a) =>
   app.inject(college.host, { method, url, cookie, ...(payload ? { payload } : {}) });
 const day = (plus = 0) =>
@@ -109,7 +109,7 @@ interface StoreLine {
 }
 const coming = async (cookie = keeper) =>
   (await call('GET', `/api/stores/functions?store=${main}`, cookie)).json<
-    { id: string; menu: string[]; lines: StoreLine[] }[]
+    { id: string; open: boolean; menu: string[]; lines: StoreLine[] }[]
   >();
 const issue = (kind: 'issued' | 'returned', lines: object[], cookie = keeper, id = fid) =>
   call('POST', `/api/stores/${main}/issues`, cookie, { functionId: id, kind, lines });
@@ -289,6 +289,63 @@ describe('Phase 24: a function’s menu from the Catalogue', () => {
   });
 });
 
+const updates = async () =>
+  (await call('GET', `/api/functions/${fid}`, boss)).json<{ updates: object[] }>().updates.length;
+
+describe('Phase 24: a menu saved again as it was', () => {
+  it('is no change of menu when its lines were added out of the courses’ order', async () => {
+    // Dessert first, rice second: read back, the rice comes first.
+    await save({
+      menu: [
+        { name: 'Fruit platter', courseId: dessert },
+        { name: 'x', dishId: riceDish },
+      ],
+    });
+    const before = await updates();
+    const read = await page();
+    expect(read.menu).toEqual(['Jeera Rice', 'Fruit platter']);
+    // The form sends the menu as it read it, with only the note changed.
+    await save({
+      note: 'Only the note',
+      menu: read.menuLines.map(({ name, dishId, courseId, pax }) => ({
+        name,
+        dishId,
+        courseId,
+        pax,
+      })),
+    });
+    expect(await updates()).toBe(before);
+  });
+
+  it('is no change of menu when a line written before courses takes its dish’s course', async () => {
+    // As v0.9.1 left it: linked to its dish, with no course.
+    await runWithTenant(a.id, async () => {
+      await db.deleteFrom('function_items').where('function_id', '=', fid).execute();
+      await db
+        .insertInto('function_items')
+        .values({ function_id: fid, position: 0, name: 'Jeera Rice', dish_id: riceDish })
+        .execute();
+    });
+    const before = await updates();
+    const read = await page();
+    expect(read.menuLines).toEqual([expect.objectContaining({ dishId: riceDish, courseId: null })]);
+    await save({
+      note: 'The note again',
+      menu: read.menuLines.map(({ name, dishId, courseId, pax }) => ({
+        name,
+        dishId,
+        courseId,
+        pax,
+      })),
+    });
+    expect(await updates()).toBe(before);
+    expect((await page()).menuLines[0]).toMatchObject({ courseId: mainCourse });
+    // A real change is still one.
+    await save({ menu: [{ name: 'x', dishId: riceDish, pax: 5 }] });
+    expect(await updates()).toBe(before + 1);
+  });
+});
+
 describe('Phase 24: a function and the stores', () => {
   it('tells those who keep a store when a function is permitted and when its needs change', async () => {
     await save({ menu: [{ name: 'Jeera Rice', dishId: riceDish }] });
@@ -421,15 +478,37 @@ describe('Phase 24: a function and the stores', () => {
   });
 
   it('gives out nothing once the permission has ended, but still takes back what is out', async () => {
+    // A draft in the same days is never the stores' business.
+    const draft = (await call('POST', '/api/functions', boss, lunch)).json<{ id: string }>().id;
     await call('POST', `/api/functions/${fid}/withdraw`, boss, { reason: 'Hall closed' });
     expect(
       (await issue('issued', [{ ingredientId: rice, quantity: 1, unitId: units.kg }])).statusCode,
     ).toBe(409);
+    // Still listed for the store that has stock out for it, marked as off, so it can come back.
+    const listed = await coming();
+    expect(listed.map((f) => f.id)).not.toContain(draft);
+    expect(listed.find((f) => f.id === fid)).toMatchObject({ open: false });
+    // Another store has nothing out for it: not listed there. A store that is not one: 404.
+    const other = (await call('POST', '/api/stores', boss, { name: 'Second store' })).json<{
+      id: string;
+    }>().id;
+    expect(
+      (await call('GET', `/api/stores/functions?store=${other}`, keeper))
+        .json<{ id: string }[]>()
+        .map((f) => f.id),
+    ).not.toContain(fid);
+    await call('PATCH', `/api/stores/${other}`, boss, { archived: true });
+    expect((await call('GET', `/api/stores/functions?store=${other}`, keeper)).statusCode).toBe(
+      404,
+    );
+    expect((await call('GET', `/api/stores/functions?store=${fid}`, keeper)).statusCode).toBe(404);
     expect(
       (await issue('returned', [{ ingredientId: rice, quantity: 1, unitId: units.kg }])).statusCode,
     ).toBe(200);
     expect(await stock(rice)).toMatchObject({ quantity: '5000.000', valuePaise: 50_000 });
     expect((await page()).issuedPaise).toBe(0);
+    // Everything is back: the stores are done with it.
+    expect((await coming()).map((f) => f.id)).not.toContain(fid);
     expect((await told(stores)).at(-1)?.title).toBe(
       'A function is off: nothing more is to be issued for it',
     );

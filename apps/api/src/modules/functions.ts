@@ -718,14 +718,25 @@ const replaceMenu = async (trx: Db, functionId: string, menu: MenuLine[]) => {
     where i.function_id = ${functionId} and d.id = i.dish_id and i.course_id is null`.execute(trx);
 };
 
-/** The menu as one string: two are the same menu when these are equal. */
+/**
+ * The menu as one string: two are the same menu when these are equal. Read as the menu is shown,
+ * course by course, and by the course a line has or its dish gives it: so a menu saved again in
+ * the order it was read, or a line written before courses taking its dish's, is no change (review).
+ */
 const menuKey = async (trx: Db, functionId: string) =>
   JSON.stringify(
     await trx
-      .selectFrom('function_items')
-      .select(['name', 'dish_id', 'course_id', 'pax'])
-      .where('function_id', '=', functionId)
-      .orderBy('position')
+      .selectFrom('function_items as i')
+      .leftJoin('dishes as d', 'd.id', 'i.dish_id')
+      .leftJoin('courses as c', (join) =>
+        join.on(sql<boolean>`c.id = coalesce(i.course_id, d.course_id)`),
+      )
+      .leftJoin('courses as top', 'top.id', 'c.parent_id')
+      .select(['i.name', 'i.dish_id', 'c.id as course', 'i.pax'])
+      .where('i.function_id', '=', functionId)
+      .orderBy(sql`coalesce(top.position, c.position)`, sql`asc nulls last`)
+      .orderBy(sql`case when top.id is null then -1 else c.position end`)
+      .orderBy('i.position')
       .execute(),
   );
 

@@ -30,6 +30,7 @@ interface Coming {
   nature: string;
   pax: number | null;
   held: boolean;
+  open: boolean;
   menu: string[];
   lines: StoreLine[];
   notEstimated: string[];
@@ -263,6 +264,7 @@ export function ComingFunctions({
                 {dateLabel(f.on)}
                 {f.startTime ? ` · ${f.startTime}` : ''} · {f.nature}
                 {f.held ? <Badge tone="neutral">{s.held}</Badge> : null}
+                {f.open ? null : <Badge tone="warning">{s.off}</Badge>}
               </p>
               <p className="text-sm text-text-muted">
                 {[f.place, s.guests(f.pax), f.menu.join(', ')].filter(Boolean).join(' · ')}
@@ -306,13 +308,15 @@ export function ComingFunctions({
               ) : null}
               {mine ? (
                 <div className="flex flex-wrap gap-2">
-                  <Button
-                    variant="secondary"
-                    aria-label={`${s.give}: ${f.nature}, ${dateLabel(f.on)}`}
-                    onClick={() => setOpen({ id: f.id, kind: 'issued' })}
-                  >
-                    {s.give}
-                  </Button>
+                  {f.open ? (
+                    <Button
+                      variant="secondary"
+                      aria-label={`${s.give}: ${f.nature}, ${dateLabel(f.on)}`}
+                      onClick={() => setOpen({ id: f.id, kind: 'issued' })}
+                    >
+                      {s.give}
+                    </Button>
+                  ) : null}
                   {f.lines.some((l) => milli(l.out) > 0n) ? (
                     <Button
                       variant="ghost"

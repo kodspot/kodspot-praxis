@@ -46,3 +46,14 @@ Local only: on this PC the shared test college holds thousands of leftover ingre
 ## Review
 
 See the end of this file.
+
+### Round 1: FAIL (24 Dec 2026), six findings, all fixed
+
+1. A menu saved again in the order it was read (course order) counted as a change, when its lines had been added in another order: the team, the kitchen and the stores would have been told of a change that was none. Fixed: two menus are compared as they are shown, course by course. Test: "is no change of menu when its lines were added out of the courses' order".
+2. The first save of a function written on v0.9.1 gave its linked lines their dish's course, and that too counted as a change. Fixed in the same comparison (the course a line has, or its dish gives it). Test: "is no change of menu when a line written before courses takes its dish's course".
+3. A function refused, withdrawn or cancelled with stock still out left the stores' list, so the screen could not take the stock back. Fixed: it stays listed for the store that has something out for it, marked "Not permitted: take back what is out", with no "Give out"; it leaves the list once everything is back. Tested.
+4. The store id on the stores' view was not checked. Fixed: a store that does not exist, or an archived one for anyone but the principal, is 404, as on the stock list. Tested.
+5. The changed assertion no longer proved that an unpermitted function is left out. Added: a draft in the same days is not listed.
+6. On the paper, lines with no course followed the last course with no gap. Fixed: they stand apart.
+
+The two menu tests were written with their fix, not seen failing first.

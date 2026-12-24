@@ -122,6 +122,7 @@ export const fr = {
     title: 'Functions',
     lead: 'The permitted functions of the next two weeks and those of the last week: about what their menus need, what this store has, and what it has given out. The need is an estimate.',
     held: 'Held',
+    off: 'Not permitted: take back what is out',
     ingredient: 'Ingredient',
     need: 'Needs about',
     inStock: 'In this store',

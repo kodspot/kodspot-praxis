@@ -727,6 +727,8 @@ export function registerFunctionRecords(
         nature: z.string(),
         pax: z.number().nullable(),
         held: z.boolean(),
+        /** Its permission stands, or it was held: the store may give out for it. */
+        open: z.boolean(),
         menu: z.array(z.string()),
         lines: z.array(StoreLine),
         notEstimated: z.array(z.string()),
@@ -735,6 +737,17 @@ export function registerFunctionRecords(
     handler: async ({ user, query }) => {
       if (!(await on()) || !(await setting(db, 'stores.enabled')) || !can(user, 'stores.read'))
         return [];
+      // The store as its own register shows it: one in use, or archived for the principal only.
+      const store = query.store ?? null;
+      if (store !== null) {
+        const row = await db
+          .selectFrom('stores')
+          .select('status')
+          .where('id', '=', store)
+          .executeTakeFirst();
+        if (!row || (row.status !== 'active' && !can(user, 'settings.manage')))
+          throw new HttpError(404, 'not_found', 'There is no such store.');
+      }
       const zone = await zoneOf(db);
       const found = await rows(db, zone)
         .where('f.held_on', '>=', todayIn(zone, new Date(Date.now() - 7 * 86_400_000)))
@@ -743,6 +756,15 @@ export function registerFunctionRecords(
           eb.or([
             eb('f.status', 'in', [S.permitted, S.completed]),
             eb.and([eb('f.status', '=', S.awaiting), eb('f.permitted', 'is not', null)]),
+            // Whatever became of it, while this store still has something out for it: it must
+            // be able to come back (review).
+            ...(store === null
+              ? []
+              : [
+                  sql<boolean>`(select coalesce(sum(e.quantity), 0) from stock_entries e
+                    where e.function_id = f.id and e.store_id = ${store}
+                      and not exists (select 1 from stock_entries c where c.corrects_id = e.id)) < 0`,
+                ]),
           ]),
         )
         .orderBy('f.held_on')
@@ -750,7 +772,6 @@ export function registerFunctionRecords(
         .limit(80)
         .execute();
       if (found.length === 0) return [];
-      const store = query.store ?? null;
       const [stock, given] = await Promise.all([
         store === null
           ? []
@@ -834,6 +855,10 @@ export function registerFunctionRecords(
           nature: r.nature,
           pax: r.pax_max,
           held: r.status === S.completed,
+          open:
+            r.status === S.permitted ||
+            r.status === S.completed ||
+            (r.status === S.awaiting && r.permitted !== null),
           menu: menu.map((m) => (m.pax === null ? m.name : `${m.name} (for ${m.pax})`)),
           lines,
           notEstimated: needs

@@ -23,7 +23,8 @@
     stack(dir: ttb, spacing: 4pt, ..f.menu)
   } else {
     stack(dir: ttb, spacing: 4pt, ..courses.map(c => {
-      if c.course == "" { c.lines } else { (text(8pt, weight: 700, fill: muted, upper(c.course)), ..c.lines) }
+      // Lines with no course stand apart, so they are not read as part of the course above.
+      if c.course == "" { (v(3pt), ..c.lines) } else { (text(8pt, weight: 700, fill: muted, upper(c.course)), ..c.lines) }
     }).flatten())
   }
 }
