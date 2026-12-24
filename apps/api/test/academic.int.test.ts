@@ -268,6 +268,58 @@ describe('J1.15 corrections that touch other data', () => {
     });
   });
 
+  it('asks to confirm a new batch whose course end starts the erasure, and adds no student to such a batch (audit A1)', async () => {
+    const { programmeId } = await structure();
+    const ended = {
+      programmeId,
+      name: `Old ${randomBytes(3).toString('hex')}`,
+      startYear: 2020,
+      courseEndsOn: daysAgo(400),
+    };
+    const asked = await call('POST', '/api/academic/batches', boss, ended);
+    expect(asked.statusCode).toBe(409);
+    expect(asked.json<{ error: string }>().error).toBe('confirm_retention');
+    const made = await call('POST', '/api/academic/batches', boss, {
+      ...ended,
+      confirmRetention: true,
+    });
+    expect(made.statusCode).toBe(200);
+    const oldBatch = made.json<{ id: string }>().id;
+    // A student is never added to it, by hand, by a move or by an import.
+    const added = await addStudent(oldBatch);
+    expect(added.statusCode).toBe(409);
+    expect(added.json<{ error: string; message: string }>()).toMatchObject({
+      error: 'batch_ending',
+      message: expect.stringContaining('Check its course end'),
+    });
+    const { batchId } = await structure();
+    const student = (await addStudent(batchId)).json<{ id: string }>().id;
+    const moved = await call('POST', `/api/people/${student}/batch`, boss, { batchId: oldBatch });
+    expect(moved.statusCode).toBe(409);
+    const code = await runWithTenant(
+      a.id,
+      async () =>
+        (
+          await db
+            .selectFrom('programmes')
+            .select('code')
+            .where('id', '=', programmeId)
+            .executeTakeFirstOrThrow()
+        ).code,
+    );
+    const csv = [
+      'name,email,urn,date_of_birth,programme,batch',
+      `Synthetic Late,${randomBytes(5).toString('hex')}@example.com,U${randomBytes(4).toString('hex')},2000-01-01,${code},${ended.name}`,
+    ].join('\n');
+    const check = await call('POST', '/api/people/import/check', boss, { csv });
+    expect(check.json<{ rows: { status: string; problems: string[] }[] }>().rows[0]).toMatchObject({
+      status: 'error',
+      problems: [expect.stringContaining('Check its course end')],
+    });
+    // A batch whose course end is far off takes students as before.
+    expect((await addStudent(batchId)).statusCode).toBe(200);
+  });
+
   it('files practicals under a semester by its dates, and keeps the dates while a practical belongs to them', async () => {
     const { batchId } = await structure();
     const planned = await call('POST', '/api/sessions', boss, {

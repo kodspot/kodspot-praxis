@@ -10,6 +10,7 @@ import {
   inTransaction,
   QUEUES,
   recordStatus,
+  rightsManagers,
   setting,
   writeAudit,
   type Db,
@@ -158,6 +159,7 @@ export async function courseEndNightly(
   const { db, queue } = deps;
   const at = now.getTime();
   let warned = 0;
+  let warnedFirst = 0;
   let due = 0;
   for (const person of await students(db)) {
     if (at < person.end - 30 * DAY) {
@@ -173,6 +175,7 @@ export async function courseEndNightly(
     if (person.stage === 0) {
       await warn(db, queue, tenantId, person, 1, erasureDay(person, at + NOTICE), now);
       warned += 1;
+      warnedFirst += 1;
     } else if (person.stage === 1) {
       // The second 48 hours before the erasure, which is never sooner than 30 days after the first.
       const erasure = Math.max(person.end, (person.warnedAt ?? at) + NOTICE);
@@ -208,6 +211,25 @@ export async function courseEndNightly(
       });
       due += 1;
     }
+  }
+  // The principal hears of it too, once a night and as a count, never names (audit A1): a course
+  // end typed wrong would otherwise erase a batch with only its students told.
+  const firstWarned = warnedFirst;
+  if (firstWarned > 0) {
+    const principals = await rightsManagers(db);
+    if (principals.length > 0)
+      await db
+        .insertInto('notifications')
+        .values(
+          principals.map((userId) => ({
+            user_id: userId,
+            type: 'retention_warning',
+            title: 'Students were told their records will be erased',
+            body: `${firstWarned} ${firstWarned === 1 ? 'student was' : 'students were'} told tonight that a year after their course ended, their records go in 30 days. If a course end is wrong, correct it under Academic now.`,
+            link: '/academic',
+          })),
+        )
+        .execute();
   }
   return { warned, due };
 }

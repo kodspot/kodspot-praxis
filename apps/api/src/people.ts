@@ -6,6 +6,8 @@ import {
   inTransaction,
   QUEUES,
   runWithTenant,
+  setting,
+  sql,
   writeAudit,
   type AuditActor,
   type Db,
@@ -67,6 +69,44 @@ export function isMinor(dateOfBirth: string, today: string): boolean {
 export async function collegeToday(db: Db, now = new Date()): Promise<string> {
   const { timezone } = await db.selectFrom('tenants').select('timezone').executeTakeFirstOrThrow();
   return todayIn(timezone, now);
+}
+
+/** Warnings go out this many days before the erasure (worker/retention.ts). */
+export const RETENTION_WARNING_DAYS = 30;
+
+/**
+ * The day a batch's students would be erased, when that erasure is already being warned of (or
+ * past): a course end there is either a typo or a finished course (audit A1). Null when far off.
+ */
+export async function erasureNear(db: Db, courseEndsOn: string): Promise<string | null> {
+  const after = await setting(db, 'retention.after_course_days');
+  const erasedOn = new Date(Date.parse(`${courseEndsOn}T00:00:00Z`) + after * 86_400_000);
+  const warnFrom = new Date(erasedOn.getTime() - RETENTION_WARNING_DAYS * 86_400_000);
+  return warnFrom.toISOString().slice(0, 10) > (await collegeToday(db))
+    ? null
+    : erasedOn.toISOString().slice(0, 10);
+}
+
+/**
+ * A student joins only a batch whose records are not near their erasure: added to a finished
+ * course, or one whose end was mistyped, they would be warned at once and erased a month later
+ * (audit A1). The course end is corrected first, under Academic, where it is confirmed.
+ */
+export async function requireOpenBatch(db: Db, batchId: string): Promise<void> {
+  const batch = await db
+    .selectFrom('batches')
+    .select(['name', sql<string>`course_ends_on::text`.as('ends')])
+    .where('id', '=', batchId)
+    .executeTakeFirst();
+  if (!batch) return;
+  const day = await erasureNear(db, batch.ends);
+  if (day)
+    throw new HttpError(
+      409,
+      'batch_ending',
+      `${batch.name}'s course ends on ${batch.ends}, so a student added to it would be erased on ${day}. Check its course end under Academic first.`,
+      [{ path: 'batchId', message: 'Check its course end under Academic first.' }],
+    );
 }
 
 /** Problems with a new person that only the database can tell: duplicates, unknown batch. */
@@ -149,6 +189,7 @@ export async function onboard(
   // The role only: whether someone is a minor is not kept in the append-only log.
   await writeAudit(trx, { ...audit, action: 'person.created', after: { role: p.role } });
   if (p.batchId) {
+    if (p.role === 'student') await requireOpenBatch(trx, p.batchId);
     await trx
       .insertInto('batch_members')
       .values({

@@ -8,6 +8,8 @@ import { parseCsv } from '../csv.ts';
 import {
   conflicts,
   endInvites,
+  erasureNear,
+  requireOpenBatch,
   isMinor,
   NewPersonInput,
   onboard,
@@ -345,6 +347,7 @@ export function registerPeople(
           .forUpdate()
           .executeTakeFirst();
         if (current?.batch_id === body.batchId) return;
+        await requireOpenBatch(trx, body.batchId);
         // History is kept: the old membership is closed, not changed (J1.4).
         if (current) {
           await trx
@@ -692,9 +695,20 @@ async function checkImport(db: Db, csv: string) {
   const batches = await db
     .selectFrom('batches')
     .innerJoin('programmes', 'programmes.id', 'batches.programme_id')
-    .select(['batches.id', 'batches.name', 'programmes.code'])
+    .select([
+      'batches.id',
+      'batches.name',
+      'programmes.code',
+      sql<string>`batches.course_ends_on::text`.as('ends'),
+    ])
     .where('batches.status', '=', 'active')
     .execute();
+  // A batch near its students' erasure takes no new student (audit A1).
+  const ending = new Map<string, string>();
+  for (const b of batches) {
+    const day = await erasureNear(db, b.ends);
+    if (day) ending.set(b.id, day);
+  }
   // Everyone the file names who is already here, in one query.
   const named = [
     ...new Set(records.map((r) => cell(r.cells, 'email').toLowerCase()).filter(Boolean)),
@@ -746,6 +760,14 @@ async function checkImport(db: Db, csv: string) {
         );
       }
     }
+    const closing =
+      parsed.success && parsed.data.role === 'student' && parsed.data.batchId
+        ? ending.get(parsed.data.batchId)
+        : undefined;
+    if (closing)
+      problems.push(
+        `Batch: its course end means this student would be erased on ${closing}. Check its course end under Academic first.`,
+      );
     const warnings: string[] = [];
     if (parsed.success && parsed.data.role === 'student') {
       if (!parsed.data.urn) warnings.push('URN is empty: add it later on the person’s sheet.');
