@@ -1401,7 +1401,10 @@ CREATE TABLE public.function_items (
     name text NOT NULL,
     dish_id uuid,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
+    course_id uuid,
+    pax integer,
     CONSTRAINT function_items_name_check CHECK (((length(name) >= 1) AND (length(name) <= 120))),
+    CONSTRAINT function_items_pax_check CHECK (((pax >= 1) AND (pax <= 10000))),
     CONSTRAINT function_items_position_check CHECK ((("position" >= 0) AND ("position" <= 79)))
 );
 
@@ -2142,12 +2145,15 @@ CREATE TABLE public.stock_entries (
     session_id uuid,
     dish_id uuid,
     team_no smallint,
+    function_id uuid,
     CONSTRAINT stock_entries_by_check CHECK (((kind = 'used'::text) = (created_by IS NULL))),
     CONSTRAINT stock_entries_check CHECK (((kind <> 'received'::text) OR ((quantity > (0)::numeric) AND (price_paise IS NOT NULL) AND (bill_id IS NOT NULL)))),
     CONSTRAINT stock_entries_check1 CHECK (((kind <> 'wastage'::text) OR ((quantity < (0)::numeric) AND (reason IS NOT NULL)))),
     CONSTRAINT stock_entries_check2 CHECK (((kind <> 'correction'::text) OR ((corrects_id IS NOT NULL) AND (reason IS NOT NULL)))),
     CONSTRAINT stock_entries_check3 CHECK (((kind = 'correction'::text) = (corrects_id IS NOT NULL))),
-    CONSTRAINT stock_entries_kind_check CHECK ((kind = ANY (ARRAY['received'::text, 'wastage'::text, 'count'::text, 'correction'::text, 'used'::text]))),
+    CONSTRAINT stock_entries_function_check CHECK (((kind = ANY (ARRAY['issued'::text, 'returned'::text])) = (function_id IS NOT NULL))),
+    CONSTRAINT stock_entries_issue_check CHECK ((((kind <> 'issued'::text) OR (quantity < (0)::numeric)) AND ((kind <> 'returned'::text) OR (quantity > (0)::numeric)))),
+    CONSTRAINT stock_entries_kind_check CHECK ((kind = ANY (ARRAY['received'::text, 'wastage'::text, 'count'::text, 'correction'::text, 'used'::text, 'issued'::text, 'returned'::text]))),
     CONSTRAINT stock_entries_price_paise_check CHECK (((price_paise >= 0) AND (price_paise <= 1000000000))),
     CONSTRAINT stock_entries_reason_check CHECK (((length(reason) >= 1) AND (length(reason) <= 300))),
     CONSTRAINT stock_entries_used_check CHECK (((kind = 'used'::text) = ((session_id IS NOT NULL) AND (dish_id IS NOT NULL) AND (team_no IS NOT NULL))))
@@ -4543,6 +4549,13 @@ CREATE UNIQUE INDEX stock_entries_corrected_once ON public.stock_entries USING b
 
 
 --
+-- Name: stock_entries_function; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX stock_entries_function ON public.stock_entries USING btree (tenant_id, function_id) WHERE (function_id IS NOT NULL);
+
+
+--
 -- Name: stock_entries_item; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -5539,6 +5552,14 @@ ALTER TABLE ONLY public.function_duties
 
 
 --
+-- Name: function_items function_items_course_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.function_items
+    ADD CONSTRAINT function_items_course_fkey FOREIGN KEY (tenant_id, course_id) REFERENCES public.courses(tenant_id, id);
+
+
+--
 -- Name: function_items function_items_tenant_id_dish_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -6248,6 +6269,14 @@ ALTER TABLE ONLY public.stock_bills
 
 ALTER TABLE ONLY public.stock_entries
     ADD CONSTRAINT stock_entries_dish_fkey FOREIGN KEY (tenant_id, dish_id) REFERENCES public.dishes(tenant_id, id);
+
+
+--
+-- Name: stock_entries stock_entries_function_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.stock_entries
+    ADD CONSTRAINT stock_entries_function_fkey FOREIGN KEY (tenant_id, function_id) REFERENCES public.functions(tenant_id, id);
 
 
 --
@@ -7666,4 +7695,5 @@ INSERT INTO public.schema_migrations (version) VALUES
     ('20261221140000'),
     ('20261224090000'),
     ('20261224120000'),
-    ('20261224150000');
+    ('20261224150000'),
+    ('20261225090000');

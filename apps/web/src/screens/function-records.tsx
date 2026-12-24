@@ -317,6 +317,7 @@ interface RegisterRow {
   signedVersion: number | null;
   people: number;
   worked: number;
+  issuedPaise: number | null;
 }
 
 const time = (x: RegisterRow) =>
@@ -395,7 +396,7 @@ export function RegisterPanel() {
                     [
                       {
                         sheet: r.tab,
-                        columns: wide([18, 12, 12, 18, 24, 22, 10, 14, 20, 22, 9, 12, 8, 8]),
+                        columns: wide([18, 12, 12, 18, 24, 22, 10, 14, 20, 22, 9, 12, 8, 8, 14]),
                         data: [
                           r.columns.map(bold),
                           ...rows.map((x) => [
@@ -413,6 +414,7 @@ export function RegisterPanel() {
                             { value: x.signedVersion === null ? '' : String(x.signedVersion) },
                             { value: String(x.people) },
                             { value: String(x.worked) },
+                            { value: x.issuedPaise ? String(x.issuedPaise / 100) : '' },
                           ]),
                         ],
                       },
@@ -451,6 +453,7 @@ export function RegisterPanel() {
                         x.place,
                         guests(x),
                         x.pricePaise === null ? '' : formatRupees(x.pricePaise),
+                        x.issuedPaise ? r.fromStores(formatRupees(x.issuedPaise)) : '',
                         x.inCharge,
                         r.version(x.version, x.signedVersion),
                       ]
@@ -603,58 +606,5 @@ export function ReportsPanel() {
         </>
       )}
     </div>
-  );
-}
-
-interface Coming {
-  on: string;
-  startTime: string | null;
-  place: string | null;
-  nature: string;
-  pax: number | null;
-  menu: string[];
-  needs: { name: string; need: string }[];
-  notEstimated: string[];
-}
-
-/** For the stores: the permitted functions to come and about what they need. Quiet when none. */
-export function ComingFunctions() {
-  const s = fr.stores;
-  const coming = useQuery({
-    queryKey: ['stores', 'functions'],
-    queryFn: () => apiJson<Coming[]>('/api/stores/functions'),
-    retry: false,
-  });
-  if (!coming.data || coming.data.length === 0) return null;
-  return (
-    <details className="rounded-md border border-border bg-surface-raised p-4">
-      <summary className="cursor-pointer font-semibold">
-        {s.title} ({coming.data.length})
-      </summary>
-      <div className="mt-3 flex flex-col gap-3">
-        <p className="text-sm text-text-muted">{s.lead}</p>
-        <ul className="flex flex-col gap-3">
-          {coming.data.map((f) => (
-            <li key={f.on + f.nature + (f.startTime ?? '')} className="flex flex-col gap-1">
-              <p className="font-medium">
-                {dateLabel(f.on)}
-                {f.startTime ? ` · ${f.startTime}` : ''} · {f.nature}
-              </p>
-              <p className="text-sm text-text-muted">
-                {[f.place, s.guests(f.pax), f.menu.join(', ')].filter(Boolean).join(' · ')}
-              </p>
-              {f.needs.length > 0 ? (
-                <p className="text-sm">{f.needs.map((n) => `${n.name} ${n.need}`).join(', ')}</p>
-              ) : null}
-              {f.notEstimated.length > 0 ? (
-                <p className="text-sm text-text-muted">
-                  {s.notEstimated(f.notEstimated.join(', '))}
-                </p>
-              ) : null}
-            </li>
-          ))}
-        </ul>
-      </div>
-    </details>
   );
 }

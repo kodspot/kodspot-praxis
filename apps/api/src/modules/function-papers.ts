@@ -20,7 +20,7 @@ import { HttpError, type Router } from '../routes.ts';
 import { setting } from '../settings.ts';
 import { CardsBusy } from '../share-card.ts';
 import { addUpdate } from './function-team.ts';
-import { rows, sees, zoneOf, type Row } from './functions.ts';
+import { menuOf, rows, sees, zoneOf, type Row } from './functions.ts';
 
 const S = FUNCTION_STATUS;
 const notFound = () => new HttpError(404, 'not_found', 'There is no such function.');
@@ -66,6 +66,8 @@ const Snapshot = z.object({
     seating: z.string(),
     pax: z.string(),
     menu: z.array(z.string()),
+    /** The same lines under their courses (Phase 24); absent on a menu with no course. */
+    menuCourses: z.array(z.object({ course: z.string(), lines: z.array(z.string()) })).optional(),
     price: z.string(),
     service: z.string(),
     vips: z.string(),
@@ -86,12 +88,15 @@ const Snapshot = z.object({
 type Snapshot = z.infer<typeof Snapshot>;
 
 async function snapshotOf(db: Db, r: Row): Promise<Snapshot> {
-  const menu = await db
-    .selectFrom('function_items')
-    .select('name')
-    .where('function_id', '=', r.id)
-    .orderBy('position')
-    .execute();
+  const menu = await menuOf(db, r.id);
+  // Course by course, in serving order; lines with no course come last, under no heading.
+  const courses: { course: string; lines: string[] }[] = [];
+  for (const m of menu) {
+    const course = m.course ?? '';
+    const last = courses.at(-1);
+    if (last?.course === course) last.lines.push(m.name);
+    else courses.push({ course, lines: [m.name] });
+  }
   return {
     page: {
       partyName: r.party_name ?? '',
@@ -110,6 +115,7 @@ async function snapshotOf(db: Db, r: Row): Promise<Snapshot> {
             ? `Min: ${r.pax_min}   Max: ${r.pax_max}`
             : String(r.pax_max),
       menu: menu.map((m) => m.name),
+      ...(menu.some((m) => m.course !== null) ? { menuCourses: courses } : {}),
       price: r.price_paise === null ? '' : formatRupees(r.price_paise),
       service: r.service ?? '',
       vips: r.vips ?? '',

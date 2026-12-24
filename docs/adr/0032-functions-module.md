@@ -34,3 +34,13 @@ The college caters real functions as hospitality training: a customer asks a pro
 - The customer's details need a retention period from the college (PRIVACY.md section 11, question 17); none is removed until it is given.
 - A function ends on the day it starts; one that runs past midnight needs a second date field.
 - The practical planner does not yet warn of a function in its lab; the function's form warns of the practical.
+
+## Amendment, 24 Dec 2026 (Phase 24): the menu is built from the Catalogue, and the stores give out for a function
+
+After Kishan's check of v0.9.1 on prod. A function stays a thing of its own; what changes is how much of the kitchen's existing data it uses.
+
+- **A menu line points at a dish and a course.** `function_items` gains `course_id` and `pax`. The course is kept on the line, not read from the dish each time, so a typed line can have one and a paper issued today does not change when the Catalogue is reordered tomorrow. A function has no menu table of its own design: the dish, its recipe, its ingredients, their rates and conversions are the Catalogue's, read as the practical planner and the stores' estimate read them.
+- **Giving out is two kinds of the stock register**, `issued` and `returned`, naming the function as `used` names a practical. No reservation table and no second ledger: the stock is still the sum of one store's entries, each made under that store's lock at the weighted average. A return is valued at what that function's issues cost, so a function that gets everything back costs nothing.
+- **What a function cost is a sum, not a column.** It is read from the register each time (issues less returns, an undone entry left out), so it cannot drift from the stock.
+- **Rejected: taking stock automatically from the estimate** when a function is permitted or completed. An estimate from recipes is not what was handed over; a register that books guesses stops being trusted. The stores manager records what is given, starting from the estimate.
+- **Rejected: refusing an issue larger than the stock.** The register may be behind the shelf (a delivery not entered yet), and wastage and practicals can already take it below zero; the sheet shows what the store has and marks what is short.

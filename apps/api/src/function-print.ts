@@ -42,6 +42,8 @@ export interface ProspectusPage {
   seating: string;
   pax: string;
   menu: string[];
+  /** The same lines under their courses; absent on a menu with no course. */
+  menuCourses?: { course: string; lines: string[] }[] | undefined;
   price: string;
   service: string;
   vips: string;

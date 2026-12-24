@@ -421,3 +421,19 @@ Approved by Kishan on 24 Dec 2026, after three rounds of planning the same day (
 Slices: 23a the module, permissions, the Chef role, the form, the principal's permission, the list, setup, copy. 23b the menu from the Catalogue with what it needs and costs, the team and duties, updates, notifications, the chef's and student's views. 23c issued versions, the prospectus PDF, batch print. 23d closing and the function log. 23e the register, the contribution report, the dashboard card, Excel. Later: stock issued to a function and its real cost, a scan of the signed copy, payments received, written reports or marks, guest feedback.
 
 Exit: each slice with tests, a review and evidence in `docs/qa/phase-23.md`; prod releases in the daytime with Kishan's approval.
+
+## Phase 24: a function's menu and the stores
+
+**Status:** built (24 Dec 2026); evidence in `docs/qa/phase-24.md`. Not on prod: that waits for Kishan's approval.
+
+From Kishan's check of v0.9.1 on prod (24 Dec 2026): the menu was typed by hand and the link to recipes, ingredients and the Stores was thin. What was found, and what was built:
+
+- **Already there, hard to reach:** a typed line that named a Catalogue dish was linked to it, and its recipe was scaled to the guests for the kitchen, the planner (with cost) and the stores. Nobody could see or choose that link.
+- **Partly there:** the stores saw what a function needs, as a sentence, with no stock beside it.
+- **Missing:** choosing dishes by course, courses on the menu and the paper, a dish cooked for some of the guests, giving out stock for a function, and what a function really cost.
+
+Built, reusing what exists: the practical planner's dish panel and the Catalogue's recipe sheet for the menu; the stock register's own entries, locks and weighted average for giving out and taking back; the existing notices for the stores. One migration (two columns on `function_items`, one column and two kinds on `stock_entries`). Practicals, sheets, attendance and the journal are untouched.
+
+Decided here (Claude, for Kishan to overrule): giving out may take the stock below zero, as wastage and a practical's usage already can, and the sheet shows what the store has; a menu change never goes back to the principal (unchanged); the chef reads recipes and needs but does not edit the Catalogue unless they are also a professor (unchanged). Not built: reserving stock for a function, purchase orders, transfers between stores, a recipe of the function's own apart from the Catalogue's.
+
+Exit: tests, a review and evidence in `docs/qa/phase-24.md`; a prod release in the daytime with Kishan's approval.

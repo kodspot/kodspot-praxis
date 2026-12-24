@@ -5,6 +5,7 @@
 // A chef or a student reads only the functions they are on, and never the customer's details.
 import { inTransaction, QUEUES, sql, writeAudit, type Db, type Queue } from '@praxis/db';
 import {
+  fromMilli,
   lineCost,
   milli,
   perPortionPaise,
@@ -125,7 +126,16 @@ export async function teamOf(db: Db, functionId: string, changedAt: Date) {
 export const Needs = z.object({
   /** The guests the estimate is for: the most expected. */
   pax: z.number(),
-  lines: z.array(z.object({ name: z.string(), need: z.string() })),
+  lines: z.array(
+    z.object({
+      name: z.string(),
+      need: z.string(),
+      ingredientId: z.string(),
+      /** The same in the ingredient's base unit (g, ml or pieces), to 3 decimals, as text. */
+      quantity: z.string(),
+      dimension: z.string(),
+    }),
+  ),
   /** Menu lines that are not dishes of the Catalogue, dishes with no recipe, and ingredients a
    * recipe uses in a unit of another kind with no conversion: none of them is in the estimate. */
   notInCatalogue: z.array(z.string()),
@@ -153,7 +163,7 @@ export async function needsOf(
   const items = await db
     .selectFrom('function_items as i')
     .leftJoin('dishes as d', 'd.id', 'i.dish_id')
-    .select(['i.name', 'i.dish_id', 'd.base_pax', 'd.kind'])
+    .select(['i.name', 'i.dish_id', 'i.pax', 'd.base_pax', 'd.kind'])
     .where('i.function_id', '=', functionId)
     .orderBy('i.position')
     .execute();
@@ -191,7 +201,7 @@ export async function needsOf(
   const costUnits = new Map<string, CostUnit>(
     units.map((u) => [u.id, { dimension: u.dimension, toBaseFactor: Number(u.to_base_factor) }]),
   );
-  const need = new Map<string, { name: string; dimension: string; quantity: bigint }>();
+  const need = new Map<string, { id: string; name: string; dimension: string; quantity: bigint }>();
   const notConverted = new Set<string>();
   let costPaise = 0;
   let noRate = 0;
@@ -199,7 +209,8 @@ export async function needsOf(
   for (const item of items) {
     if (!item.dish_id || item.kind !== 'dish' || !item.base_pax) continue;
     for (const l of lines.filter((x) => x.dish_id === item.dish_id)) {
-      const scaled = scale(milli(l.quantity), pax, item.base_pax);
+      // For the guests the line is cooked for, when it says so: otherwise all of them.
+      const scaled = scale(milli(l.quantity), item.pax ?? pax, item.base_pax);
       if (withCost) {
         const cost = lineCost(
           {
@@ -222,7 +233,12 @@ export async function needsOf(
         }
         base = toBase(base, l.conversion);
       }
-      const one = need.get(l.ingredient) ?? { name: l.name, dimension: l.dimension, quantity: 0n };
+      const one = need.get(l.ingredient) ?? {
+        id: l.ingredient,
+        name: l.name,
+        dimension: l.dimension,
+        quantity: 0n,
+      };
       one.quantity += base;
       need.set(l.ingredient, one);
     }
@@ -232,7 +248,13 @@ export async function needsOf(
     pax,
     lines: [...need.values()]
       .toSorted((a, b) => a.name.localeCompare(b.name))
-      .map((n) => ({ name: n.name, need: showQuantity(n.quantity, n.dimension) })),
+      .map((n) => ({
+        name: n.name,
+        need: showQuantity(n.quantity, n.dimension),
+        ingredientId: n.id,
+        quantity: fromMilli(n.quantity),
+        dimension: n.dimension,
+      })),
     notInCatalogue: items.filter((i) => !i.dish_id || i.kind !== 'dish').map((i) => i.name),
     noRecipe: [
       ...new Set(

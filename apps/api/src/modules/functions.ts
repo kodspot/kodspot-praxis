@@ -55,6 +55,34 @@ const text = (max: number) =>
     .nullable()
     .transform((v) => v || null);
 const Pax = z.number().int().min(1).max(10_000).nullable();
+/**
+ * A line of the menu (Phase 24): a dish chosen from the Catalogue (`dishId`, whose name it takes),
+ * or words. Its course, and for how many guests it is cooked when that is not all of them. A bare
+ * string is a line in words.
+ */
+const MenuLine = z.union([
+  z
+    .string()
+    .trim()
+    .min(1)
+    .max(120)
+    .transform((name) => ({ name, dishId: null, courseId: null, pax: null })),
+  z.object({
+    name: z.string().trim().min(1).max(120),
+    dishId: z.uuid().nullable().default(null),
+    courseId: z.uuid().nullable().default(null),
+    pax: Pax.default(null),
+  }),
+]);
+type MenuLine = z.output<typeof MenuLine>;
+/** A menu line as the screens read it, with its course's name. */
+const MenuLineView = z.object({
+  name: z.string(),
+  dishId: z.string().nullable(),
+  courseId: z.string().nullable(),
+  course: z.string().nullable(),
+  pax: z.number().nullable(),
+});
 const Reason = z.string().trim().min(3).max(500);
 
 const Changes = z
@@ -92,7 +120,7 @@ const Changes = z
     otherArrangements: text(1000),
     note: text(2000),
     /** The menu in serving order, one dish a line. */
-    menu: z.array(z.string().trim().min(1).max(120)).max(80),
+    menu: z.array(MenuLine).max(80),
     /** Who plans it: left out, whoever makes it, or whoever has it now. */
     inChargeId: z.uuid().optional(),
     /** Told of a clash in the lab, and booking anyway. */
@@ -163,6 +191,7 @@ const MemberView = z.object({
   seating: z.string().nullable(),
   service: z.string().nullable(),
   menu: z.array(z.string()),
+  menuLines: z.array(MenuLineView),
   inCharge: z.string(),
   myDuty: z.string(),
   seen: z.boolean(),
@@ -184,6 +213,9 @@ const View = Summary.extend({
   as: z.literal('planner'),
   /** For each menu line, whether it is a dish of the Catalogue (its recipe can be scaled). */
   inCatalogue: z.array(z.boolean()),
+  menuLines: z.array(MenuLineView),
+  /** What the stores gave out for it, less what came back (Phase 24); null while the stores are off. */
+  issuedPaise: z.number().nullable(),
   team: z.array(TeamMember),
   /** The reader is on the team themselves: whether they have read it as it is now. */
   mySeen: z.boolean().nullable(),
@@ -477,6 +509,28 @@ const whenWhere = (r: Row): string =>
     .filter(Boolean)
     .join(', ');
 
+/** The menu in serving order: course by course as the college serves them, then as written. */
+export const menuOf = async (db: Db, functionId: string) => {
+  const found = await db
+    .selectFrom('function_items as i')
+    .leftJoin('courses as c', 'c.id', 'i.course_id')
+    .leftJoin('courses as top', 'top.id', 'c.parent_id')
+    .select(['i.name', 'i.dish_id', 'i.course_id', 'c.name as course', 'i.pax'])
+    .where('i.function_id', '=', functionId)
+    // A course below another sits with it, after the course itself.
+    .orderBy(sql`coalesce(top.position, c.position)`, sql`asc nulls last`)
+    .orderBy(sql`case when top.id is null then -1 else c.position end`)
+    .orderBy('i.position')
+    .execute();
+  return found.map((i) => ({
+    name: i.name,
+    dishId: i.dish_id,
+    courseId: i.course_id,
+    course: i.course,
+    pax: i.pax,
+  }));
+};
+
 const memberView = async (
   db: Db,
   r: Row,
@@ -484,12 +538,7 @@ const memberView = async (
   me: { duty: string; is_kitchen: boolean; seen_at: Date | null; is_student: boolean },
 ) => {
   const [items, team, updates, needs] = await Promise.all([
-    db
-      .selectFrom('function_items')
-      .select('name')
-      .where('function_id', '=', r.id)
-      .orderBy('position')
-      .execute(),
+    menuOf(db, r.id),
     teamOf(db, r.id, new Date(r.changed_at)),
     updatesOf(db, r.id, me.is_kitchen ? 'kitchen' : 'team'),
     me.is_kitchen ? needsOf(db, r.id, r.pax_max, false) : null,
@@ -510,6 +559,7 @@ const memberView = async (
     seating: r.seating,
     service: r.service,
     menu: items.map((i) => i.name),
+    menuLines: items,
     inCharge: r.in_charge_name,
     myDuty: me.duty,
     seen: me.seen_at !== null && new Date(me.seen_at) >= new Date(r.changed_at),
@@ -530,13 +580,8 @@ const memberView = async (
 };
 
 const view = async (trx: Db, user: RequestUser, r: Row, prefix: string) => {
-  const [items, history, team, updates, needs] = await Promise.all([
-    trx
-      .selectFrom('function_items')
-      .select(['name', 'dish_id'])
-      .where('function_id', '=', r.id)
-      .orderBy('position')
-      .execute(),
+  const [items, history, team, updates, needs, issuedPaise] = await Promise.all([
+    menuOf(trx, r.id),
     trx
       .selectFrom('status_events as e')
       .leftJoin('users as u', 'u.id', 'e.actor_id')
@@ -549,6 +594,7 @@ const view = async (trx: Db, user: RequestUser, r: Row, prefix: string) => {
     updatesOf(trx, r.id, 'planner'),
     // The cost is for those who plan; the principal permits with it in view.
     needsOf(trx, r.id, r.pax_max, true),
+    issuedTo(trx, r.id),
   ]);
   const permitted = permittedOf(r);
   const manage = can(user, 'functions.manage');
@@ -557,7 +603,9 @@ const view = async (trx: Db, user: RequestUser, r: Row, prefix: string) => {
   return {
     ...summary(r, prefix),
     as: 'planner' as const,
-    inCatalogue: items.map((i) => i.dish_id !== null),
+    inCatalogue: items.map((i) => i.dishId !== null),
+    menuLines: items,
+    issuedPaise,
     team: team.map(({ kitchen: _kitchen, ...m }) => m),
     mySeen: team.find((m) => m.userId === user.id)?.seen ?? null,
     updates,
@@ -610,13 +658,50 @@ const view = async (trx: Db, user: RequestUser, r: Row, prefix: string) => {
 const reread = (trx: Db, zone: string, id: string) =>
   rows(trx, zone).where('f.id', '=', id).executeTakeFirstOrThrow();
 
-/** The menu, replaced; a line that names a dish of the Catalogue is linked to it (Phase 23b). */
-const replaceMenu = async (trx: Db, functionId: string, menu: string[]) => {
+/**
+ * The menu, replaced. A line chosen from the Catalogue keeps its dish and takes the dish's name;
+ * a line in words that names a dish of the Catalogue is linked to it (Phase 23b). A line with no
+ * course takes its dish's.
+ */
+const replaceMenu = async (trx: Db, functionId: string, menu: MenuLine[]) => {
   await trx.deleteFrom('function_items').where('function_id', '=', functionId).execute();
   if (menu.length === 0) return;
+  const dishIds = [...new Set(menu.flatMap((m) => (m.dishId ? [m.dishId] : [])))];
+  const courseIds = [...new Set(menu.flatMap((m) => (m.courseId ? [m.courseId] : [])))];
+  // The college's own only (row-level security): another college's id is not found.
+  const [dishes, courses] = await Promise.all([
+    dishIds.length === 0
+      ? []
+      : trx
+          .selectFrom('dishes')
+          .select(['id', 'name'])
+          .where('id', 'in', dishIds)
+          .where('kind', '=', 'dish')
+          .execute(),
+    courseIds.length === 0
+      ? []
+      : trx.selectFrom('courses').select('id').where('id', 'in', courseIds).execute(),
+  ]);
+  const dishName = new Map(dishes.map((d) => [d.id, d.name]));
+  const course = new Set(courses.map((c) => c.id));
+  for (const [i, line] of menu.entries()) {
+    if (line.dishId && !dishName.has(line.dishId))
+      throw invalid(`menu.${i}`, `${line.name} is not a dish of your Catalogue.`);
+    if (line.courseId && !course.has(line.courseId))
+      throw invalid(`menu.${i}`, `Choose a course of your college for ${line.name}.`);
+  }
   await trx
     .insertInto('function_items')
-    .values(menu.map((name, position) => ({ function_id: functionId, position, name })))
+    .values(
+      menu.map((line, position) => ({
+        function_id: functionId,
+        position,
+        name: (line.dishId && dishName.get(line.dishId)?.slice(0, 120)) || line.name,
+        dish_id: line.dishId,
+        course_id: line.courseId,
+        pax: line.pax,
+      })),
+    )
     .execute();
   // By name, whatever its case or spacing; the college's own dishes only (row-level security).
   await sql`
@@ -626,7 +711,69 @@ const replaceMenu = async (trx: Db, functionId: string, menu: string[]) => {
         and lower(regexp_replace(btrim(d.name), '[[:space:]]+', ' ', 'g'))
           = lower(regexp_replace(btrim(i.name), '[[:space:]]+', ' ', 'g'))
       order by d.id limit 1)
-    where i.function_id = ${functionId}`.execute(trx);
+    where i.function_id = ${functionId} and i.dish_id is null`.execute(trx);
+  await sql`
+    update function_items i set course_id = d.course_id
+    from dishes d
+    where i.function_id = ${functionId} and d.id = i.dish_id and i.course_id is null`.execute(trx);
+};
+
+/**
+ * The menu as one string: two are the same menu when these are equal. Read as the menu is shown,
+ * course by course, and by the course a line has or its dish gives it: so a menu saved again in
+ * the order it was read, or a line written before courses taking its dish's, is no change (review).
+ */
+const menuKey = async (trx: Db, functionId: string) =>
+  JSON.stringify(
+    await trx
+      .selectFrom('function_items as i')
+      .leftJoin('dishes as d', 'd.id', 'i.dish_id')
+      .leftJoin('courses as c', (join) =>
+        join.on(sql<boolean>`c.id = coalesce(i.course_id, d.course_id)`),
+      )
+      .leftJoin('courses as top', 'top.id', 'c.parent_id')
+      .select(['i.name', 'i.dish_id', 'c.id as course', 'i.pax'])
+      .where('i.function_id', '=', functionId)
+      .orderBy(sql`coalesce(top.position, c.position)`, sql`asc nulls last`)
+      .orderBy(sql`case when top.id is null then -1 else c.position end`)
+      .orderBy('i.position')
+      .execute(),
+  );
+
+/**
+ * What the stores gave out for a function, less what came back, in paise; null while the stores
+ * are off. An issue undone by a correction is not counted.
+ */
+export const issuedTo = async (db: Db, functionId: string): Promise<number | null> => {
+  if (!(await setting(db, 'stores.enabled'))) return null;
+  const { paise } = await db
+    .selectFrom('stock_entries as e')
+    .select(sql<string>`coalesce(-sum(e.value_paise), 0)::text`.as('paise'))
+    .where('e.function_id', '=', functionId)
+    .where((eb) =>
+      eb.not(
+        eb.exists(
+          eb.selectFrom('stock_entries as c').select('c.id').whereRef('c.corrects_id', '=', 'e.id'),
+        ),
+      ),
+    )
+    .executeTakeFirstOrThrow();
+  return Number(paise);
+};
+
+/** Whoever keeps a store in use, while the stores are on: told what a function will draw. */
+const storeKeepers = async (trx: Db): Promise<string[]> => {
+  if (!(await setting(trx, 'stores.enabled'))) return [];
+  const found = await trx
+    .selectFrom('store_managers as m')
+    .innerJoin('stores as s', 's.id', 'm.store_id')
+    .innerJoin('users as u', 'u.id', 'm.user_id')
+    .select('m.user_id')
+    .where('s.status', '=', 'active')
+    .where('u.status', '=', 'active')
+    .distinct()
+    .execute();
+  return found.map((m) => m.user_id);
 };
 
 const wrongStep = (message: string) => new HttpError(409, 'conflict', message);
@@ -996,17 +1143,13 @@ export function registerFunctions(router: Router, db: Db, queue: Queue): void {
           })
           .where('id', '=', before.id)
           .execute();
-        const menuBefore = await trx
-          .selectFrom('function_items')
-          .select('name')
-          .where('function_id', '=', before.id)
-          .orderBy('position')
-          .execute();
+        const menuBefore = await menuKey(trx, before.id);
         await replaceMenu(trx, before.id, body.menu);
+        const menuAfter = await menuKey(trx, before.id);
         const after = await reread(trx, zone, before.id);
         const fields = [
           ...fieldsChanged(before, after),
-          ...(menuBefore.map((m) => m.name).join('\n') === body.menu.join('\n') ? [] : ['menu']),
+          ...(menuBefore === menuAfter ? [] : ['menu']),
         ];
         // What was permitted has changed: back to the principal. Put back as it was permitted,
         // the permission stands again.
@@ -1084,6 +1227,20 @@ export function registerFunctions(router: Router, db: Db, queue: Queue): void {
             },
           );
         }
+        // The stores hear of what changes their part: the menu or the guests of a function whose
+        // permission stands. Never the customer.
+        if (permitted && (menuMoved || fields.includes('pax_max')))
+          await tell(
+            trx,
+            user.tenantId,
+            (await storeKeepers(trx)).filter((p) => p !== user.id),
+            {
+              type: 'function_changed',
+              title: 'What a function needs from the stores has changed',
+              body: `${named(after, prefix)}: ${menuMoved ? 'its menu' : 'its guests'} changed.`,
+              link: '/stores',
+            },
+          );
         await writeAudit(trx, {
           actorId: user.id,
           action: 'function.changed',
@@ -1161,6 +1318,25 @@ export function registerFunctions(router: Router, db: Db, queue: Queue): void {
             title: teamTitle,
             body: named(row, prefix),
             link: `/functions/${row.id}`,
+          },
+        );
+      const storesTitle =
+        next.to === S.permitted && row.permitted === null
+          ? 'A function is permitted: see what it needs from the stores'
+          : row.permitted !== null &&
+              [S.refused, S.withdrawn, S.cancelled].some((s) => s === next.to)
+            ? 'A function is off: nothing more is to be issued for it'
+            : null;
+      if (storesTitle)
+        await tell(
+          trx,
+          user.tenantId,
+          (await storeKeepers(trx)).filter((p) => p !== user.id),
+          {
+            type: 'function_changed',
+            title: storesTitle,
+            body: named(row, prefix),
+            link: '/stores',
           },
         );
       await writeAudit(trx, {
@@ -1377,11 +1553,18 @@ export function registerFunctions(router: Router, db: Db, queue: Queue): void {
           .executeTakeFirstOrThrow();
         await trx
           .insertInto('function_items')
-          .columns(['function_id', 'position', 'name', 'dish_id'])
+          .columns(['function_id', 'position', 'name', 'dish_id', 'course_id', 'pax'])
           .expression((eb) =>
             eb
               .selectFrom('function_items')
-              .select([sql<string>`${id}::uuid`.as('function_id'), 'position', 'name', 'dish_id'])
+              .select([
+                sql<string>`${id}::uuid`.as('function_id'),
+                'position',
+                'name',
+                'dish_id',
+                'course_id',
+                'pax',
+              ])
               .where('function_id', '=', from.id),
           )
           .execute();

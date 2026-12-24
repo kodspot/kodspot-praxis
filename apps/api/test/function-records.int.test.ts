@@ -400,10 +400,19 @@ describe('Phase 23d and 23e: what a function leaves behind', () => {
     await call('PUT', '/api/settings/stores', boss, { enabled: true });
     const seen = await coming(keeper);
     expect(seen.statusCode).toBe(200);
-    // The function three days on, permitted in the first test; the completed one is past.
-    expect(seen.json()).toEqual([
-      expect.objectContaining({ on: day(3), nature: 'Lunch', pax: 20, menu: ['Jeera rice'] }),
-    ]);
+    // The function three days on, permitted in the first test, and the ones held in the last
+    // week, so what came back from them can be taken in (Phase 24); never one not permitted.
+    const list = seen.json<{ on: string; held: boolean }[]>();
+    expect(list).toContainEqual(
+      expect.objectContaining({
+        on: day(3),
+        nature: 'Lunch',
+        pax: 20,
+        menu: ['Jeera rice'],
+        held: false,
+      }),
+    );
+    expect(list.every((f) => f.on >= day(-7) && f.on <= day(13))).toBe(true);
     for (const secret of ['Synthetic Traders', '9876543210', 'pricePaise', '35000'])
       expect(seen.body).not.toContain(secret);
     expect((await coming(first)).statusCode).toBe(403);

@@ -37,6 +37,7 @@ import {
   type Needs,
   type Update,
 } from './function-team.tsx';
+import { MenuEditor, type MenuLine } from './function-menu.tsx';
 import { PapersCard } from './function-papers.tsx';
 import { CloseCard, RegisterPanel, ReportsPanel } from './function-records.tsx';
 import { fr } from '../messages-function-records.ts';
@@ -62,6 +63,8 @@ interface Summary {
 interface Detail extends Summary {
   as: 'planner';
   inCatalogue: boolean[];
+  menuLines: MenuLine[];
+  issuedPaise: number | null;
   team: Member[];
   mySeen: boolean | null;
   updates: Update[];
@@ -142,10 +145,10 @@ export default function FunctionsScreen({
         <>
           <BackLink to="/functions" label={fn.form.back} />
           <PageHeader title={fn.form.newTitle} />
-          <Editor initial={BLANK} />
+          <Editor initial={BLANK} catalogueEdit={can(me, 'catalogue.edit')} />
         </>
       ) : id ? (
-        <One id={id} />
+        <One id={id} me={me} />
       ) : (
         <All me={me} />
       )}
@@ -382,7 +385,7 @@ function Setup() {
   );
 }
 
-function One({ id }: { id: string }) {
+function One({ id, me }: { id: string; me: Me }) {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const action = useAction();
@@ -546,6 +549,7 @@ function One({ id }: { id: string }) {
                   initial={fromDetail(f)}
                   saved={f}
                   readOnly={!f.may.edit}
+                  catalogueEdit={can(me, 'catalogue.edit')}
                 />
               </>
             ),
@@ -558,7 +562,9 @@ function One({ id }: { id: string }) {
           {
             value: 'needs',
             label: fn.tabs.needs,
-            content: <NeedsCard needs={f.needs} pricePaise={f.pricePaise} />,
+            content: (
+              <NeedsCard needs={f.needs} pricePaise={f.pricePaise} issuedPaise={f.issuedPaise} />
+            ),
           },
           {
             value: 'close',
@@ -691,7 +697,7 @@ interface Form {
   flowers: string;
   otherArrangements: string;
   note: string;
-  menu: string;
+  menu: MenuLine[];
   inChargeId: string;
 }
 const BLANK: Form = {
@@ -720,7 +726,7 @@ const BLANK: Form = {
   flowers: '',
   otherArrangements: '',
   note: '',
-  menu: '',
+  menu: [],
   inChargeId: '',
 };
 const fromDetail = (f: Detail): Form => ({
@@ -749,7 +755,7 @@ const fromDetail = (f: Detail): Form => ({
   flowers: f.flowers ?? '',
   otherArrangements: f.otherArrangements ?? '',
   note: f.note ?? '',
-  menu: f.menu.join('\n'),
+  menu: f.menuLines,
   inChargeId: f.inChargeId,
 });
 /** A whole number typed into a field: null when empty, NaN when it is not a number. */
@@ -781,10 +787,7 @@ const toBody = (f: Form) => ({
   flowers: f.flowers,
   otherArrangements: f.otherArrangements,
   note: f.note,
-  menu: f.menu
-    .split('\n')
-    .map((line) => line.trim())
-    .filter(Boolean),
+  menu: f.menu.map(({ name, dishId, courseId, pax }) => ({ name, dishId, courseId, pax })),
   ...(f.inChargeId ? { inChargeId: f.inChargeId } : {}),
 });
 
@@ -802,10 +805,13 @@ function Editor({
   initial,
   saved,
   readOnly = false,
+  catalogueEdit,
 }: {
   initial: Form;
   saved?: Detail;
   readOnly?: boolean;
+  /** May make a dish and write its recipe from the menu. */
+  catalogueEdit: boolean;
 }) {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -826,7 +832,7 @@ function Editor({
   });
   const dirty = JSON.stringify(form) !== JSON.stringify(initial);
   const field = (
-    key: Exclude<keyof Form, 'idCopyCollected'>,
+    key: Exclude<keyof Form, 'idCopyCollected' | 'menu'>,
     label: string,
     more: object = {},
   ) => ({
@@ -962,12 +968,13 @@ function Editor({
         <TextField {...field('vips', f.vips)} maxLength={500} />
       </Section>
       <Section title={f.menu}>
-        <TextAreaField
-          {...field('menu', f.menu)}
-          className="sm:col-span-2"
-          description={f.menuHint}
-          mono={false}
-          rows={8}
+        <MenuEditor
+          lines={form.menu}
+          onChange={(menu) => setForm({ ...form, menu })}
+          pax={Number(form.paxMax) >= 1 ? Math.round(Number(form.paxMax)) : null}
+          canEditCatalogue={catalogueEdit}
+          readOnly={readOnly}
+          error={Object.entries(issues).find(([k]) => k.startsWith('menu'))?.[1]}
         />
       </Section>
       <Section title={f.arrangements}>

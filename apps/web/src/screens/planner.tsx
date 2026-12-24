@@ -34,7 +34,7 @@ import { DishSheet } from './catalogue.tsx';
 import { academicQuery } from './people.tsx';
 import { UploadWindow } from './sessions.tsx';
 
-interface DishRow {
+export interface DishRow {
   id: string;
   code: string;
   name: string;
@@ -44,7 +44,7 @@ interface DishRow {
   /** dish, or activity (ADR-0028). */
   kind?: string;
 }
-interface Course {
+export interface Course {
   id: string;
   key: string | null;
   name: string;
@@ -871,7 +871,7 @@ function MenuRow({
 }
 
 /** Choosing dishes for a course: search, tick several, see what is on the menu, create by name. */
-function DishPanel({
+export function DishPanel({
   courseId,
   courseName,
   courses,

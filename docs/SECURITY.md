@@ -494,6 +494,17 @@ A professor given `stores.read` or `stores.manage` by the principal's grant is t
 | the register, the report of who did what, and their papers | reads | — | — | — (404) | Carry the booking party's name and every student's name, URN and batch: only for those who may already read them. Papers are made on request, never stored, rate-limited, audited |
 | the functions to come, for the stores (`GET /api/stores/functions`) | only with `stores.read` (the principal has it; a planner without it gets 403) | — | — | whoever holds `stores.read` reads; others 403 | Day, venue, nature, guests, menu and what it needs; never the customer or the team. Empty while the stores or Functions are off |
 
+### A function and the stores (Phase 24)
+
+| Fields | Principal | Whoever keeps the store (`stores.manage` and named on it) | Others with `stores.read` | Those who plan functions | Depends on |
+|---|---|---|---|---|---|
+| a function's day, venue, nature, guests, menu, needs, the store's stock of each need, what that store gave out | reads | reads | reads | only with `stores.read` | Functions of the last week and the next two whose permission stands or that were held; and, for the store that still has something out for it, a function that is off or outside those days, marked as such, until everything is back. The store id is checked as on the stock list (404 if missing, or archived for anyone but the principal). Never the customer, the price or the team |
+| give out for a function (`POST /api/stores/:id/issues`, `issued`) | yes | yes | — (403) | — | Only while the function's permission stands or it was held (409 otherwise); the function is read under a lock, so a withdrawal at the same moment waits or is seen; another college's function is 404 |
+| take back from a function (`returned`) | yes | yes | — (403) | — | Never more than is out for that function from that store; whatever became of the function |
+| what the stores gave out for a function, in rupees | reads | — | — | reads (on the function and in the register) | Not in the team's or the chef's answer, nor in the stores' |
+
+A menu line's dish and course are looked up inside the college (row-level security): another college's id is refused (400) and nothing of the save is kept. The notices to those who keep a store name the function by kind, day and number only.
+
 ### College settings
 
 | Fields | Principal | Professor | Student | Depends on |

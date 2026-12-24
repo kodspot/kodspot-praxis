@@ -8,8 +8,10 @@ import { recordStatus, sql, writeAudit, type Db, type Queue } from '@praxis/db';
 import {
   can,
   formatRupees,
+  fromMilli,
   FUNCTION_STATUS,
   functionNumber,
+  milli,
   type RequestUser,
 } from '@praxis/shared';
 import type { Storage } from '@praxis/storage';
@@ -19,7 +21,7 @@ import { HttpError, type Router } from '../routes.ts';
 import { setting } from '../settings.ts';
 import { collegeFor, dayInWords, makePaper, momentInWords } from './function-papers.ts';
 import { addUpdate, needsOf, notify, TEAM_CAP } from './function-team.ts';
-import { named as label, rows, sees, zoneOf, type Row } from './functions.ts';
+import { menuOf, named as label, rows, sees, zoneOf, type Row } from './functions.ts';
 import { todayIn } from './sessions.ts';
 
 const S = FUNCTION_STATUS;
@@ -346,7 +348,7 @@ export function registerFunctionRecords(
         `That period has more than ${REPORT_CAP} functions. Choose a shorter one.`,
       );
     const ids = found.map((r) => r.id);
-    const [versions, team] = await Promise.all([
+    const [versions, team, issued] = await Promise.all([
       ids.length === 0
         ? []
         : db
@@ -370,6 +372,25 @@ export function registerFunctionRecords(
             ])
             .where('function_id', 'in', ids)
             .groupBy('function_id')
+            .execute(),
+      // What the stores gave out for each, less what came back (Phase 24); none while they are off.
+      ids.length === 0 || !(await setting(db, 'stores.enabled'))
+        ? null
+        : db
+            .selectFrom('stock_entries as e')
+            .select(['e.function_id', sql<string>`(-sum(e.value_paise))::text`.as('paise')])
+            .where('e.function_id', 'in', ids)
+            .where((eb) =>
+              eb.not(
+                eb.exists(
+                  eb
+                    .selectFrom('stock_entries as c')
+                    .select('c.id')
+                    .whereRef('c.corrects_id', '=', 'e.id'),
+                ),
+              ),
+            )
+            .groupBy('e.function_id')
             .execute(),
     ]);
     return {
@@ -395,6 +416,8 @@ export function registerFunctionRecords(
           signedVersion: v?.signed ?? null,
           people: t?.people ?? 0,
           worked: t?.worked ?? 0,
+          issuedPaise:
+            issued === null ? null : Number(issued.find((x) => x.function_id === r.id)?.paise ?? 0),
         };
       }),
     };
@@ -425,6 +448,8 @@ export function registerFunctionRecords(
           signedVersion: z.number().nullable(),
           people: z.number(),
           worked: z.number(),
+          /** What the stores gave out for it, less what came back; null while the stores are off. */
+          issuedPaise: z.number().nullable(),
         }),
       ),
     }),
@@ -459,12 +484,13 @@ export function registerFunctionRecords(
           'Venue',
           'Guests',
           'Price per head',
+          'From stores',
           'In charge',
           'Status',
           'Version',
           'Signed',
         ],
-        widths: [5, 4, 4, 4, 5, 4, 2, 3, 4, 4, 2, 2],
+        widths: [5, 4, 4, 4, 5, 4, 2, 3, 3, 4, 4, 2, 2],
         rows: found.map((r) => [
           wrapping(r.number),
           shortDay(r.heldOn),
@@ -474,6 +500,7 @@ export function registerFunctionRecords(
           r.place ?? '',
           r.actualPax !== null ? String(r.actualPax) : r.paxMax !== null ? `about ${r.paxMax}` : '',
           r.pricePaise === null ? '' : formatRupees(r.pricePaise),
+          r.issuedPaise ? formatRupees(r.issuedPaise) : '',
           r.inCharge,
           STATUS_WORDS[r.status] ?? r.status,
           r.version === null ? '' : String(r.version),
@@ -671,60 +698,173 @@ export function registerFunctionRecords(
     },
   });
 
-  // --- For the stores: the functions of the next two weeks whose permission stands, and about
-  // what their menus need. The day, venue, kind, guests and menu; never the customer or the team.
+  // --- For the stores: the functions of the last week and the next two whose permission stands
+  // or that were held, about what their menus need, what a store has of it, and what that store
+  // has given out for each. The day, venue, kind, guests and menu; never the customer or the team.
+  const StoreLine = z.object({
+    ingredientId: z.string(),
+    name: z.string(),
+    dimension: z.string(),
+    /** In the base unit, to 3 decimals, as text; null where it does not apply. */
+    need: z.string().nullable(),
+    inStock: z.string().nullable(),
+    /** Given out from this store for this function, less what came back. */
+    out: z.string(),
+    /** The store has less than is still to give out. */
+    short: z.boolean(),
+  });
   router.guarded({
     method: 'GET',
     url: '/api/stores/functions',
     permission: 'stores.read',
+    query: z.object({ store: z.uuid().optional() }),
     response: z.array(
       z.object({
+        id: z.string(),
         on: z.string(),
         startTime: z.string().nullable(),
         place: z.string().nullable(),
         nature: z.string(),
         pax: z.number().nullable(),
+        held: z.boolean(),
+        /** Its permission stands, or it was held: the store may give out for it. */
+        open: z.boolean(),
         menu: z.array(z.string()),
-        needs: z.array(z.object({ name: z.string(), need: z.string() })),
+        lines: z.array(StoreLine),
         notEstimated: z.array(z.string()),
       }),
     ),
-    handler: async ({ user }) => {
+    handler: async ({ user, query }) => {
       if (!(await on()) || !(await setting(db, 'stores.enabled')) || !can(user, 'stores.read'))
         return [];
+      // The store as its own register shows it: one in use, or archived for the principal only.
+      const store = query.store ?? null;
+      if (store !== null) {
+        const row = await db
+          .selectFrom('stores')
+          .select('status')
+          .where('id', '=', store)
+          .executeTakeFirst();
+        if (!row || (row.status !== 'active' && !can(user, 'settings.manage')))
+          throw new HttpError(404, 'not_found', 'There is no such store.');
+      }
       const zone = await zoneOf(db);
       const found = await rows(db, zone)
-        .where('f.held_on', '>=', todayIn(zone))
-        .where('f.held_on', '<=', todayIn(zone, new Date(Date.now() + 13 * 86_400_000)))
         .where((eb) =>
           eb.or([
-            eb('f.status', '=', S.permitted),
-            eb.and([eb('f.status', '=', S.awaiting), eb('f.permitted', 'is not', null)]),
+            eb.and([
+              eb('f.held_on', '>=', todayIn(zone, new Date(Date.now() - 7 * 86_400_000))),
+              eb('f.held_on', '<=', todayIn(zone, new Date(Date.now() + 13 * 86_400_000))),
+              eb.or([
+                eb('f.status', 'in', [S.permitted, S.completed]),
+                eb.and([eb('f.status', '=', S.awaiting), eb('f.permitted', 'is not', null)]),
+              ]),
+            ]),
+            // Whenever it is and whatever became of it, while this store still has something out
+            // for it: it must be able to come back (review).
+            ...(store === null
+              ? []
+              : [
+                  sql<boolean>`(select coalesce(sum(e.quantity), 0) from stock_entries e
+                    where e.function_id = f.id and e.store_id = ${store}
+                      and not exists (select 1 from stock_entries c where c.corrects_id = e.id)) < 0`,
+                ]),
           ]),
         )
         .orderBy('f.held_on')
         .orderBy('f.starts_at')
-        .limit(60)
+        .limit(80)
         .execute();
+      if (found.length === 0) return [];
+      const [stock, given] = await Promise.all([
+        store === null
+          ? []
+          : db
+              .selectFrom('stock_entries')
+              .select(['ingredient_id', sql<string>`sum(quantity)::text`.as('quantity')])
+              .where('store_id', '=', store)
+              .groupBy('ingredient_id')
+              .execute(),
+        store === null
+          ? []
+          : db
+              .selectFrom('stock_entries as e')
+              .innerJoin('ingredients as g', 'g.id', 'e.ingredient_id')
+              .innerJoin('units as u', 'u.id', 'g.default_unit_id')
+              .select([
+                'e.function_id',
+                'e.ingredient_id',
+                'g.name',
+                'u.dimension',
+                sql<string>`(-sum(e.quantity))::text`.as('quantity'),
+              ])
+              .where('e.store_id', '=', store)
+              .where(
+                'e.function_id',
+                'in',
+                found.map((f) => f.id),
+              )
+              .where((eb) =>
+                eb.not(
+                  eb.exists(
+                    eb
+                      .selectFrom('stock_entries as c')
+                      .select('c.id')
+                      .whereRef('c.corrects_id', '=', 'e.id'),
+                  ),
+                ),
+              )
+              .groupBy(['e.function_id', 'e.ingredient_id', 'g.name', 'u.dimension'])
+              .execute(),
+      ]);
+      const inStock = new Map(stock.map((r) => [r.ingredient_id, milli(r.quantity)]));
       const out = [];
       for (const r of found) {
         const [menu, needs] = await Promise.all([
-          db
-            .selectFrom('function_items')
-            .select('name')
-            .where('function_id', '=', r.id)
-            .orderBy('position')
-            .execute(),
+          menuOf(db, r.id),
           needsOf(db, r.id, r.pax_max, false),
         ]);
+        const mine = given.filter((g) => g.function_id === r.id);
+        const lines: z.infer<typeof StoreLine>[] = (needs?.lines ?? []).map((n) => {
+          const gone = milli(mine.find((g) => g.ingredient_id === n.ingredientId)?.quantity ?? '0');
+          const have = store === null ? null : (inStock.get(n.ingredientId) ?? 0n);
+          const left = milli(n.quantity) - gone;
+          return {
+            ingredientId: n.ingredientId,
+            name: n.name,
+            dimension: n.dimension,
+            need: n.quantity,
+            inStock: have === null ? null : fromMilli(have),
+            out: fromMilli(gone),
+            short: have !== null && left > 0n && have < left,
+          };
+        });
+        // What went out beyond the estimate: an ingredient no recipe on the menu names.
+        for (const g of mine)
+          if (milli(g.quantity) !== 0n && !lines.some((l) => l.ingredientId === g.ingredient_id))
+            lines.push({
+              ingredientId: g.ingredient_id,
+              name: g.name,
+              dimension: g.dimension,
+              need: null,
+              inStock: fromMilli(inStock.get(g.ingredient_id) ?? 0n),
+              out: g.quantity,
+              short: false,
+            });
         out.push({
+          id: r.id,
           on: r.held_on ?? '',
           startTime: r.start_time,
           place: r.lab_name ?? r.venue,
           nature: r.nature,
           pax: r.pax_max,
-          menu: menu.map((m) => m.name),
-          needs: needs?.lines ?? [],
+          held: r.status === S.completed,
+          open:
+            r.status === S.permitted ||
+            r.status === S.completed ||
+            (r.status === S.awaiting && r.permitted !== null),
+          menu: menu.map((m) => (m.pax === null ? m.name : `${m.name} (for ${m.pax})`)),
+          lines,
           notEstimated: needs
             ? [...needs.notInCatalogue, ...needs.noRecipe, ...needs.notConverted]
             : [],
