@@ -244,6 +244,15 @@ describe('Phase 23c: a function’s prospectus', () => {
     );
   });
 
+  it('asks for a new version once it is permitted again: the old one cites a permission that ended (review)', async () => {
+    // Permitted again with not a word of the plan changed.
+    expect((await permit()).json()).toEqual({ status: 'permitted' });
+    // Version 3 was issued under the permission that was withdrawn: the plan is ahead of it.
+    expect(await papers()).toMatchObject({ inForce: true, pending: true, mayIssue: true });
+    expect((await issue()).json()).toEqual({ no: 4 });
+    expect(await papers()).toMatchObject({ pending: false, mayIssue: false });
+  });
+
   it('lets the principal alone set the notes printed on every prospectus', async () => {
     const setup = async () =>
       (await call('GET', '/api/functions/setup', boss)).json<{

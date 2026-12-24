@@ -15,7 +15,7 @@ import {
 } from '@praxis/shared';
 import type { Storage } from '@praxis/storage';
 import { z } from 'zod';
-import { renderPaper, type College, type ProspectusPage } from '../function-print.ts';
+import { renderPaper, type College, type Paper, type ProspectusPage } from '../function-print.ts';
 import { HttpError, type Router } from '../routes.ts';
 import { setting } from '../settings.ts';
 import { CardsBusy } from '../share-card.ts';
@@ -130,6 +130,58 @@ async function snapshotOf(db: Db, r: Row): Promise<Snapshot> {
   };
 }
 
+/** What a version is compared by: the paper, who is in charge and the permission it cites. */
+const sameAs = (s: Snapshot | undefined) =>
+  JSON.stringify(s ? [s.page, s.inChargeId, s.permittedAt] : null);
+
+/** A stored version as the paper needs it; one written in a shape no longer read is said plainly. */
+function readSnapshot(stored: unknown): Snapshot {
+  const read = Snapshot.safeParse(stored);
+  if (!read.success)
+    throw new HttpError(
+      409,
+      'conflict',
+      'An older version of this prospectus can no longer be printed. Issue a new version.',
+    );
+  return read.data;
+}
+
+/** The college as its papers show it: its name, the lines under it, and its logo if it has one. */
+export async function collegeFor(
+  db: Db,
+  storage: Storage | undefined,
+  tenant: { name: string },
+): Promise<College> {
+  const branding = await db
+    .selectFrom('tenant_branding as t')
+    .leftJoin('media as m', (on) =>
+      on.onRef('m.id', '=', 't.logo_media_id').on('m.content_type', '=', 'image/jpeg'),
+    )
+    .select(['t.pdf_header_text', 'm.object_key as logo_key'])
+    .executeTakeFirst();
+  return {
+    name: tenant.name,
+    header: branding?.pdf_header_text ?? null,
+    logo: branding?.logo_key && storage ? await storage.get(branding.logo_key) : null,
+  };
+}
+
+/** One of the module's papers, with a clean answer when printing is not set up or is busy. */
+export async function makePaper(
+  typst: string | undefined,
+  college: College,
+  paper: Paper,
+): Promise<Buffer> {
+  if (!typst) throw new HttpError(503, 'unavailable', 'Printing is not set up on this server yet.');
+  try {
+    return await renderPaper(typst, college, paper);
+  } catch (error) {
+    if (error instanceof CardsBusy)
+      throw new HttpError(503, 'busy', 'Many papers are being made. Try again in a moment.');
+    throw error;
+  }
+}
+
 /** The permission stands: permitted, or permitted with a change waiting for the principal. */
 const inForce = (r: Row) =>
   r.status === S.permitted ||
@@ -179,15 +231,28 @@ const pageOf = (
   stamp: prospectusStamp(
     r.status,
     inForce(r),
-    version ? { version: version.version_no, latest } : null,
+    version
+      ? {
+          version: version.version_no,
+          latest,
+          // The permission the version was issued under is the one that stands now.
+          samePermission:
+            snapshot.permittedAt !== null &&
+            r.permitted_at !== null &&
+            new Date(r.permitted_at).toISOString() === snapshot.permittedAt,
+        }
+      : null,
   ),
   inCharge: names.get(snapshot.inChargeId) ?? '',
   permitted:
-    snapshot.permittedAt && inForce(r)
-      ? `Permitted in Praxis by ${names.get(snapshot.permittedBy ?? '') ?? 'the principal'} on ${momentInWords(snapshot.permittedAt, zone)}.`
-      : r.status === S.withdrawn
-        ? 'The permission given in Praxis has been withdrawn.'
-        : 'Not permitted in Praxis.',
+    // The working plan while a change waits: the permission covers the earlier terms, not these.
+    !version && r.status === S.awaiting && r.permitted !== null
+      ? 'A change to what was permitted waits for the principal in Praxis.'
+      : snapshot.permittedAt && inForce(r)
+        ? `Permitted in Praxis by ${names.get(snapshot.permittedBy ?? '') ?? 'the principal'} on ${momentInWords(snapshot.permittedAt, zone)}.`
+        : r.status === S.withdrawn
+          ? 'The permission given in Praxis has been withdrawn.'
+          : 'Not permitted in Praxis.',
   version: version
     ? `Version ${version.version_no}, issued ${momentInWords(version.issued_at, zone)} by ${version.issued_by_name}.${version.signed_at ? ' A signed copy of this version is on file.' : ''}`
     : 'Printed from the working plan: not an issued version.',
@@ -212,36 +277,13 @@ export function registerFunctionPapers(
       .execute();
     return new Map(found.map((u) => [u.id, u.name]));
   };
-  const collegeOf = async (tenant: { name: string }): Promise<College> => {
-    const branding = await db
-      .selectFrom('tenant_branding as t')
-      .leftJoin('media as m', (on) =>
-        on.onRef('m.id', '=', 't.logo_media_id').on('m.content_type', '=', 'image/jpeg'),
-      )
-      .select(['t.pdf_header_text', 'm.object_key as logo_key'])
-      .executeTakeFirst();
-    return {
-      name: tenant.name,
-      header: branding?.pdf_header_text ?? null,
-      logo: branding?.logo_key && storage ? await storage.get(branding.logo_key) : null,
-    };
-  };
-  const paper = async (college: College, zone: string, items: ProspectusPage[]) => {
-    if (!typst)
-      throw new HttpError(503, 'unavailable', 'Printing is not set up on this server yet.');
-    try {
-      return await renderPaper(typst, college, {
-        kind: 'prospectus',
-        footer: `${college.name} · printed ${momentInWords(new Date(), zone)} · Praxis`,
-        notes: (await setting(db, 'functions.print_notes')).split('\n').filter((l) => l.trim()),
-        items,
-      });
-    } catch (error) {
-      if (error instanceof CardsBusy)
-        throw new HttpError(503, 'busy', 'Many papers are being made. Try again in a moment.');
-      throw error;
-    }
-  };
+  const paper = async (college: College, zone: string, items: ProspectusPage[]) =>
+    makePaper(typst, college, {
+      kind: 'prospectus',
+      footer: `${college.name} · printed ${momentInWords(new Date(), zone)} · Praxis`,
+      notes: (await setting(db, 'functions.print_notes')).split('\n').filter((l) => l.trim()),
+      items,
+    });
 
   const IdParams = z.object({ id: z.uuid().toLowerCase() });
   const VersionView = z.object({
@@ -276,8 +318,7 @@ export function registerFunctionPapers(
       const latest = versions.at(-1);
       const pending =
         !latest ||
-        JSON.stringify(Snapshot.safeParse(latest.snapshot).data?.page) !==
-          JSON.stringify((await snapshotOf(db, row)).page);
+        sameAs(Snapshot.safeParse(latest.snapshot).data) !== sameAs(await snapshotOf(db, row));
       return {
         versions: versions.map((v) => ({
           no: v.version_no,
@@ -325,11 +366,7 @@ export function registerFunctionPapers(
           .orderBy('version_no', 'desc')
           .limit(1)
           .executeTakeFirst();
-        if (
-          last &&
-          JSON.stringify(Snapshot.safeParse(last.snapshot).data?.page) ===
-            JSON.stringify(snapshot.page)
-        )
+        if (last && sameAs(Snapshot.safeParse(last.snapshot).data) === sameAs(snapshot))
           throw new HttpError(
             409,
             'conflict',
@@ -423,10 +460,10 @@ export function registerFunctionPapers(
         ? versions.find((v) => v.version_no === query.version)
         : undefined;
       if (query.version && !version) throw notFound();
-      const snapshot = version ? Snapshot.parse(version.snapshot) : await snapshotOf(db, row);
+      const snapshot = version ? readSnapshot(version.snapshot) : await snapshotOf(db, row);
       const prefix = await setting(db, 'functions.number_prefix');
       const names = await namesOf([snapshot.inChargeId, snapshot.permittedBy]);
-      const pdf = await paper(await collegeOf(req.tenant), zone, [
+      const pdf = await paper(await collegeFor(db, storage, req.tenant), zone, [
         pageOf(
           row,
           prefix,
@@ -501,14 +538,14 @@ export function registerFunctionPapers(
         pages.push({
           row,
           version,
-          snapshot: version ? Snapshot.parse(version.snapshot) : await snapshotOf(db, row),
+          snapshot: version ? readSnapshot(version.snapshot) : await snapshotOf(db, row),
         });
       }
       const names = await namesOf(
         pages.flatMap((p) => [p.snapshot.inChargeId, p.snapshot.permittedBy]),
       );
       const pdf = await paper(
-        await collegeOf(req.tenant),
+        await collegeFor(db, storage, req.tenant),
         zone,
         pages.map((p) =>
           pageOf(p.row, prefix, zone, p.snapshot, names, p.version, p.version?.version_no ?? 0),
