@@ -7,6 +7,7 @@ import { sql, type Db } from '@praxis/db';
 import {
   can,
   countChange,
+  divRound,
   fromMilli,
   FUNCTION_STATUS,
   ITEM_STATUS,
@@ -441,15 +442,32 @@ export function registerStock(router: Router, db: Db): void {
           })
           .returning('id')
           .executeTakeFirstOrThrow();
+        // Stock at or below nothing has no average left to keep: what comes in sets it, at its own
+        // price, so the value never stays below nothing or wrong (audit A5).
+        const values = new Map<number, bigint>();
+        // A bill may list an item twice: each line sees the stock as the line before left it.
+        const running = new Map<string, { quantity: bigint; valuePaise: bigint }>();
+        for (const [i, line] of lines.entries()) {
+          const level =
+            running.get(line.ingredientId) ?? (await levelOf(trx, store.id, line.ingredientId));
+          const after = level.quantity + line.base;
+          const value =
+            level.quantity > 0n
+              ? BigInt(line.pricePaise)
+              : (after > 0n ? divRound(BigInt(line.pricePaise) * after, line.base) : 0n) -
+                level.valuePaise;
+          values.set(i, value);
+          running.set(line.ingredientId, { quantity: after, valuePaise: level.valuePaise + value });
+        }
         await trx
           .insertInto('stock_entries')
           .values(
-            lines.map((line) => ({
+            lines.map((line, i) => ({
               store_id: store.id,
               ingredient_id: line.ingredientId,
               kind: 'received',
               quantity: fromMilli(line.base),
-              value_paise: String(line.pricePaise),
+              value_paise: String(values.get(i) ?? BigInt(line.pricePaise)),
               entered_quantity: fromMilli(milli(line.quantity)),
               entered_unit_id: line.unitId,
               price_paise: String(line.pricePaise),
@@ -484,6 +502,9 @@ export function registerStock(router: Router, db: Db): void {
         quantity: z.number().min(0).max(999_999),
         unitId: z.uuid(),
         reason: Reason.optional(),
+        /** What all of it is worth, in paise: the keeper's word. Asked when the store cannot value
+         * stock it finds (nothing ever delivered), and may set the worth again (audit A5). */
+        worthPaise: z.number().int().min(0).max(1_000_000_000).optional(),
       }),
     ]),
     response: z.object({ entryId: z.string(), quantity: z.string(), valuePaise: z.number() }),
@@ -497,10 +518,30 @@ export function registerStock(router: Router, db: Db): void {
         const level = await levelOf(trx, store.id, item.id);
         if (body.kind === 'wastage' && typed === 0n)
           throw invalid('quantity', 'Too small to record.');
+        const counted = body.kind === 'count' ? countChange(level, typed) : null;
+        // Stock found with nothing to value it by would come in at ₹0 and halve every later
+        // average (audit A5): its worth is asked.
+        if (
+          body.kind === 'count' &&
+          body.worthPaise === undefined &&
+          counted !== null &&
+          counted.quantity > 0n &&
+          level.quantity <= 0n &&
+          !level.lastReceipt
+        )
+          throw invalid(
+            'worthPaise',
+            'Nothing of it was ever received here, so the store cannot tell what it is worth. Say what all of it is worth.',
+          );
         const change =
           body.kind === 'wastage'
             ? { quantity: -typed, valuePaise: -valueOut(level, typed) }
-            : countChange(level, typed);
+            : body.worthPaise !== undefined
+              ? {
+                  quantity: typed - level.quantity,
+                  valuePaise: BigInt(body.worthPaise) - level.valuePaise,
+                }
+              : (counted ?? { quantity: 0n, valuePaise: 0n });
         const entry = await trx
           .insertInto('stock_entries')
           .values({

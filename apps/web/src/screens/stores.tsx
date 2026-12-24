@@ -458,6 +458,8 @@ function Adjust({
   const [quantity, setQuantity] = useState('');
   const [unitId, setUnitId] = useState(units[0]?.id ?? '');
   const [reason, setReason] = useState('');
+  // What the counted stock is worth: optional, asked by the server when it cannot tell (audit A5).
+  const [worth, setWorth] = useState('');
   return (
     <form
       className="flex flex-col gap-3 rounded-md border border-border p-4"
@@ -470,6 +472,9 @@ function Adjust({
             quantity: Number(quantity),
             unitId,
             ...(reason.trim() ? { reason: reason.trim() } : {}),
+            ...(kind === 'count' && rupeesToPaise(worth) !== null
+              ? { worthPaise: rupeesToPaise(worth) }
+              : {}),
           });
           await onSaved();
         });
@@ -498,6 +503,17 @@ function Adjust({
           error={action.issues.unitId}
         />
       </div>
+      {kind === 'count' ? (
+        <TextField
+          className="w-48"
+          label={s.worthLabel}
+          description={s.worthHint}
+          inputMode="decimal"
+          value={worth}
+          onChange={(e) => setWorth(e.target.value)}
+          error={action.issues.worthPaise}
+        />
+      ) : null}
       <TextField
         label={kind === 'count' ? `${s.reason} (optional)` : s.reason}
         value={reason}

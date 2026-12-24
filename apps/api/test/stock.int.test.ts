@@ -316,3 +316,52 @@ describe('Phase 21c: a store’s register', () => {
     expect((await itemOf(main, atta))?.dimension).toBe('mass');
   });
 });
+
+/** A new ingredient kept by the kilogram. */
+const fresh = async (name: string) =>
+  (
+    await call('POST', '/api/catalogue/ingredients', boss, {
+      name: `${name} ${Date.now() % 1_000_000}`,
+      defaultUnitId: units.kg,
+    })
+  ).json<{ id: string }>().id;
+
+describe('Audit A5: what stock is worth', () => {
+  it('asks what stock found by a first count is worth, instead of valuing it at nothing', async () => {
+    const rice = await fresh('Sona masuri');
+    const count = (body: object) =>
+      adjust(main, { kind: 'count', ingredientId: rice, quantity: 20, unitId: units.kg, ...body });
+    const asked = await count({});
+    expect(asked.statusCode).toBe(400);
+    expect(asked.json<{ issues: { path: string }[] }>().issues[0]?.path).toBe('worthPaise');
+    expect((await count({ worthPaise: 80_000 })).statusCode).toBe(200);
+    expect(await itemOf(main, rice)).toMatchObject({ quantity: '20000.000', valuePaise: 80_000 });
+    // 20 kg more at ₹40 a kg: ₹1,600 for 40 kg, not ₹800.
+    await receive(main, [
+      { ingredientId: rice, quantity: 20, unitId: units.kg, pricePaise: 80_000 },
+    ]);
+    expect(await itemOf(main, rice)).toMatchObject({ quantity: '40000.000', valuePaise: 160_000 });
+    // A count may set the worth again, at the keeper's word.
+    expect((await count({ quantity: 40, worthPaise: 150_000 })).statusCode).toBe(200);
+    expect(await itemOf(main, rice)).toMatchObject({ quantity: '40000.000', valuePaise: 150_000 });
+  });
+
+  it('values a delivery that comes after the stock went below nothing at its own price', async () => {
+    const dal = await fresh('Toor dal');
+    // 1 kg at ₹60, then 3 kg wasted: 2 kg below nothing, worth −₹120.
+    await receive(main, [{ ingredientId: dal, quantity: 1, unitId: units.kg, pricePaise: 6000 }]);
+    await adjust(main, {
+      kind: 'wastage',
+      ingredientId: dal,
+      quantity: 3,
+      unitId: units.kg,
+      reason: 'Spilt',
+    });
+    expect(await itemOf(main, dal)).toMatchObject({ quantity: '-2000.000', valuePaise: -12_000 });
+    // 2.5 kg arrive at ₹40 a kg: 0.5 kg left, worth ₹20, never less than nothing.
+    await receive(main, [
+      { ingredientId: dal, quantity: 2.5, unitId: units.kg, pricePaise: 10_000 },
+    ]);
+    expect(await itemOf(main, dal)).toMatchObject({ quantity: '500.000', valuePaise: 2000 });
+  });
+});

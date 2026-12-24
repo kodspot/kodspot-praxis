@@ -20,7 +20,7 @@ export function fromMilli(value: bigint): string {
 }
 
 /** a / b rounded half away from zero, for integers of either sign. */
-function divRound(a: bigint, b: bigint): bigint {
+export function divRound(a: bigint, b: bigint): bigint {
   if (b === 0n) throw new Error('Division by zero');
   const negative = a < 0n !== b < 0n;
   const x = a < 0n ? -a : a;

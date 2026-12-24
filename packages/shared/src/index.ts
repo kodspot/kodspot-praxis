@@ -81,6 +81,7 @@ export * from './costing.ts';
 export * from './word.ts';
 export {
   countChange,
+  divRound,
   fromMilli,
   median,
   milli,

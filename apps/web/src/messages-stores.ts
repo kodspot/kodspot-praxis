@@ -101,6 +101,8 @@ export const st = {
     function: (nature: string, on: string | null) => (on ? `${nature}, ${on}` : nature),
     practical: (on: string, dish: string, team: number) => `${on}, ${dish}, team ${team}`,
     // Not counted yet (Phase 21d)
+    worthLabel: 'Worth of it all, ₹ (optional)',
+    worthHint: 'Leave empty to keep the store’s average. Needed for stock never received here.',
     waitingTitle: 'Not counted yet',
     waitingLead:
       'Submitted sheets use these in a way the store cannot count by itself. Set how much one piece or spoon weighs, and they are counted at once.',
