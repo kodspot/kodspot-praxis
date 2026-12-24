@@ -50,7 +50,7 @@ export const fr = {
     thisMonth: 'This month',
     lastMonth: 'Last month',
     today: 'Today',
-    invalid: 'The period ends before it starts.',
+    invalid: 'Give both dates, the first no later than the second.',
   },
   register: {
     tab: 'Register',
