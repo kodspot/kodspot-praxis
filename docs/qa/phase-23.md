@@ -137,8 +137,8 @@ Asked by Kishan before he approves v0.9.0. Done on `praxis-dev.kodspot.app` (the
 
 Kishan left the choice to Claude. Fixed before the release, each small and with its test:
 
-- A notice and an update write a function's day as the screens do ("24 May 2031", not "2031-05-24"). `apps/api/test/function-team.int.test.ts` asserts it.
-- When putting someone on a team no duty is offered first ("Choose a duty"); "Put on" waits for one. "In charge" headed the list and was given by mistake on dev.
+- A notice and an update write a function's day as the screens do ("24-May-2031", not "2031-05-24"). `apps/api/test/function-team.int.test.ts` asserts it.
+- When putting someone on a team no duty is offered first ("Choose a duty"); "Put on" waits for one. "In charge" headed the list and was given by mistake on dev. `e2e/functions.spec.ts` has its test.
 - A chef's and a stores manager's home says "What is yours to do shows here and in your inbox.", not the professor's line. `e2e/navigation.spec.ts` has the chef's test.
 
 Left as designed: a function of today can be completed before its hour (J13.22 asks for its day; a rule by the hour would make the staff wait on a clock and the tests depend on the time of day; what was said can be corrected). Seen and left: on the PC the shared test college has more than 500 principals, so the push job for "a function waits" is over the worker's 500 limit and is dropped there; a real college has one or two, and a team holds at most 150.
@@ -147,4 +147,6 @@ Left as designed: a function of today can be completed before its hour (J13.22 a
 |---|---|
 | Type-check, lint, format | clean |
 | Integration, all 48 files | 557 passed |
-| Browser, laptop: `functions.spec.ts` and the two home-line tests | 6 passed |
+| Browser: `functions.spec.ts` on laptop and phone, and the two home-line tests | 10 and 2 passed |
+
+**Review of the small fixes, round 1: FAIL, fixed.** (1) The day was written "24 May 2031" through Intl, not as the screens write it: it is now "24-May-2031", months spelled in the code as `apps/web/src/dates.ts` does. (2) The duty picker had no test: `e2e/functions.spec.ts` now has one ("Put on" waits until a duty is chosen).

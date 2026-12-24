@@ -367,7 +367,7 @@ describe('Phase 23b: a function’s team', () => {
     await save({ menu: ['Jeera Rice', 'Dal tadka'], heldOn: '2031-05-24' });
     const told = (await inbox(waiter, 'function_changed')).at(-1);
     expect(told?.title).toBe('The date, time or venue of your function has changed');
-    expect(told?.body).toContain('24 May 2031');
+    expect(told?.body).toContain('24-May-2031');
     // The note and the arrangements concern no one's inbox.
     await save({ menu: ['Jeera Rice', 'Dal tadka'], heldOn: '2031-05-24', note: 'Again' });
     expect(await inbox(waiter, 'function_changed')).toHaveLength(before.waiter + 1);
@@ -376,7 +376,7 @@ describe('Phase 23b: a function’s team', () => {
       updates: { kind: string; body: string }[];
     }>();
     expect(page.updates.map((u) => u.kind)).toEqual(['menu', 'terms']);
-    expect(page.updates.at(-1)?.body).toContain('24 May 2031');
+    expect(page.updates.at(-1)?.body).toContain('24-May-2031');
   });
 
   it('keeps a note to the planners, the kitchen or the whole team, as it is addressed', async () => {

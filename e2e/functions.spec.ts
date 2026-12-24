@@ -3,6 +3,7 @@
 // and a withdrawn permission says plainly that it is not permitted. (Who may do what, numbering,
 // clashes and the other college are proved in apps/api/test/functions.int.test.ts.)
 import {
+  choose,
   expect,
   expectAccessible,
   makePerson,
@@ -182,6 +183,38 @@ test('a student put on a function reads their duty and nothing of the customer',
     await page.reload();
     await page.getByRole('tab', { name: 'Team (1)' }).click();
     await expect(page.getByText('Has read it')).toBeVisible();
+  } finally {
+    await api(page, 'PUT', '/api/settings/functions', {
+      enabled: Reflect.get(Object(before), 'enabled') === true,
+    });
+  }
+});
+
+// No duty is offered first when someone is put on: "In charge" headed the list and was given by
+// mistake (the check on live dev, 24 Dec 2026).
+test('putting someone on a function waits for a duty to be chosen', async ({
+  page,
+  request,
+  baseURL,
+}) => {
+  const t = tag();
+  const principal = await makePerson(request, String(baseURL), 'principal');
+  await staff(page, principal);
+  const before = await api(page, 'GET', '/api/settings/functions');
+  try {
+    await api(page, 'PUT', '/api/settings/functions', { enabled: true });
+    await page.goto('/functions');
+    await page.getByRole('button', { name: 'New function' }).click();
+    await page.getByLabel('Nature of the function').fill(`Supper ${t}`);
+    await page.getByRole('button', { name: 'Save as a draft' }).click();
+    await page.getByRole('tab', { name: 'Team' }).click();
+    await page.getByLabel('Name or URN').fill('Synthetic');
+    const put = page.getByRole('button', { name: 'Put on' }).first();
+    await expect(put).toBeDisabled();
+    await choose(page.getByLabel('Duty', { exact: true }), { label: 'Service' });
+    await put.click();
+    await expect(page.getByRole('tab', { name: 'Team (1)' })).toBeVisible();
+    await expect(page.getByLabel(/^Duty of /)).toHaveText('Service');
   } finally {
     await api(page, 'PUT', '/api/settings/functions', {
       enabled: Reflect.get(Object(before), 'enabled') === true,
