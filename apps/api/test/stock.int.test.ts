@@ -402,6 +402,33 @@ describe('Audit A6: Save pressed again after a lost answer', () => {
     expect(changed.json<{ error: string }>().error).toBe('already_saved');
     expect((await adjust(main, { ...waste, quantity: 600 })).statusCode).toBe(409);
     expect((await itemOf(main, ghee))?.quantity).toBe('3500.000');
+    // A quantity typed with more than three decimals is sent again as it was: still one entry.
+    const fine = {
+      kind: 'wastage',
+      ingredientId: ghee,
+      quantity: 0.0625,
+      unitId: units.kg,
+      reason: 'Sampled',
+      clientId: randomUUID(),
+    };
+    expect((await adjust(main, fine)).statusCode).toBe(200);
+    expect((await adjust(main, fine)).statusCode).toBe(200);
+    // Kept to three decimals of the unit typed, as every entry is: 0.063 kg.
+    expect((await itemOf(main, ghee))?.quantity).toBe('3437.000');
+    // A bill sent again with another date or supplier: refused too.
+    expect(
+      (
+        await receive(
+          main,
+          [{ ingredientId: ghee, quantity: 2, unitId: units.kg, pricePaise: 120_000 }],
+          keeperCookie,
+          {
+            clientId: sheet,
+            supplier: 'Another shop',
+          },
+        )
+      ).statusCode,
+    ).toBe(409);
     // Nothing on the shelf is worth nothing.
     const empty = await adjust(main, {
       kind: 'count',

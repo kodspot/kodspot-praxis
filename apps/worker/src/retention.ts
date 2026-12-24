@@ -8,6 +8,7 @@
 // starts the warnings over. Staff, and students in no batch, are not touched here.
 import {
   inTransaction,
+  log,
   QUEUES,
   recordStatus,
   rightsManagers,
@@ -218,22 +219,31 @@ export async function courseEndNightly(
     // end typed wrong would otherwise erase a batch with only its students told. Also when the night
     // stops part way: those already warned are not counted again (review).
     const firstWarned = warnedFirst;
-    if (firstWarned > 0) {
-      const principals = await rightsManagers(db);
-      if (principals.length > 0)
-        await db
-          .insertInto('notifications')
-          .values(
-            principals.map((userId) => ({
-              user_id: userId,
-              type: 'retention_warning',
-              title: 'Students were told their records will be erased',
-              body: `${firstWarned} ${firstWarned === 1 ? 'student was' : 'students were'} told tonight that a year after their course ended, their records go in 30 days. If a course end is wrong, correct it under Academic now.`,
-              link: '/academic',
-            })),
-          )
-          .execute();
-    }
+    // A failure here is logged, never thrown: it must not hide why the night stopped (review).
+    if (firstWarned > 0)
+      await tellPrincipals(db, firstWarned).catch((error: unknown) =>
+        log.error(
+          `Retention: the principal was not told of ${firstWarned} warnings: ${error instanceof Error ? error.message : 'error'}`,
+        ),
+      );
   }
   return { warned, due };
+}
+
+/** The principal's notice of a night's first warnings: a count, never a name. */
+async function tellPrincipals(db: Db, firstWarned: number): Promise<void> {
+  const principals = await rightsManagers(db);
+  if (principals.length === 0) return;
+  await db
+    .insertInto('notifications')
+    .values(
+      principals.map((userId) => ({
+        user_id: userId,
+        type: 'retention_warning',
+        title: 'Students were told their records will be erased',
+        body: `${firstWarned} ${firstWarned === 1 ? 'student was' : 'students were'} told tonight that a year after their course ended, their records go in 30 days. If a course end is wrong, correct it under Academic now.`,
+        link: '/academic',
+      })),
+    )
+    .execute();
 }

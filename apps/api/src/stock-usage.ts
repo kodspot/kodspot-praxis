@@ -37,6 +37,9 @@ export async function storeOfSession(trx: Db, sessionId: string): Promise<string
  * (a thousand times): such a line is not taken from the store and waits in "Not counted yet" until
  * the sheet is returned and corrected. Kept in step with the uncounted list in modules/usage.ts.
  */
+/** A line above this many times its dish's recipe, for the sheet's guests, is a slip (review). */
+export const RECIPE_TIMES = 20n;
+
 export const PER_GUEST_LIMIT: Record<string, bigint> = {
   mass: 10_000_000n,
   volume: 10_000_000n,
@@ -77,6 +80,41 @@ async function teamQuantities(trx: Db, team: Team): Promise<Map<string, bigint[]
     .where('l.quantity', 'is not', null)
     .where('i.kind', '=', 'ingredient')
     .execute();
+  // What the dish's own recipe uses of each ingredient, in its base unit, and for how many.
+  const recipe = await trx
+    .selectFrom('dish_ingredients as di')
+    .innerJoin('dishes as d', 'd.id', 'di.dish_id')
+    .innerJoin('ingredients as i', 'i.id', 'di.ingredient_id')
+    .innerJoin('units as own', 'own.id', 'i.default_unit_id')
+    .innerJoin('units as u', 'u.id', 'di.unit_id')
+    .leftJoin('ingredient_conversions as c', (join) =>
+      join.onRef('c.ingredient_id', '=', 'i.id').onRef('c.from_dimension', '=', 'u.dimension'),
+    )
+    .select([
+      'i.id as ingredient',
+      'd.base_pax',
+      sql<string>`di.quantity::text`.as('quantity'),
+      sql<string>`u.to_base_factor::text`.as('unit_factor'),
+      'u.dimension as unit_dimension',
+      'own.dimension as own_dimension',
+      sql<string | null>`c.factor::text`.as('conversion'),
+    ])
+    .where('di.dish_id', '=', team.dishId)
+    .execute();
+  const recipeOf = new Map<string, { base: bigint; pax: number }>();
+  for (const r of recipe) {
+    const inUnit = toBase(milli(r.quantity), r.unit_factor);
+    const base =
+      r.unit_dimension === r.own_dimension
+        ? inUnit
+        : r.conversion === null
+          ? null
+          : toBase(inUnit, r.conversion);
+    if (base === null || base <= 0n) continue;
+    const one = recipeOf.get(r.ingredient) ?? { base: 0n, pax: r.base_pax };
+    one.base += base;
+    recipeOf.set(r.ingredient, one);
+  }
   const perSheet = new Map<string, Map<string, bigint>>();
   const limits = new Map<string, bigint>();
   for (const l of lines) {
@@ -89,9 +127,13 @@ async function teamQuantities(trx: Db, team: Team): Promise<Map<string, bigint[]
     const sheet = perSheet.get(l.ingredient) ?? new Map<string, bigint>();
     sheet.set(l.record, (sheet.get(l.record) ?? 0n) + base);
     perSheet.set(l.ingredient, sheet);
+    // The least of: so much a guest, and so many times the recipe for this sheet's guests.
+    const ceiling = (PER_GUEST_LIMIT[l.own_dimension] ?? 0n) * BigInt(l.pax);
+    const own = recipeOf.get(l.ingredient);
+    const fromRecipe = own ? (own.base * RECIPE_TIMES * BigInt(l.pax)) / BigInt(own.pax) : null;
     limits.set(
       `${l.record}|${l.ingredient}`,
-      (PER_GUEST_LIMIT[l.own_dimension] ?? 0n) * BigInt(l.pax),
+      fromRecipe !== null && fromRecipe < ceiling ? fromRecipe : ceiling,
     );
   }
   return new Map(
@@ -274,26 +316,94 @@ export async function syncAfter(db: Db, teams: readonly Team[]): Promise<void> {
   }
 }
 
+/** One ingredient of one store whose stock a recount changes. */
+export interface Recounted {
+  store: string;
+  ingredient: string;
+  dimension: string;
+  /** The change in thousandths of the base unit: positive is given back to the store. */
+  change: bigint;
+  /** The shelf was counted after the earliest practical it changes: count it again afterwards. */
+  countedSince: boolean;
+}
+
 /**
  * Every team of a submitted food sheet counted again under today's rules: what one wrote is
  * recorded, what it should not have taken is given back (admin stores:recount, after the audit of
- * 25 Dec 2026). Only the differences are written, so a second run writes nothing.
+ * 25 Dec 2026). Only the differences are written, so a second run writes nothing. Without `apply`
+ * nothing is kept (one transaction, rolled back): it says what would change. A shelf counted since
+ * already took such a slip into account, so those ingredients are marked to be counted again.
  */
 export async function recountStores(
   db: Db,
-): Promise<{ enabled: boolean; teams: number; entries: number }> {
-  if (!(await setting(db, 'stores.enabled'))) return { enabled: false, teams: 0, entries: 0 };
-  const count = async () =>
-    Number(
-      (
-        await db
-          .selectFrom('stock_entries')
-          .select((eb) => eb.fn.countAll<string>().as('n'))
-          .where('kind', '=', 'used')
-          .executeTakeFirstOrThrow()
-      ).n,
+  apply = false,
+): Promise<{ enabled: boolean; teams: number; changes: Recounted[] }> {
+  if (!(await setting(db, 'stores.enabled'))) return { enabled: false, teams: 0, changes: [] };
+  if (apply) {
+    // Each team in its own short transaction, as a submission is: the stores are never held long.
+    const started = await clock(db);
+    const teams = await resync(db, (team) =>
+      db.transaction().execute((trx) => syncTeamUsage(trx, team)),
     );
-  const before = await count();
+    return { enabled: true, teams, changes: await changesSince(db, started) };
+  }
+  // A dry run: all of it in one transaction, rolled back. Its entries carry the transaction's time.
+  const dry = new Error('dry run');
+  let result = { teams: 0, changes: [] as Recounted[] };
+  try {
+    await db.transaction().execute(async (trx) => {
+      const started =
+        (await sql<{ at: Date }>`select now() as at`.execute(trx)).rows[0]?.at ?? new Date();
+      const teams = await resync(trx, (team) => syncTeamUsage(trx, team));
+      result = { teams, changes: await changesSince(trx, started) };
+      throw dry;
+    });
+  } catch (error) {
+    if (error !== dry) throw error;
+  }
+  return { enabled: true, ...result };
+}
+
+const clock = async (db: Db) =>
+  (await sql<{ at: Date }>`select clock_timestamp() as at`.execute(db)).rows[0]?.at ?? new Date();
+
+/** The usage written since `started`, by store and ingredient, and whether the shelf was counted since. */
+async function changesSince(db: Db, started: Date): Promise<Recounted[]> {
+  const changed = await sql<{
+    store: string;
+    ingredient: string;
+    dimension: string;
+    change: string;
+    counted_since: boolean;
+  }>`
+    with moved as (
+      select e.store_id, e.ingredient_id, sum(e.quantity) as change, min(s.scheduled_on) as first_day
+      from stock_entries e
+      join activity_sessions s on s.id = e.session_id
+      where e.kind = 'used' and e.created_at >= ${started}
+      group by e.store_id, e.ingredient_id
+    )
+    select st.name as store, i.name as ingredient, u.dimension, m.change::text as change,
+           exists (select 1 from stock_entries c
+                   where c.store_id = m.store_id and c.ingredient_id = m.ingredient_id
+                     and c.kind = 'count' and c.created_at >= m.first_day::timestamptz) as counted_since
+    from moved m
+    join stores st on st.id = m.store_id
+    join ingredients i on i.id = m.ingredient_id
+    join units u on u.id = i.default_unit_id
+    where m.change <> 0
+    order by st.name, i.name`.execute(db);
+  return changed.rows.map((r) => ({
+    store: r.store,
+    ingredient: r.ingredient,
+    dimension: r.dimension,
+    change: milli(r.change),
+    countedSince: r.counted_since,
+  }));
+}
+
+/** Every team of a submitted food sheet synced again by `sync`; how many. */
+async function resync(db: Db, sync: (team: Team) => Promise<void>): Promise<number> {
   const teams = await db
     .selectFrom('work_records')
     .select(['session_id as sessionId', 'dish_id as dishId', 'team_no as teamNo'])
@@ -305,6 +415,6 @@ export async function recountStores(
   const list = teams.flatMap((t) =>
     t.dishId ? [{ sessionId: t.sessionId, dishId: t.dishId, teamNo: t.teamNo }] : [],
   );
-  for (const team of list) await db.transaction().execute((trx) => syncTeamUsage(trx, team));
-  return { enabled: true, teams: list.length, entries: (await count()) - before };
+  for (const team of list) await sync(team);
+  return list.length;
 }

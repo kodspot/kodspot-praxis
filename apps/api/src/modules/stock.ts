@@ -42,7 +42,8 @@ const lineKey = (
   quantity: string | number,
   unitId: string | null,
   price?: string | number | null,
-) => `${ingredientId}|${fromMilli(milli(String(quantity)))}|${unitId ?? ''}|${price ?? ''}`;
+  // A number is rounded to thousandths as the entry was (milli), never refused for its decimals.
+) => `${ingredientId}|${fromMilli(milli(quantity))}|${unitId ?? ''}|${price ?? ''}`;
 /** What was recorded under a sheet's id, as keys, sorted. */
 const recordedUnder = async (trx: Db, clientId: string) =>
   (
@@ -467,7 +468,13 @@ export function registerStock(router: Router, db: Db): void {
         if (body.clientId) {
           const sent = await trx
             .selectFrom('stock_bills')
-            .select(['id', 'store_id'])
+            .select([
+              'id',
+              'store_id',
+              sql<string>`received_on::text`.as('on'),
+              'supplier',
+              'bill_no',
+            ])
             .where('client_id', '=', body.clientId)
             .executeTakeFirst();
           if (sent) {
@@ -492,7 +499,14 @@ export function registerStock(router: Router, db: Db): void {
             const now = body.lines
               .map((l) => lineKey(l.ingredientId, l.quantity, l.unitId, l.pricePaise))
               .toSorted();
-            if (sent.store_id !== store.id || before.join() !== now.join()) throw savedOtherwise();
+            if (
+              sent.store_id !== store.id ||
+              sent.on !== body.receivedOn ||
+              (sent.supplier ?? '') !== (body.supplier ?? '') ||
+              (sent.bill_no ?? '') !== (body.billNo ?? '') ||
+              before.join() !== now.join()
+            )
+              throw savedOtherwise();
             return { billId: sent.id };
           }
         }

@@ -16,7 +16,7 @@ import {
 import { z } from 'zod';
 import { HttpError, type Router } from '../routes.ts';
 import { setting } from '../settings.ts';
-import { PER_GUEST_LIMIT, syncAfter, type Team } from '../stock-usage.ts';
+import { PER_GUEST_LIMIT, RECIPE_TIMES, syncAfter, type Team } from '../stock-usage.ts';
 import { todayIn } from './sessions.ts';
 
 const DIMENSIONS = ['mass', 'volume', 'count', 'bunch', 'sprig', 'pinch'] as const;
@@ -127,10 +127,23 @@ export function registerUsage(router: Router, db: Db): void {
             and i.kind = 'ingredient'
             and (u.dimension = own.dimension or c.id is not null)
             and ${drawsFrom(store.id, store.is_default)}
-          group by l.ingredient_id, i.name, r.id, r.pax, own.dimension
+          group by l.ingredient_id, i.name, r.id, r.pax, r.dish_id, own.dimension
+          -- The least of so much a guest and so many times the dish's recipe for these guests
+          -- (stock-usage.ts teamQuantities: kept in step).
           having sum(l.quantity * u.to_base_factor
                      * case when u.dimension = own.dimension then 1 else c.factor end)
-                 > max(r.pax) * case when own.dimension in ('mass', 'volume') then ${Number(PER_GUEST_LIMIT.mass) / 1000}::numeric else ${Number(PER_GUEST_LIMIT.count) / 1000}::numeric end
+                 > least(
+                     max(r.pax) * case when own.dimension in ('mass', 'volume') then ${Number(PER_GUEST_LIMIT.mass) / 1000}::numeric else ${Number(PER_GUEST_LIMIT.count) / 1000}::numeric end,
+                     (select ${Number(RECIPE_TIMES)}::numeric * sum(di.quantity * du.to_base_factor
+                               * case when du.dimension = own.dimension then 1 else dc.factor end)
+                             * max(r.pax) / max(d.base_pax)
+                      from dish_ingredients di
+                      join dishes d on d.id = di.dish_id
+                      join units du on du.id = di.unit_id
+                      left join ingredient_conversions dc
+                        on dc.ingredient_id = di.ingredient_id and dc.from_dimension = du.dimension
+                      where di.dish_id = r.dish_id and di.ingredient_id = l.ingredient_id
+                        and (du.dimension = own.dimension or dc.id is not null)))
         ) x
         group by 1, 2
         order by 3 desc, 2

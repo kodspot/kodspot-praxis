@@ -516,6 +516,12 @@ describe('Audit A2 and A3: what a sheet may take from the stores', () => {
     expect(waiting).toContainEqual(
       expect.objectContaining({ ingredientId: atta, name: 'Atta', tooMuch: true, sheets: 1 }),
     );
+    // A small slip is caught too: 20 kg where the recipe has 500 g for the same 4 guests.
+    const mid = (await stockOf(atta))?.quantity;
+    await cook(await another(), 'alone', [
+      { ingredientId: atta, name: 'Atta', quantity: 20, unit: 'kg' },
+    ]);
+    expect((await stockOf(atta))?.quantity).toBe(mid);
     // A real quantity on the next sheet is counted as before.
     await cook(await another(), 'alone', attaLine(300));
     expect(milli((await stockOf(atta))?.quantity ?? '0')).toBe(milli(before ?? '0') - 300_000n);
@@ -613,7 +619,7 @@ describe('Audit A4: a bunch, a sprig and a pinch are not one piece', () => {
 });
 
 describe('Admin stores:recount (review of the audit fixes)', () => {
-  it('gives back what an over-limit sheet took before the limit, and takes a line resolved before the fix', async () => {
+  it('lists, then gives back, what an over-limit sheet took before the limit, once', async () => {
     const before = (await stockOf(atta))?.quantity ?? '0';
     // As an older release left it: a sheet of 999 kg, its usage taken in full.
     const big = await cook(await another(), 'alone', [
@@ -641,11 +647,19 @@ describe('Admin stores:recount (review of the audit fixes)', () => {
         .execute();
     });
     expect(milli((await stockOf(atta))?.quantity ?? '0')).toBe(milli(before) - 999_000_000n);
-    const report = await runWithTenant(a.id, () => recountStores(db));
-    expect(report.enabled).toBe(true);
-    expect(report.entries).toBeGreaterThan(0);
+    // A dry run says what would change and keeps nothing.
+    const dry = await runWithTenant(a.id, () => recountStores(db));
+    expect(dry.enabled).toBe(true);
+    expect(dry.changes).toContainEqual(
+      expect.objectContaining({ ingredient: 'Atta', change: 999_000_000n, countedSince: false }),
+    );
+    expect(milli((await stockOf(atta))?.quantity ?? '0')).toBe(milli(before) - 999_000_000n);
+    const done = await runWithTenant(a.id, () => recountStores(db, true));
+    expect(done.changes).toContainEqual(
+      expect.objectContaining({ ingredient: 'Atta', change: 999_000_000n }),
+    );
     expect((await stockOf(atta))?.quantity).toBe(before);
-    // A second run writes nothing.
-    expect((await runWithTenant(a.id, () => recountStores(db))).entries).toBe(0);
+    // A second run changes nothing.
+    expect((await runWithTenant(a.id, () => recountStores(db, true))).changes).toEqual([]);
   });
 });

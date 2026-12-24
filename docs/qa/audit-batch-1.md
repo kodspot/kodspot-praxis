@@ -10,11 +10,11 @@ Batch 1 is the twelve that should not wait for a later release. The ranked list 
 |---|---|---|
 | A1 (high) | A course end typed wrong when a batch was made, or students added to such a batch, started their erasure a month later; only the students were warned. | A new batch whose course end already starts the erasure is confirmed first; no student is added, moved or imported into a batch near its erasure (moving one back where they were is still allowed); the principal is told, as a count, the night students are first warned, even if that night stops part way. |
 | A14 | After the warning about a course end, the confirm button saved the date warned about, not the one corrected in the field. | It sends the form as it is now; changing a field asks to save again. |
-| A2 (high) | A student could take any amount of any ingredient from the store by submitting a sheet; a kg-for-g slip did the same. | A line above 10 kg, 10 l or 100 pieces a guest is not taken and waits in "Not counted yet", which asks for the sheet to be returned and corrected. |
+| A2 (high) | A student could take any amount of any ingredient from the store by submitting a sheet; a kg-for-g slip did the same. | A line above 20 times its dish's recipe for the sheet's guests, or above 10 kg, 10 l or 100 pieces a guest, is not taken and waits in "Not counted yet", which asks for the sheet to be returned and corrected. An ingredient not on the recipe has only the per-guest limit. |
 | A3 (high) | Resolving a student's ingredient request linked the lines but never counted them in the store. | They are counted at once. |
 | A4 | A bunch, a sprig and a pinch were each "one piece", so costs and stock were wrong. | Each is a kind of unit of its own; a store sets a conversion ("10 sprigs to the bunch"). |
 | A5 | Stock found by a first count was worth ₹0, and a delivery after the stock went below nothing left a wrong value no count could fix. | A count of stock never received asks what it is worth, and any count may state it; a delivery to stock at or below nothing sets the value at its own price. |
-| A6 | A delivery, wastage, a count or an issue for a function was recorded twice when the answer was lost and Save pressed again. | Each sheet sends the id it made when it opened; the same sheet again records nothing more, and again with other values is refused. |
+| A6 | A delivery, wastage, a count or an issue for a function was recorded twice when the answer was lost and Save pressed again. | Each sheet sends the id it made when it opened; the same sheet again records nothing more, and again with other items, quantities, prices, store, or a bill's date, supplier or number is refused. Not compared: a count's stated worth and a reason. |
 | A10 | URNs differing only in case or spaces made a second account for the same student. | A URN is kept in one form (capitals, no spaces or invisible marks, plain letters); those already kept were put in it unless two would then clash. |
 | A11 | "Improve my method" sent classmates' and staff names to the AI provider. | The names of the student's batch mates and of all staff, and each part of them, are replaced before sending (ADR-0007 amendment). |
 | A12 | Every release and rollback deleted the containers' logs. | `deploy.sh` keeps a compressed root-only copy first, for 400 days. Still open: a copy off the VM. |
@@ -25,11 +25,11 @@ Also: `minimatch` 11.0.10, past a low advisory.
 
 ## After the release, once per environment
 
-`stores:recount --host <college>` (RUNBOOK section 9): counts every submitted sheet's usage again under the new rules, so a sheet above the limit gives back what it took before the release, and lines resolved from requests before the release are taken. It writes only differences. Nothing happens where the Stores are off.
+`stores:recount --host <college>`, then with `--apply` (RUNBOOK section 9): the first run lists what would change and keeps nothing; the second counts every submitted sheet's usage again under the new rules, so a sheet above the limit gives back what it took before the release, and lines resolved from requests before the release are taken. It writes only differences and is audited. A shelf counted since such a practical is marked, to be counted again. Nothing happens where the Stores are off.
 
 ## Tests
 
-Each fix has a test that failed on the code before it (A11 and A13 were written with the fix; each was seen failing before the code took effect). Integration: 49 files, 578 passed before the review fixes; browser (academic, stores, functions, people, records, catalogue, phone and laptop): 44 of 44. The numbers after the review are at the end.
+Each fix has a test that failed on the code before it (A11 and A13 were written with the fix; each was seen failing before the code took effect). Not tested: the principal's notice when a night stops part way (the code sends it from a `finally`, and logs rather than throws if sending fails). Integration: 49 files, 578 passed before the review fixes; browser (academic, stores, functions, people, records, catalogue, phone and laptop): 44 of 44. After both review rounds: see the end.
 
 ## Review
 
@@ -44,3 +44,5 @@ Four reviewers, one per group of fixes, each followed by a verifier: 18 findings
 - Stripping names compiled a pattern for every name in the college on each tap: now only for names the text holds.
 - Tests that proved less than they said (the principal's notice, name parts, an old prospectus without notes): strengthened.
 - Wording that promised more than the code does (a failed migration, logs kept, logs deleted only at a release): corrected, and old log copies are now deleted by the 15-minute health check.
+
+Round 2 (one reviewer): FAIL, six findings, all fixed: a sheet sent again with a quantity of more than three decimals failed with a server error; the recount had no dry run, no audit entry, and could correct a shelf already counted (now a dry run first, audited, such shelves marked); the per-guest limit missed a slip on small lines such as salt (now also 20 times the recipe); a bill sent again with another date or supplier was not refused; the principal's notice could hide the night's own error (now logged); tests and wording that claimed more than they checked.

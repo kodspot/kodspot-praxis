@@ -450,6 +450,20 @@ describe('Phase 24: a function and the stores', () => {
         })
       ).json(),
     ).toEqual({ entries: 2 });
+    // The same sheet with another quantity: refused, and the first stands (review).
+    expect(
+      (
+        await call('POST', `/api/stores/${main}/issues`, keeper, {
+          functionId: fid,
+          kind: 'issued',
+          clientId: sheet,
+          lines: [
+            { ingredientId: rice, quantity: 2, unitId: units.kg },
+            { ingredientId: salt, quantity: 50, unitId: units.g },
+          ],
+        })
+      ).statusCode,
+    ).toBe(409);
     // 1.2 kg at ₹100 a kg is ₹120; 50 g of salt at ₹20 a kg is ₹1.
     expect(await stock(rice)).toMatchObject({ quantity: '3800.000', valuePaise: 38_000 });
     expect((await page()).issuedPaise).toBe(12_100);
