@@ -52,7 +52,11 @@ test('the principal turns Functions on, plans one, permits it and withdraws the 
     await page.getByLabel('Ends').fill('14:00');
     await page.getByLabel('Venue in words').fill('Basic Training Restaurant');
     await page.getByLabel('Guests, at most').fill('20');
-    await page.getByLabel('Menu', { exact: true }).fill('Lemon coriander soup\nJeera rice');
+    for (const line of ['Lemon coriander soup', 'Jeera rice']) {
+      await page.getByLabel('Or a line in words').fill(line);
+      await page.getByRole('button', { name: 'Add the line' }).click();
+    }
+    await expect(page.getByText('Jeera rice', { exact: true })).toBeVisible();
     await page.getByRole('button', { name: 'Save', exact: true }).click();
     await expect(
       page.getByRole('heading', { name: `Lunch ${t} · Synthetic Traders` }),
@@ -386,6 +390,157 @@ test('a function is completed person by person, registered, and in the student�
   } finally {
     await api(page, 'PUT', '/api/settings/functions', {
       enabled: Reflect.get(Object(before), 'enabled') === true,
+    });
+  }
+});
+
+const idOf = (made: unknown) => String(Reflect.get(Object(made), 'id'));
+
+// Phase 24: the menu is chosen from the Catalogue, and the stores give out what it needs. (Whose
+// store, the averages and what is refused are proved in apps/api/test/function-menu-stores.int.test.ts.)
+test('a menu is chosen from the Catalogue and a store gives out what it needs', async ({
+  page,
+  request,
+  baseURL,
+}) => {
+  // Two screens and two sheets, each checked for accessibility.
+  test.slow();
+  const t = tag();
+  const principal = await makePerson(request, String(baseURL), 'principal');
+  await staff(page, principal);
+  const [functionsBefore, storesBefore] = [
+    await api(page, 'GET', '/api/settings/functions'),
+    await api(page, 'GET', '/api/settings/stores'),
+  ];
+  try {
+    await api(page, 'PUT', '/api/settings/functions', { enabled: true });
+    await api(page, 'PUT', '/api/settings/stores', { enabled: true });
+    const units: unknown = await api(page, 'GET', '/api/catalogue/units');
+    const unit = (code: string) =>
+      idOf(
+        (Array.isArray(units) ? units : []).find((u) => Reflect.get(Object(u), 'code') === code),
+      );
+    // Ghee rice: 500 g of basmati for 10.
+    const rice = idOf(
+      await api(page, 'POST', '/api/catalogue/ingredients', {
+        name: `Basmati ${t}`,
+        defaultUnitId: unit('kg'),
+      }),
+    );
+    await api(page, 'POST', '/api/catalogue/dishes', {
+      code: `GR-${t}`,
+      name: `Ghee rice ${t}`,
+      basePax: 10,
+      method: 'Wash, soak and boil the rice.',
+      lines: [{ ingredientId: rice, quantity: 500, unitId: unit('g') }],
+    });
+    const storeId = idOf(await api(page, 'POST', '/api/stores', { name: `Banquet store ${t}` }));
+    await api(page, 'POST', `/api/stores/${storeId}/receipts`, {
+      receivedOn: todayInCollege(),
+      lines: [{ ingredientId: rice, quantity: 2, unitId: unit('kg'), pricePaise: 20000 }],
+    });
+    const id = idOf(
+      await api(page, 'POST', '/api/functions', {
+        nature: `Banquet lunch ${t}`,
+        partyName: 'Synthetic Traders',
+        billTo: null,
+        bookedBy: null,
+        partyMobile: '9876543210',
+        idCopyCollected: false,
+        paymentMode: null,
+        pricePaise: 35000,
+        heldOn: todayInCollege(),
+        startTime: '12:30',
+        endTime: '14:00',
+        bookedOn: null,
+        labId: null,
+        venue: 'Basic Training Restaurant',
+        seating: null,
+        paxMin: null,
+        paxMax: 20,
+        service: 'Buffet',
+        vips: null,
+        specialArrangements: null,
+        entranceExit: null,
+        visitorBook: null,
+        flowers: null,
+        otherArrangements: null,
+        note: null,
+        menu: [],
+      }),
+    );
+
+    // The planner builds the menu: a dish of the Catalogue for 10 of the 20 guests, and a line in words.
+    await page.goto(`/functions/${id}`);
+    await page.getByRole('button', { name: 'Add dishes from the Catalogue' }).click();
+    const panel = page.getByRole('dialog');
+    await panel.getByLabel('Search dishes').fill(`Ghee rice ${t}`);
+    await panel.getByText(`Ghee rice ${t}`, { exact: true }).click();
+    await expectAccessible(page);
+    await panel.getByRole('button', { name: 'Add 1 dish' }).click();
+    await page.getByLabel('Or a line in words').fill('Welcome drink');
+    await page.getByRole('button', { name: 'Add the line' }).click();
+    await expect(page.getByText('In words', { exact: true })).toBeVisible();
+    await page.getByLabel(`For guests: how many guests Ghee rice ${t} is cooked for`).fill('10');
+    await expectAccessible(page);
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await page.getByRole('tab', { name: 'What it needs' }).click();
+    const need = page.getByRole('row').filter({ hasText: `Basmati ${t}` });
+    await expect(need).toContainText('500 g');
+    await expect(
+      page.getByText('Not in the Catalogue, so not estimated: Welcome drink.'),
+    ).toBeVisible();
+    await expect(page.getByText('The stores have given out nothing for it yet.')).toBeVisible();
+
+    await api(page, 'POST', `/api/functions/${id}/send`, {});
+    const read = await api(page, 'GET', `/api/functions/${id}`);
+    await api(page, 'POST', `/api/functions/${id}/decide`, {
+      decision: 'permit',
+      updatedAt: Reflect.get(Object(read), 'updatedAt'),
+    });
+
+    // Whoever keeps the store sees what it needs against the shelf, and gives it out.
+    await page.goto('/stores');
+    await choose(page.getByLabel('Store'), { label: `Banquet store ${t}` });
+    await page.getByText(/^Functions \(\d+\)$/).click();
+    const item = page.getByRole('listitem').filter({ hasText: `Banquet lunch ${t}` });
+    const line = item.getByRole('row').filter({ hasText: `Basmati ${t}` });
+    await expect(line).toContainText('500 g');
+    await expect(line).toContainText('2 kg');
+    await item.getByRole('button', { name: /^Give out/ }).click();
+    const sheet = page.getByRole('dialog');
+    await expect(sheet.getByLabel(/^Quantity/)).toHaveValue('500');
+    await expectAccessible(page);
+    await sheet.getByLabel(/^Quantity/).fill('600');
+    await sheet.getByRole('button', { name: 'Record' }).click();
+    // The stock list is drawn again with everything in the Catalogue: slow where it is long.
+    await expect(page.getByText('1 item given out.')).toBeVisible({ timeout: 30_000 });
+    await expect(line).toContainText('600 g');
+    await expect(line).toContainText('1.4 kg');
+
+    // 100 g comes back unused.
+    await item.getByRole('button', { name: /^Take back/ }).click();
+    await page
+      .getByRole('dialog')
+      .getByLabel(/^Quantity/)
+      .fill('100');
+    await page.getByRole('dialog').getByRole('button', { name: 'Record' }).click();
+    await expect(page.getByText('1 item taken back.')).toBeVisible({ timeout: 30_000 });
+    await expect(line).toContainText('1.5 kg');
+    await expectAccessible(page);
+
+    // The planner reads what it cost: 500 g at ₹100 a kg.
+    await page.goto(`/functions/${id}`);
+    await page.getByRole('tab', { name: 'What it needs' }).click();
+    await expect(
+      page.getByText('Given out by the stores so far, less what came back: ₹50.00'),
+    ).toBeVisible();
+  } finally {
+    await api(page, 'PUT', '/api/settings/functions', {
+      enabled: Reflect.get(Object(functionsBefore), 'enabled') === true,
+    });
+    await api(page, 'PUT', '/api/settings/stores', {
+      enabled: Reflect.get(Object(storesBefore), 'enabled') === true,
     });
   }
 });

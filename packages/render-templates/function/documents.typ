@@ -16,6 +16,18 @@
 )
 #set text(font: "Instrument Sans", size: 9.5pt, fill: ink, lang: "en")
 
+// The menu: under its courses when it has them (Phase 24), else line by line as written.
+#let menu(f) = {
+  let courses = f.at("menuCourses", default: none)
+  if courses == none {
+    stack(dir: ttb, spacing: 4pt, ..f.menu)
+  } else {
+    stack(dir: ttb, spacing: 4pt, ..courses.map(c => {
+      if c.course == "" { c.lines } else { (text(8pt, weight: 700, fill: muted, upper(c.course)), ..c.lines) }
+    }).flatten())
+  }
+}
+
 // The college's header, as on its paper: the logo, the name, the lines under it.
 #let head() = {
   grid(
@@ -67,7 +79,7 @@
     lab("9. Seating plan"), f.seating,
     lab("10. PAX estimated"), f.pax,
     table.cell(rowspan: 5, lab("11. Menu details")),
-    table.cell(rowspan: 5, stack(dir: ttb, spacing: 4pt, ..f.menu)),
+    table.cell(rowspan: 5, menu(f)),
     lab("12. Price of the menu per head"), f.price,
     lab("14. Type of service"), f.service,
     lab("15. VIPs for the event"), f.vips,

@@ -23,7 +23,7 @@ import { apiJson, can, type Bootstrap, type Me } from '../api.ts';
 import { st } from '../messages-stores.ts';
 import { t } from '../messages.ts';
 import { Shell } from '../shell.tsx';
-import { ComingFunctions } from './function-records.tsx';
+import { ComingFunctions } from './function-stores.tsx';
 
 const s = st.screen;
 
@@ -70,15 +70,17 @@ interface Entry {
   reason: string | null;
   by: string | null;
   practical: { on: string; dish: string; team: number } | null;
+  function: { nature: string; on: string | null } | null;
   at: string;
   correctsId: string | null;
   corrected: boolean;
 }
-interface Unit {
+export interface Unit {
   id: string;
   code: string;
   name: string;
   dimension: string;
+  toBaseFactor: number;
 }
 
 const when = (iso: string) =>
@@ -199,7 +201,16 @@ function Register({ store }: { store: StoreSummary }) {
       )}
       <Waiting store={store} mine={mine} onCounted={refresh} />
       <ComingPractical store={store} />
-      <ComingFunctions />
+      <ComingFunctions
+        store={store}
+        mine={mine}
+        items={stock.data.items}
+        units={units.data ?? []}
+        onSaved={async (message) => {
+          setNotice(message);
+          await refresh();
+        }}
+      />
       {stock.data.items.length === 0 ? (
         <EmptyState title={s.emptyCatalogue} />
       ) : (
@@ -400,6 +411,7 @@ function ItemSheet({
                       e.practical
                         ? s.practical(e.practical.on, e.practical.dish, e.practical.team)
                         : null,
+                      e.function ? s.function(e.function.nature, e.function.on) : null,
                       e.by ? s.by(e.by, when(e.at)) : when(e.at),
                     ]
                       .filter(Boolean)

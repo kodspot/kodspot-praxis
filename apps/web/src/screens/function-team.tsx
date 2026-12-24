@@ -20,6 +20,7 @@ import { Problem, useAction } from '../action.tsx';
 import { apiJson } from '../api.ts';
 import { dateLabel } from '../dates.ts';
 import { fn } from '../messages-functions.ts';
+import { MenuList, type MenuLine } from './function-menu.tsx';
 import { t } from '../messages.ts';
 
 export interface Member {
@@ -36,7 +37,7 @@ export interface Member {
 }
 export interface Needs {
   pax: number;
-  lines: { name: string; need: string }[];
+  lines: { name: string; need: string; ingredientId: string }[];
   notInCatalogue: string[];
   noRecipe: string[];
   notConverted: string[];
@@ -66,6 +67,7 @@ export interface MemberDetail {
   seating: string | null;
   service: string | null;
   menu: string[];
+  menuLines: MenuLine[];
   inCharge: string;
   myDuty: string;
   seen: boolean;
@@ -256,9 +258,12 @@ export function TeamCard({
 export function NeedsCard({
   needs,
   pricePaise,
+  issuedPaise = null,
 }: {
   needs: Needs | null;
   pricePaise?: number | null;
+  /** What the stores gave out for it, less what came back: for those who plan, with the stores on. */
+  issuedPaise?: number | null;
 }) {
   const n = fn.needs;
   if (!needs)
@@ -292,6 +297,16 @@ export function NeedsCard({
           </div>
         </dl>
       )}
+      {issuedPaise === null ? null : (
+        <p className="text-sm">
+          {issuedPaise === 0
+            ? n.nothingIssued
+            : n.issued(
+                formatRupees(issuedPaise),
+                formatRupees(Math.round(issuedPaise / needs.pax)),
+              )}
+        </p>
+      )}
       {needs.costPaise !== null && needs.noRate > 0 ? (
         <p className="text-sm text-text-muted">{n.noRate(needs.noRate)}</p>
       ) : null}
@@ -307,7 +322,7 @@ export function NeedsCard({
           </thead>
           <tbody>
             {needs.lines.map((l) => (
-              <tr key={l.name} className="border-b border-border last:border-b-0">
+              <tr key={l.ingredientId} className="border-b border-border last:border-b-0">
                 <td className="py-2">{l.name}</td>
                 <td className="py-2 text-right tabular-nums">{l.need}</td>
               </tr>
@@ -490,13 +505,7 @@ export function MemberPage({ f }: { f: MemberDetail }) {
           {f.menu.length === 0 ? (
             <p className="text-text-muted">{p.noMenu}</p>
           ) : (
-            <ol className="list-decimal pl-5">
-              {f.menu.map((dish, i) => (
-                // A dish may be written twice on a menu.
-                // oxlint-disable-next-line react/no-array-index-key
-                <li key={`${i}-${dish}`}>{dish}</li>
-              ))}
-            </ol>
+            <MenuList lines={f.menuLines} />
           )}
         </Card>
         {f.needs ? (

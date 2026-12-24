@@ -8,8 +8,10 @@ import {
   can,
   countChange,
   fromMilli,
+  FUNCTION_STATUS,
   ITEM_STATUS,
   milli,
+  showQuantity,
   toBase,
   valueOut,
   type RequestUser,
@@ -212,6 +214,8 @@ const EntryView = z.object({
   by: z.string().nullable(),
   /** For what a practical used: its day, the dish and the team (a number, never who). */
   practical: z.object({ on: z.string(), dish: z.string(), team: z.number() }).nullable(),
+  /** For what was given out for a function or came back from one: its kind and day, never the customer. */
+  function: z.object({ nature: z.string(), on: z.string().nullable() }).nullable(),
   at: z.string(),
   correctsId: z.string().nullable(),
   /** Undone by a later correction. */
@@ -308,6 +312,7 @@ export function registerStock(router: Router, db: Db): void {
         .leftJoin('users as u', 'u.id', 'e.created_by')
         .leftJoin('activity_sessions as p', 'p.id', 'e.session_id')
         .leftJoin('dishes as d', 'd.id', 'e.dish_id')
+        .leftJoin('functions as f', 'f.id', 'e.function_id')
         .leftJoin('units as n', 'n.id', 'e.entered_unit_id')
         .leftJoin('stock_bills as b', 'b.id', 'e.bill_id')
         .select((eb) => [
@@ -326,6 +331,8 @@ export function registerStock(router: Router, db: Db): void {
           'p.scheduled_on',
           'd.name as dish',
           'e.team_no',
+          'f.nature',
+          sql<string | null>`f.held_on::text`.as('held_on'),
           'e.created_at',
           'e.corrects_id',
           eb
@@ -361,6 +368,7 @@ export function registerStock(router: Router, db: Db): void {
           r.scheduled_on === null || r.dish === null || r.team_no === null
             ? null
             : { on: r.scheduled_on, dish: r.dish, team: r.team_no },
+        function: r.nature === null ? null : { nature: r.nature, on: r.held_on },
         at: r.created_at.toISOString(),
         correctsId: r.corrects_id,
         corrected: Boolean(r.corrected),
@@ -510,6 +518,131 @@ export function registerStock(router: Router, db: Db): void {
           quantity: fromMilli(level.quantity + change.quantity),
           valuePaise: Number(level.valuePaise + change.valuePaise),
         };
+      });
+    },
+  });
+
+  // What a store gives out for a function, and what comes back from it (Phase 24): many lines at
+  // once, as a delivery. Going out, each is valued at the store's weighted average; coming back,
+  // at what this function's issues of it cost, and never more than is still out. A mistake is
+  // undone like any entry, by a correction.
+  router.guarded({
+    method: 'POST',
+    url: '/api/stores/:id/issues',
+    permission: 'stores.manage',
+    params: StoreParams,
+    body: z.object({
+      functionId: z.uuid(),
+      kind: z.enum(['issued', 'returned']),
+      lines: z
+        .array(z.object({ ingredientId: z.uuid(), quantity: Quantity, unitId: z.uuid() }))
+        .min(1)
+        .max(100),
+    }),
+    response: z.object({ entries: z.number() }),
+    handler: async ({ user, params, body }) => {
+      const store = await keptStore(db, user, params.id);
+      if (!(await setting(db, 'functions.enabled')))
+        throw new HttpError(404, 'not_found', 'There is no such function.');
+      if (new Set(body.lines.map((l) => l.ingredientId)).size !== body.lines.length)
+        throw invalid('lines', 'Each ingredient goes on one line.');
+      const lines: ((typeof body.lines)[number] & {
+        base: bigint;
+        name: string;
+        dimension: string;
+      })[] = [];
+      for (const [i, line] of body.lines.entries()) {
+        const item = await stockable(db, line.ingredientId, `lines.${i}.ingredientId`);
+        const base = await inBase(db, item, line.quantity, line.unitId, `lines.${i}.unitId`);
+        if (base <= 0n) throw invalid(`lines.${i}.quantity`, 'Too small to record.');
+        lines.push({ ...line, base, name: item.name, dimension: item.dimension });
+      }
+      return db.transaction().execute(async (trx) => {
+        await lockStore(trx, user, store.id);
+        // Held, so a withdrawal or a cancellation at the same moment waits or is seen.
+        const fn = await trx
+          .selectFrom('functions')
+          .select(['id', 'status', 'permitted'])
+          .where('id', '=', body.functionId)
+          .forShare()
+          .executeTakeFirst();
+        if (!fn) throw new HttpError(404, 'not_found', 'There is no such function.');
+        const S = FUNCTION_STATUS;
+        // Given out only while the principal's permission stands, or after it was held (entered
+        // late); what comes back is taken whatever became of the function.
+        if (
+          body.kind === 'issued' &&
+          !(
+            fn.status === S.permitted ||
+            fn.status === S.completed ||
+            (fn.status === S.awaiting && fn.permitted !== null)
+          )
+        )
+          throw new HttpError(
+            409,
+            'conflict',
+            'This function is not permitted: nothing is given out for it.',
+          );
+        for (const [i, line] of [...lines.entries()].toSorted(([, x], [, y]) =>
+          x.ingredientId.localeCompare(y.ingredientId),
+        ))
+          await sameKind(trx, line.ingredientId, line.dimension, `lines.${i}.ingredientId`);
+        for (const [i, line] of lines.entries()) {
+          let change: { quantity: bigint; valuePaise: bigint };
+          if (body.kind === 'issued') {
+            const level = await levelOf(trx, store.id, line.ingredientId);
+            change = { quantity: -line.base, valuePaise: -valueOut(level, line.base) };
+          } else {
+            const out = await trx
+              .selectFrom('stock_entries as e')
+              .select([
+                sql<string>`coalesce(-sum(e.quantity), 0)::text`.as('quantity'),
+                sql<string>`coalesce(-sum(e.value_paise), 0)::text`.as('value'),
+              ])
+              .where('e.store_id', '=', store.id)
+              .where('e.function_id', '=', fn.id)
+              .where('e.ingredient_id', '=', line.ingredientId)
+              .where((eb) =>
+                eb.not(
+                  eb.exists(
+                    eb
+                      .selectFrom('stock_entries as c')
+                      .select('c.id')
+                      .whereRef('c.corrects_id', '=', 'e.id'),
+                  ),
+                ),
+              )
+              .executeTakeFirstOrThrow();
+            const still = milli(out.quantity);
+            if (line.base > still)
+              throw invalid(
+                `lines.${i}.quantity`,
+                still > 0n
+                  ? `Only ${showQuantity(still, line.dimension)} of ${line.name} is out for this function from this store.`
+                  : `No ${line.name} is out for this function from this store.`,
+              );
+            // All of it back takes back all it cost, so no paisa is left on the function.
+            change = {
+              quantity: line.base,
+              valuePaise: valueOut({ quantity: still, valuePaise: BigInt(out.value) }, line.base),
+            };
+          }
+          await trx
+            .insertInto('stock_entries')
+            .values({
+              store_id: store.id,
+              ingredient_id: line.ingredientId,
+              kind: body.kind,
+              quantity: fromMilli(change.quantity),
+              value_paise: String(change.valuePaise),
+              entered_quantity: fromMilli(milli(line.quantity)),
+              entered_unit_id: line.unitId,
+              function_id: fn.id,
+              created_by: user.id,
+            })
+            .execute();
+        }
+        return { entries: lines.length };
       });
     },
   });

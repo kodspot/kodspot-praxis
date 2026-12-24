@@ -95,7 +95,10 @@ export const st = {
       count: 'Stock count',
       correction: 'Correction',
       used: 'Used in a practical',
+      issued: 'Given out for a function',
+      returned: 'Back from a function',
     } as Record<string, string>,
+    function: (nature: string, on: string | null) => (on ? `${nature}, ${on}` : nature),
     practical: (on: string, dish: string, team: number) => `${on}, ${dish}, team ${team}`,
     // Not counted yet (Phase 21d)
     waitingTitle: 'Not counted yet',

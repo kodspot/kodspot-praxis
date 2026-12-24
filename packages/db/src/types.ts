@@ -413,11 +413,13 @@ export interface FunctionDuties {
 }
 
 export interface FunctionItems {
+  course_id: string | null;
   created_at: Generated<Timestamp>;
   dish_id: string | null;
   function_id: string;
   id: Generated<string>;
   name: string;
+  pax: number | null;
   position: number;
   tenant_id: Generated<string>;
 }
@@ -819,6 +821,7 @@ export interface StockEntries {
   dish_id: string | null;
   entered_quantity: Numeric | null;
   entered_unit_id: string | null;
+  function_id: string | null;
   id: Generated<string>;
   ingredient_id: string;
   kind: string;
