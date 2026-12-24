@@ -190,7 +190,7 @@ export const fn = {
     back: 'Back to functions',
     numberTitle: 'Prospectus number',
     numberLead:
-      'What every prospectus number starts with, as on your printed form. The year and a running number follow.',
+      'What every prospectus number starts with, as on your printed form. The year and a running number follow. A change numbers the functions made after it: a function keeps the number it was given.',
     prefix: 'Starts with',
     example: (number: string) => `The first function of the year is numbered ${number}.`,
     principalOnly: 'Only the principal changes this.',

@@ -443,6 +443,7 @@ export interface Functions {
   lab_id: string | null;
   nature: string;
   note: string | null;
+  number_prefix: Generated<string>;
   number_seq: number;
   number_year: number;
   other_arrangements: string | null;

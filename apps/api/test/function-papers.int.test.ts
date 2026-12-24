@@ -1,9 +1,11 @@
 // Phase 23c, a function's official paper: the plan issued as numbered versions, the signed-copy
 // tick on the version that was signed, the prospectus as a PDF, and a period's prospectuses as
 // one paper (Kishan, 24 Dec 2026), through the API.
+import { runWithTenant } from '@praxis/db';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   closeDbs,
+  db,
   newCollege,
   newPerson,
   signIn,
@@ -268,5 +270,17 @@ describe('Phase 23c: a function’s prospectus', () => {
     // An older screen that sends only the prefix leaves the notes as they are.
     await call('PUT', '/api/functions/setup', boss, { numberPrefix: '' });
     expect(await setup()).toMatchObject({ numberPrefix: '', printNotes: 'Our own note.' });
+    // An issued version keeps the notes it was issued with (audit A40).
+    const kept = await runWithTenant(a.id, () =>
+      db
+        .selectFrom('function_versions')
+        .select('snapshot')
+        .where('function_id', '=', fid)
+        .orderBy('version_no', 'desc')
+        .executeTakeFirstOrThrow(),
+    );
+    expect(Reflect.get(Object(kept.snapshot), 'notes')).toEqual(
+      expect.arrayContaining([expect.stringContaining('for training purposes only')]),
+    );
   });
 });

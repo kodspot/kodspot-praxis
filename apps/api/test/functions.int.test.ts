@@ -249,8 +249,13 @@ describe('Phase 23a: functions', () => {
       (await call('PUT', '/api/functions/setup', professor, { numberPrefix: 'TEST' })).statusCode,
     ).toBe(403);
     await call('PUT', '/api/functions/setup', boss, { numberPrefix: 'TESTCOL/' });
-    expect((await read(first.id)).number).toBe(`TESTCOL/${first.number}`);
+    // A number once given is the one on its papers: a new prefix is for the functions after it
+    // (audit A40).
+    expect((await read(first.id)).number).toBe(first.number);
+    const third = await read(await make());
+    expect(third.number).toBe(`TESTCOL/${year}/${String(Number(n1) + 2).padStart(3, '0')}`);
     await call('PUT', '/api/functions/setup', boss, { numberPrefix: '' });
+    expect((await read(third.id)).number).toMatch(/^TESTCOL\//);
     // The mobile is kept in digits; the other college sees nothing of it.
     expect(first.partyMobile).toBe('9876543210');
     expect(

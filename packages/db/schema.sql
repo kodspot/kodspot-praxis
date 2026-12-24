@@ -1498,6 +1498,7 @@ CREATE TABLE public.functions (
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
     changed_at timestamp with time zone DEFAULT now() NOT NULL,
     actual_pax integer,
+    number_prefix text DEFAULT ''::text NOT NULL,
     CONSTRAINT functions_actual_pax_check CHECK (((actual_pax >= 0) AND (actual_pax <= 10000))),
     CONSTRAINT functions_bill_to_check CHECK ((length(bill_to) <= 500)),
     CONSTRAINT functions_booked_by_check CHECK ((length(booked_by) <= 120)),
@@ -1507,6 +1508,7 @@ CREATE TABLE public.functions (
     CONSTRAINT functions_flowers_check CHECK ((length(flowers) <= 500)),
     CONSTRAINT functions_nature_check CHECK (((length(nature) >= 1) AND (length(nature) <= 80))),
     CONSTRAINT functions_note_check CHECK ((length(note) <= 2000)),
+    CONSTRAINT functions_number_prefix_check CHECK ((length(number_prefix) <= 40)),
     CONSTRAINT functions_number_seq_check CHECK ((number_seq > 0)),
     CONSTRAINT functions_number_year_check CHECK (((number_year >= 2000) AND (number_year <= 2999))),
     CONSTRAINT functions_other_arrangements_check CHECK ((length(other_arrangements) <= 1000)),
@@ -7715,4 +7717,5 @@ INSERT INTO public.schema_migrations (version) VALUES
     ('20261225090000'),
     ('20261225100000'),
     ('20261225110000'),
-    ('20261225120000');
+    ('20261225120000'),
+    ('20261225130000');
