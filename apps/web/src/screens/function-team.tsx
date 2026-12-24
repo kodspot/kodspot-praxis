@@ -129,7 +129,8 @@ export function TeamCard({
     enabled: !readOnly && q.trim().length >= 2,
   });
   const active = (duties.data ?? []).filter((d) => d.status === 'active');
-  const chosen = dutyId || active[0]?.id || '';
+  // No duty is offered first: "In charge" heads the list and was given by mistake (dev check, 24 Dec 2026).
+  const chosen = dutyId;
   // One person a request: two planners on one team never undo each other.
   const change = (userId: string, to: string | null) =>
     void action.run(async () => {
@@ -206,7 +207,10 @@ export function TeamCard({
               label={m.asDuty}
               value={chosen}
               onChange={(e) => setDutyId(e.target.value)}
-              options={active.map((d) => ({ value: d.id, label: d.name }))}
+              options={[
+                { value: '', label: m.chooseDuty },
+                ...active.map((d) => ({ value: d.id, label: d.name })),
+              ]}
             />
           </div>
           {q.trim().length < 2 ? null : found.error ? (

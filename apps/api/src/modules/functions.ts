@@ -448,9 +448,16 @@ async function holders(
 /** Whoever may permit a function. */
 const permitters = async (trx: Db) => (await holders(trx, 'functions.permit')).map((u) => u.id);
 
-/** "Lunch on 2026-05-23 (KLE/2026/004)": what an inbox entry says of a function. */
-const named = (r: Row, prefix: string) =>
-  `${r.nature}${r.held_on ? ` on ${r.held_on}` : ''} (${functionNumber(prefix, r.number_year, r.number_seq)})`;
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+/** "23-May-2031": a day as the screens write it (apps/web/src/dates.ts), months spelled here. */
+const dayShort = (day: string): string => {
+  const [y, m, d] = day.split('-');
+  return `${d}-${MONTHS[Number(m) - 1]}-${y}`;
+};
+
+/** "Lunch on 23-May-2031 (KLE/2026/004)": what an inbox entry says of a function. */
+export const named = (r: Row, prefix: string) =>
+  `${r.nature}${r.held_on ? ` on ${dayShort(r.held_on)}` : ''} (${functionNumber(prefix, r.number_year, r.number_seq)})`;
 
 /** Where a person put on it stands: provisional until the principal has permitted it. */
 const standingOf = (r: Row): string =>
@@ -460,10 +467,10 @@ const standingOf = (r: Row): string =>
       ? 'It is provisional until the principal permits it.'
       : '';
 
-/** "2031-05-23, 12:30–14:00, Lawn": what the team is told when any of it changes. */
+/** "23-May-2031, 12:30–14:00, Lawn": what the team is told when any of it changes. */
 const whenWhere = (r: Row): string =>
   [
-    r.held_on ?? 'no date yet',
+    r.held_on ? dayShort(r.held_on) : 'no date yet',
     r.start_time ? `${r.start_time}${r.end_time ? `–${r.end_time}` : ''}` : null,
     r.lab_name ?? r.venue,
   ]

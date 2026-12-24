@@ -19,7 +19,7 @@ import { HttpError, type Router } from '../routes.ts';
 import { setting } from '../settings.ts';
 import { collegeFor, dayInWords, makePaper, momentInWords } from './function-papers.ts';
 import { addUpdate, needsOf, notify, TEAM_CAP } from './function-team.ts';
-import { rows, sees, zoneOf, type Row } from './functions.ts';
+import { named as label, rows, sees, zoneOf, type Row } from './functions.ts';
 import { todayIn } from './sessions.ts';
 
 const S = FUNCTION_STATUS;
@@ -44,8 +44,6 @@ const STATUS_WORDS: Record<string, string> = {
   completed: 'Completed',
   cancelled: 'Cancelled',
 };
-const label = (r: Row, prefix: string) =>
-  `${r.nature}${r.held_on ? ` on ${r.held_on}` : ''} (${functionNumber(prefix, r.number_year, r.number_seq)})`;
 /** A function's length in hours, to the half hour: what a person worked unless said otherwise. */
 const lengthOf = (r: Row): number =>
   r.starts_at && r.ends_at

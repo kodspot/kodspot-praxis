@@ -111,3 +111,44 @@ A sample register was rendered and read by eye: landscape, twelve columns, long 
 **Review of 23d and 23e, round 1: FAIL, fixed.** No security or privacy hole. (1) The report of who did what had no limit of its own and would have dropped rows quietly in a very long period: it is refused above 1,000 completed functions, as the register is. (2) A record's paper for an id that is no one in the college answered 500 to a planner: now 404 for everyone. (3) A team could grow past what one closing can say: a team holds at most 150 people. (4) On a student's My records the Functions section vanished while loading, on an error or offline: it shows each state; the register and the report show the server's own words when it refuses a period, and say when a period ends before it starts. (5) Tests added for what the evidence claimed: a function with a change waiting is not completed; a chef reads their own record and no student's; a professor of the student's batch reads it and another student's not; a function issued twice and signed once shows version 2 and signed version 1 in the register.
 
 **Review of 23d and 23e, round 2: PASS.** Left without a test of their own, as the reviewer noted: the refusal of a report over 1,000 functions and of a 151st person on a team (both would need that many rows).
+
+## The check on live dev before the release (24 Dec 2026)
+
+Asked by Kishan before he approves v0.9.0. Done on `praxis-dev.kodspot.app` (the build of `d144a64`, the commit v0.9.0 names), signed in as the check-only principal, professor and student, and a check-only Chef added for this through People with a one-time password (new password, passkey, the notice: its first sign-in works). Only synthetic data.
+
+| Check | Result |
+|---|---|
+| Who may do what, through the API as each person, 108 checks | All as designed. With Functions off, nothing is made and no one sees it. A professor without "Plan functions", a student and a chef cannot make a function, search people, read the register or the report, permit or withdraw; a student and a chef read only a function they are on, and a student taken off no longer reads it (404). The principal's grant lets the professor plan and not permit |
+| The customer | A student's and a chef's page, list and record carry no booking party, mobile, address, price, VIPs or planners' note. The kitchen duty reads what the menu needs without its cost; a Service duty does not |
+| The workflow | Draft, team while a draft, sent, permitted; a new menu keeps the permission; a new time and more guests go back to the principal, and nothing is issued while a change waits; an unseen copy is not permitted (409) and a stale save is refused (409); refused, withdrawn, cancelled, copied; closing refused with a person unsaid, then completed with hours; a completed function is not changed |
+| Notices in the inbox | The student: put on (provisional), confirmed, new time, withdrawn, taken off, work confirmed. The chef: put on, confirmed, menu changed, a note for the kitchen. The principal: a function waits, a permitted function has changed. The planner: permitted, not permitted (the reason stays on the function). A Service duty is not told of a menu change |
+| Papers, read by eye | The prospectus version 2; version 1 marked REPLACED BY VERSION 2; a version marked ISSUED UNDER AN EARLIER PERMISSION; PERMISSION WITHDRAWN; NOT PERMITTED and CANCELLED in the period's prospectuses (4 pages); the register; the work at functions; a student's record of functions |
+| Excel | The register's and the report's files open as workbooks with the right columns and rows (read as XML, not in Excel) |
+| Screens, laptop and phone | Home tile, the Settings switch, the list, Register, Reports, Setup, a function's seven tabs, a withdrawn function, a completed one, "Functions to come" on Stores with what the menu needs, the student's and the chef's function page, My records, the inbox, a person's sheet. No page error and no failed request |
+| One function through the screens only | A professor on a phone fills the form, finds the chef by name and puts them on, sends; sees no Permit button. The principal opens it from the inbox and permits. Version 1 issued and downloaded. Completing waits while one person is unsaid; "Mark the rest as worked"; completed. The register shows it; both Excel files and the period's prospectuses download |
+
+**Found, none of it stops a release.** (1) A chef's first screen greets them with the professor's line ("Today's labs for your batches, and the records waiting for your review"); the Stores Manager has had the same line since v0.8.0. (2) Notices and updates write a date as 2026-12-27, the screens as 27-Dec-2026. (3) When putting someone on, the duty offered first is "In charge". (4) A function of today can be completed before its hour.
+
+**Left on dev:** Functions on, six sample functions (their names end in `be6e`), the check-only professor allowed to plan, the check-only Chef.
+
+**Not checked, and only Kishan can:** a push arriving on a real phone; a prospectus and a register on printed paper; the Excel files in Excel itself; the college's logo on a paper (this college has none).
+
+## After the check on dev: three small fixes (v0.9.1, 24 Dec 2026)
+
+Kishan left the choice to Claude. Fixed before the release, each small and with its test:
+
+- A notice and an update write a function's day as the screens do ("24-May-2031", not "2031-05-24"). `apps/api/test/function-team.int.test.ts` asserts it.
+- When putting someone on a team no duty is offered first ("Choose a duty"); "Put on" waits for one. "In charge" headed the list and was given by mistake on dev. `e2e/functions.spec.ts` has its test.
+- A chef's and a stores manager's home says "What is yours to do shows here and in your inbox.", not the professor's line. `e2e/navigation.spec.ts` has the chef's test.
+
+Left as designed: a function of today can be completed before its hour (J13.22 asks for its day; a rule by the hour would make the staff wait on a clock and the tests depend on the time of day; what was said can be corrected). Seen and left: on the PC the shared test college has more than 500 principals, so the push job for "a function waits" is over the worker's 500 limit and is dropped there; a real college has one or two, and a team holds at most 150.
+
+| Check (PC) | Result |
+|---|---|
+| Type-check, lint, format | clean |
+| Integration, all 48 files | 557 passed |
+| Browser: `functions.spec.ts` on laptop and phone, and the two home-line tests | 10 and 2 passed |
+
+**Review of the small fixes, round 1: FAIL, fixed.** (1) The day was written "24 May 2031" through Intl, not as the screens write it: it is now "24-May-2031", months spelled in the code as `apps/web/src/dates.ts` does. (2) The duty picker had no test: `e2e/functions.spec.ts` now has one ("Put on" waits until a duty is chosen).
+
+**Review of the small fixes, round 2: PASS.** Noted by the reviewer: no test of its own for the stores manager's home line (the chef's and the professor's are tested; the three share one branch).

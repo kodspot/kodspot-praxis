@@ -212,6 +212,14 @@ test('the academic screen shows semesters and dates as people read them (Kishan,
   expect(await page.getByRole('main').innerText()).not.toMatch(/\d{4}-\d{2}-\d{2}/);
 });
 
+// A chef has no batches and reviews nothing: their home does not speak of them (dev check, 24 Dec 2026).
+test("a chef's home does not speak of batches and reviews", async ({ page, request, baseURL }) => {
+  const chef = await makePerson(request, String(baseURL), 'chef');
+  await staffWithPasskey(page, chef);
+  await expect(page.getByText('What is yours to do shows here and in your inbox.')).toBeVisible();
+  await expect(page.getByText(/labs for your batches/)).toHaveCount(0);
+});
+
 test("a professor's home speaks to the chef, not to a student (review, 9 Dec 2026)", async ({
   page,
   request,
