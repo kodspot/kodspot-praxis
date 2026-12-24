@@ -61,7 +61,13 @@ if [[ "$env" == prod ]]; then
 fi
 # What runs now, to return to if the new version does not start.
 previous="$(docker inspect "praxis-$env-api-1" --format '{{.Config.Image}}' 2>/dev/null || true)"
-compose run --rm --no-deps -T migrate
+# Its output stays on the VM, root-only: a failed migration names the row it failed on, and what
+# this script prints ends in the Actions log of a public repository (audit A13).
+if ! (umask 077; compose run --rm --no-deps -T migrate >"$dir/migrate.log" 2>&1); then
+  echo "The migration failed; the release stops before the new version starts. Its output: $dir/migrate.log" >&2
+  exit 1
+fi
+grep -E '^(Applied|No new migration|Migrations and syncs are done)' "$dir/migrate.log" || true
 # --no-deps: the database is up and migrated; the one-shot migrate service is not started again.
 # Three minutes to become healthy: a version that keeps restarting must not hold the deploy open.
 if ! compose up -d --wait --wait-timeout 180 --no-deps --remove-orphans "${services[@]}"; then

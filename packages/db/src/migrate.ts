@@ -66,3 +66,15 @@ export async function migrateUp(url: string, dir: string): Promise<string[]> {
     await client.end();
   }
 }
+
+/**
+ * What a failed migration prints: its message and the database's error code, never the error's
+ * detail or cause, which name the row it failed on (a student's URN, email or phone). The deploy's
+ * output ends in the Actions log of a public repository (audit A13).
+ */
+export function failureReport(error: unknown): string {
+  if (!(error instanceof Error)) return 'The migration failed.';
+  const cause: unknown = error.cause;
+  const code = cause instanceof Error ? Reflect.get(cause, 'code') : undefined;
+  return `${error.message}${typeof code === 'string' ? ` (code ${code})` : ''}`;
+}

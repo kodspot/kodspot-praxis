@@ -15,7 +15,7 @@ import {
   syncSystemRoles,
 } from '@praxis/db';
 import { ensureCluster } from '@praxis/db/cluster';
-import { migrateUp } from '@praxis/db/migrate';
+import { failureReport, migrateUp } from '@praxis/db/migrate';
 import { DEFAULT_COURSES, DEFAULT_ROLES, DEFAULT_UNITS, PERMISSIONS } from '@praxis/shared';
 
 const migrationsDir = fileURLToPath(new URL('../../../packages/db/migrations', import.meta.url));
@@ -43,7 +43,11 @@ if (superuserUrl) {
   console.log(`Roles and database "${database}" are in place.`);
 }
 
-const applied = await migrateUp(ownerUrl, migrationsDir);
+const applied = await migrateUp(ownerUrl, migrationsDir).catch((error: unknown) => {
+  // Message and code only: the error's detail names the row it failed on (audit A13).
+  console.error(failureReport(error));
+  process.exit(1);
+});
 console.log(applied.length ? `Applied: ${applied.join(', ')}` : 'No new migration.');
 
 const ownerDb = createDb(ownerUrl, { max: 1 });
