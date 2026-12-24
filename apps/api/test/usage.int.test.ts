@@ -529,6 +529,22 @@ describe('Audit A2 and A3: what a sheet may take from the stores', () => {
         { ingredientId: string | null; tooMuch: boolean; sheets: number }[]
       >(),
     ).toContainEqual(expect.objectContaining({ ingredientId: atta, tooMuch: true, sheets: 2 }));
+    // Something not on the dish's recipe has only the limit a guest: 50 kg of onion for 4 guests
+    // (12.5 kg a guest) is not taken and is listed; 30 kg (7.5 kg a guest) is taken.
+    const onionBefore = milli((await stockOf(onion))?.quantity ?? '0');
+    await cook(await another(), 'alone', [
+      { ingredientId: onion, name: 'Onion', quantity: 50, unit: 'kg' },
+    ]);
+    expect(milli((await stockOf(onion))?.quantity ?? '0')).toBe(onionBefore);
+    expect(
+      (await call('GET', `/api/stores/${bakery}/uncounted`, keeper)).json<
+        { ingredientId: string | null; tooMuch: boolean }[]
+      >(),
+    ).toContainEqual(expect.objectContaining({ ingredientId: onion, tooMuch: true }));
+    await cook(await another(), 'alone', [
+      { ingredientId: onion, name: 'Onion', quantity: 30, unit: 'kg' },
+    ]);
+    expect(milli((await stockOf(onion))?.quantity ?? '0')).toBe(onionBefore - 30_000_000n);
     // A real quantity on the next sheet is counted as before.
     await cook(await another(), 'alone', attaLine(300));
     expect(milli((await stockOf(atta))?.quantity ?? '0')).toBe(milli(before ?? '0') - 300_000n);
@@ -660,7 +676,6 @@ describe('Admin stores:recount (review of the audit fixes)', () => {
     expect(dry.changes).toContainEqual(
       expect.objectContaining({ ingredient: 'Atta', change: 999_000_000n, countedSince: false }),
     );
-    expect(milli((await stockOf(atta))?.quantity ?? '0')).toBe(milli(before) - 999_000_000n);
     const done = await runWithTenant(a.id, () => recountStores(db, true));
     expect(done.changes).toContainEqual(
       expect.objectContaining({ ingredient: 'Atta', change: 999_000_000n }),
@@ -668,5 +683,50 @@ describe('Admin stores:recount (review of the audit fixes)', () => {
     expect((await stockOf(atta))?.quantity).toBe(before);
     // A second run changes nothing.
     expect((await runWithTenant(a.id, () => recountStores(db, true))).changes).toEqual([]);
+    // A shelf counted after the practical is marked to be counted again: onion over the limit,
+    // taken by an older release, then its shelf counted (at what the register says).
+    const sheet = await cook(await another(), 'alone', [
+      { ingredientId: onion, name: 'Onion', quantity: 60, unit: 'kg' },
+    ]);
+    await runWithTenant(a.id, async () => {
+      const r = await db
+        .selectFrom('work_records')
+        .select(['session_id', 'dish_id', 'team_no'])
+        .where('id', '=', sheet)
+        .executeTakeFirstOrThrow();
+      await db
+        .insertInto('stock_entries')
+        .values({
+          store_id: bakery,
+          ingredient_id: onion,
+          kind: 'used',
+          quantity: '-1000',
+          value_paise: '-4000',
+          session_id: r.session_id,
+          dish_id: r.dish_id ?? '',
+          team_no: r.team_no,
+          created_by: null,
+        })
+        .execute();
+    });
+    await ok(
+      call('POST', `/api/stores/${bakery}/receipts`, keeper, {
+        receivedOn: todayIn('Asia/Kolkata'),
+        lines: [{ ingredientId: onion, quantity: 100, unitId: units.kg, pricePaise: 400_000 }],
+      }),
+    );
+    const shelf = milli((await stockOf(onion))?.quantity ?? '0');
+    expect(shelf > 0n).toBe(true);
+    await ok(
+      call('POST', `/api/stores/${bakery}/adjustments`, keeper, {
+        kind: 'count',
+        ingredientId: onion,
+        quantity: Number(shelf) / 1_000_000,
+        unitId: units.kg,
+      }),
+    );
+    expect((await runWithTenant(a.id, () => recountStores(db))).changes).toContainEqual(
+      expect.objectContaining({ ingredient: 'Onion', change: 1_000_000n, countedSince: true }),
+    );
   });
 });

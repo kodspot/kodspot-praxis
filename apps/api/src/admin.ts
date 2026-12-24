@@ -95,12 +95,19 @@ if (command === 'stores:recount') {
     if (!tenantId) throw new Error(`There is no college at ${values.host}.`);
     const apply = values.apply;
     const report = await runWithTenant(tenantId, async () => {
-      // Audited also when it stops part way: what was finished stays (each team commits alone).
+      // Audited also when it stops part way, saying so: what was finished stays (each team
+      // commits alone), and running it again finishes the rest. A failure to write the entry is
+      // printed and never hides why the run stopped (review).
       let finished = 0;
+      let of = 0;
+      let changes: number | null = null;
       try {
-        return await recountStores(appDb, apply, (n) => {
+        const done = await recountStores(appDb, apply, (n, total) => {
           finished = n;
+          of = total;
         });
+        changes = done.changes.length;
+        return done;
       } finally {
         if (apply)
           await writeAudit(appDb, {
@@ -108,7 +115,11 @@ if (command === 'stores:recount') {
             action: 'stores.recounted',
             entityType: 'tenant',
             entityId: tenantId,
-            after: { teams: finished },
+            after: { teams: finished, of, stopped: changes === null, changes },
+          }).catch((error: unknown) => {
+            console.error(
+              `The recount's audit entry was not written: ${error instanceof Error ? error.message : 'error'}`,
+            );
           });
       }
     });

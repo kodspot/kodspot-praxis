@@ -343,7 +343,7 @@ export interface Recounted {
 export async function recountStores(
   db: Db,
   apply = false,
-  done: (teams: number) => void = () => {},
+  done: (teams: number, of: number) => void = () => {},
 ): Promise<{ enabled: boolean; teams: number; changes: Recounted[] }> {
   if (!(await setting(db, 'stores.enabled'))) return { enabled: false, teams: 0, changes: [] };
   const teams = await db
@@ -397,7 +397,7 @@ export async function recountStores(
       if (error !== rollback) throw error;
     }
     finished += 1;
-    done(finished);
+    done(finished, teams.length);
   }
   const moved = [...totals.values()].filter((x) => x.change !== 0n);
   const changes: Recounted[] = [];
@@ -411,9 +411,10 @@ export async function recountStores(
       select st.name as store, i.name as ingredient, u.dimension,
              exists (select 1 from stock_entries c
                      where c.store_id = st.id and c.ingredient_id = i.id and c.kind = 'count'
-                       and c.created_at >= ${m.firstDay}::date::timestamptz) as counted_since
-      from stores st, ingredients i join units u on u.id = i.default_unit_id
-      where st.id = ${m.store} and i.id = ${m.ingredient}`.execute(db);
+                       -- The practical's day at the college, not in the server's zone (UTC).
+                       and c.created_at >= (${m.firstDay}::date)::timestamp at time zone t.timezone) as counted_since
+      from stores st, tenants t, ingredients i join units u on u.id = i.default_unit_id
+      where t.id = st.tenant_id and st.id = ${m.store} and i.id = ${m.ingredient}`.execute(db);
     const r = row.rows[0];
     if (r)
       changes.push({
