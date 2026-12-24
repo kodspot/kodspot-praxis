@@ -62,3 +62,7 @@ The two menu tests were written with their fix, not seen failing first.
 
 1. SPEC J13.27 and the access table in SECURITY.md still said the stores read only functions whose permission stands or that were held. Both now say that a function that is off, or outside the days shown, stays listed for the store that has something out for it.
 2. That listing held only inside the two weeks shown: a permitted function moved a month ahead after stock was given out had no "Take back". Fixed: stock still out lists the function whenever it is. Test, seen failing first: "keeps a function with stock out in the store's list when it moves far ahead".
+
+### Round 3: PASS (24 Dec 2026)
+
+No problems found in the change since round 2. Noted, not a finding: a function outside the days shown that is still permitted has no badge, only its date, and "Give out" stays available for it, as the rule for giving out follows the permission and not the date.
