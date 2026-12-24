@@ -35,7 +35,7 @@ const readable = (_key: string, value: unknown) =>
     : value;
 
 /** Everything Praxis keeps about the person, as plain values, and the files to add. */
-async function collect(db: Db, personId: string, now: Date) {
+export async function collect(db: Db, personId: string, now: Date) {
   const person = await db
     .selectFrom('users')
     .select(['id', 'name', 'email', 'urn', 'date_of_birth', 'minor_until', 'status', 'created_at'])
@@ -127,6 +127,7 @@ async function collect(db: Db, personId: string, now: Date) {
     ingredientRequests,
     devices,
     phoneRequests,
+    functions,
     pushes,
     passkeys,
     grants,
@@ -239,6 +240,15 @@ async function collect(db: Db, personId: string, now: Date) {
       .select(['key_thumbprint', 'status', 'requested_at', 'decided_at'])
       .where('user_id', '=', personId)
       .execute(),
+    // The functions they were put on (Phase 23): the duty, and what was confirmed of their work.
+    // Nothing of the customer who booked.
+    db
+      .selectFrom('function_assignments as a')
+      .innerJoin('functions as f', 'f.id', 'a.function_id')
+      .innerJoin('function_duties as d', 'd.id', 'a.duty_id')
+      .select(['f.nature', 'f.held_on', 'f.status', 'd.name as duty', 'a.outcome', 'a.hours'])
+      .where('a.user_id', '=', personId)
+      .execute(),
     // That a browser takes their notifications: never its push address or keys.
     db
       .selectFrom('push_subscriptions')
@@ -349,6 +359,7 @@ async function collect(db: Db, personId: string, now: Date) {
     ingredientRequests,
     devices,
     phoneRequests,
+    functions,
     notificationBrowsers: pushes,
     passkeys,
     grants,

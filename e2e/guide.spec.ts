@@ -37,7 +37,7 @@ test('a dish added without a code gets its course’s next free one; archived it
   await staffWithPasskey(page, await makePerson(request, String(baseURL), 'principal'));
   await page.goto('/catalogue');
   const name = `Tomato shorba ${tag()}`;
-  await page.getByRole('button', { name: 'Add a dish' }).click();
+  await page.getByRole('button', { name: 'Add a dish' }).first().click();
   const sheet = page.getByRole('dialog');
   await expect(sheet.getByText(/Leave it empty and Praxis gives the next free one/)).toBeVisible();
   await sheet.getByLabel('Name', { exact: true }).fill(name);

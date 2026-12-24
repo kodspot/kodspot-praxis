@@ -1344,6 +1344,52 @@ ALTER TABLE ONLY public.erasure_archive FORCE ROW LEVEL SECURITY;
 
 
 --
+-- Name: function_assignments; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.function_assignments (
+    id uuid DEFAULT uuidv7() NOT NULL,
+    tenant_id uuid DEFAULT public.current_tenant_id() NOT NULL,
+    function_id uuid NOT NULL,
+    user_id uuid NOT NULL,
+    duty_id uuid NOT NULL,
+    added_by uuid NOT NULL,
+    seen_at timestamp with time zone,
+    outcome text,
+    hours numeric(4,1),
+    confirmed_by uuid,
+    confirmed_at timestamp with time zone,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT function_assignments_check CHECK (((outcome IS NULL) = (confirmed_at IS NULL))),
+    CONSTRAINT function_assignments_hours_check CHECK (((hours >= (0)::numeric) AND (hours <= (24)::numeric))),
+    CONSTRAINT function_assignments_outcome_check CHECK ((outcome = ANY (ARRAY['worked'::text, 'absent'::text])))
+);
+
+ALTER TABLE ONLY public.function_assignments FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: function_duties; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.function_duties (
+    id uuid DEFAULT uuidv7() NOT NULL,
+    tenant_id uuid DEFAULT public.current_tenant_id() NOT NULL,
+    name text NOT NULL,
+    is_kitchen boolean DEFAULT false NOT NULL,
+    "position" integer DEFAULT 0 NOT NULL,
+    status text DEFAULT 'active'::text NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT function_duties_name_check CHECK (((length(name) >= 1) AND (length(name) <= 60))),
+    CONSTRAINT function_duties_status_check CHECK ((status = ANY (ARRAY['active'::text, 'archived'::text])))
+);
+
+ALTER TABLE ONLY public.function_duties FORCE ROW LEVEL SECURITY;
+
+
+--
 -- Name: function_items; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -1360,6 +1406,27 @@ CREATE TABLE public.function_items (
 );
 
 ALTER TABLE ONLY public.function_items FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: function_updates; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.function_updates (
+    id uuid DEFAULT uuidv7() NOT NULL,
+    tenant_id uuid DEFAULT public.current_tenant_id() NOT NULL,
+    function_id uuid NOT NULL,
+    kind text NOT NULL,
+    body text NOT NULL,
+    audience text DEFAULT 'planners'::text NOT NULL,
+    author_id uuid,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT function_updates_audience_check CHECK ((audience = ANY (ARRAY['planners'::text, 'kitchen'::text, 'team'::text]))),
+    CONSTRAINT function_updates_body_check CHECK (((length(body) >= 1) AND (length(body) <= 500))),
+    CONSTRAINT function_updates_kind_check CHECK ((kind = ANY (ARRAY['terms'::text, 'menu'::text, 'team'::text, 'note'::text])))
+);
+
+ALTER TABLE ONLY public.function_updates FORCE ROW LEVEL SECURITY;
 
 
 --
@@ -1405,6 +1472,9 @@ CREATE TABLE public.functions (
     permitted_at timestamp with time zone,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    changed_at timestamp with time zone DEFAULT now() NOT NULL,
+    actual_pax integer,
+    CONSTRAINT functions_actual_pax_check CHECK (((actual_pax >= 0) AND (actual_pax <= 10000))),
     CONSTRAINT functions_bill_to_check CHECK ((length(bill_to) <= 500)),
     CONSTRAINT functions_booked_by_check CHECK ((length(booked_by) <= 120)),
     CONSTRAINT functions_check CHECK (((ends_at IS NULL) OR (starts_at IS NULL) OR (ends_at > starts_at))),
@@ -1674,7 +1744,7 @@ CREATE TABLE public.notifications (
     CONSTRAINT notifications_body_check CHECK ((length(body) <= 2000)),
     CONSTRAINT notifications_link_check CHECK ((link ~ '^/[A-Za-z0-9/_-]{0,200}$'::text)),
     CONSTRAINT notifications_title_check CHECK (((length(title) >= 1) AND (length(title) <= 200))),
-    CONSTRAINT notifications_type_check CHECK ((type = ANY (ARRAY['record_reviewed'::text, 'record_returned'::text, 'export_ready'::text, 'export_failed'::text, 'announcement'::text, 'rights_raised'::text, 'rights_updated'::text, 'rights_due'::text, 'retention_warning'::text, 'device_change_requested'::text, 'device_change_decided'::text, 'function_awaiting'::text, 'function_decided'::text])))
+    CONSTRAINT notifications_type_check CHECK ((type = ANY (ARRAY['record_reviewed'::text, 'record_returned'::text, 'export_ready'::text, 'export_failed'::text, 'announcement'::text, 'rights_raised'::text, 'rights_updated'::text, 'rights_due'::text, 'retention_warning'::text, 'device_change_requested'::text, 'device_change_decided'::text, 'function_awaiting'::text, 'function_decided'::text, 'function_assigned'::text, 'function_changed'::text])))
 );
 
 ALTER TABLE ONLY public.notifications FORCE ROW LEVEL SECURITY;
@@ -3033,6 +3103,46 @@ ALTER TABLE ONLY public.erasure_archive
 
 
 --
+-- Name: function_assignments function_assignments_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.function_assignments
+    ADD CONSTRAINT function_assignments_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: function_assignments function_assignments_tenant_id_function_id_user_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.function_assignments
+    ADD CONSTRAINT function_assignments_tenant_id_function_id_user_id_key UNIQUE (tenant_id, function_id, user_id);
+
+
+--
+-- Name: function_assignments function_assignments_tenant_id_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.function_assignments
+    ADD CONSTRAINT function_assignments_tenant_id_id_key UNIQUE (tenant_id, id);
+
+
+--
+-- Name: function_duties function_duties_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.function_duties
+    ADD CONSTRAINT function_duties_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: function_duties function_duties_tenant_id_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.function_duties
+    ADD CONSTRAINT function_duties_tenant_id_id_key UNIQUE (tenant_id, id);
+
+
+--
 -- Name: function_items function_items_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -3054,6 +3164,22 @@ ALTER TABLE ONLY public.function_items
 
 ALTER TABLE ONLY public.function_items
     ADD CONSTRAINT function_items_tenant_id_id_key UNIQUE (tenant_id, id);
+
+
+--
+-- Name: function_updates function_updates_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.function_updates
+    ADD CONSTRAINT function_updates_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: function_updates function_updates_tenant_id_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.function_updates
+    ADD CONSTRAINT function_updates_tenant_id_id_key UNIQUE (tenant_id, id);
 
 
 --
@@ -4183,6 +4309,27 @@ CREATE INDEX erasure_archive_due ON public.erasure_archive USING btree (tenant_i
 
 
 --
+-- Name: function_assignments_user; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX function_assignments_user ON public.function_assignments USING btree (tenant_id, user_id);
+
+
+--
+-- Name: function_duties_name; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX function_duties_name ON public.function_duties USING btree (tenant_id, lower(name)) WHERE (status = 'active'::text);
+
+
+--
+-- Name: function_updates_function; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX function_updates_function ON public.function_updates USING btree (tenant_id, function_id, created_at);
+
+
+--
 -- Name: functions_day; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -4509,6 +4656,20 @@ CREATE TRIGGER set_updated_at BEFORE UPDATE ON public.dishes FOR EACH ROW EXECUT
 --
 
 CREATE TRIGGER set_updated_at BEFORE UPDATE ON public.email_messages FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
+
+
+--
+-- Name: function_assignments set_updated_at; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER set_updated_at BEFORE UPDATE ON public.function_assignments FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
+
+
+--
+-- Name: function_duties set_updated_at; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER set_updated_at BEFORE UPDATE ON public.function_duties FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
 
 
 --
@@ -5277,6 +5438,62 @@ ALTER TABLE ONLY public.erasure_archive
 
 
 --
+-- Name: function_assignments function_assignments_tenant_id_added_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.function_assignments
+    ADD CONSTRAINT function_assignments_tenant_id_added_by_fkey FOREIGN KEY (tenant_id, added_by) REFERENCES public.users(tenant_id, id);
+
+
+--
+-- Name: function_assignments function_assignments_tenant_id_confirmed_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.function_assignments
+    ADD CONSTRAINT function_assignments_tenant_id_confirmed_by_fkey FOREIGN KEY (tenant_id, confirmed_by) REFERENCES public.users(tenant_id, id);
+
+
+--
+-- Name: function_assignments function_assignments_tenant_id_duty_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.function_assignments
+    ADD CONSTRAINT function_assignments_tenant_id_duty_id_fkey FOREIGN KEY (tenant_id, duty_id) REFERENCES public.function_duties(tenant_id, id);
+
+
+--
+-- Name: function_assignments function_assignments_tenant_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.function_assignments
+    ADD CONSTRAINT function_assignments_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES public.tenants(id);
+
+
+--
+-- Name: function_assignments function_assignments_tenant_id_function_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.function_assignments
+    ADD CONSTRAINT function_assignments_tenant_id_function_id_fkey FOREIGN KEY (tenant_id, function_id) REFERENCES public.functions(tenant_id, id) ON DELETE CASCADE;
+
+
+--
+-- Name: function_assignments function_assignments_tenant_id_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.function_assignments
+    ADD CONSTRAINT function_assignments_tenant_id_user_id_fkey FOREIGN KEY (tenant_id, user_id) REFERENCES public.users(tenant_id, id);
+
+
+--
+-- Name: function_duties function_duties_tenant_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.function_duties
+    ADD CONSTRAINT function_duties_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES public.tenants(id);
+
+
+--
 -- Name: function_items function_items_tenant_id_dish_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -5298,6 +5515,30 @@ ALTER TABLE ONLY public.function_items
 
 ALTER TABLE ONLY public.function_items
     ADD CONSTRAINT function_items_tenant_id_function_id_fkey FOREIGN KEY (tenant_id, function_id) REFERENCES public.functions(tenant_id, id) ON DELETE CASCADE;
+
+
+--
+-- Name: function_updates function_updates_tenant_id_author_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.function_updates
+    ADD CONSTRAINT function_updates_tenant_id_author_id_fkey FOREIGN KEY (tenant_id, author_id) REFERENCES public.users(tenant_id, id);
+
+
+--
+-- Name: function_updates function_updates_tenant_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.function_updates
+    ADD CONSTRAINT function_updates_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES public.tenants(id);
+
+
+--
+-- Name: function_updates function_updates_tenant_id_function_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.function_updates
+    ADD CONSTRAINT function_updates_tenant_id_function_id_fkey FOREIGN KEY (tenant_id, function_id) REFERENCES public.functions(tenant_id, id) ON DELETE CASCADE;
 
 
 --
@@ -6481,10 +6722,28 @@ ALTER TABLE public.email_messages ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.erasure_archive ENABLE ROW LEVEL SECURITY;
 
 --
+-- Name: function_assignments; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.function_assignments ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: function_duties; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.function_duties ENABLE ROW LEVEL SECURITY;
+
+--
 -- Name: function_items; Type: ROW SECURITY; Schema: public; Owner: -
 --
 
 ALTER TABLE public.function_items ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: function_updates; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.function_updates ENABLE ROW LEVEL SECURITY;
 
 --
 -- Name: functions; Type: ROW SECURITY; Schema: public; Owner: -
@@ -6867,10 +7126,31 @@ CREATE POLICY tenant_isolation ON public.erasure_archive TO praxis_app USING ((t
 
 
 --
+-- Name: function_assignments tenant_isolation; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY tenant_isolation ON public.function_assignments TO praxis_app USING ((tenant_id = public.current_tenant_id())) WITH CHECK ((tenant_id = public.current_tenant_id()));
+
+
+--
+-- Name: function_duties tenant_isolation; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY tenant_isolation ON public.function_duties TO praxis_app USING ((tenant_id = public.current_tenant_id())) WITH CHECK ((tenant_id = public.current_tenant_id()));
+
+
+--
 -- Name: function_items tenant_isolation; Type: POLICY; Schema: public; Owner: -
 --
 
 CREATE POLICY tenant_isolation ON public.function_items TO praxis_app USING ((tenant_id = public.current_tenant_id())) WITH CHECK ((tenant_id = public.current_tenant_id()));
+
+
+--
+-- Name: function_updates tenant_isolation; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY tenant_isolation ON public.function_updates TO praxis_app USING ((tenant_id = public.current_tenant_id())) WITH CHECK ((tenant_id = public.current_tenant_id()));
 
 
 --
@@ -7294,4 +7574,5 @@ INSERT INTO public.schema_migrations (version) VALUES
     ('20261221120000'),
     ('20261221130000'),
     ('20261221140000'),
-    ('20261224090000');
+    ('20261224090000'),
+    ('20261224120000');

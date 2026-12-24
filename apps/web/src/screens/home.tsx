@@ -8,10 +8,13 @@ import {
   UserPlus,
   UserRound,
   Users,
+  PartyPopper,
   Warehouse,
 } from 'lucide-react';
 import { lazy, Suspense, type ReactNode } from 'react';
 import { apiJson, can, type Bootstrap, type Me } from '../api.ts';
+import { dateLabel } from '../dates.ts';
+import { fn } from '../messages-functions.ts';
 import { t } from '../messages.ts';
 import { sessionsQuery } from '../sessions-data.ts';
 import { Shell } from '../shell.tsx';
@@ -86,6 +89,9 @@ export function HomeScreen({ data, me }: { data: Bootstrap; me: Me }) {
           </Suspense>
         ) : null}
         {can(me, 'stores.read') ? <StoresTile onOpen={go('/stores')} /> : null}
+        {can(me, 'functions.read') ? (
+          <FunctionsTile permits={can(me, 'functions.permit')} onOpen={go('/functions')} />
+        ) : null}
         {can(me, 'academic.manage') ? (
           <Card className="flex flex-col gap-3 p-6">
             <CardTitle icon={<GraduationCap aria-hidden />}>{t.home.academicTitle}</CardTitle>
@@ -123,6 +129,43 @@ function CardTitle({ icon, children }: { icon: ReactNode; children: ReactNode })
       </span>
       <span className="min-w-0 truncate">{children}</span>
     </h2>
+  );
+}
+
+/**
+ * Functions at a glance (Phase 23b): the next one this person plans or is on, and for the
+ * principal how many wait for permission. Shown only to those Functions concerns.
+ */
+function FunctionsTile({ permits, onOpen }: { permits: boolean; onOpen: () => void }) {
+  const list = useQuery({
+    queryKey: ['functions', 'list', 'coming'],
+    queryFn: () =>
+      apiJson<{
+        show: boolean;
+        functions: { nature: string; heldOn: string | null; status: string }[];
+      }>('/api/functions?when=coming'),
+  });
+  if (!list.data?.show) return null;
+  const waiting = list.data.functions.filter((f) => f.status === 'awaiting').length;
+  const next = list.data.functions.find(
+    (f) => f.heldOn && f.status !== 'cancelled' && f.status !== 'refused',
+  );
+  return (
+    <Card className="flex flex-col gap-3 p-6">
+      <CardTitle icon={<PartyPopper aria-hidden />}>{fn.list.homeTitle}</CardTitle>
+      <p className="text-text-muted">
+        {permits && waiting > 0
+          ? fn.list.homeWaiting(waiting)
+          : next?.heldOn
+            ? fn.list.homeNext(next.nature, dateLabel(next.heldOn))
+            : fn.list.homeNone}
+      </p>
+      <div className="mt-auto pt-2">
+        <Button variant="secondary" onClick={onOpen}>
+          {fn.list.homeOpen}
+        </Button>
+      </div>
+    </Card>
   );
 }
 

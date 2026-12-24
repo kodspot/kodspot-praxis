@@ -158,6 +158,7 @@ describe('Phase 23a: functions', () => {
     expect((await call('GET', '/api/functions', boss)).json()).toEqual({
       enabled: false,
       mayPlan: true,
+      show: false,
       functions: [],
       capped: false,
     });
@@ -173,12 +174,25 @@ describe('Phase 23a: functions', () => {
   });
 
   it('lets only a professor the principal allows plan functions; a chef reads, a student never', async () => {
-    expect((await call('GET', '/api/functions', pupil)).statusCode).toBe(403);
-    expect((await call('GET', '/api/functions', professor)).statusCode).toBe(403);
+    // From Phase 23b a student and a professor read the functions they are put on: none here.
+    for (const cookie of [pupil, professor])
+      expect((await call('GET', '/api/functions', cookie)).json()).toEqual({
+        enabled: true,
+        mayPlan: false,
+        show: false,
+        functions: [],
+        capped: false,
+      });
     expect((await call('POST', '/api/functions', professor, lunch)).statusCode).toBe(403);
     // A chef signs in as staff and sees the functions they are put on: none before the team.
     const seen = await call('GET', '/api/functions', chef);
-    expect(seen.json()).toEqual({ enabled: true, mayPlan: false, functions: [], capped: false });
+    expect(seen.json()).toEqual({
+      enabled: true,
+      mayPlan: false,
+      show: false,
+      functions: [],
+      capped: false,
+    });
     expect((await call('POST', '/api/functions', chef, lunch)).statusCode).toBe(403);
     for (const url of ['/api/people', '/api/sessions', '/api/records/mine'])
       expect((await call('GET', url, chef)).statusCode).toBe(403);
@@ -202,7 +216,7 @@ describe('Phase 23a: functions', () => {
     const id = await make(blank);
     expect((await step(id, 'decide', professor, { decision: 'permit' })).statusCode).toBe(403);
     expect((await call('GET', `/api/functions/${id}`, chef)).statusCode).toBe(404);
-    expect((await call('GET', `/api/functions/${id}`, other)).statusCode).toBe(403);
+    expect((await call('GET', `/api/functions/${id}`, other)).statusCode).toBe(404);
     // Only someone who may plan is put in charge.
     expect(
       (await call('POST', '/api/functions', professor, { ...blank, inChargeId: principal.id }))

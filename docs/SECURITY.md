@@ -126,7 +126,7 @@ Default permissions by role:
 | Functions: permit, refuse, withdraw | Yes | No | No | No |
 | Functions: turn on or off, the number prefix | Yes | No | No | No |
 
-A Chef (Phase 23) is a fifth staff role: it reads the Catalogue and holds `functions.read`, which in Phase 23a shows it no function (it sees those it is put on from Phase 23b), and nothing else in this table.
+A Chef (Phase 23) is a fifth staff role: it reads the Catalogue and holds `functions.read`, and nothing else in this table. `functions.read` is also every professor's and student's from Phase 23b: by itself it shows only the functions a person is put on, and of those only the team's part (below).
 
 ## 5. Tenant isolation
 
@@ -459,6 +459,21 @@ A professor given `stores.read` or `stores.manage` by the principal's grant is t
 | status: send, cancel, copy | yes | yes | — | Send only when complete; cancel with a reason |
 | status: permit, refuse, withdraw | yes (`functions.permit`) | — | — | Refuse and withdraw with a reason; the planner is told |
 | who may be put in charge (name) | reads | reads | — | Active or invited people who hold `functions.manage` |
+
+### A function's team (Phase 23b)
+
+| Fields | Principal, professor with the grant | Someone on the function's team | Anyone else | Depends on |
+|---|---|---|---|---|
+| nature, date, timings, venue, guests, seating, service, menu, in charge, number, status | reads, writes | reads | — (404) | The team reads from the moment they are put on, whatever the status |
+| booking party, billing, mobile, payment, price, VIPs, the planners' note, the cost estimate | reads, writes | — | — | Never in the team's answer: the API builds it from its own list of fields |
+| the arrangements (free text) | reads, writes | staff read; students do not | — | |
+| about what the menu needs | reads, with its cost | the kitchen duties read, without cost | — | An estimate from the Catalogue's recipes |
+| the team: name, duty | reads, writes one person at a time (`PUT` and `DELETE /api/functions/:id/team/:userId`) | reads | — | Only active or invited students, professors, chefs and principals of the college; a duty in use. Audited with ids only (`function.team_changed`) |
+| a team member's URN and batch, who has read it, the closing | reads | — | — | |
+| finding people (`GET /api/functions/people`): name, URN, batch of any student, and staff | reads | — | — | Wider than a professor's own batches: the principal's "Plan functions" switch says so. At least two letters; 20 results |
+| updates | reads all, adds notes | reads those addressed to the team, or to the kitchen if theirs is a kitchen duty | — | The server's entries name no one |
+| duties | reads, adds, archives, marks as kitchen (`functions.manage`) | — | — | Audited |
+| "I have read this" | — | writes their own | — | |
 
 ### College settings
 

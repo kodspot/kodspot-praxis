@@ -28,3 +28,29 @@ Approved by Kishan on 24 Dec 2026 (`docs/phases/PLAN.md`, Phase 23; ADR-0032).
 **Review of 23a, round 1: FAIL, fixed.** (1) "Permit" permitted the terms as they were at the click, so a planner's change made while the principal read went through unseen, and a function emptied while it waited could be permitted: permit now carries the copy the principal read (409 if it changed) and refuses an incomplete function. (2) A lab id that is not an active lab of the college gave a 500: now 400. (3) A date outside 2000 to 2100 gave a 500: now 400. (4) A refused or withdrawn function holds no booking, so another could take its lab and the first be sent again with no warning: sending checks the lab again ("Send anyway" records it). (5) The inbox entry carried the typed reason, which may name the customer: it now points at the function, where the reason stays. (6) The down step left the functions' history and settings behind: it removes them. Each has a test in `functions.int.test.ts` (14 tests).
 
 **Review of 23a, round 2: PASS.** Left as they are, by the reviewer's own note: a function already booked over one clash is not warned of a second booking in its lab when sent again; the nature of the function, which is free text, is in the inbox entry.
+
+## 23b: the team, what the menu needs, the updates, and what a chef or student reads
+
+**What.**
+
+- Migration `20261224120000_function_team.sql`: `function_duties`, `function_assignments` (with the closing's columns for 23d), `function_updates`, `functions.changed_at` and `actual_pax`, two inbox types. Down step included.
+- `functions.read` joins the professor's and student's default roles: by itself it shows only the functions a person is put on.
+- `apps/api/src/modules/function-team.ts`: duties, finding people, the team (replaced as a whole, each person told), notes, "I have read this", the needs and cost estimate (the stores' own arithmetic and the shared costing), and who is told of what.
+- `functions.ts`: a menu line is linked to a Catalogue dish by name; one function answers as the planner's page or as a team member's, built from separate field lists; a new date, time or venue tells the whole team and a new menu the kitchen; permit, refusal, withdrawal and cancellation tell the team.
+- The erasure job deletes a person's assignments and holds them in the locked archive; the access bundle lists them.
+- Screens: a function's page in tabs (Plan, Team, What it needs, Updates, History), the team member's page with "I have read this", duties in Setup, Functions in the menu for whoever plans or is on one, a Functions card on the home screen.
+
+**Evidence (PC, 24 Dec 2026).**
+
+| Check | Result |
+|---|---|
+| Type-check, lint, format, web build | clean |
+| Unit, 43 files | 224 passed |
+| Integration, all 46 files | 540 passed. The new `apps/api/test/function-team.int.test.ts` (9 tests): the nine duties, added and archived by planners only, another college's untouched (J13.11); finding people of the college only, by planners only; staff and a student put on, told at once that it is provisional, a foreign person, a person twice and an archived duty refused (J13.12); a chef and a student read their function with none of the customer's name, address, mobile, payment, price, the VIPs, the planners' note or a URN, the student without arrangements or quantities, the chef with both and no cost, someone not on it gets 404 (J13.13); a menu line linked to its dish whatever its case and spacing, 500 g for 10 scaled to 1 kg for 20 and costed at ₹95, ₹4.75 a head (J13.14); a new menu tells the kitchen only, a new date everyone, a note or arrangement no one, "I have read this" shown to the planner and cleared by the next change (J13.15); notes to planners, kitchen or team read only by those addressed, the inbox without the note's words (J13.16); confirmed on permit, told of another duty, of being taken off (then 404), of a withdrawal and a cancellation; a cancelled function's team stays. Changed on purpose in existing tests: a student and a professor without the grant now read an empty list of functions (200, was 403), and a student's permissions include `functions.read` |
+| Browser, `e2e/functions.spec.ts`, laptop and phone | 4 passed: the 23a flow with its history in a tab; the planner's Team and What it needs tabs; a student's own page (duty, Provisional, nothing of the customer), "I have read this", their list; the planner then sees it was read; accessibility checks on each |
+
+**Not checked:** on dev and on a real phone; a real push to a student's phone. The erasure of a person with function assignments is covered by the existing scan test only in that the tables hold no text of theirs; a test of its own comes with the function log (23d).
+
+**Review of 23b, round 1: FAIL, fixed.** No data reached a team member that should not. (1) The team was saved as a whole list, so a planner on an older copy took off people a colleague had just put on, and they were told so: the team now changes one person a request. (2) The first team change in a college with no duties yet would have answered 500: the duties are made before the transaction. (3) An id in capitals was taken for another person: ids are lower-cased at the door. (4) A planner on the team could never be shown as having read it: whoever puts themselves on has read it, and the planner's page has the button. (5) Erasure and the access data had no test: one now erases a student who is on a function (no place left, a row in the locked archive, whose content no role of the app can read, the function untouched) and reads a student's own data (their duty, nothing of the customer). Also: the app may no longer delete an update. `function-team.int.test.ts` has 10 tests.
+
+**Review of 23b, round 2: PASS.**

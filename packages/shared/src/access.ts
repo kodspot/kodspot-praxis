@@ -183,6 +183,8 @@ export const DEFAULT_ROLES: Record<RoleKey, { name: string; permissions: Permiss
       'attendance.manage',
       'showcase.pick',
       'rights.raise',
+      // The functions they are put on (Phase 23b); planning them needs the principal's grant.
+      'functions.read',
     ],
   },
   student: {
@@ -198,6 +200,8 @@ export const DEFAULT_ROLES: Record<RoleKey, { name: string; permissions: Permiss
       'records.share',
       'showcase.read',
       'rights.raise',
+      // The functions they are put on, and nothing of the customer (Phase 23b).
+      'functions.read',
     ],
   },
   // Keeps the stores it is given (Phase 21; Kishan, 21 Dec 2026). It sees ingredients and the

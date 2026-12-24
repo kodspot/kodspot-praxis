@@ -5,15 +5,7 @@
 // back to the principal; the menu and the arrangements never do. Not a practical: no batch.
 // Only those who plan functions and the principal read one here; the chef and the students put on
 // a function come with the team (Phase 23b). The customer never signs in.
-import {
-  inTransaction,
-  QUEUES,
-  recordStatus,
-  sql,
-  writeAudit,
-  type Db,
-  type Queue,
-} from '@praxis/db';
+import { recordStatus, sql, writeAudit, type Db, type Queue } from '@praxis/db';
 import {
   can,
   changedTerms,
@@ -26,6 +18,19 @@ import {
 } from '@praxis/shared';
 import { z } from 'zod';
 import { effectivePermissions } from '../request-user.ts';
+import {
+  addUpdate,
+  membership,
+  Needs,
+  needsOf,
+  notify,
+  registerFunctionTeam,
+  teamIds,
+  TeamMember,
+  teamOf,
+  Update,
+  updatesOf,
+} from './function-team.ts';
 import { HttpError, type Router } from '../routes.ts';
 import { setSettings, setting } from '../settings.ts';
 import { todayIn } from './sessions.ts';
@@ -133,9 +138,57 @@ const Summary = z.object({
   inCharge: z.string(),
   /** Permitted before, and a change to what was permitted now waits for the principal. */
   changeWaiting: z.boolean(),
+  /** The reader's own duty, where the list is of the functions they are put on. */
+  myDuty: z.string().nullable(),
+});
+
+/**
+ * What someone put on a function reads: when, where, the menu, their duty and who else is on it.
+ * Never the booking party, the bill, the price, the VIPs or the planners' note. Staff also read
+ * the arrangements; the kitchen duties also read what the menu needs, without its cost.
+ */
+const MemberView = z.object({
+  as: z.literal('member'),
+  id: z.string(),
+  number: z.string(),
+  status: z.string(),
+  changeWaiting: z.boolean(),
+  nature: z.string(),
+  heldOn: z.string().nullable(),
+  startTime: z.string().nullable(),
+  endTime: z.string().nullable(),
+  place: z.string().nullable(),
+  paxMin: z.number().nullable(),
+  paxMax: z.number().nullable(),
+  seating: z.string().nullable(),
+  service: z.string().nullable(),
+  menu: z.array(z.string()),
+  inCharge: z.string(),
+  myDuty: z.string(),
+  seen: z.boolean(),
+  arrangements: z
+    .object({
+      special: z.string().nullable(),
+      entranceExit: z.string().nullable(),
+      visitorBook: z.string().nullable(),
+      flowers: z.string().nullable(),
+      others: z.string().nullable(),
+    })
+    .nullable(),
+  team: z.array(z.object({ name: z.string(), duty: z.string(), student: z.boolean() })),
+  updates: z.array(Update),
+  needs: Needs.nullable(),
 });
 
 const View = Summary.extend({
+  as: z.literal('planner'),
+  /** For each menu line, whether it is a dish of the Catalogue (its recipe can be scaled). */
+  inCatalogue: z.array(z.boolean()),
+  team: z.array(TeamMember),
+  /** The reader is on the team themselves: whether they have read it as it is now. */
+  mySeen: z.boolean().nullable(),
+  updates: z.array(Update),
+  needs: Needs.nullable(),
   billTo: z.string().nullable(),
   bookedBy: z.string().nullable(),
   partyMobile: z.string().nullable(),
@@ -236,7 +289,8 @@ function missingOf(r: Row): string[] {
   ].filter((x) => x !== null);
 }
 
-const summary = (r: Row, prefix: string) => ({
+const summary = (r: Row, prefix: string, myDuty: string | null = null) => ({
+  myDuty,
   id: r.id,
   number: functionNumber(prefix, r.number_year, r.number_seq),
   status: r.status,
@@ -395,11 +449,81 @@ const permitters = async (trx: Db) => (await holders(trx, 'functions.permit')).m
 const named = (r: Row, prefix: string) =>
   `${r.nature}${r.held_on ? ` on ${r.held_on}` : ''} (${functionNumber(prefix, r.number_year, r.number_seq)})`;
 
-const view = async (trx: Db, user: RequestUser, r: Row, prefix: string) => {
-  const [items, history] = await Promise.all([
-    trx
+/** Where a person put on it stands: provisional until the principal has permitted it. */
+const standingOf = (r: Row): string =>
+  r.status === S.permitted || (r.status === S.awaiting && r.permitted !== null)
+    ? 'It is confirmed.'
+    : r.status === S.draft || r.status === S.awaiting
+      ? 'It is provisional until the principal permits it.'
+      : '';
+
+/** "2031-05-23, 12:30–14:00, Lawn": what the team is told when any of it changes. */
+const whenWhere = (r: Row): string =>
+  [
+    r.held_on ?? 'no date yet',
+    r.start_time ? `${r.start_time}${r.end_time ? `–${r.end_time}` : ''}` : null,
+    r.lab_name ?? r.venue,
+  ]
+    .filter(Boolean)
+    .join(', ');
+
+const memberView = async (
+  db: Db,
+  r: Row,
+  prefix: string,
+  me: { duty: string; is_kitchen: boolean; seen_at: Date | null; is_student: boolean },
+) => {
+  const [items, team, updates, needs] = await Promise.all([
+    db
       .selectFrom('function_items')
       .select('name')
+      .where('function_id', '=', r.id)
+      .orderBy('position')
+      .execute(),
+    teamOf(db, r.id, new Date(r.changed_at)),
+    updatesOf(db, r.id, me.is_kitchen ? 'kitchen' : 'team'),
+    me.is_kitchen ? needsOf(db, r.id, r.pax_max, false) : null,
+  ]);
+  return {
+    as: 'member' as const,
+    id: r.id,
+    number: functionNumber(prefix, r.number_year, r.number_seq),
+    status: r.status,
+    changeWaiting: r.status === S.awaiting && r.permitted !== null,
+    nature: r.nature,
+    heldOn: r.held_on,
+    startTime: r.start_time,
+    endTime: r.end_time,
+    place: r.lab_name ?? r.venue,
+    paxMin: r.pax_min,
+    paxMax: r.pax_max,
+    seating: r.seating,
+    service: r.service,
+    menu: items.map((i) => i.name),
+    inCharge: r.in_charge_name,
+    myDuty: me.duty,
+    seen: me.seen_at !== null && new Date(me.seen_at) >= new Date(r.changed_at),
+    // Free text that may name a guest: for staff, not for students.
+    arrangements: me.is_student
+      ? null
+      : {
+          special: r.special_arrangements,
+          entranceExit: r.entrance_exit,
+          visitorBook: r.visitor_book,
+          flowers: r.flowers,
+          others: r.other_arrangements,
+        },
+    team: team.map((m) => ({ name: m.name, duty: m.duty, student: m.student })),
+    updates,
+    needs,
+  };
+};
+
+const view = async (trx: Db, user: RequestUser, r: Row, prefix: string) => {
+  const [items, history, team, updates, needs] = await Promise.all([
+    trx
+      .selectFrom('function_items')
+      .select(['name', 'dish_id'])
       .where('function_id', '=', r.id)
       .orderBy('position')
       .execute(),
@@ -411,6 +535,10 @@ const view = async (trx: Db, user: RequestUser, r: Row, prefix: string) => {
       .where('e.entity_id', '=', r.id)
       .orderBy('e.at')
       .execute(),
+    teamOf(trx, r.id, new Date(r.changed_at)),
+    updatesOf(trx, r.id, 'planner'),
+    // The cost is for those who plan; the principal permits with it in view.
+    needsOf(trx, r.id, r.pax_max, true),
   ]);
   const permitted = permittedOf(r);
   const manage = can(user, 'functions.manage');
@@ -418,6 +546,12 @@ const view = async (trx: Db, user: RequestUser, r: Row, prefix: string) => {
   const open = !OVER.includes(r.status);
   return {
     ...summary(r, prefix),
+    as: 'planner' as const,
+    inCatalogue: items.map((i) => i.dish_id !== null),
+    team: team.map(({ kitchen: _kitchen, ...m }) => m),
+    mySeen: team.find((m) => m.userId === user.id)?.seen ?? null,
+    updates,
+    needs,
     billTo: r.bill_to,
     bookedBy: r.booked_by,
     partyMobile: r.party_mobile,
@@ -465,13 +599,23 @@ const view = async (trx: Db, user: RequestUser, r: Row, prefix: string) => {
 const reread = (trx: Db, zone: string, id: string) =>
   rows(trx, zone).where('f.id', '=', id).executeTakeFirstOrThrow();
 
+/** The menu, replaced; a line that names a dish of the Catalogue is linked to it (Phase 23b). */
 const replaceMenu = async (trx: Db, functionId: string, menu: string[]) => {
   await trx.deleteFrom('function_items').where('function_id', '=', functionId).execute();
-  if (menu.length > 0)
-    await trx
-      .insertInto('function_items')
-      .values(menu.map((name, position) => ({ function_id: functionId, position, name })))
-      .execute();
+  if (menu.length === 0) return;
+  await trx
+    .insertInto('function_items')
+    .values(menu.map((name, position) => ({ function_id: functionId, position, name })))
+    .execute();
+  // By name, whatever its case or spacing; the college's own dishes only (row-level security).
+  await sql`
+    update function_items i set dish_id = (
+      select d.id from dishes d
+      where d.kind = 'dish' and d.status = 'active'
+        and lower(regexp_replace(btrim(d.name), '[[:space:]]+', ' ', 'g'))
+          = lower(regexp_replace(btrim(i.name), '[[:space:]]+', ' ', 'g'))
+      order by d.id limit 1)
+    where i.function_id = ${functionId}`.execute(trx);
 };
 
 const wrongStep = (message: string) => new HttpError(409, 'conflict', message);
@@ -493,30 +637,12 @@ export function registerFunctions(router: Router, db: Db, queue: Queue): void {
   };
 
   /** Inbox entries, pushed by the same transaction's job. They name no customer. */
-  const tell = async (
+  const tell = (
     trx: Db,
     tenantId: string,
     userIds: string[],
-    entry: {
-      type: 'function_awaiting' | 'function_decided';
-      title: string;
-      body: string;
-      link: string;
-    },
-  ) => {
-    const to = [...new Set(userIds)];
-    if (to.length === 0) return;
-    const made = await trx
-      .insertInto('notifications')
-      .values(to.map((userId) => ({ user_id: userId, ...entry })))
-      .returning('id')
-      .execute();
-    await queue.send(
-      QUEUES.push,
-      { tenantId, notificationIds: made.map((m) => m.id) },
-      { db: inTransaction(trx) },
-    );
-  };
+    entry: Parameters<typeof notify>[4],
+  ) => notify(trx, queue, tenantId, userIds, entry);
 
   /** The function, held for a change. Someone who may not see functions is told there is none. */
   const held = async (trx: Db, user: RequestUser, zone: string, id: string) => {
@@ -526,6 +652,20 @@ export function registerFunctions(router: Router, db: Db, queue: Queue): void {
     if (!row) throw notFound();
     return row;
   };
+
+  registerFunctionTeam(router, db, queue, {
+    requireOn,
+    sees,
+    held: async (trx, user, id) => {
+      const row = await held(trx, user, await zoneOf(db), id);
+      return {
+        id: row.id,
+        status: row.status,
+        label: named(row, await setting(db, 'functions.number_prefix')),
+        standing: standingOf(row),
+      };
+    },
+  });
 
   /** Whoever is given a function to plan must be allowed to plan functions. */
   const requirePlanner = async (id: string) => {
@@ -630,6 +770,8 @@ export function registerFunctions(router: Router, db: Db, queue: Queue): void {
     response: z.object({
       enabled: z.boolean(),
       mayPlan: z.boolean(),
+      /** Whether Functions belongs in this person's menu: it is on, and they plan or are on one. */
+      show: z.boolean(),
       functions: z.array(Summary),
       /** There are more than the list holds: the oldest (past) or the furthest (coming) are left out. */
       capped: z.boolean(),
@@ -637,11 +779,47 @@ export function registerFunctions(router: Router, db: Db, queue: Queue): void {
     handler: async ({ user, query }) => {
       const enabled = await setting(db, 'functions.enabled');
       const mayPlan = can(user, 'functions.manage');
-      // A chef or a student sees the functions they are put on: with the team, in Phase 23b.
-      if (!enabled || !sees(user)) return { enabled, mayPlan, functions: [], capped: false };
+      if (!enabled) return { enabled, mayPlan, show: false, functions: [], capped: false };
       const zone = await zoneOf(db);
       const today = todayIn(zone);
       const prefix = await setting(db, 'functions.number_prefix');
+      if (!sees(user)) {
+        // Someone on the team: the functions they are put on, without the booking party.
+        const mine = await rows(db, zone)
+          .innerJoin('function_assignments as me', (join) =>
+            join.onRef('me.function_id', '=', 'f.id').on('me.user_id', '=', user.id),
+          )
+          .innerJoin('function_duties as md', 'md.id', 'me.duty_id')
+          .select('md.name as my_duty')
+          .$if(query.when === 'past', (q) =>
+            q.where('f.held_on', '<', today).orderBy('f.held_on', 'desc'),
+          )
+          .$if(query.when !== 'past', (q) =>
+            q
+              .where((eb) => eb.or([eb('f.held_on', '>=', today), eb('f.held_on', 'is', null)]))
+              .orderBy(sql`f.held_on asc nulls first`)
+              .orderBy('f.starts_at'),
+          )
+          .limit(LIST_CAP + 1)
+          .execute();
+        const any =
+          mine.length > 0 ||
+          (await db
+            .selectFrom('function_assignments')
+            .select('id')
+            .where('user_id', '=', user.id)
+            .limit(1)
+            .executeTakeFirst()) !== undefined;
+        return {
+          enabled,
+          mayPlan,
+          show: any,
+          functions: mine
+            .slice(0, LIST_CAP)
+            .map((r) => ({ ...summary(r, prefix, r.my_duty), partyName: null })),
+          capped: mine.length > LIST_CAP,
+        };
+      }
       const found =
         query.when === 'past'
           ? await rows(db, zone)
@@ -659,6 +837,7 @@ export function registerFunctions(router: Router, db: Db, queue: Queue): void {
       return {
         enabled,
         mayPlan,
+        show: true,
         functions: found.slice(0, LIST_CAP).map((r) => summary(r, prefix)),
         capped: found.length > LIST_CAP,
       };
@@ -682,14 +861,18 @@ export function registerFunctions(router: Router, db: Db, queue: Queue): void {
     url: '/api/functions/:id',
     permission: 'functions.read',
     params: IdParams,
-    response: View,
+    response: z.discriminatedUnion('as', [View, MemberView]),
     handler: async ({ user, params }) => {
       await requireOn();
-      if (!sees(user)) throw notFound();
       const zone = await zoneOf(db);
       const row = await rows(db, zone).where('f.id', '=', params.id).executeTakeFirst();
       if (!row) throw notFound();
-      return view(db, user, row, await setting(db, 'functions.number_prefix'));
+      const prefix = await setting(db, 'functions.number_prefix');
+      if (sees(user)) return view(db, user, row, prefix);
+      // Not a planner: only someone on its team reads it, and only the team's part of it.
+      const me = await membership(db, user.id, row.id);
+      if (!me) throw notFound();
+      return memberView(db, row, prefix, me);
     },
   });
 
@@ -841,6 +1024,46 @@ export function registerFunctions(router: Router, db: Db, queue: Queue): void {
               },
             );
         }
+        const termsMoved = ['held_on', 'starts_at', 'ends_at', 'lab_id', 'venue'].some((k) =>
+          fields.includes(k),
+        );
+        const menuMoved = fields.includes('menu');
+        if (termsMoved || menuMoved) {
+          await trx
+            .updateTable('functions')
+            .set({ changed_at: new Date() })
+            .where('id', '=', after.id)
+            .execute();
+          if (termsMoved)
+            await addUpdate(
+              trx,
+              after.id,
+              { kind: 'terms', body: `Now: ${whenWhere(after)}.`, audience: 'team' },
+              user.id,
+            );
+          if (menuMoved)
+            await addUpdate(
+              trx,
+              after.id,
+              { kind: 'menu', body: 'The menu has changed.', audience: 'team' },
+              user.id,
+            );
+          // The date, time or venue concerns everyone on it; the menu alone, the kitchen.
+          await notify(
+            trx,
+            queue,
+            user.tenantId,
+            (await teamIds(trx, after.id, !termsMoved)).filter((p) => p !== user.id),
+            {
+              type: 'function_changed',
+              title: termsMoved
+                ? 'The date, time or venue of your function has changed'
+                : 'The menu of your function has changed',
+              body: `${named(after, prefix)}. Now: ${whenWhere(after)}.`,
+              link: `/functions/${after.id}`,
+            },
+          );
+        }
         await writeAudit(trx, {
           actorId: user.id,
           action: 'function.changed',
@@ -881,8 +1104,10 @@ export function registerFunctions(router: Router, db: Db, queue: Queue): void {
         actorId: user.id,
         ...(next.reason ? { reason: next.reason } : {}),
       });
+      let told: string[] = [];
       if (next.tell) {
         const { to, type, title } = await next.tell(trx, row);
+        told = to;
         await tell(
           trx,
           user.tenantId,
@@ -897,6 +1122,27 @@ export function registerFunctions(router: Router, db: Db, queue: Queue): void {
           },
         );
       }
+      const teamTitle =
+        next.to === S.permitted && row.permitted === null
+          ? 'Your place on a function is confirmed'
+          : next.to === S.refused || next.to === S.withdrawn
+            ? 'A function you are on is not permitted for now'
+            : next.to === S.cancelled
+              ? 'A function you are on is cancelled'
+              : null;
+      if (teamTitle)
+        await notify(
+          trx,
+          queue,
+          user.tenantId,
+          (await teamIds(trx, row.id)).filter((p) => p !== user.id && !told.includes(p)),
+          {
+            type: 'function_changed',
+            title: teamTitle,
+            body: named(row, prefix),
+            link: `/functions/${row.id}`,
+          },
+        );
       await writeAudit(trx, {
         actorId: user.id,
         action: `function.${next.to}`,

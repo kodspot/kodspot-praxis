@@ -7,6 +7,7 @@ import {
   expectAccessible,
   makePerson,
   pageApi as api,
+  signIn,
   staffWithPasskey as staff,
   tag,
   test,
@@ -74,6 +75,7 @@ test('the principal turns Functions on, plans one, permits it and withdraws the 
     await expectAccessible(page);
     await sheet.getByRole('button', { name: 'Confirm' }).click();
     await expect(page.getByText('it is not permitted. Do not go on with it')).toBeVisible();
+    await page.getByRole('tab', { name: 'History' }).click();
     await expect(page.getByText('The inspection is that day.')).toBeVisible();
 
     // The list shows it by its day, with where it stands.
@@ -82,6 +84,103 @@ test('the principal turns Functions on, plans one, permits it and withdraws the 
     await expect(row).toContainText('Permission withdrawn');
     await expect(row).toContainText('12:30–14:00');
     await expectAccessible(page);
+  } finally {
+    await api(page, 'PUT', '/api/settings/functions', {
+      enabled: Reflect.get(Object(before), 'enabled') === true,
+    });
+  }
+});
+
+// Phase 23b: the team. The planner sees who is on a function and what the menu needs; a student
+// put on it reads their own page, with nothing of the customer, and says they have read it.
+test('a student put on a function reads their duty and nothing of the customer', async ({
+  page,
+  browser,
+  request,
+  baseURL,
+}) => {
+  const t = tag();
+  const base = String(baseURL);
+  const [principal, student] = await Promise.all([
+    makePerson(request, base, 'principal'),
+    makePerson(request, base, 'student'),
+  ]);
+  await staff(page, principal);
+  const before = await api(page, 'GET', '/api/settings/functions');
+  try {
+    await api(page, 'PUT', '/api/settings/functions', { enabled: true });
+    const made = await api(page, 'POST', '/api/functions', {
+      nature: `Dinner ${t}`,
+      partyName: 'Synthetic Traders',
+      billTo: null,
+      bookedBy: null,
+      partyMobile: '9876543210',
+      idCopyCollected: false,
+      paymentMode: null,
+      pricePaise: 35000,
+      heldOn: '2031-06-10',
+      startTime: '19:00',
+      endTime: '21:00',
+      bookedOn: null,
+      labId: null,
+      venue: 'Basic Training Restaurant',
+      seating: null,
+      paxMin: null,
+      paxMax: 30,
+      service: 'Buffet',
+      vips: null,
+      specialArrangements: null,
+      entranceExit: null,
+      visitorBook: null,
+      flowers: null,
+      otherArrangements: null,
+      note: null,
+      menu: [`Unlisted dish ${t}`],
+    });
+    const id = String(Reflect.get(Object(made), 'id'));
+    const duties: unknown = await api(page, 'GET', '/api/functions/duties');
+    const service = (Array.isArray(duties) ? duties : []).find(
+      (d: unknown) => Reflect.get(Object(d), 'name') === 'Service',
+    );
+    await api(page, 'PUT', `/api/functions/${id}/team/${student.id}`, {
+      dutyId: String(Reflect.get(Object(service), 'id')),
+    });
+
+    // The planner: the team with the student's duty, and what the menu needs.
+    await page.goto(`/functions/${id}`);
+    await page.getByRole('tab', { name: 'Team (1)' }).click();
+    await expect(page.getByText('Not read since the last change')).toBeVisible();
+    await expect(page.getByLabel('Duty of Synthetic Tester')).toHaveText('Service');
+    await expectAccessible(page);
+    await page.getByRole('tab', { name: 'What it needs' }).click();
+    await expect(
+      page.getByText(`Not in the Catalogue, so not estimated: Unlisted dish ${t}.`),
+    ).toBeVisible();
+    await expectAccessible(page);
+
+    // The student: Functions is in their menu, the page is theirs, and it is provisional.
+    const pupil = await (await browser.newContext()).newPage();
+    await signIn(pupil, student);
+    // Signed in before going on: the sign-in page is gone.
+    await expect(pupil.getByRole('heading', { name: 'Sign in' })).toHaveCount(0);
+    await pupil.goto(`/functions/${id}`);
+    await expect(pupil.getByRole('heading', { name: `Dinner ${t}` })).toBeVisible();
+    await expect(pupil.getByText('Your duty: Service')).toBeVisible();
+    await expect(pupil.getByText('Provisional', { exact: true })).toBeVisible();
+    await expect(pupil.getByText('Synthetic Traders')).toHaveCount(0);
+    await expect(pupil.getByText('9876543210')).toHaveCount(0);
+    await expectAccessible(pupil);
+    await pupil.getByRole('button', { name: 'I have read this' }).click();
+    await expect(pupil.getByText('You have read it as it is now.')).toBeVisible();
+    await pupil.goto('/functions');
+    await expect(pupil.getByRole('listitem').filter({ hasText: `Dinner ${t}` })).toContainText(
+      'Your duty: Service',
+    );
+
+    // The planner sees that it was read.
+    await page.reload();
+    await page.getByRole('tab', { name: 'Team (1)' }).click();
+    await expect(page.getByText('Has read it')).toBeVisible();
   } finally {
     await api(page, 'PUT', '/api/settings/functions', {
       enabled: Reflect.get(Object(before), 'enabled') === true,
