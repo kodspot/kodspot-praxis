@@ -62,6 +62,7 @@ export const fn = {
     find: 'Name or URN',
     findHint: 'Two letters or more. Students of every batch and staff.',
     asDuty: 'Duty',
+    chooseDuty: 'Choose a duty',
     finding: 'Looking',
     noOne: 'No one else by that name.',
     add: 'Put on',

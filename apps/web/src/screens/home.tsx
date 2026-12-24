@@ -48,7 +48,10 @@ export function HomeScreen({ data, me }: { data: Bootstrap; me: Me }) {
           ? t.home.principalLead
           : can(me, 'records.write')
             ? t.home.lead
-            : t.home.professorLead}
+            : can(me, 'sessions.manage')
+              ? t.home.professorLead
+              : // A chef or a stores manager has no batches and reviews nothing.
+                t.home.staffLead}
       </PageHeader>
       <InstallCard place="app" app={data.tenant.appName} className="mb-4" />
       {/* Setting up, step by step (Kishan, 15 Dec 2026); its own chunk, as staff need it. */}

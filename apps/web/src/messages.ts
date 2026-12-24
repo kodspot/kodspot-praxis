@@ -128,6 +128,7 @@ export const t = {
     lead: 'Your lab journal lives here: today’s lab, your records and your chef’s feedback.',
     principalLead: 'Set up your college: its programmes and batches, then its people.',
     professorLead: 'Today’s labs for your batches, and the records waiting for your review.',
+    staffLead: 'What is yours to do shows here and in your inbox.',
     peopleTitle: 'People',
     peopleLead:
       'Add students and professors one by one, or import a whole class from a spreadsheet.',
