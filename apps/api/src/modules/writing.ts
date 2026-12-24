@@ -49,17 +49,46 @@ export function registerWriting(
         throw unavailable('off', 'AI help is not available at your college right now.');
 
       // Only the method, with anything that identifies someone taken out (ADR-0007): emails,
-      // phone numbers, the student's name and URN, and the college's names and host.
+      // phone numbers, the student's name and URN, the names of everyone the student cooks or
+      // learns with (the students of their batches, and every member of staff: teachers, chefs,
+      // the principal; audit A11), and the college's names and host.
       const person = await db
         .selectFrom('users')
         .select(['name', 'urn'])
         .where('id', '=', user.id)
         .executeTakeFirstOrThrow();
+      const others = await db
+        .selectFrom('users as u')
+        .select('u.name')
+        .where((eb) =>
+          eb.or([
+            eb.exists(
+              eb
+                .selectFrom('batch_members as m')
+                .innerJoin('batch_members as mine', 'mine.batch_id', 'm.batch_id')
+                .select('m.id')
+                .whereRef('m.user_id', '=', 'u.id')
+                .where('mine.user_id', '=', user.id),
+            ),
+            eb.exists(
+              eb
+                .selectFrom('user_roles as r')
+                .innerJoin('roles as k', 'k.id', 'r.role_id')
+                .select('r.id')
+                .whereRef('r.user_id', '=', 'u.id')
+                .where('k.key', '!=', 'student'),
+            ),
+          ]),
+        )
+        .where('u.status', '!=', 'erased')
+        .limit(2000)
+        .execute();
       const college = req.tenant;
-      // Every part of the name goes too: placeholders bring the student's words back.
+      // Every part of each name goes too: placeholders bring the student's words back.
+      const names = [person.name, ...others.map((o) => o.name)];
       const stripped = stripPersonal(body.text, [
-        person.name,
-        ...person.name.split(/\s+/),
+        ...names,
+        ...names.flatMap((n) => n.split(/\s+/)),
         person.urn ?? '',
         college?.name ?? '',
         college?.shortName ?? '',

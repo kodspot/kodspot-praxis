@@ -1505,6 +1505,7 @@ function MethodField({
       <p className="text-xs text-text-muted">
         {value.length > AI_MAX_CHARS ? r.ai.tooLong(AI_MAX_CHARS) : r.grammar.size}
       </p>
+      <p className="text-xs text-text-muted">{r.ai.noNames}</p>
       {suggestions?.length === 0 ? (
         <p className="text-sm text-text-muted">{r.grammar.none}</p>
       ) : null}
