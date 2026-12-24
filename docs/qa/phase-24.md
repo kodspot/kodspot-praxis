@@ -66,3 +66,17 @@ The two menu tests were written with their fix, not seen failing first.
 ### Round 3: PASS (24 Dec 2026)
 
 No problems found in the change since round 2. Noted, not a finding: a function outside the days shown that is still permitted has no badge, only its date, and "Give out" stays available for it, as the rule for giving out follows the permission and not the date.
+
+## The check on live dev (24 Dec 2026, build of `2f1fe0d`, Deploy #111)
+
+As the check-only principal of the fictional college, by the API and on a phone-sized screen: 24 of 24 passed.
+
+- The fictional college's 16 dishes have no course, so the check made one synthetic dish with a recipe and a course ("Check ghee rice be6e") and its ingredient.
+- A function made with that dish for 10 of 20 guests and a line in words: the line took the Catalogue's name and course; needs 500 g; nothing given out.
+- Giving out before permission: refused (409). After the principal permitted it: the stores' list shows the need (500 g), the stock (0 g) and "short"; the answer holds no customer.
+- 100 g given out, shown as out; 150 g back refused ("Only 100 g … is out"); 100 g back taken; the function's cost back to ₹0; the register carries the figure.
+- On the phone: the menu editor shows the dish and the line in words, the dish panel opens, the stores panel offers "Give out" and "Take back".
+- The prospectus prints with "RICE AND BIRYANI" above the dish. Read by eye: the line in words follows with only a small gap, so on paper it can still be read as part of the course above. Left as it is; a rule or a "Others" heading would make it plain if the college wants it.
+- A function made on v0.9.1 reads with its menu, and its issued version 1 still prints.
+
+Left on dev: the synthetic dish and ingredient, one cancelled function ("Check lunch 24 be6e"), and an issue and a return of 100 g in the main store's register that cancel out.
