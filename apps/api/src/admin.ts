@@ -95,16 +95,22 @@ if (command === 'stores:recount') {
     if (!tenantId) throw new Error(`There is no college at ${values.host}.`);
     const apply = values.apply;
     const report = await runWithTenant(tenantId, async () => {
-      const done = await recountStores(appDb, apply);
-      if (apply && done.enabled)
-        await writeAudit(appDb, {
-          actorKind: 'platform',
-          action: 'stores.recounted',
-          entityType: 'tenant',
-          entityId: tenantId,
-          after: { teams: done.teams, changes: done.changes.length },
+      // Audited also when it stops part way: what was finished stays (each team commits alone).
+      let finished = 0;
+      try {
+        return await recountStores(appDb, apply, (n) => {
+          finished = n;
         });
-      return done;
+      } finally {
+        if (apply)
+          await writeAudit(appDb, {
+            actorKind: 'platform',
+            action: 'stores.recounted',
+            entityType: 'tenant',
+            entityId: tenantId,
+            after: { teams: finished },
+          });
+      }
     });
     if (!report.enabled) console.log('Stores are off at this college: nothing to recount.');
     else {

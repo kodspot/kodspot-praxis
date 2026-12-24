@@ -516,12 +516,19 @@ describe('Audit A2 and A3: what a sheet may take from the stores', () => {
     expect(waiting).toContainEqual(
       expect.objectContaining({ ingredientId: atta, name: 'Atta', tooMuch: true, sheets: 1 }),
     );
-    // A small slip is caught too: 20 kg where the recipe has 500 g for the same 4 guests.
+    // A smaller slip is caught too: 30 kg where the recipe has 500 g for the same 4 guests, under
+    // the per-guest limit (40 kg) and above 50 times the recipe (25 kg).
     const mid = (await stockOf(atta))?.quantity;
     await cook(await another(), 'alone', [
-      { ingredientId: atta, name: 'Atta', quantity: 20, unit: 'kg' },
+      { ingredientId: atta, name: 'Atta', quantity: 30, unit: 'kg' },
     ]);
     expect((await stockOf(atta))?.quantity).toBe(mid);
+    // And the keeper sees it in the list, with the first (review).
+    expect(
+      (await call('GET', `/api/stores/${bakery}/uncounted`, keeper)).json<
+        { ingredientId: string | null; tooMuch: boolean; sheets: number }[]
+      >(),
+    ).toContainEqual(expect.objectContaining({ ingredientId: atta, tooMuch: true, sheets: 2 }));
     // A real quantity on the next sheet is counted as before.
     await cook(await another(), 'alone', attaLine(300));
     expect(milli((await stockOf(atta))?.quantity ?? '0')).toBe(milli(before ?? '0') - 300_000n);
