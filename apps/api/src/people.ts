@@ -13,7 +13,7 @@ import {
   type Db,
   type Queue,
 } from '@praxis/db';
-import { setResourceRule, USER_STATUS, type RequestUser } from '@praxis/shared';
+import { normalizeUrn, setResourceRule, USER_STATUS, type RequestUser } from '@praxis/shared';
 import { z } from 'zod';
 import { assignRole } from './colleges.ts';
 import { todayIn } from './modules/sessions.ts';
@@ -25,6 +25,9 @@ const PersonEmail = z
   .max(254)
   .transform((e) => e.toLowerCase());
 
+/** A URN in one form (audit A10): case, spaces and pasted look-alikes do not make a second one. */
+export const Urn = z.string().transform(normalizeUrn).pipe(z.string().min(1).max(40));
+
 // A student's URN and date of birth may wait (Kishan, 15 Dec 2026): the principal adds the URN
 // later, and a student with no date of birth is asked for it once at first sign-in.
 export const NewPersonInput = z
@@ -32,7 +35,7 @@ export const NewPersonInput = z
     name: PersonName,
     email: PersonEmail,
     role: z.enum(['student', 'professor', 'stores_manager', 'chef']),
-    urn: z.string().trim().min(1).max(40).optional(),
+    urn: Urn.optional(),
     dateOfBirth: z.iso
       .date()
       .refine((d) => d >= '1900-01-01' && d <= '2100-12-31', 'Use a date from 1900 to 2100.')
@@ -119,7 +122,16 @@ export async function conflicts(
       ? db.selectFrom('users').select('id').where('email', '=', p.email).executeTakeFirst()
       : undefined,
     p.urn
-      ? db.selectFrom('users').select('id').where('urn', '=', p.urn).executeTakeFirst()
+      ? db
+          .selectFrom('users')
+          .select('id')
+          // In one form on both sides: a URN kept before the rule may not be (migration of 25 Dec).
+          .where(
+            sql<string>`upper(regexp_replace(normalize(urn, NFKC), '[[:space:]\u200B-\u200D\u2060\uFEFF]', '', 'g'))`,
+            '=',
+            normalizeUrn(p.urn),
+          )
+          .executeTakeFirst()
       : undefined,
     p.batchId
       ? db

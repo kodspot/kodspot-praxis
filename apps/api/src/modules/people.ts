@@ -1,13 +1,14 @@
 // People and permissions (J1): list, add, edit, batch changes, invites, grants and CSV import.
 import { endResetLinks, setPassword } from '@praxis/auth';
 import { inTransaction, QUEUES, sql, writeAudit, type Db, type Queue } from '@praxis/db';
-import { AVATAR_KEYS, can, GRANTABLE, type RequestUser } from '@praxis/shared';
+import { AVATAR_KEYS, can, GRANTABLE, normalizeUrn, type RequestUser } from '@praxis/shared';
 import type { Storage } from '@praxis/storage';
 import { z } from 'zod';
 import { parseCsv } from '../csv.ts';
 import {
   conflicts,
   endInvites,
+  Urn,
   erasureNear,
   requireOpenBatch,
   isMinor,
@@ -259,7 +260,7 @@ export function registerPeople(
           .email()
           .max(254)
           .transform((e) => e.toLowerCase()),
-        urn: z.string().trim().min(1).max(40).nullable(),
+        urn: Urn.nullable(),
         dateOfBirth: z.iso.date().nullable(),
       })
       .partial(),
@@ -776,7 +777,7 @@ async function checkImport(db: Db, csv: string) {
     }
     const email = cell(line, 'email').toLowerCase();
     const key = (parsed.success ? parsed.data.email : email) || `#${n}`;
-    const urn = cell(line, 'urn');
+    const urn = normalizeUrn(cell(line, 'urn'));
     const repeated = seen.has(key) || (urn !== '' && seen.has(`urn:${urn}`));
     seen.add(key);
     if (urn) seen.add(`urn:${urn}`);
