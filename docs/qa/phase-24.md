@@ -57,3 +57,8 @@ See the end of this file.
 6. On the paper, lines with no course followed the last course with no gap. Fixed: they stand apart.
 
 The two menu tests were written with their fix, not seen failing first.
+
+### Round 2: FAIL (24 Dec 2026), the six fixes confirmed, two findings, both fixed
+
+1. SPEC J13.27 and the access table in SECURITY.md still said the stores read only functions whose permission stands or that were held. Both now say that a function that is off, or outside the days shown, stays listed for the store that has something out for it.
+2. That listing held only inside the two weeks shown: a permitted function moved a month ahead after stock was given out had no "Take back". Fixed: stock still out lists the function whenever it is. Test, seen failing first: "keeps a function with stock out in the store's list when it moves far ahead".

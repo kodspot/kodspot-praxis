@@ -477,6 +477,36 @@ describe('Phase 24: a function and the stores', () => {
     expect(await stock(salt)).toMatchObject({ quantity: '1000.000', valuePaise: 2000 });
   });
 
+  it('keeps a function with stock out in the store’s list when it moves far ahead', async () => {
+    const menu = [{ name: 'Jeera Rice', dishId: riceDish }];
+    const far = (await call('POST', '/api/functions', boss, { ...lunch, menu })).json<{
+      id: string;
+    }>().id;
+    const read = async () =>
+      (await call('GET', `/api/functions/${far}`, boss)).json<{ updatedAt: string }>().updatedAt;
+    await call('POST', `/api/functions/${far}/send`, boss);
+    await call('POST', `/api/functions/${far}/decide`, boss, {
+      decision: 'permit',
+      updatedAt: await read(),
+    });
+    const line = [{ ingredientId: rice, quantity: 1, unitId: units.kg }];
+    expect((await issue('issued', line, keeper, far)).statusCode).toBe(200);
+    // Moved a month on: outside the two weeks the stores look ahead.
+    expect(
+      (
+        await call('PUT', `/api/functions/${far}`, boss, {
+          ...lunch,
+          menu,
+          heldOn: day(30),
+          updatedAt: await read(),
+        })
+      ).statusCode,
+    ).toBe(200);
+    expect((await coming()).map((f) => f.id)).toContain(far);
+    expect((await issue('returned', line, keeper, far)).statusCode).toBe(200);
+    expect((await coming()).map((f) => f.id)).not.toContain(far);
+  });
+
   it('gives out nothing once the permission has ended, but still takes back what is out', async () => {
     // A draft in the same days is never the stores' business.
     const draft = (await call('POST', '/api/functions', boss, lunch)).json<{ id: string }>().id;

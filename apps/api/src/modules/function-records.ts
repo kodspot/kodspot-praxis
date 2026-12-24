@@ -750,14 +750,18 @@ export function registerFunctionRecords(
       }
       const zone = await zoneOf(db);
       const found = await rows(db, zone)
-        .where('f.held_on', '>=', todayIn(zone, new Date(Date.now() - 7 * 86_400_000)))
-        .where('f.held_on', '<=', todayIn(zone, new Date(Date.now() + 13 * 86_400_000)))
         .where((eb) =>
           eb.or([
-            eb('f.status', 'in', [S.permitted, S.completed]),
-            eb.and([eb('f.status', '=', S.awaiting), eb('f.permitted', 'is not', null)]),
-            // Whatever became of it, while this store still has something out for it: it must
-            // be able to come back (review).
+            eb.and([
+              eb('f.held_on', '>=', todayIn(zone, new Date(Date.now() - 7 * 86_400_000))),
+              eb('f.held_on', '<=', todayIn(zone, new Date(Date.now() + 13 * 86_400_000))),
+              eb.or([
+                eb('f.status', 'in', [S.permitted, S.completed]),
+                eb.and([eb('f.status', '=', S.awaiting), eb('f.permitted', 'is not', null)]),
+              ]),
+            ]),
+            // Whenever it is and whatever became of it, while this store still has something out
+            // for it: it must be able to come back (review).
             ...(store === null
               ? []
               : [

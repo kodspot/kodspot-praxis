@@ -498,7 +498,7 @@ A professor given `stores.read` or `stores.manage` by the principal's grant is t
 
 | Fields | Principal | Whoever keeps the store (`stores.manage` and named on it) | Others with `stores.read` | Those who plan functions | Depends on |
 |---|---|---|---|---|---|
-| a function's day, venue, nature, guests, menu, needs, the store's stock of each need, what that store gave out | reads | reads | reads | only with `stores.read` | Functions of the last week and the next two whose permission stands or that were held; never the customer, the price or the team |
+| a function's day, venue, nature, guests, menu, needs, the store's stock of each need, what that store gave out | reads | reads | reads | only with `stores.read` | Functions of the last week and the next two whose permission stands or that were held; and, for the store that still has something out for it, a function that is off or outside those days, marked as such, until everything is back. The store id is checked as on the stock list (404 if missing, or archived for anyone but the principal). Never the customer, the price or the team |
 | give out for a function (`POST /api/stores/:id/issues`, `issued`) | yes | yes | — (403) | — | Only while the function's permission stands or it was held (409 otherwise); the function is read under a lock, so a withdrawal at the same moment waits or is seen; another college's function is 404 |
 | take back from a function (`returned`) | yes | yes | — (403) | — | Never more than is out for that function from that store; whatever became of the function |
 | what the stores gave out for a function, in rupees | reads | — | — | reads (on the function and in the register) | Not in the team's or the chef's answer, nor in the stores' |
