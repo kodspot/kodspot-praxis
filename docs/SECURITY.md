@@ -485,6 +485,15 @@ A professor given `stores.read` or `stores.manage` by the principal's grant is t
 | the prospectus as a PDF (a version, or the working plan), and a period's as one PDF | reads | — | Carries the booking party's details: only for those who may read them on screen. Made on request, never stored; `cache-control: private, no-store`; rate-limited; each print audited (`function.printed`, `function.printed_many`) |
 | `functions.print_notes` | the principal writes; planners read | — | Audited |
 
+### Completing a function, records and reports (Phase 23d and 23e)
+
+| Fields | Principal, professor with the grant | The person themselves | A professor of the student's batch | Anyone else | Depends on |
+|---|---|---|---|---|---|
+| completing: each person's outcome and hours, the guests who came | writes (`POST /api/functions/:id/close`) | — | — | — | Permitted, its day come, no change waiting; every person on the team said. Audited with ids (`function.completed`). Never written to attendance |
+| a person's record of functions (and its paper) | reads anyone's | reads their own | reads their students' (`visibleTo`, as for a person's sheet) | — (404) | Confirmed work at completed functions only; nothing of the customer |
+| the register, the report of who did what, and their papers | reads | — | — | — (404) | Carry the booking party's name and every student's name, URN and batch: only for those who may already read them. Papers are made on request, never stored, rate-limited, audited |
+| the functions to come, for the stores (`GET /api/stores/functions`) | only with `stores.read` (the principal has it; a planner without it gets 403) | — | — | whoever holds `stores.read` reads; others 403 | Day, venue, nature, guests, menu and what it needs; never the customer or the team. Empty while the stores or Functions are off |
+
 ### College settings
 
 | Fields | Principal | Professor | Student | Depends on |

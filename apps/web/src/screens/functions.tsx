@@ -38,6 +38,8 @@ import {
   type Update,
 } from './function-team.tsx';
 import { PapersCard } from './function-papers.tsx';
+import { CloseCard, RegisterPanel, ReportsPanel } from './function-records.tsx';
+import { fr } from '../messages-function-records.ts';
 import { t } from '../messages.ts';
 import { Shell } from '../shell.tsx';
 
@@ -64,6 +66,7 @@ interface Detail extends Summary {
   mySeen: boolean | null;
   updates: Update[];
   needs: Needs | null;
+  actualPax: number | null;
   billTo: string | null;
   bookedBy: string | null;
   partyMobile: string | null;
@@ -153,11 +156,13 @@ export default function FunctionsScreen({
 function All({ me }: { me: Me }) {
   const navigate = useNavigate();
   const [tab, setTab] = useState('coming');
+  // The register and the reports have their own period; the list behind them stays the coming one.
+  const which = tab === 'past' ? 'past' : 'coming';
   const list = useQuery({
-    queryKey: ['functions', 'list', tab],
+    queryKey: ['functions', 'list', which],
     queryFn: () =>
       apiJson<{ enabled: boolean; mayPlan: boolean; functions: Summary[]; capped: boolean }>(
-        `/api/functions?when=${tab}`,
+        `/api/functions?when=${which}`,
       ),
   });
   const mayPlan = can(me, 'functions.manage');
@@ -247,6 +252,21 @@ function All({ me }: { me: Me }) {
           items={[
             { value: 'coming', label: fn.list.coming, content: panel },
             { value: 'past', label: fn.list.past, content: panel },
+            // The college's records, for those who plan and the principal.
+            ...(mayPlan || can(me, 'functions.permit')
+              ? [
+                  {
+                    value: 'register',
+                    label: fr.register.tab,
+                    content: tab === 'register' ? <RegisterPanel /> : null,
+                  },
+                  {
+                    value: 'reports',
+                    label: fr.reports.tab,
+                    content: tab === 'reports' ? <ReportsPanel /> : null,
+                  },
+                ]
+              : []),
           ]}
         />
       )}
@@ -539,6 +559,21 @@ function One({ id }: { id: string }) {
             value: 'needs',
             label: fn.tabs.needs,
             content: <NeedsCard needs={f.needs} pricePaise={f.pricePaise} />,
+          },
+          {
+            value: 'close',
+            label: fr.close.tab,
+            content: (
+              // What was said last comes back from the server: the card starts again with it.
+              <CloseCard
+                key={f.updatedAt}
+                id={f.id}
+                status={f.status}
+                heldOn={f.heldOn}
+                team={f.team}
+                actualPax={f.actualPax}
+              />
+            ),
           },
           {
             value: 'papers',

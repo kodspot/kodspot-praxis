@@ -1,0 +1,738 @@
+// What a function leaves behind (Phase 23d and 23e; Kishan, 24 Dec 2026). Closing: whoever ran
+// it says of each person on the team whether they worked or did not come; nobody is "worked"
+// until someone says so, and it is never attendance. That confirmed work is each person's
+// function record, in their own data and on paper. Then the college's register of functions and
+// each person's contribution over a period, on screen and as papers, and for the stores the
+// functions to come with what their menus need.
+import { recordStatus, sql, writeAudit, type Db, type Queue } from '@praxis/db';
+import {
+  can,
+  formatRupees,
+  FUNCTION_STATUS,
+  functionNumber,
+  type RequestUser,
+} from '@praxis/shared';
+import type { Storage } from '@praxis/storage';
+import { z } from 'zod';
+import { visibleTo } from '../people.ts';
+import { HttpError, type Router } from '../routes.ts';
+import { setting } from '../settings.ts';
+import { collegeFor, dayInWords, makePaper, momentInWords } from './function-papers.ts';
+import { addUpdate, needsOf, notify, TEAM_CAP } from './function-team.ts';
+import { rows, sees, zoneOf, type Row } from './functions.ts';
+import { todayIn } from './sessions.ts';
+
+const S = FUNCTION_STATUS;
+const notFound = () => new HttpError(404, 'not_found', 'There is no such function.');
+const invalid = (path: string, message: string) =>
+  new HttpError(400, 'invalid_request', message, [{ path, message }]);
+const Day = z.iso
+  .date()
+  .refine((d) => d >= '2000-01-01' && d <= '2100-12-31', 'Use a date from 2000 to 2100.');
+const Period = z
+  .object({ from: Day, to: Day })
+  .refine((p) => p.from <= p.to, { path: ['to'], message: 'The period ends before it starts.' });
+/** The most rows one register or report holds: more is refused, never cut short. */
+const REPORT_CAP = 1000;
+
+const STATUS_WORDS: Record<string, string> = {
+  draft: 'Draft',
+  awaiting: 'Waiting for the principal',
+  permitted: 'Permitted',
+  refused: 'Not permitted',
+  withdrawn: 'Permission withdrawn',
+  completed: 'Completed',
+  cancelled: 'Cancelled',
+};
+const label = (r: Row, prefix: string) =>
+  `${r.nature}${r.held_on ? ` on ${r.held_on}` : ''} (${functionNumber(prefix, r.number_year, r.number_seq)})`;
+/** A function's length in hours, to the half hour: what a person worked unless said otherwise. */
+const lengthOf = (r: Row): number =>
+  r.starts_at && r.ends_at
+    ? Math.min(
+        24,
+        Math.round(
+          ((new Date(r.ends_at).getTime() - new Date(r.starts_at).getTime()) / 3_600_000) * 2,
+        ) / 2,
+      )
+    : 0;
+const shortDay = (day: string | null) =>
+  day
+    ? new Date(`${day}T12:00:00Z`).toLocaleDateString('en-GB', {
+        day: 'numeric',
+        month: 'short',
+        year: 'numeric',
+        timeZone: 'UTC',
+      })
+    : '';
+/** A prospectus number that may wrap in a narrow column: a place to break after each slash. */
+const wrapping = (number: string) => number.replaceAll('/', '/\u200B');
+const hoursInWords = (hours: number) => String(Math.round(hours * 10) / 10);
+
+/** One person's confirmed work at the college's functions, newest first. */
+async function logOf(db: Db, zone: string, userId: string, prefix: string) {
+  const found = await rows(db, zone)
+    .innerJoin('function_assignments as a', (join) =>
+      join.onRef('a.function_id', '=', 'f.id').on('a.user_id', '=', userId),
+    )
+    .innerJoin('function_duties as d', 'd.id', 'a.duty_id')
+    .leftJoin('users as cb', 'cb.id', 'a.confirmed_by')
+    .select([
+      'd.name as duty',
+      sql<string | null>`a.hours::text`.as('hours'),
+      'cb.name as confirmed_by_name',
+    ])
+    .where('f.status', '=', S.completed)
+    .where('a.outcome', '=', 'worked')
+    .orderBy('f.held_on', 'desc')
+    .limit(500)
+    .execute();
+  return found.map((r) => ({
+    number: functionNumber(prefix, r.number_year, r.number_seq),
+    nature: r.nature,
+    heldOn: r.held_on,
+    duty: r.duty,
+    hours: r.hours === null ? 0 : Number(r.hours),
+    guests: r.actual_pax ?? r.pax_max,
+    confirmedBy: r.confirmed_by_name,
+  }));
+}
+
+const pdf = (reply: { header: (k: string, v: string) => unknown }, name: string) => {
+  reply.header('cache-control', 'private, no-store');
+  reply.header('content-type', 'application/pdf');
+  reply.header('content-disposition', `attachment; filename="${name}"`);
+};
+
+export function registerFunctionRecords(
+  router: Router,
+  db: Db,
+  queue: Queue,
+  storage: Storage | undefined,
+  typst: string | undefined,
+): void {
+  const on = () => setting(db, 'functions.enabled');
+  const requireSeer = async (user: RequestUser) => {
+    if (!(await on()) || !sees(user)) throw notFound();
+  };
+
+  // --- Closing a function: each person on the team, said one by one (the screen fills the rest
+  // in one tap, as a deliberate act). Sent again, it corrects what was said.
+  router.guarded({
+    method: 'POST',
+    url: '/api/functions/:id/close',
+    permission: 'functions.manage',
+    params: z.object({ id: z.uuid().toLowerCase() }),
+    body: z.object({
+      /** How many guests came. */
+      actualPax: z.number().int().min(0).max(10_000).nullable(),
+      people: z
+        .array(
+          z.object({
+            userId: z.uuid().toLowerCase(),
+            outcome: z.enum(['worked', 'absent']),
+            /** Left out: the function's own length. */
+            hours: z.number().min(0).max(24).multipleOf(0.5).optional(),
+          }),
+        )
+        .max(TEAM_CAP),
+    }),
+    response: z.object({ status: z.string() }),
+    handler: async ({ user, params, body, req }) => {
+      await requireSeer(user);
+      const zone = await zoneOf(db);
+      const prefix = await setting(db, 'functions.number_prefix');
+      return db.transaction().execute(async (trx) => {
+        const row = await rows(trx, zone)
+          .where('f.id', '=', params.id)
+          .forUpdate('f')
+          .executeTakeFirst();
+        if (!row) throw notFound();
+        if (row.status !== S.permitted && row.status !== S.completed)
+          throw new HttpError(
+            409,
+            'conflict',
+            row.status === S.awaiting && row.permitted !== null
+              ? 'A change waits for the principal. Complete the function once it is permitted.'
+              : 'Only a function the principal has permitted is completed.',
+          );
+        if (!row.held_on || row.held_on > todayIn(zone))
+          throw new HttpError(409, 'conflict', 'This function has not been held yet.');
+        const team = await trx
+          .selectFrom('function_assignments')
+          .select(['user_id', 'outcome'])
+          .where('function_id', '=', row.id)
+          .forUpdate()
+          .execute();
+        const said = new Map(body.people.map((p) => [p.userId, p]));
+        if (said.size !== body.people.length) throw invalid('people', 'Each person is said once.');
+        const left = team.filter((m) => !said.has(m.user_id)).length;
+        // No one counts as having worked because nobody said otherwise.
+        if (left > 0)
+          throw invalid(
+            'people',
+            `Say for each person whether they worked or did not come: ${left} ${left === 1 ? 'is' : 'are'} left.`,
+          );
+        if (said.size !== team.length)
+          throw invalid('people', 'Someone named is not on this function’s team.');
+        const length = lengthOf(row);
+        const now = new Date();
+        for (const p of body.people)
+          await trx
+            .updateTable('function_assignments')
+            .set({
+              outcome: p.outcome,
+              hours: p.outcome === 'worked' ? String(p.hours ?? length) : null,
+              confirmed_by: user.id,
+              confirmed_at: now,
+            })
+            .where('function_id', '=', row.id)
+            .where('user_id', '=', p.userId)
+            .execute();
+        await trx
+          .updateTable('functions')
+          .set({ status: S.completed, actual_pax: body.actualPax })
+          .where('id', '=', row.id)
+          .execute();
+        const worked = body.people.filter((p) => p.outcome === 'worked').map((p) => p.userId);
+        const absent = body.people.filter((p) => p.outcome === 'absent').map((p) => p.userId);
+        if (row.status !== S.completed)
+          await recordStatus(trx, {
+            entityType: 'function',
+            entityId: row.id,
+            from: row.status,
+            to: S.completed,
+            actorId: user.id,
+          });
+        await addUpdate(
+          trx,
+          row.id,
+          {
+            kind: 'team',
+            body: `${row.status === S.completed ? 'Corrected' : 'Completed'}: ${worked.length} worked, ${absent.length} did not come.`,
+            audience: 'planners',
+          },
+          user.id,
+        );
+        // Told once, when their work is first confirmed: it is now in their own record.
+        const before = new Map(team.map((m) => [m.user_id, m.outcome]));
+        await notify(
+          trx,
+          queue,
+          user.tenantId,
+          worked.filter((id) => id !== user.id && before.get(id) !== 'worked'),
+          {
+            type: 'function_changed',
+            title: 'Your work at a function is confirmed',
+            body: `${label(row, prefix)}. It is in your record of functions.`,
+            link: '/functions',
+          },
+        );
+        await writeAudit(trx, {
+          actorId: user.id,
+          action: 'function.completed',
+          entityType: 'function',
+          entityId: row.id,
+          before: { status: row.status },
+          after: { status: S.completed, worked, absent, actualPax: body.actualPax },
+          requestId: req.id,
+        });
+        return { status: S.completed };
+      });
+    },
+  });
+
+  // --- A person's record of functions: their own, or (for those who plan, the principal, and a
+  // professor of the student's batch) someone else's.
+  const LogQuery = z.object({ userId: z.uuid().toLowerCase().optional() });
+  const whose = async (user: RequestUser, userId: string | undefined) => {
+    const id = userId ?? user.id;
+    if (id === user.id) return id;
+    // Those who plan read anyone of the college; a professor, the students they teach.
+    const seen = await (sees(user) ? db.selectFrom('users') : visibleTo(db, user))
+      .select('users.id')
+      .where('users.id', '=', id)
+      .executeTakeFirst();
+    if (!seen) throw new HttpError(404, 'not_found', 'There is no such person.');
+    return id;
+  };
+  router.guarded({
+    method: 'GET',
+    url: '/api/functions/log',
+    permission: 'functions.read',
+    query: LogQuery,
+    response: z.object({
+      enabled: z.boolean(),
+      hours: z.number(),
+      entries: z.array(
+        z.object({
+          number: z.string(),
+          nature: z.string(),
+          heldOn: z.string().nullable(),
+          duty: z.string(),
+          hours: z.number(),
+          guests: z.number().nullable(),
+          confirmedBy: z.string().nullable(),
+        }),
+      ),
+    }),
+    handler: async ({ user, query }) => {
+      // Asked for by every student's records page: off, it is simply empty.
+      if (!(await on())) return { enabled: false, hours: 0, entries: [] };
+      const id = await whose(user, query.userId);
+      const entries = await logOf(
+        db,
+        await zoneOf(db),
+        id,
+        await setting(db, 'functions.number_prefix'),
+      );
+      return { enabled: true, hours: entries.reduce((sum, e) => sum + e.hours, 0), entries };
+    },
+  });
+  router.guarded({
+    method: 'GET',
+    url: '/api/functions/log/paper',
+    permission: 'functions.read',
+    query: LogQuery,
+    rateLimit: { max: 30, timeWindow: '1 hour', per: 'session' },
+    handler: async ({ user, query, req, reply }) => {
+      if (!(await on()) || !req.tenant) throw notFound();
+      const id = await whose(user, query.userId);
+      const zone = await zoneOf(db);
+      const person = await db
+        .selectFrom('users')
+        .select(['name', 'urn'])
+        .where('id', '=', id)
+        .executeTakeFirstOrThrow();
+      const entries = await logOf(db, zone, id, await setting(db, 'functions.number_prefix'));
+      const college = await collegeFor(db, storage, req.tenant);
+      const hours = entries.reduce((sum, e) => sum + e.hours, 0);
+      const file = await makePaper(typst, college, {
+        kind: 'report',
+        footer: `${college.name} · printed ${momentInWords(new Date(), zone)} · Praxis`,
+        title: 'Record of functions',
+        subtitle: `${person.name}${person.urn ? ` · URN ${person.urn}` : ''} · ${entries.length} ${entries.length === 1 ? 'function' : 'functions'}, ${hoursInWords(hours)} hours. Work confirmed by the staff in charge.`,
+        columns: ['Date', 'Function', 'No.', 'Duty', 'Hours', 'Guests', 'Confirmed by'],
+        widths: [3, 4, 4, 3, 2, 2, 4],
+        rows: entries.map((e) => [
+          shortDay(e.heldOn),
+          e.nature,
+          wrapping(e.number),
+          e.duty,
+          hoursInWords(e.hours),
+          e.guests === null ? '' : String(e.guests),
+          e.confirmedBy ?? '',
+        ]),
+        empty: 'No work at a function has been confirmed yet.',
+      });
+      pdf(reply, 'record-of-functions.pdf');
+      return reply.send(file);
+    },
+  });
+
+  // --- The register: every function of a period, whatever became of it, a line each.
+  const registerRows = async (period: z.infer<typeof Period>) => {
+    const zone = await zoneOf(db);
+    const prefix = await setting(db, 'functions.number_prefix');
+    const found = await rows(db, zone)
+      .where('f.held_on', '>=', period.from)
+      .where('f.held_on', '<=', period.to)
+      .orderBy('f.held_on')
+      .orderBy('f.starts_at')
+      .orderBy(sql`f.number_year, f.number_seq`)
+      .limit(REPORT_CAP + 1)
+      .execute();
+    if (found.length > REPORT_CAP)
+      throw invalid(
+        'to',
+        `That period has more than ${REPORT_CAP} functions. Choose a shorter one.`,
+      );
+    const ids = found.map((r) => r.id);
+    const [versions, team] = await Promise.all([
+      ids.length === 0
+        ? []
+        : db
+            .selectFrom('function_versions')
+            .select([
+              'function_id',
+              sql<number>`max(version_no)`.as('latest'),
+              sql<number | null>`max(version_no) filter (where signed_at is not null)`.as('signed'),
+            ])
+            .where('function_id', 'in', ids)
+            .groupBy('function_id')
+            .execute(),
+      ids.length === 0
+        ? []
+        : db
+            .selectFrom('function_assignments')
+            .select([
+              'function_id',
+              sql<number>`count(*)::int`.as('people'),
+              sql<number>`(count(*) filter (where outcome = 'worked'))::int`.as('worked'),
+            ])
+            .where('function_id', 'in', ids)
+            .groupBy('function_id')
+            .execute(),
+    ]);
+    return {
+      zone,
+      rows: found.map((r) => {
+        const v = versions.find((x) => x.function_id === r.id);
+        const t = team.find((x) => x.function_id === r.id);
+        return {
+          id: r.id,
+          number: functionNumber(prefix, r.number_year, r.number_seq),
+          heldOn: r.held_on,
+          startTime: r.start_time,
+          endTime: r.end_time,
+          nature: r.nature,
+          partyName: r.party_name,
+          place: r.lab_name ?? r.venue,
+          paxMax: r.pax_max,
+          actualPax: r.actual_pax,
+          pricePaise: r.price_paise,
+          inCharge: r.in_charge_name,
+          status: r.status,
+          version: v?.latest ?? null,
+          signedVersion: v?.signed ?? null,
+          people: t?.people ?? 0,
+          worked: t?.worked ?? 0,
+        };
+      }),
+    };
+  };
+  router.guarded({
+    method: 'GET',
+    url: '/api/functions/register',
+    permission: 'functions.read',
+    query: Period,
+    response: z.object({
+      rows: z.array(
+        z.object({
+          id: z.string(),
+          number: z.string(),
+          heldOn: z.string().nullable(),
+          startTime: z.string().nullable(),
+          endTime: z.string().nullable(),
+          nature: z.string(),
+          partyName: z.string().nullable(),
+          place: z.string().nullable(),
+          paxMax: z.number().nullable(),
+          actualPax: z.number().nullable(),
+          pricePaise: z.number().nullable(),
+          inCharge: z.string(),
+          status: z.string(),
+          /** The latest issued version, and the latest whose signed copy is on file. */
+          version: z.number().nullable(),
+          signedVersion: z.number().nullable(),
+          people: z.number(),
+          worked: z.number(),
+        }),
+      ),
+    }),
+    handler: async ({ user, query }) => {
+      await requireSeer(user);
+      return { rows: (await registerRows(query)).rows };
+    },
+  });
+  router.guarded({
+    method: 'GET',
+    url: '/api/functions/register/paper',
+    permission: 'functions.read',
+    query: Period,
+    rateLimit: { max: 30, timeWindow: '1 hour', per: 'session' },
+    handler: async ({ user, query, req, reply }) => {
+      await requireSeer(user);
+      if (!req.tenant) throw notFound();
+      const { zone, rows: found } = await registerRows(query);
+      const college = await collegeFor(db, storage, req.tenant);
+      const held = found.filter((r) => r.status === S.completed).length;
+      const file = await makePaper(typst, college, {
+        kind: 'report',
+        footer: `${college.name} · printed ${momentInWords(new Date(), zone)} · Praxis`,
+        title: 'Register of functions',
+        subtitle: `${dayInWords(query.from)} to ${dayInWords(query.to)} · ${found.length} ${found.length === 1 ? 'function' : 'functions'}, ${held} completed`,
+        columns: [
+          'No.',
+          'Date',
+          'Time',
+          'Function',
+          'Booking party',
+          'Venue',
+          'Guests',
+          'Price per head',
+          'In charge',
+          'Status',
+          'Version',
+          'Signed',
+        ],
+        widths: [5, 4, 4, 4, 5, 4, 2, 3, 4, 4, 2, 2],
+        rows: found.map((r) => [
+          wrapping(r.number),
+          shortDay(r.heldOn),
+          r.startTime ? `${r.startTime}${r.endTime ? `–${r.endTime}` : ''}` : '',
+          r.nature,
+          r.partyName ?? '',
+          r.place ?? '',
+          r.actualPax !== null ? String(r.actualPax) : r.paxMax !== null ? `about ${r.paxMax}` : '',
+          r.pricePaise === null ? '' : formatRupees(r.pricePaise),
+          r.inCharge,
+          STATUS_WORDS[r.status] ?? r.status,
+          r.version === null ? '' : String(r.version),
+          r.signedVersion === null ? '' : `v${r.signedVersion}`,
+        ]),
+        empty: 'No function was held in this period.',
+      });
+      await writeAudit(db, {
+        actorId: user.id,
+        action: 'function.register_printed',
+        entityType: 'tenant_settings',
+        after: { from: query.from, to: query.to, functions: found.length },
+        requestId: req.id,
+      });
+      pdf(reply, `register-of-functions-${query.from}-to-${query.to}.pdf`);
+      return reply.send(file);
+    },
+  });
+
+  // --- Who did what over a period: for each person, the functions they worked, their hours and
+  // duties, the times they did not come, and for staff the functions they were in charge of.
+  const contributions = async (period: z.infer<typeof Period>) => {
+    const { held } = await db
+      .selectFrom('functions')
+      .select(sql<number>`count(*)::int`.as('held'))
+      .where('status', '=', S.completed)
+      .where('held_on', '>=', period.from)
+      .where('held_on', '<=', period.to)
+      .executeTakeFirstOrThrow();
+    if (held > REPORT_CAP)
+      throw invalid(
+        'to',
+        `That period has more than ${REPORT_CAP} functions. Choose a shorter one.`,
+      );
+    const [work, led] = await Promise.all([
+      db
+        .selectFrom('function_assignments as a')
+        .innerJoin('functions as f', 'f.id', 'a.function_id')
+        .innerJoin('function_duties as d', 'd.id', 'a.duty_id')
+        .innerJoin('users as u', 'u.id', 'a.user_id')
+        .select([
+          'u.id',
+          'u.name',
+          'u.urn',
+          'd.name as duty',
+          'a.outcome',
+          sql<string | null>`a.hours::text`.as('hours'),
+          sql<
+            string | null
+          >`(select b.name from batch_members bm join batches b on b.id = bm.batch_id
+            where bm.user_id = u.id and bm.member_kind = 'student' and bm.left_on is null limit 1)`.as(
+            'batch',
+          ),
+          sql<boolean>`exists (select 1 from user_roles ur join roles r on r.id = ur.role_id
+            where ur.user_id = u.id and r.key = 'student')`.as('student'),
+        ])
+        .where('f.status', '=', S.completed)
+        .where('f.held_on', '>=', period.from)
+        .where('f.held_on', '<=', period.to)
+        .where('a.outcome', 'is not', null)
+        .execute(),
+      db
+        .selectFrom('functions as f')
+        .innerJoin('users as u', 'u.id', 'f.in_charge_id')
+        .select(['u.id', 'u.name', sql<number>`count(*)::int`.as('led')])
+        .where('f.status', '=', S.completed)
+        .where('f.held_on', '>=', period.from)
+        .where('f.held_on', '<=', period.to)
+        .groupBy(['u.id', 'u.name'])
+        .execute(),
+    ]);
+    const people = new Map<
+      string,
+      {
+        userId: string;
+        name: string;
+        urn: string | null;
+        batch: string | null;
+        student: boolean;
+        worked: number;
+        hours: number;
+        absent: number;
+        duties: Map<string, number>;
+        inChargeOf: number;
+      }
+    >();
+    const one = (
+      id: string,
+      name: string,
+      more: { urn: string | null; batch: string | null; student: boolean },
+    ) => {
+      const found = people.get(id) ?? {
+        userId: id,
+        name,
+        ...more,
+        worked: 0,
+        hours: 0,
+        absent: 0,
+        duties: new Map<string, number>(),
+        inChargeOf: 0,
+      };
+      people.set(id, found);
+      return found;
+    };
+    for (const w of work) {
+      const p = one(w.id, w.name, { urn: w.urn, batch: w.batch, student: w.student });
+      if (w.outcome === 'worked') {
+        p.worked += 1;
+        p.hours += w.hours === null ? 0 : Number(w.hours);
+        p.duties.set(w.duty, (p.duties.get(w.duty) ?? 0) + 1);
+      } else p.absent += 1;
+    }
+    for (const l of led)
+      one(l.id, l.name, { urn: null, batch: null, student: false }).inChargeOf = l.led;
+    return [...people.values()]
+      .map((p) => ({
+        ...p,
+        duties: [...p.duties].map(([duty, count]) => ({ duty, count })),
+      }))
+      .toSorted((x, y) => Number(x.student) - Number(y.student) || x.name.localeCompare(y.name));
+  };
+  router.guarded({
+    method: 'GET',
+    url: '/api/functions/contributions',
+    permission: 'functions.read',
+    query: Period,
+    response: z.object({
+      people: z.array(
+        z.object({
+          userId: z.string(),
+          name: z.string(),
+          urn: z.string().nullable(),
+          batch: z.string().nullable(),
+          student: z.boolean(),
+          worked: z.number(),
+          hours: z.number(),
+          absent: z.number(),
+          duties: z.array(z.object({ duty: z.string(), count: z.number() })),
+          inChargeOf: z.number(),
+        }),
+      ),
+    }),
+    handler: async ({ user, query }) => {
+      await requireSeer(user);
+      return { people: await contributions(query) };
+    },
+  });
+  router.guarded({
+    method: 'GET',
+    url: '/api/functions/contributions/paper',
+    permission: 'functions.read',
+    query: Period,
+    rateLimit: { max: 30, timeWindow: '1 hour', per: 'session' },
+    handler: async ({ user, query, req, reply }) => {
+      await requireSeer(user);
+      if (!req.tenant) throw notFound();
+      const zone = await zoneOf(db);
+      const people = await contributions(query);
+      const college = await collegeFor(db, storage, req.tenant);
+      const file = await makePaper(typst, college, {
+        kind: 'report',
+        footer: `${college.name} · printed ${momentInWords(new Date(), zone)} · Praxis`,
+        title: 'Work at functions, by person',
+        subtitle: `${dayInWords(query.from)} to ${dayInWords(query.to)} · completed functions only; work confirmed by the staff in charge`,
+        columns: [
+          'Name',
+          'URN / batch',
+          'Functions worked',
+          'Hours',
+          'Duties',
+          'Did not come',
+          'In charge of',
+        ],
+        widths: [5, 5, 3, 2, 8, 2, 2],
+        rows: people.map((p) => [
+          p.name,
+          p.student ? [p.urn, p.batch].filter(Boolean).join(' · ') : 'Staff',
+          String(p.worked),
+          hoursInWords(p.hours),
+          p.duties.map((d) => `${d.duty} ${d.count}`).join(', '),
+          p.absent ? String(p.absent) : '',
+          p.inChargeOf ? String(p.inChargeOf) : '',
+        ]),
+        empty: 'No function was completed in this period.',
+      });
+      await writeAudit(db, {
+        actorId: user.id,
+        action: 'function.report_printed',
+        entityType: 'tenant_settings',
+        after: { from: query.from, to: query.to, people: people.length },
+        requestId: req.id,
+      });
+      pdf(reply, `work-at-functions-${query.from}-to-${query.to}.pdf`);
+      return reply.send(file);
+    },
+  });
+
+  // --- For the stores: the functions of the next two weeks whose permission stands, and about
+  // what their menus need. The day, venue, kind, guests and menu; never the customer or the team.
+  router.guarded({
+    method: 'GET',
+    url: '/api/stores/functions',
+    permission: 'stores.read',
+    response: z.array(
+      z.object({
+        on: z.string(),
+        startTime: z.string().nullable(),
+        place: z.string().nullable(),
+        nature: z.string(),
+        pax: z.number().nullable(),
+        menu: z.array(z.string()),
+        needs: z.array(z.object({ name: z.string(), need: z.string() })),
+        notEstimated: z.array(z.string()),
+      }),
+    ),
+    handler: async ({ user }) => {
+      if (!(await on()) || !(await setting(db, 'stores.enabled')) || !can(user, 'stores.read'))
+        return [];
+      const zone = await zoneOf(db);
+      const found = await rows(db, zone)
+        .where('f.held_on', '>=', todayIn(zone))
+        .where('f.held_on', '<=', todayIn(zone, new Date(Date.now() + 13 * 86_400_000)))
+        .where((eb) =>
+          eb.or([
+            eb('f.status', '=', S.permitted),
+            eb.and([eb('f.status', '=', S.awaiting), eb('f.permitted', 'is not', null)]),
+          ]),
+        )
+        .orderBy('f.held_on')
+        .orderBy('f.starts_at')
+        .limit(60)
+        .execute();
+      const out = [];
+      for (const r of found) {
+        const [menu, needs] = await Promise.all([
+          db
+            .selectFrom('function_items')
+            .select('name')
+            .where('function_id', '=', r.id)
+            .orderBy('position')
+            .execute(),
+          needsOf(db, r.id, r.pax_max, false),
+        ]);
+        out.push({
+          on: r.held_on ?? '',
+          startTime: r.start_time,
+          place: r.lab_name ?? r.venue,
+          nature: r.nature,
+          pax: r.pax_max,
+          menu: menu.map((m) => m.name),
+          needs: needs?.lines ?? [],
+          notEstimated: needs
+            ? [...needs.notInCatalogue, ...needs.noRecipe, ...needs.notConverted]
+            : [],
+        });
+      }
+      return out;
+    },
+  });
+}

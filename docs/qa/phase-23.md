@@ -83,3 +83,31 @@ A sample page was rendered and read by eye: the college's header, the numbered f
 **Review of 23c, round 1: FAIL, fixed.** A version issued under one permission printed unmarked after that permission was withdrawn and given again, or after a change of date, price or venue was permitted, still citing the earlier permission; and it could not be issued again, because only the paper's words were compared. Now a version carries the permission it was issued under: printed under another, it says "ISSUED UNDER AN EARLIER PERMISSION" across the page, and a new permission or a new person in charge makes the next version issuable. The working plan printed while a change waits says so in place of "Permitted". A stored version in a shape no longer read answers plainly. Tests: the rule (`prospectusStamp`, 4 unit tests) and, through the API, withdraw, permit again, version 4 (8 tests in `function-papers.int.test.ts`).
 
 **Review of 23c, round 2: PASS.** Taken from its note: a version shows "In force" on screen only while the plan has not moved on from it.
+
+## 23d and 23e: completing a function, the record of functions, the register, the reports, the stores
+
+**What.**
+
+- No migration: the closing's columns came with 23b.
+- `apps/api/src/modules/function-records.ts`: completing a function (`POST /api/functions/:id/close`), a person's record of functions and its paper, the register and its paper, the report of who did what and its paper, and the functions to come for the stores.
+- Nobody is "worked" by default (Kishan, 24 Dec 2026): the server refuses a closing that leaves anyone unsaid; the screen's "Mark the rest as worked" is one tap and a deliberate one. Nothing is written to attendance.
+- The report template gained a size for twelve columns, and a prospectus number wraps after a slash.
+- Screens: a Complete tab on the function's page; Register and Reports tabs on Functions, each with a period, a paper and an Excel file, and the period's prospectuses; "Functions" in a student's My records and on a person's sheet, with the record to download; "Functions to come" on the Stores screen.
+- Changed from the plan: the record of functions is its own paper, not a page of the PDF journal (ADR-0032).
+
+**Evidence (PC, 24 Dec 2026).**
+
+| Check | Result |
+|---|---|
+| Type-check, lint, format, web build | clean |
+| Unit, 43 files | 229 passed |
+| Integration, all 48 files | 557 passed. The new `apps/api/test/function-records.int.test.ts` (8 tests): not completed before the permission or before its day, nor with anyone unsaid ("2 are left"), nor with someone not on the team, nor by a chef; completed with hours given or the function's own length, the one who did not come without hours, those who worked told once, the team then closed to change (J13.22); a correction tells only whoever is newly confirmed; no attendance row is written; a student's own record with duty, hours, guests and who confirmed, nothing of the customer, another student's and an untaught student's refused (404), the principal reads anyone's, the paper likewise (J13.23); the register row of the day with its counts, its paper, refused to a chef, a student and a professor without the grant, a period the wrong way round 400, the other college's register empty (J13.24, J13.26); who did what, staff first, hours and duties, who was in charge, its paper, an empty period (J13.25); the stores see nothing while off, then the permitted function to come with its menu and none of the customer or the price, a student refused (J13.27); with Functions off, an empty record and 404 elsewhere |
+| Browser, `e2e/functions.spec.ts`, laptop and phone | 8 passed: the new test completes a function (the button waits until each person is said, "Mark the rest as worked"), finds it in the register with its guests, downloads the register's paper, opens the report, and finds it in the student's My records; accessibility checks on the Complete tab, the register and My records. Also run and green: `my-records`, `stores` and `people` specs, whose screens gained a section |
+
+A sample register was rendered and read by eye: landscape, twelve columns, long numbers wrapped, room to sign.
+
+**Not checked:** on dev and on a real phone; the papers on a printed sheet; the Excel files opened in Excel (they are written by the library the catalogue export uses). The Word file of a student's sheets does not list functions.
+
+**Review of 23d and 23e, round 1: FAIL, fixed.** No security or privacy hole. (1) The report of who did what had no limit of its own and would have dropped rows quietly in a very long period: it is refused above 1,000 completed functions, as the register is. (2) A record's paper for an id that is no one in the college answered 500 to a planner: now 404 for everyone. (3) A team could grow past what one closing can say: a team holds at most 150 people. (4) On a student's My records the Functions section vanished while loading, on an error or offline: it shows each state; the register and the report show the server's own words when it refuses a period, and say when a period ends before it starts. (5) Tests added for what the evidence claimed: a function with a change waiting is not completed; a chef reads their own record and no student's; a professor of the student's batch reads it and another student's not; a function issued twice and signed once shows version 2 and signed version 1 in the register.
+
+**Review of 23d and 23e, round 2: PASS.** Left without a test of their own, as the reviewer noted: the refusal of a report over 1,000 functions and of a 151st person on a team (both would need that many rows).

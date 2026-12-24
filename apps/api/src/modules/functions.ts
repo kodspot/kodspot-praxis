@@ -189,6 +189,8 @@ const View = Summary.extend({
   mySeen: z.boolean().nullable(),
   updates: z.array(Update),
   needs: Needs.nullable(),
+  /** How many guests came: said when the function is completed (Phase 23d). */
+  actualPax: z.number().nullable(),
   billTo: z.string().nullable(),
   bookedBy: z.string().nullable(),
   partyMobile: z.string().nullable(),
@@ -553,6 +555,7 @@ const view = async (trx: Db, user: RequestUser, r: Row, prefix: string) => {
     mySeen: team.find((m) => m.userId === user.id)?.seen ?? null,
     updates,
     needs,
+    actualPax: r.actual_pax,
     billTo: r.bill_to,
     bookedBy: r.booked_by,
     partyMobile: r.party_mobile,

@@ -15,6 +15,7 @@ import { offlineFirst } from '../offline/sync.ts';
 import { Shell } from '../shell.tsx';
 import type { RecordData } from './record.tsx';
 import { localDay, sheetBlocks } from '../word-sheets.ts';
+import { FunctionLog } from './function-records.tsx';
 
 export type RecordStatus = 'draft' | 'submitted' | 'reviewed';
 export type Filter = 'all' | 'toFinish' | 'waiting' | 'reviewed';
@@ -111,6 +112,10 @@ export default function MyRecordsScreen({ data, me }: { data: Bootstrap; me: Me 
           content: filter === key ? list : null,
         }))}
       />
+      {/* Work at the college's functions, beside the lab records (Phase 23d). */}
+      <div className="mt-8">
+        <FunctionLog />
+      </div>
     </Shell>
   );
 }

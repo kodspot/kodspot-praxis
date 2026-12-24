@@ -17,6 +17,9 @@ The college caters real functions as hospitality training: a customer asks a pro
 - **No attendance for functions.** Participation is confirmed by the in-charge at closing (Phase 23d) and becomes the person's function log; it never touches `attendance_entries` or the 75% figure.
 - **Module setup lives in the module.** The college's Settings holds only the on/off switch.
 
+- **The record of functions is its own paper.** Confirmed work shows in My records, on the person's sheet for staff, and as a "Record of functions" PDF (Phase 23d). It is not a page of the PDF journal: the journal's three designs have printed baselines Kishan checked, and a function is not a lab record.
+- **One template for the module's papers.** The prospectus, the register and the reports come from one Typst file, rendered in the API on request as the lab poster is, and are never stored: a prospectus is reproducible from its frozen version, and a register is a view of the day it is printed.
+
 ## Alternatives considered
 
 - **A new kind of `activity_sessions`.** Rejected: a session's batch is not null and never changes, and each access rule reads it; a function has people from many batches and an outside customer.

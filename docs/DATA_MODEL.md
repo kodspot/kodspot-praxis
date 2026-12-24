@@ -378,7 +378,8 @@ Erasure and the retention engine are described in `docs/PRIVACY.md`.
 | Other lab courses | Activities (ADR-0028): `dishes.kind = 'activity'`, `ingredients.kind = 'material'` and `work_records.kind = 'activity'`, using the same lines, sessions, media, assessment and attendance; a course that needs fields of its own adds child tables |
 | Parent accounts | A role plus a guardianship table linking two `users` |
 | Payments | Subscription tables keyed by `tenant_id` |
-| A function's team, issued versions, closing | Phase 23b to 23d: child tables of `functions` (assignments with a duty, frozen versions of the prospectus), never `activity_sessions`, which stays one batch's class |
+| A report or marks for a function | Not built (Kishan, 24 Dec 2026: the record of functions is enough unless the college asks). It would be a sheet that points at a function, or a mark on `function_assignments`; `activity_sessions` stays one batch's class |
+| Stock issued to a function, and its real cost | A `stock_entries` kind naming the function, as `used` names a practical |
 
 ## 10. Before adding anything
 

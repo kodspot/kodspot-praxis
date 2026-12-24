@@ -405,7 +405,7 @@ Exit: each slice with tests, a review and evidence in `docs/qa/phase-21.md`; pro
 
 ## Phase 23: Functions
 
-**Status:** 23a to 23c built (24 Dec 2026); evidence in `docs/qa/phase-23.md`. 23d and 23e to come.
+**Status:** built, 23a to 23e (24 Dec 2026), PRs #113 to #116; evidence in `docs/qa/phase-23.md`. Not on prod: that waits for Kishan's approval. Changed from the plan: a person's record of functions is a paper of its own and a section of My records, not a page inside the PDF journal, so the journal and its checked designs are untouched.
 
 Approved by Kishan on 24 Dec 2026, after three rounds of planning the same day (ADR-0032). The college caters real functions (lunches, meetings, parties) as training, booked by a customer through a professor and run today on WhatsApp and a paper "Banquet Event Order / Function Prospectus". The decisions:
 

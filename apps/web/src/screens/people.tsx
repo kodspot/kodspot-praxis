@@ -30,6 +30,7 @@ import { PersonProfile } from './profile.tsx';
 import { Release } from './release-phone.tsx';
 import { t } from '../messages.ts';
 import { Shell } from '../shell.tsx';
+import { FunctionLog } from './function-records.tsx';
 
 export interface Person {
   id: string;
@@ -533,6 +534,7 @@ function PersonSheet({
           <Notice>{notice}</Notice>
           <PersonSummary person={person} />
           <PersonProfile personId={person.id} />
+          <FunctionLog userId={person.id} quiet />
           {student && can(me, 'attendance.manage') ? <PhoneSection person={person} /> : null}
           <form onSubmit={saveDetails} className="flex flex-col gap-4" noValidate>
             <h3 className="font-display text-lg font-semibold">{p.person.edit}</h3>
