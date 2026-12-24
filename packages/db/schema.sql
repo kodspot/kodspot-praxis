@@ -2115,6 +2115,7 @@ CREATE TABLE public.stock_bills (
     bill_no text,
     created_by uuid NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
+    client_id uuid,
     CONSTRAINT stock_bills_bill_no_check CHECK (((length(bill_no) >= 1) AND (length(bill_no) <= 60))),
     CONSTRAINT stock_bills_supplier_check CHECK (((length(supplier) >= 1) AND (length(supplier) <= 120)))
 );
@@ -2146,6 +2147,7 @@ CREATE TABLE public.stock_entries (
     dish_id uuid,
     team_no smallint,
     function_id uuid,
+    client_id uuid,
     CONSTRAINT stock_entries_by_check CHECK (((kind = 'used'::text) = (created_by IS NULL))),
     CONSTRAINT stock_entries_check CHECK (((kind <> 'received'::text) OR ((quantity > (0)::numeric) AND (price_paise IS NOT NULL) AND (bill_id IS NOT NULL)))),
     CONSTRAINT stock_entries_check1 CHECK (((kind <> 'wastage'::text) OR ((quantity < (0)::numeric) AND (reason IS NOT NULL)))),
@@ -4539,6 +4541,20 @@ CREATE INDEX showcase_picks_dish ON public.showcase_picks USING btree (tenant_id
 --
 
 CREATE INDEX status_events_entity ON public.status_events USING btree (tenant_id, entity_type, entity_id, at);
+
+
+--
+-- Name: stock_bills_client; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX stock_bills_client ON public.stock_bills USING btree (tenant_id, client_id) WHERE (client_id IS NOT NULL);
+
+
+--
+-- Name: stock_entries_client; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX stock_entries_client ON public.stock_entries USING btree (tenant_id, client_id, ingredient_id) WHERE (client_id IS NOT NULL);
 
 
 --
@@ -7697,4 +7713,5 @@ INSERT INTO public.schema_migrations (version) VALUES
     ('20261224120000'),
     ('20261224150000'),
     ('20261225090000'),
-    ('20261225100000');
+    ('20261225100000'),
+    ('20261225110000');

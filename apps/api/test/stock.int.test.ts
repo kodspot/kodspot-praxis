@@ -1,5 +1,6 @@
 // Phase 21c, a store's register (Kishan, 21 Dec 2026), through the API: deliveries with what was
 // paid, wastage and counts at the weighted average, corrections, and who may do what.
+import { randomUUID } from 'node:crypto';
 import { runWithTenant, sql } from '@praxis/db';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
@@ -363,5 +364,32 @@ describe('Audit A5: what stock is worth', () => {
       { ingredientId: dal, quantity: 2.5, unitId: units.kg, pricePaise: 10_000 },
     ]);
     expect(await itemOf(main, dal)).toMatchObject({ quantity: '500.000', valuePaise: 2000 });
+  });
+});
+
+describe('Audit A6: Save pressed again after a lost answer', () => {
+  it('records a delivery and wastage once for one sheet, however often it is sent', async () => {
+    const ghee = await fresh('Ghee');
+    const sheet = randomUUID();
+    const bill = [{ ingredientId: ghee, quantity: 2, unitId: units.kg, pricePaise: 120_000 }];
+    const first = await receive(main, bill, keeperCookie, { clientId: sheet });
+    const again = await receive(main, bill, keeperCookie, { clientId: sheet });
+    expect(first.statusCode).toBe(200);
+    expect(again.json()).toEqual(first.json());
+    expect(await itemOf(main, ghee)).toMatchObject({ quantity: '2000.000', valuePaise: 120_000 });
+    // Another sheet is another delivery.
+    await receive(main, bill, keeperCookie, { clientId: randomUUID() });
+    expect((await itemOf(main, ghee))?.quantity).toBe('4000.000');
+    const waste = {
+      kind: 'wastage',
+      ingredientId: ghee,
+      quantity: 500,
+      unitId: units.g,
+      reason: 'Burnt',
+      clientId: randomUUID(),
+    };
+    await adjust(main, waste);
+    await adjust(main, waste);
+    expect((await itemOf(main, ghee))?.quantity).toBe('3500.000');
   });
 });

@@ -460,6 +460,8 @@ function Adjust({
   const [reason, setReason] = useState('');
   // What the counted stock is worth: optional, asked by the server when it cannot tell (audit A5).
   const [worth, setWorth] = useState('');
+  // Made when the form opens: Save pressed again after a lost answer records nothing more (A6).
+  const [clientId] = useState(() => crypto.randomUUID());
   return (
     <form
       className="flex flex-col gap-3 rounded-md border border-border p-4"
@@ -472,6 +474,7 @@ function Adjust({
             quantity: Number(quantity),
             unitId,
             ...(reason.trim() ? { reason: reason.trim() } : {}),
+            clientId,
             ...(kind === 'count' && rupeesToPaise(worth) !== null
               ? { worthPaise: rupeesToPaise(worth) }
               : {}),
@@ -605,6 +608,8 @@ function ReceiveSheet({
 }) {
   const action = useAction();
   const [receivedOn, setReceivedOn] = useState(today);
+  // Made when the sheet opens: Save pressed again after a lost answer records nothing more (A6).
+  const [clientId] = useState(() => crypto.randomUUID());
   const [supplier, setSupplier] = useState('');
   const [billNo, setBillNo] = useState('');
   const [next, setNext] = useState(2);
@@ -632,6 +637,7 @@ function ReceiveSheet({
           e.preventDefault();
           void action.run(async () => {
             await apiJson(`/api/stores/${store.id}/receipts`, 'POST', {
+              clientId,
               receivedOn,
               ...(supplier.trim() ? { supplier: supplier.trim() } : {}),
               ...(billNo.trim() ? { billNo: billNo.trim() } : {}),

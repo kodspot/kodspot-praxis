@@ -27,6 +27,8 @@ import { managesStore } from './stores.ts';
 const StoreParams = z.object({ id: z.uuid() });
 const Quantity = z.number().min(0.001).max(999_999);
 const Reason = z.string().trim().min(1).max(300);
+/** The id a sheet makes when it opens: the same sheet sent again records nothing more (audit A6). */
+const ClientId = z.uuid().optional();
 const invalid = (path: string, message: string) =>
   new HttpError(400, 'invalid_request', message, [{ path, message }]);
 const notFound = () => new HttpError(404, 'not_found', 'There is no such store.');
@@ -390,6 +392,7 @@ export function registerStock(router: Router, db: Db): void {
       receivedOn: z.iso.date(),
       supplier: z.string().trim().min(1).max(120).optional(),
       billNo: z.string().trim().min(1).max(60).optional(),
+      clientId: ClientId,
       lines: z
         .array(
           z.object({
@@ -426,6 +429,14 @@ export function registerStock(router: Router, db: Db): void {
       }
       return db.transaction().execute(async (trx) => {
         await lockStore(trx, user, store.id);
+        if (body.clientId) {
+          const sent = await trx
+            .selectFrom('stock_bills')
+            .select('id')
+            .where('client_id', '=', body.clientId)
+            .executeTakeFirst();
+          if (sent) return { billId: sent.id };
+        }
         // In one order, so two deliveries of the same items never wait on each other in a circle.
         for (const [i, line] of [...lines.entries()].toSorted(([, x], [, y]) =>
           x.ingredientId.localeCompare(y.ingredientId),
@@ -438,6 +449,7 @@ export function registerStock(router: Router, db: Db): void {
             received_on: body.receivedOn,
             supplier: body.supplier ?? null,
             bill_no: body.billNo ?? null,
+            client_id: body.clientId ?? null,
             created_by: user.id,
           })
           .returning('id')
@@ -494,9 +506,11 @@ export function registerStock(router: Router, db: Db): void {
         quantity: Quantity,
         unitId: z.uuid(),
         reason: Reason,
+        clientId: ClientId,
       }),
       z.object({
         kind: z.literal('count'),
+        clientId: ClientId,
         ingredientId: z.uuid(),
         /** What is on the shelf now; 0 for none. */
         quantity: z.number().min(0).max(999_999),
@@ -516,6 +530,19 @@ export function registerStock(router: Router, db: Db): void {
         await lockStore(trx, user, store.id);
         await sameKind(trx, item.id, item.dimension, 'ingredientId');
         const level = await levelOf(trx, store.id, item.id);
+        if (body.clientId) {
+          const sent = await trx
+            .selectFrom('stock_entries')
+            .select('id')
+            .where('client_id', '=', body.clientId)
+            .executeTakeFirst();
+          if (sent)
+            return {
+              entryId: sent.id,
+              quantity: fromMilli(level.quantity),
+              valuePaise: Number(level.valuePaise),
+            };
+        }
         if (body.kind === 'wastage' && typed === 0n)
           throw invalid('quantity', 'Too small to record.');
         const counted = body.kind === 'count' ? countChange(level, typed) : null;
@@ -553,6 +580,7 @@ export function registerStock(router: Router, db: Db): void {
             entered_quantity: fromMilli(milli(body.quantity)),
             entered_unit_id: body.unitId,
             reason: body.reason ?? null,
+            client_id: body.clientId ?? null,
             created_by: user.id,
           })
           .returning('id')
@@ -578,6 +606,7 @@ export function registerStock(router: Router, db: Db): void {
     body: z.object({
       functionId: z.uuid(),
       kind: z.enum(['issued', 'returned']),
+      clientId: ClientId,
       lines: z
         .array(z.object({ ingredientId: z.uuid(), quantity: Quantity, unitId: z.uuid() }))
         .min(1)
@@ -603,6 +632,14 @@ export function registerStock(router: Router, db: Db): void {
       }
       return db.transaction().execute(async (trx) => {
         await lockStore(trx, user, store.id);
+        if (body.clientId) {
+          const sent = await trx
+            .selectFrom('stock_entries')
+            .select('id')
+            .where('client_id', '=', body.clientId)
+            .executeTakeFirst();
+          if (sent) return { entries: lines.length };
+        }
         // Held, so a withdrawal or a cancellation at the same moment waits or is seen.
         const fn = await trx
           .selectFrom('functions')
@@ -682,6 +719,7 @@ export function registerStock(router: Router, db: Db): void {
               entered_quantity: fromMilli(milli(line.quantity)),
               entered_unit_id: line.unitId,
               function_id: fn.id,
+              client_id: body.clientId ?? null,
               created_by: user.id,
             })
             .execute();
