@@ -94,7 +94,10 @@ export function PapersCard({
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="flex flex-wrap items-center gap-2 font-semibold">
                   {p.version(v.no)}
-                  {v.no === latest && inForce ? <Badge tone="success">{p.current}</Badge> : null}
+                  {/* In force only while it is the plan as permitted now: the paper says the same. */}
+                  {v.no === latest && inForce && !pending ? (
+                    <Badge tone="success">{p.current}</Badge>
+                  ) : null}
                   {v.no < latest ? <Badge>{p.replaced}</Badge> : null}
                 </span>
                 <Button
