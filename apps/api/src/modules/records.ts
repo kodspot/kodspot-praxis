@@ -766,8 +766,8 @@ async function startSheet(
       left join lateral (
         select x.price_paise, x.pack_quantity, b.id as pack_unit_id
         from (
-          select (case when own.dimension = 'count' then 1 else 1000 end) as pack_quantity,
-                 round(e.price_paise * (case when own.dimension = 'count' then 1 else 1000 end)
+          select (case when own.dimension in ('mass', 'volume') then 1000 else 1 end) as pack_quantity,
+                 round(e.price_paise * (case when own.dimension in ('mass', 'volume') then 1000 else 1 end)
                        / e.quantity)::bigint as price_paise,
                  own.dimension
           from stock_entries e

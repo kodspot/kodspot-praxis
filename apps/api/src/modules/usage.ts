@@ -19,7 +19,7 @@ import { setting } from '../settings.ts';
 import { PER_GUEST_LIMIT, syncAfter, type Team } from '../stock-usage.ts';
 import { todayIn } from './sessions.ts';
 
-const DIMENSIONS = ['mass', 'volume', 'count'] as const;
+const DIMENSIONS = ['mass', 'volume', 'count', 'bunch', 'sprig', 'pinch'] as const;
 /** How far back the list and a new conversion look: a term's practicals. */
 const LOOK_BACK_DAYS = 120;
 
@@ -130,7 +130,7 @@ export function registerUsage(router: Router, db: Db): void {
           group by l.ingredient_id, i.name, r.id, r.pax, own.dimension
           having sum(l.quantity * u.to_base_factor
                      * case when u.dimension = own.dimension then 1 else c.factor end)
-                 > max(r.pax) * case own.dimension when 'count' then ${Number(PER_GUEST_LIMIT.count) / 1000}::numeric else ${Number(PER_GUEST_LIMIT.mass) / 1000}::numeric end
+                 > max(r.pax) * case when own.dimension in ('mass', 'volume') then ${Number(PER_GUEST_LIMIT.mass) / 1000}::numeric else ${Number(PER_GUEST_LIMIT.count) / 1000}::numeric end
         ) x
         group by 1, 2
         order by 3 desc, 2

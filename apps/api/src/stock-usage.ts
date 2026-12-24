@@ -40,6 +40,9 @@ export const PER_GUEST_LIMIT: Record<string, bigint> = {
   mass: 1_000_000n,
   volume: 1_000_000n,
   count: 10_000n,
+  bunch: 10_000n,
+  sprig: 10_000n,
+  pinch: 10_000n,
 };
 
 /** Each counted sheet's quantity of each ingredient it can be counted for, in base units. */

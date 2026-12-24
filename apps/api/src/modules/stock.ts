@@ -33,6 +33,9 @@ const DIMENSION_WORD: Record<string, string> = {
   mass: 'weight (g or kg)',
   volume: 'volume (ml or l)',
   count: 'pieces',
+  bunch: 'the bunch',
+  sprig: 'the sprig',
+  pinch: 'the pinch',
 };
 
 /** The store, when the stores are on, it is in use, and this person may see it. */

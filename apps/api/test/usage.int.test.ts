@@ -556,3 +556,55 @@ describe('Audit A2 and A3: what a sheet may take from the stores', () => {
     expect(milli((await stockOf(onion))?.quantity ?? '0')).toBe(before - 50_000n);
   });
 });
+
+describe('Audit A4: a bunch, a sprig and a pinch are not one piece', () => {
+  it('waits for a conversion when a sheet uses sprigs of something kept by the bunch', async () => {
+    const leaves = (
+      await ok(
+        call('POST', '/api/catalogue/ingredients', boss, {
+          name: `Curry leaves ${Date.now() % 100000}`,
+          defaultUnitId: units.bunch,
+        }),
+      )
+    ).json<{ id: string }>().id;
+    await ok(
+      call('POST', `/api/stores/${bakery}/receipts`, keeper, {
+        receivedOn: todayIn('Asia/Kolkata'),
+        lines: [{ ingredientId: leaves, quantity: 10, unitId: units.bunch, pricePaise: 10_000 }],
+      }),
+    );
+    // A sprig is not a bunch: the stock cannot be entered in sprigs either.
+    const wrong = await call('POST', `/api/stores/${bakery}/adjustments`, keeper, {
+      kind: 'wastage',
+      ingredientId: leaves,
+      quantity: 2,
+      unitId: units.sprig,
+      reason: 'Wilted',
+    });
+    expect(wrong.statusCode).toBe(400);
+    await cook(await another(), 'alone', [
+      { ingredientId: leaves, name: 'Curry leaves', quantity: 2, unit: 'sprig' },
+    ]);
+    expect((await stockOf(leaves))?.quantity).toBe('10.000');
+    const waiting = (await call('GET', `/api/stores/${bakery}/uncounted`, keeper)).json<
+      { ingredientId: string | null; fromDimension: string | null; ownDimension: string | null }[]
+    >();
+    expect(waiting).toContainEqual(
+      expect.objectContaining({
+        ingredientId: leaves,
+        fromDimension: 'sprig',
+        ownDimension: 'bunch',
+      }),
+    );
+    // Ten sprigs to the bunch: the two sprigs are a fifth of a bunch.
+    expect(
+      (
+        await call('PUT', `/api/ingredients/${leaves}/conversions`, keeper, {
+          fromDimension: 'sprig',
+          factor: 0.1,
+        })
+      ).json(),
+    ).toEqual({ counted: 1 });
+    expect((await stockOf(leaves))?.quantity).toBe('9.800');
+  });
+});

@@ -1563,7 +1563,7 @@ CREATE TABLE public.ingredient_conversions (
     set_by uuid NOT NULL,
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
     CONSTRAINT ingredient_conversions_factor_check CHECK (((factor > (0)::numeric) AND (factor <= (100000)::numeric))),
-    CONSTRAINT ingredient_conversions_from_dimension_check CHECK ((from_dimension = ANY (ARRAY['mass'::text, 'volume'::text, 'count'::text])))
+    CONSTRAINT ingredient_conversions_from_dimension_check CHECK ((from_dimension = ANY (ARRAY['mass'::text, 'volume'::text, 'count'::text, 'bunch'::text, 'sprig'::text, 'pinch'::text])))
 );
 
 ALTER TABLE ONLY public.ingredient_conversions FORCE ROW LEVEL SECURITY;
@@ -2362,7 +2362,7 @@ CREATE TABLE public.units (
     to_base_factor numeric(14,6) NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     CONSTRAINT units_code_check CHECK ((code ~ '^[a-z][a-z0-9_]{0,15}$'::text)),
-    CONSTRAINT units_dimension_check CHECK ((dimension = ANY (ARRAY['mass'::text, 'volume'::text, 'count'::text]))),
+    CONSTRAINT units_dimension_check CHECK ((dimension = ANY (ARRAY['mass'::text, 'volume'::text, 'count'::text, 'bunch'::text, 'sprig'::text, 'pinch'::text]))),
     CONSTRAINT units_name_check CHECK (((length(name) >= 1) AND (length(name) <= 40))),
     CONSTRAINT units_to_base_factor_check CHECK ((to_base_factor > (0)::numeric))
 );
@@ -7696,4 +7696,5 @@ INSERT INTO public.schema_migrations (version) VALUES
     ('20261224090000'),
     ('20261224120000'),
     ('20261224150000'),
-    ('20261225090000');
+    ('20261225090000'),
+    ('20261225100000');
