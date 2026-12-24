@@ -7,7 +7,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
 import { useState } from 'react';
 import { Problem, useAction } from '../action.tsx';
-import { apiJson } from '../api.ts';
+import { ApiError, apiJson } from '../api.ts';
 import { dateLabel } from '../dates.ts';
 import { bold, download, wide } from '../excel.ts';
 import { fr } from '../messages-function-records.ts';
@@ -169,7 +169,25 @@ export function FunctionLog({ userId, quiet = false }: { userId?: string; quiet?
     queryFn: () => apiJson<Log>(`/api/functions/log${userId ? `?userId=${userId}` : ''}`),
     retry: false,
   });
-  if (!log.data?.enabled || (quiet && log.data.entries.length === 0)) return null;
+  // On a person's sheet it is an extra and stays quiet; on one's own records it says where it is.
+  if (!log.data) {
+    if (quiet) return null;
+    return (
+      <section className="flex flex-col gap-3">
+        <h2 className="font-display text-lg font-semibold">{l.title}</h2>
+        {log.error ? (
+          <ErrorState
+            title={navigator.onLine ? fn.list.unreachable : t.app.offlineAction}
+            onRetry={() => void log.refetch()}
+            retryLabel={t.app.retry}
+          />
+        ) : (
+          <LoadingList rows={1} label={l.loading} />
+        )}
+      </section>
+    );
+  }
+  if (!log.data.enabled || (quiet && log.data.entries.length === 0)) return null;
   const { entries, hours } = log.data;
   return (
     <section className="flex flex-col gap-3">
@@ -222,6 +240,14 @@ export function FunctionLog({ userId, quiet = false }: { userId?: string; quiet?
 
 const day = (d: Date) => d.toLocaleDateString('en-CA');
 
+/** What went wrong, in the server's words when it refused (a period too long), else as usual. */
+const said = (error: unknown) =>
+  error instanceof ApiError && error.status === 400
+    ? error.message
+    : navigator.onLine
+      ? fn.list.unreachable
+      : t.app.offlineAction;
+
 /** A period, with the months people ask for one tap away. */
 function usePeriod() {
   const now = new Date();
@@ -256,7 +282,21 @@ function usePeriod() {
     </div>
   );
   const valid = period.from !== '' && period.to !== '' && period.from <= period.to;
-  return { period, picker, valid, query: `from=${period.from}&to=${period.to}` };
+  return {
+    period,
+    valid,
+    query: `from=${period.from}&to=${period.to}`,
+    picker: (
+      <>
+        {picker}
+        {valid ? null : (
+          <p role="alert" className="text-sm font-medium text-danger">
+            {fr.period.invalid}
+          </p>
+        )}
+      </>
+    ),
+  };
 }
 
 interface RegisterRow {
@@ -303,7 +343,7 @@ export function RegisterPanel() {
       <Problem>{action.error}</Problem>
       {!valid ? null : register.error ? (
         <ErrorState
-          title={navigator.onLine ? fn.list.unreachable : t.app.offlineAction}
+          title={said(register.error)}
           onRetry={() => void register.refetch()}
           retryLabel={t.app.retry}
         />
@@ -494,7 +534,7 @@ export function ReportsPanel() {
       <Problem>{action.error}</Problem>
       {!valid ? null : report.error ? (
         <ErrorState
-          title={navigator.onLine ? fn.list.unreachable : t.app.offlineAction}
+          title={said(report.error)}
           onRetry={() => void report.refetch()}
           retryLabel={t.app.retry}
         />

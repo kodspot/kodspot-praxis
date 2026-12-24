@@ -18,7 +18,7 @@ import { visibleTo } from '../people.ts';
 import { HttpError, type Router } from '../routes.ts';
 import { setting } from '../settings.ts';
 import { collegeFor, dayInWords, makePaper, momentInWords } from './function-papers.ts';
-import { addUpdate, needsOf, notify } from './function-team.ts';
+import { addUpdate, needsOf, notify, TEAM_CAP } from './function-team.ts';
 import { rows, sees, zoneOf, type Row } from './functions.ts';
 import { todayIn } from './sessions.ts';
 
@@ -135,7 +135,7 @@ export function registerFunctionRecords(
             hours: z.number().min(0).max(24).multipleOf(0.5).optional(),
           }),
         )
-        .max(150),
+        .max(TEAM_CAP),
     }),
     response: z.object({ status: z.string() }),
     handler: async ({ user, params, body, req }) => {
@@ -247,8 +247,9 @@ export function registerFunctionRecords(
   const LogQuery = z.object({ userId: z.uuid().toLowerCase().optional() });
   const whose = async (user: RequestUser, userId: string | undefined) => {
     const id = userId ?? user.id;
-    if (id === user.id || sees(user)) return id;
-    const seen = await visibleTo(db, user)
+    if (id === user.id) return id;
+    // Those who plan read anyone of the college; a professor, the students they teach.
+    const seen = await (sees(user) ? db.selectFrom('users') : visibleTo(db, user))
       .select('users.id')
       .where('users.id', '=', id)
       .executeTakeFirst();
@@ -497,6 +498,18 @@ export function registerFunctionRecords(
   // --- Who did what over a period: for each person, the functions they worked, their hours and
   // duties, the times they did not come, and for staff the functions they were in charge of.
   const contributions = async (period: z.infer<typeof Period>) => {
+    const { held } = await db
+      .selectFrom('functions')
+      .select(sql<number>`count(*)::int`.as('held'))
+      .where('status', '=', S.completed)
+      .where('held_on', '>=', period.from)
+      .where('held_on', '<=', period.to)
+      .executeTakeFirstOrThrow();
+    if (held > REPORT_CAP)
+      throw invalid(
+        'to',
+        `That period has more than ${REPORT_CAP} functions. Choose a shorter one.`,
+      );
     const [work, led] = await Promise.all([
       db
         .selectFrom('function_assignments as a')
@@ -523,7 +536,6 @@ export function registerFunctionRecords(
         .where('f.held_on', '>=', period.from)
         .where('f.held_on', '<=', period.to)
         .where('a.outcome', 'is not', null)
-        .limit(REPORT_CAP * 50)
         .execute(),
       db
         .selectFrom('functions as f')

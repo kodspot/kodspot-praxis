@@ -367,6 +367,8 @@ const DUTY_TAKEN = 'Another duty has this name.';
 /** Who can be put on a function: students, professors, chefs and the principal. */
 const TEAM_ROLES = ['student', 'professor', 'chef', 'principal'];
 const OVER = new Set(['completed', 'cancelled']);
+/** The most people on one function: what one closing can say of them (function-records.ts). */
+export const TEAM_CAP = 150;
 
 export function registerFunctionTeam(router: Router, db: Db, queue: Queue, deps: TeamDeps): void {
   const DutyView = z.object({
@@ -605,6 +607,13 @@ export function registerFunctionTeam(router: Router, db: Db, queue: Queue, deps:
             .executeTakeFirst();
           if (!person)
             throw invalid('userId', 'Only students and staff of your college go on a function.');
+          const { size } = await trx
+            .selectFrom('function_assignments')
+            .select(sql<number>`count(*)::int`.as('size'))
+            .where('function_id', '=', fn.id)
+            .executeTakeFirstOrThrow();
+          if (size >= TEAM_CAP)
+            throw invalid('userId', `A function's team holds at most ${TEAM_CAP} people.`);
           await trx
             .insertInto('function_assignments')
             .values({

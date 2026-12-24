@@ -23,6 +23,7 @@ let principal: Person;
 let cook: Person;
 let one: Person;
 let two: Person;
+let prof: Person;
 let boss: string;
 let chef: string;
 let first: string;
@@ -103,7 +104,6 @@ beforeAll(async () => {
   app = await startApp();
   [a, b] = await Promise.all([newCollege(), newCollege()]);
   let outsider: Person;
-  let prof: Person;
   let stores: Person;
   let foreign: Person;
   [principal, cook, one, two, outsider, prof, stores, foreign] = await Promise.all([
@@ -163,6 +163,19 @@ describe('Phase 23d and 23e: what a function leaves behind', () => {
     const early = await close([], null, boss, later);
     expect(early.statusCode).toBe(409);
     expect(early.json<{ message: string }>().message).toContain('has not been held yet');
+    // A change to what was permitted waits for the principal: not completed until it is decided.
+    const changed = await make();
+    await permit(changed);
+    const at = (await call('GET', `/api/functions/${changed}`, boss)).json<{ updatedAt: string }>();
+    await call('PUT', `/api/functions/${changed}`, boss, {
+      ...lunch,
+      pricePaise: 40_000,
+      updatedAt: at.updatedAt,
+    });
+    const waiting = await close([], null, boss, changed);
+    expect(waiting.statusCode).toBe(409);
+    expect(waiting.json<{ message: string }>().message).toContain('waits for the principal');
+    await call('POST', `/api/functions/${changed}/cancel`, boss, { reason: 'Only for this test' });
     // No one has worked because nobody said otherwise: each person is said.
     const partly = await close([all[0] ?? {}]);
     expect(partly.statusCode).toBe(400);
@@ -236,6 +249,47 @@ describe('Phase 23d and 23e: what a function leaves behind', () => {
     // Another student's record is not a student's to read; nor a professor's who does not teach them.
     expect((await log(first, two.id)).statusCode).toBe(404);
     expect((await log(teacher, two.id)).statusCode).toBe(404);
+    // A chef reads their own, never a student's.
+    expect((await log(chef)).json<Log>().hours).toBe(3);
+    expect((await log(chef, one.id)).statusCode).toBe(404);
+    // A professor of the student's batch reads it, as they read the student's sheet.
+    const programmeId = (
+      await call('POST', '/api/academic/programmes', boss, {
+        name: 'Function test programme',
+        code: 'FTP',
+        durationSemesters: 6,
+      })
+    ).json<{ id: string }>().id;
+    const batchId = (
+      await call('POST', '/api/academic/batches', boss, {
+        programmeId,
+        name: 'Function test batch',
+        startYear: 2026,
+        courseEndsOn: '2029-05-31',
+      })
+    ).json<{ id: string }>().id;
+    await runWithTenant(a.id, () =>
+      db
+        .insertInto('batch_members')
+        .values([
+          { batch_id: batchId, user_id: two.id, member_kind: 'student', joined_on: day(-30) },
+          { batch_id: batchId, user_id: prof.id, member_kind: 'faculty', joined_on: day(-30) },
+        ])
+        .execute(),
+    );
+    expect((await log(teacher, two.id)).json<Log>().entries).toHaveLength(1);
+    expect((await log(teacher, one.id)).statusCode).toBe(404);
+    // A person who is no one in the college is no one for the principal either.
+    expect((await log(boss, '0198a2b0-0000-7000-8000-000000000009')).statusCode).toBe(404);
+    expect(
+      (
+        await call(
+          'GET',
+          '/api/functions/log/paper?userId=0198a2b0-0000-7000-8000-000000000009',
+          boss,
+        )
+      ).statusCode,
+    ).toBe(404);
     // The principal, and whoever plans, read anyone's.
     expect((await log(boss, two.id)).json<Log>().entries).toHaveLength(1);
     expect((await log(boss, cook.id)).json<Log>().hours).toBe(3);
@@ -265,6 +319,26 @@ describe('Phase 23d and 23e: what a function leaves behind', () => {
       worked: 3,
       version: null,
     });
+    // A function issued and signed shows its versions in the register.
+    // Held yesterday, so it is no function to come for the stores below.
+    const issued = await make({ heldOn: day(-1) });
+    await permit(issued);
+    await call('POST', `/api/functions/${issued}/issue`, boss);
+    await call('PUT', `/api/functions/${issued}`, boss, {
+      ...lunch,
+      heldOn: day(-1),
+      menu: ['Jeera rice', 'Dal tadka'],
+      updatedAt: (await call('GET', `/api/functions/${issued}`, boss)).json<{ updatedAt: string }>()
+        .updatedAt,
+    });
+    await call('POST', `/api/functions/${issued}/issue`, boss);
+    await call('POST', `/api/functions/${issued}/versions/1/signed`, boss, { signed: true });
+    const again = (
+      await call('GET', `/api/functions/register?from=${day(-1)}&to=${day()}`, boss)
+    ).json<{
+      rows: { id: string; version: number | null; signedVersion: number | null }[];
+    }>().rows;
+    expect(again.find((r) => r.id === issued)).toMatchObject({ version: 2, signedVersion: 1 });
     expect(isPdf(await call('GET', `/api/functions/register/paper?${period}`, boss))).toBe(true);
     for (const cookie of [chef, first, teacher]) {
       expect((await call('GET', `/api/functions/register?${period}`, cookie)).statusCode).toBe(404);
@@ -307,6 +381,7 @@ describe('Phase 23d and 23e: what a function leaves behind', () => {
     expect(of(one.id)).toMatchObject({ student: true, worked: 1, hours: 1.5, absent: 0 });
     expect(of(two.id)).toMatchObject({ worked: 1, hours: 1 });
     expect(people.map((p) => p.student)).toEqual([false, false, true, true]);
+    // Only completed functions count: the principal was in charge of one of today's four.
     expect(isPdf(await call('GET', `/api/functions/contributions/paper?${period}`, boss))).toBe(
       true,
     );

@@ -492,7 +492,7 @@ A professor given `stores.read` or `stores.manage` by the principal's grant is t
 | completing: each person's outcome and hours, the guests who came | writes (`POST /api/functions/:id/close`) | — | — | — | Permitted, its day come, no change waiting; every person on the team said. Audited with ids (`function.completed`). Never written to attendance |
 | a person's record of functions (and its paper) | reads anyone's | reads their own | reads their students' (`visibleTo`, as for a person's sheet) | — (404) | Confirmed work at completed functions only; nothing of the customer |
 | the register, the report of who did what, and their papers | reads | — | — | — (404) | Carry the booking party's name and every student's name, URN and batch: only for those who may already read them. Papers are made on request, never stored, rate-limited, audited |
-| the functions to come, for the stores (`GET /api/stores/functions`) | reads | — | — | whoever holds `stores.read` reads; others 403 | Day, venue, nature, guests, menu and what it needs; never the customer or the team. Empty while the stores or Functions are off |
+| the functions to come, for the stores (`GET /api/stores/functions`) | only with `stores.read` (the principal has it; a planner without it gets 403) | — | — | whoever holds `stores.read` reads; others 403 | Day, venue, nature, guests, menu and what it needs; never the customer or the team. Empty while the stores or Functions are off |
 
 ### College settings
 
