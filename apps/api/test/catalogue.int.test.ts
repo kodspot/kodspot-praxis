@@ -125,7 +125,8 @@ describe('J2.2 to J2.5: dishes', () => {
     const { id } = made.json<{ id: string }>();
     const read = (await call('GET', `/api/catalogue/dishes/${id}`, boss)).json();
     expect(read).toMatchObject({
-      code,
+      // Kept in capitals (audit A52).
+      code: code.toUpperCase(),
       basePax: 4,
       portionSize: 150,
       lines: [
@@ -305,7 +306,11 @@ describe('J2.6: bulk import', () => {
           await db.selectFrom('ingredients').select('id').where('name', 'like', `% ${t}`).execute()
         ).length,
         dishes: (
-          await db.selectFrom('dishes').select('id').where('code', 'like', `%-${t}`).execute()
+          await db
+            .selectFrom('dishes')
+            .select('id')
+            .where('code', 'like', `%-${t.toUpperCase()}`)
+            .execute()
         ).length,
       }));
     const run = (dryRun: boolean) =>
@@ -476,9 +481,9 @@ describe('the catalogue in Excel (Kishan, 9 Dec 2026)', () => {
 
     // The export holds what was imported, in the same columns, so it goes back in unchanged.
     const exported = (await call('GET', '/api/catalogue/export', boss)).json<Export>();
-    const rice = exported.dishes.find((d) => d.code === `JR-${t}`);
+    const rice = exported.dishes.find((d) => d.code === `JR-${t.toUpperCase()}`);
     expect(rice).toEqual({
-      code: `JR-${t}`,
+      code: `JR-${t.toUpperCase()}`,
       name: `Jeera rice ${t}`,
       basePax: 4,
       cookingTimeMin: 20,
@@ -508,7 +513,7 @@ describe('the catalogue in Excel (Kishan, 9 Dec 2026)', () => {
         i.name === `Rice ${t}` ? { ...i, aliases: [...i.aliases, `basmati ${t}`] } : i,
       ),
       dishes: exported.dishes.map((d) =>
-        d.code === `JR-${t}`
+        d.code === `JR-${t.toUpperCase()}`
           ? { ...d, basePax: 8, lines: d.lines.map((l) => ({ ...l, quantity: l.quantity * 2 })) }
           : d,
       ),
@@ -531,7 +536,7 @@ describe('the catalogue in Excel (Kishan, 9 Dec 2026)', () => {
       problems: [],
     });
     const after = (await call('GET', '/api/catalogue/export', boss)).json<Export>();
-    expect(after.dishes.find((d) => d.code === `JR-${t}`)).toMatchObject({
+    expect(after.dishes.find((d) => d.code === `JR-${t.toUpperCase()}`)).toMatchObject({
       basePax: 8,
       lines: [{ quantity: 600 }, { quantity: 40 }],
     });
@@ -605,7 +610,7 @@ DAL-${t},Dal ${t},6,250,g`,
     expect(dishesOnly.statusCode).toBe(400);
     expect(dishesOnly.json<{ message: string }>().message).toContain('ingredient');
     const after = (await call('GET', '/api/catalogue/export', boss)).json<Export>();
-    expect(after.dishes.find((d) => d.code === `DAL-${t}`)).toMatchObject({
+    expect(after.dishes.find((d) => d.code === `DAL-${t.toUpperCase()}`)).toMatchObject({
       basePax: 4,
       lines: [{ ingredient: `Lentils ${t}`, quantity: 250, miseEnPlace: 'washed' }],
     });
@@ -920,7 +925,7 @@ describe('Phase 16b: activities and materials (Kishan, 14 Dec 2026; ADR-0028)', 
       dishes: { code: string; kind: string }[];
     }>();
     expect(exported.ingredients.find((i) => i.name === `Napkin ${t}`)?.kind).toBe('material');
-    expect(exported.dishes.find((d) => d.code === `NF-${t}`)?.kind).toBe('activity');
+    expect(exported.dishes.find((d) => d.code === `NF-${t.toUpperCase()}`)?.kind).toBe('activity');
     // The same code as a dish: a problem row, never a silent change of kind.
     const asDish = await call('POST', '/api/catalogue/import/check', boss, {
       dishes: files.dishes.replace(',activity', ',dish'),
@@ -952,5 +957,94 @@ describe('Phase 16b: activities and materials (Kishan, 14 Dec 2026; ADR-0028)', 
       (await call('PATCH', `/api/catalogue/ingredients/${wrong}`, boss, { kind: 'ingredient' }))
         .statusCode,
     ).toBe(409);
+  });
+});
+
+describe('Audit A52: a code in one form', () => {
+  it('keeps a dish code in capitals: another case is the same dish, on the screen and in an import', async () => {
+    const t = tag();
+    const oil = await addIngredient(`Mustard oil ${t}`, [], 'ml');
+    const dish = {
+      code: `ind-${t}`,
+      name: `Sarson saag ${t}`,
+      basePax: 4,
+      lines: [{ ingredientId: oil.id, quantity: 20, unitId: units.ml }],
+    };
+    const made = await call('POST', '/api/catalogue/dishes', boss, dish);
+    expect(made.statusCode).toBe(200);
+    const id = made.json<{ id: string }>().id;
+    expect((await call('GET', `/api/catalogue/dishes/${id}`, boss)).json()).toMatchObject({
+      code: `IND-${t.toUpperCase()}`,
+    });
+    const twin = await call('POST', '/api/catalogue/dishes', boss, {
+      ...dish,
+      code: `IND-${t.toUpperCase()}`,
+    });
+    expect(twin.statusCode).toBe(409);
+    // A file with the code in small letters finds the dish: no second one.
+    const report = await runWithTenant(a.id, () =>
+      importCatalogue(
+        db,
+        {
+          dishes: `dish_code,dish_name,base_pax,ingredient,quantity,unit\nind-${t},Sarson saag ${t},4,Mustard oil ${t},20,ml`,
+        },
+        false,
+      ),
+    );
+    expect(report.dishes).toEqual({ created: 0, updated: 0, existing: 1 });
+  });
+
+  it('refuses a code that matches, in any case, one kept before the rule', async () => {
+    // A code kept as typed before codes were in capitals, beside a twin the change of 26 Dec could
+    // not put in capitals: both stay, and no third is let in.
+    const t = tag();
+    await runWithTenant(a.id, () =>
+      db
+        .insertInto('dishes')
+        .values({ code: `old-${t}`, name: `Old ${t}`, base_pax: 2 })
+        .execute(),
+    );
+    const third = await call('POST', '/api/catalogue/dishes', boss, {
+      code: `OLD-${t}`,
+      name: `Third ${t}`,
+      basePax: 2,
+      lines: [],
+    });
+    expect(third.statusCode).toBe(409);
+  });
+
+  it('keeps programme and subject codes in capitals, and refuses another case of one', async () => {
+    const t = tag();
+    const made = await call('POST', '/api/academic/programmes', boss, {
+      name: `Diploma ${t}`,
+      code: `dip-${t}`,
+      durationSemesters: 4,
+    });
+    expect(made.statusCode).toBe(200);
+    const programmeId = made.json<{ id: string }>().id;
+    const again = await call('POST', '/api/academic/programmes', boss, {
+      name: `Another ${t}`,
+      code: `DIP-${t}`,
+      durationSemesters: 4,
+    });
+    expect(again.statusCode).toBe(409);
+    const subject = { programmeId, semesterNo: 1, code: `fp-${t}`, name: `Food production ${t}` };
+    expect((await call('POST', '/api/academic/subjects', boss, subject)).statusCode).toBe(200);
+    expect(
+      (
+        await call('POST', '/api/academic/subjects', boss, {
+          ...subject,
+          code: `FP-${t}`,
+          name: `Twin ${t}`,
+        })
+      ).statusCode,
+    ).toBe(409);
+    const programme = (await call('GET', '/api/academic', boss))
+      .json<{ programmes: { id: string; code: string; subjects: { code: string }[] }[] }>()
+      .programmes.find((p) => p.id === programmeId);
+    expect(programme).toMatchObject({
+      code: `DIP-${t.toUpperCase()}`,
+      subjects: [{ code: `FP-${t.toUpperCase()}` }],
+    });
   });
 });

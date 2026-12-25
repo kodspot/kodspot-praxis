@@ -57,7 +57,7 @@ test('a dish gets its course and method; a student starts from the reference met
 
   // On the catalogue the dish lacks its method; the principal gives it a course and the method.
   await boss.goto('/catalogue');
-  const row = boss.getByRole('button', { name: new RegExp(code) });
+  const row = boss.getByRole('button', { name: new RegExp(code, 'i') });
   await expect(row).toContainText('Method missing');
   await row.click();
   const sheet = boss.getByRole('dialog');

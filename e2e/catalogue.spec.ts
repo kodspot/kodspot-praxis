@@ -80,7 +80,10 @@ test('a principal adds an ingredient and a dish that uses it; a duplicate alias 
   await expectAccessible(page);
   await sheet.getByRole('button', { name: 'Save' }).click();
   await expect(sheet).toBeHidden();
-  await expect(page.getByRole('button', { name: new RegExp(code) })).toContainText('1 ingredient');
+  // The code is kept in capitals (audit A52).
+  await expect(page.getByRole('button', { name: new RegExp(code, 'i') })).toContainText(
+    '1 ingredient',
+  );
 });
 
 test('a professor changes the catalogue by default; a student reads it but cannot change it', async ({
@@ -172,11 +175,12 @@ test('a principal fills the Excel template, checks it, imports it, and exports t
   // The export holds the new dish, line by line, ready to edit and import next year.
   const exported = await downloaded('Export the catalogue');
   expect(exported.name).toMatch(/^catalogue-\d{4}-\d{2}-\d{2}\.xlsx$/);
-  const dishRows = exported.sheets[1]?.data.filter((row) => row[0] === `JR-${t}`);
+  // The code comes back in capitals (audit A52).
+  const dishRows = exported.sheets[1]?.data.filter((row) => row[0] === `JR-${t}`.toUpperCase());
   expect(dishRows?.map((row) => row[7])).toEqual([`Rice ${t}`, `Ghee ${t}`]);
 
   await page.keyboard.press('Escape');
-  await expect(page.getByRole('button', { name: new RegExp(`JR-${t}`) })).toContainText(
+  await expect(page.getByRole('button', { name: new RegExp(`JR-${t}`, 'i') })).toContainText(
     '2 ingredients',
   );
 });

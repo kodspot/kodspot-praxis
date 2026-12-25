@@ -101,7 +101,7 @@ Criteria are numbered `J<journey>.<n>` and referenced from tests.
 - J2.7 Every catalogue change writes an audit entry.
 
 - J2.11 Courses (Kishan, 15 Dec 2026): the principal adds a course (a main one, or one below a main one), renames it, moves it up or down the serving order and switches it off, each after a fresh passkey or code check; professors and students read them. A course Praxis starts with is switched off, never removed; one the college added is removed only while no dish, practical or course below it uses it.
-- J2.12 A dish or activity added without a code takes the next free code of its course (such as SOU-03); an existing one keeps its code. "Show only archived" lists just the archived items, which can be opened and restored (Kishan, 15 Dec 2026).
+- J2.12 A dish or activity added without a code takes the next free code of its course (such as SOU-03); an existing one keeps its code. A code is kept in capitals, so "sou-03" is the dish SOU-03, on the screen and in an import; a programme's and a subject's code too (audit A52). "Show only archived" lists just the archived items, which can be opened and restored (Kishan, 15 Dec 2026).
 - J2.10 Activities (Kishan, 14 Dec 2026; ADR-0028): besides dishes, the catalogue holds activities that are not cooking (table setup, napkin folding, chair arrangement, service), each with a standard procedure, covers and optional materials (plates, chairs, napkins: materials in the ingredient catalogue). An activity has no cooking time, temperature or costing.
 
 ### J3. Lab sessions

@@ -9,7 +9,7 @@
 //   cooking_time_min, temperature_c, portion_size, portion_unit, ingredient, quantity, unit,
 //   mise_en_place. The dish's own details are read from its first row.
 import { createHash } from 'node:crypto';
-import { writeAudits, type AuditEntry, type Db } from '@praxis/db';
+import { sql, writeAudits, type AuditEntry, type Db } from '@praxis/db';
 import {
   createIngredient,
   dishView,
@@ -235,9 +235,10 @@ export async function importCatalogue(
           'dishes',
         )
       : [];
+    // A code in one form, as the catalogue keeps it: "ind-01" is the dish IND-01 (audit A52).
     const byCode = new Map<string, typeof dishRows>();
     for (const row of dishRows) {
-      const code = row.get('dish_code');
+      const code = row.get('dish_code').toUpperCase();
       byCode.set(code, [...(byCode.get(code) ?? []), row]);
     }
     for (const [code, rows] of byCode) {
@@ -246,7 +247,7 @@ export async function importCatalogue(
       const exists = await trx
         .selectFrom('dishes')
         .select('id')
-        .where('code', '=', code)
+        .where(sql<string>`upper(code)`, '=', code)
         .executeTakeFirst();
       if (exists && !options.update) {
         report.dishes.existing++;

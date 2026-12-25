@@ -14,10 +14,12 @@ setResourceRule(
     (Array.isArray(batch.facultyIds) && batch.facultyIds.includes(user.id)),
 );
 
+/** A programme's or subject's code, in capitals: "bhm" and "BHM" are one code (audit A52). */
 const Code = z
   .string()
   .trim()
-  .regex(/^[A-Za-z0-9-]{1,20}$/, 'Letters, digits and dashes, up to 20');
+  .regex(/^[A-Za-z0-9-]{1,20}$/, 'Letters, digits and dashes, up to 20')
+  .transform((code) => code.toUpperCase());
 const Semester = z.number().int().min(1).max(12);
 /** A day from 2000 to 2100: `z.iso.date()` alone lets year 0000 through to a 500 from Postgres. */
 const Day = z.iso
@@ -65,6 +67,37 @@ async function unique<T>(work: Promise<T>, message: string, path: string): Promi
       throw new HttpError(409, 'conflict', message, [{ path, message }]);
     throw error;
   }
+}
+
+/**
+ * Refuses a code another programme, or another subject of the programme, holds in any case: one
+ * kept before codes were in capitals may differ only in case (audit A52). The unique key catches
+ * two new ones at once.
+ */
+async function refuseTakenCode(
+  trx: Db,
+  message: string,
+  code: string,
+  exceptId?: string,
+  programmeId?: string,
+): Promise<void> {
+  const other = exceptId ?? '00000000-0000-0000-0000-000000000000';
+  const taken =
+    programmeId === undefined
+      ? await trx
+          .selectFrom('programmes')
+          .select('id')
+          .where(sql<string>`upper(code)`, '=', code)
+          .where('id', '!=', other)
+          .executeTakeFirst()
+      : await trx
+          .selectFrom('subjects')
+          .select('id')
+          .where('programme_id', '=', programmeId)
+          .where(sql<string>`upper(code)`, '=', code)
+          .where('id', '!=', other)
+          .executeTakeFirst();
+  if (taken) throw new HttpError(409, 'conflict', message, [{ path: 'code', message }]);
 }
 
 const dishIssue = (message: string) =>
@@ -176,6 +209,11 @@ export function registerAcademic(router: Router, db: Db): void {
     response: Created,
     handler: async ({ user, body, req }) =>
       db.transaction().execute(async (trx) => {
+        await refuseTakenCode(
+          trx,
+          'A programme, perhaps one removed earlier, already has this code.',
+          body.code,
+        );
         const row = await unique(
           trx
             .insertInto('programmes')
@@ -302,6 +340,13 @@ export function registerAcademic(router: Router, db: Db): void {
     handler: async ({ user, body, req }) =>
       db.transaction().execute(async (trx) => {
         await checkSemester(trx, body.programmeId, body.semesterNo);
+        await refuseTakenCode(
+          trx,
+          'A subject of this programme, perhaps one removed earlier, already has this code.',
+          body.code,
+          undefined,
+          body.programmeId,
+        );
         const row = await unique(
           trx
             .insertInto('subjects')
@@ -667,6 +712,13 @@ function registerChanges(router: Router, db: Db): void {
               },
             ]);
         }
+        if (body.code !== undefined)
+          await refuseTakenCode(
+            trx,
+            'A programme, perhaps one removed earlier, already has this code.',
+            body.code,
+            params.id,
+          );
         await unique(
           trx
             .updateTable('programmes')
@@ -957,6 +1009,14 @@ function registerChanges(router: Router, db: Db): void {
         if (Object.keys(body).length === 0) throw nothingToChange();
         if (body.semesterNo !== undefined)
           await checkSemester(trx, before.programme_id, body.semesterNo);
+        if (body.code !== undefined)
+          await refuseTakenCode(
+            trx,
+            'A subject of this programme, perhaps one removed earlier, already has this code.',
+            body.code,
+            params.id,
+            before.programme_id,
+          );
         await unique(
           trx
             .updateTable('subjects')

@@ -38,10 +38,12 @@ const Line = z.object({
 
 export const DishInput = z
   .object({
+    // In capitals: "ind-01" and "IND-01" are one code (audit A52).
     code: z
       .string()
       .trim()
-      .regex(/^[A-Za-z0-9-]{1,20}$/, 'Letters, digits and dashes, up to 20'),
+      .regex(/^[A-Za-z0-9-]{1,20}$/, 'Letters, digits and dashes, up to 20')
+      .transform((code) => code.toUpperCase()),
     name: Name,
     basePax: z.number().int().min(1).max(500),
     cookingTimeMin: z.number().int().min(0).max(1440).nullable().optional(),
@@ -398,6 +400,18 @@ export async function saveDish(
       [{ path: 'kind', message: 'Add a new one of the other kind instead.' }],
     );
   await checkLines(trx, input, kind, dishId);
+  // Compared in one form: a code kept before codes were in capitals may differ only in case
+  // (audit A52). The unique key catches two new ones at once.
+  const taken = await trx
+    .selectFrom('dishes')
+    .select('id')
+    .where(sql<string>`upper(code)`, '=', input.code)
+    .$if(dishId !== undefined, (q) => q.where('id', '!=', dishId ?? ''))
+    .executeTakeFirst();
+  if (taken)
+    throw new HttpError(409, 'conflict', 'A dish already has this code.', [
+      { path: 'code', message: 'A dish already has this code.' },
+    ]);
   const activity = kind === 'activity';
   const values = {
     code: input.code,
