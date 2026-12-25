@@ -141,7 +141,7 @@ create policy tenant_isolation on work_records to praxis_app
 
 | Table | Holds | Key columns |
 |---|---|---|
-| `assessments` | A professor's review of a record. One per record; a change after sign-off bumps `version`, and the audit log keeps the old and new values (J7.5) | `record_id`, `assessor_id`, `rating`, `marks_awarded`, `marks_max`, `feedback`, `status`, `signed_off_at`, `signoff_name`, `version` |
+| `assessments` | A professor's review of a record. One per record; every save (draft, sign-off, change after sign-off) bumps `version`, and a save from an older version is refused; the audit log keeps the old and new values (J7.5). `marks_max` is the scale the marks were given on and stays with them when the college changes its maximum | `record_id`, `assessor_id`, `rating`, `marks_awarded`, `marks_max`, `feedback`, `status`, `signed_off_at`, `signoff_name`, `version` |
 | `assessment_components` | Parts of an assessment. Empty today; rubric rows later. | `assessment_id`, `label`, `marks_awarded`, `marks_max`, `comment`, `position` |
 
 ### Attendance

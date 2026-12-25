@@ -395,6 +395,134 @@ describe('J7: review and marking', () => {
     expect(JSON.stringify(audit)).not.toContain('Synthetic Person');
   });
 
+  it('keeps the scale a review was marked on, and its marks while marking is off (audit A9)', async () => {
+    const id = await submitted();
+    const draft = await call('PUT', `/api/records/${id}/review`, teacher, {
+      rating: 4,
+      marksAwarded: 8,
+      feedback: 'Draft',
+    });
+    expect(draft.json<Record<string, unknown>>()).toMatchObject({ marksMax: 10 });
+    await setting('marking.marks_max', 5);
+    try {
+      // The draft was marked out of 10: saved again, it stays so, though the college now marks of 5.
+      const again = await call('PUT', `/api/records/${id}/review`, teacher, {
+        rating: 4,
+        marksAwarded: 8,
+        feedback: 'Draft, read again',
+      });
+      expect(again.statusCode).toBe(200);
+      expect(again.json<Record<string, unknown>>()).toMatchObject({
+        marksAwarded: 8,
+        marksMax: 10,
+      });
+      const signed = await call('POST', `/api/records/${id}/review/sign-off`, teacher, {
+        rating: 4,
+        marksAwarded: 8,
+        feedback: 'Good.',
+      });
+      expect(signed.json<Record<string, unknown>>()).toMatchObject({ marksMax: 10 });
+      await setting('marking.marks_max', 20);
+      // A typo fixed in the feedback leaves 8 of 10, not 8 of 20.
+      const fixed = await call('POST', `/api/records/${id}/review/amend`, teacher, {
+        rating: 4,
+        marksAwarded: 8,
+        feedback: 'Good!',
+        reason: 'Fixed a typo',
+      });
+      expect(fixed.statusCode).toBe(200);
+      expect(fixed.json<Record<string, unknown>>()).toMatchObject({
+        marksAwarded: 8,
+        marksMax: 10,
+      });
+      // Still held to the scale it was marked on.
+      const over = await call('POST', `/api/records/${id}/review/amend`, teacher, {
+        rating: 4,
+        marksAwarded: 12,
+        feedback: 'Good!',
+        reason: 'Raised',
+      });
+      expect(over.statusCode).toBe(400);
+      // Marking turned off: a change of feedback keeps the rating and the marks it had.
+      await setting('marking.enabled', false);
+      const off = await call('POST', `/api/records/${id}/review/amend`, teacher, {
+        feedback: 'Good, well plated.',
+        reason: 'Added a word',
+      });
+      expect(off.statusCode).toBe(200);
+      expect(off.json<Record<string, unknown>>()).toMatchObject({
+        rating: 4,
+        marksAwarded: 8,
+        marksMax: 10,
+        feedback: 'Good, well plated.',
+      });
+    } finally {
+      await clear('marking.marks_max', 'marking.enabled');
+    }
+  });
+
+  it('refuses a review saved or changed from an older copy of it (audit A25)', async () => {
+    const id = await submitted();
+    const first = await call('PUT', `/api/records/${id}/review`, teacher, {
+      rating: 3,
+      feedback: 'First look',
+      version: null,
+    });
+    expect(first.json<{ version: number }>().version).toBe(1);
+    // A second professor whose screen showed no review yet does not overwrite the draft.
+    const blind = await call('PUT', `/api/records/${id}/review`, teacher, {
+      rating: 2,
+      feedback: 'Mine',
+      version: null,
+    });
+    expect(blind.statusCode).toBe(409);
+    expect(blind.json<{ error: string }>().error).toBe('stale');
+    const second = await call('PUT', `/api/records/${id}/review`, teacher, {
+      rating: 4,
+      feedback: 'Second look',
+      version: 1,
+    });
+    expect(second.json<{ version: number }>().version).toBe(2);
+    expect(
+      (
+        await call('POST', `/api/records/${id}/review/sign-off`, teacher, {
+          rating: 4,
+          feedback: 'Old copy',
+          version: 1,
+        })
+      ).statusCode,
+    ).toBe(409);
+    const signed = await call('POST', `/api/records/${id}/review/sign-off`, teacher, {
+      rating: 4,
+      marksAwarded: 7,
+      feedback: 'Signed',
+      version: 2,
+    });
+    expect(signed.json<{ version: number }>().version).toBe(3);
+    const amended = await call('POST', `/api/records/${id}/review/amend`, teacher, {
+      rating: 4,
+      marksAwarded: 8,
+      feedback: 'Signed',
+      reason: 'Recounted',
+      version: 3,
+    });
+    expect(amended.json<{ version: number }>().version).toBe(4);
+    // A change written against 7 marks, from a panel opened before the change to 8: refused.
+    const late = await call('POST', `/api/records/${id}/review/amend`, teacher, {
+      rating: 4,
+      marksAwarded: 6,
+      feedback: 'Signed',
+      reason: 'Too generous at 7',
+      version: 3,
+    });
+    expect(late.statusCode).toBe(409);
+    expect(late.json<{ error: string }>().error).toBe('stale');
+    const kept = (await call('GET', `/api/records/${id}/review`, teacher)).json<{
+      review: { marksAwarded: number };
+    }>();
+    expect(kept.review.marksAwarded).toBe(8);
+  });
+
   it('asks for a check when marking starts, not again while marking, and again after a pause', async () => {
     const [first, second, third, fourth] = await Promise.all([
       submitted(),

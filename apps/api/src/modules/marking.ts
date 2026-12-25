@@ -119,20 +119,55 @@ const Marks = z.object({
   rating: z.number().int().min(1).max(5).nullable().default(null),
   marksAwarded: z.number().min(0).max(1000).multipleOf(0.5).nullable().default(null),
   feedback: z.string().trim().max(4000).default(''),
+  /** The review's version the panel started from; null when it showed none (audit A25). Left out,
+   * not checked: an app from before it sends none. */
+  version: z.number().int().min(1).nullable().optional(),
 });
 type MarksInput = z.infer<typeof Marks>;
+type Stored = {
+  id: string;
+  version: number;
+  rating: number | null;
+  marks_awarded: string | number | null;
+  marks_max: string | number | null;
+};
 
-/** Marks within the college's rules: none while marking is off (J7.4), never over the maximum. */
-async function checkMarks(db: Db, body: MarksInput) {
+/** A save from an older copy of the review than the one stored is refused (audit A25). */
+function checkVersion(body: MarksInput, old: Stored | undefined) {
+  if (body.version === undefined) return;
+  if ((old?.version ?? null) !== body.version)
+    throw new HttpError(
+      409,
+      'stale',
+      'Someone changed this review since you opened it. Here it is as it is now.',
+    );
+}
+
+/**
+ * Marks within the college's rules: none while marking is off (J7.4), never over the maximum. A
+ * review already marked keeps the scale it was marked on, and keeps its rating and marks while
+ * marking is off (audit A9): today's settings never rewrite an earlier mark.
+ */
+async function checkMarks(db: Db, body: MarksInput, old: Stored | undefined) {
   const rules = await marking(db);
   if (!rules.enabled) {
     if (body.rating !== null) throw invalid('rating', 'Marking is off: give feedback only.');
     if (body.marksAwarded !== null)
       throw invalid('marksAwarded', 'Marking is off: give feedback only.');
+    return {
+      rating: old?.rating ?? null,
+      marksAwarded: num(old?.marks_awarded ?? null),
+      marksMax: num(old?.marks_max ?? null),
+    };
   }
-  if (body.marksAwarded !== null && body.marksAwarded > rules.marksMax)
-    throw invalid('marksAwarded', `Marks go up to ${rules.marksMax}.`);
-  return { ...rules, marksMax: body.marksAwarded === null ? null : rules.marksMax };
+  const scale = num(old?.marks_max ?? null) ?? rules.marksMax;
+  if (body.marksAwarded !== null && body.marksAwarded > scale)
+    throw invalid('marksAwarded', `Marks go up to ${scale}.`);
+  return {
+    rating: body.rating,
+    marksAwarded: body.marksAwarded,
+    marksMax: body.marksAwarded === null ? null : scale,
+  };
 }
 
 /** What the audit log keeps of a review: values only, never a name (PRIVACY.md section 7). */
@@ -414,7 +449,6 @@ export function registerMarking(router: Router, db: Db): void {
       response: ReviewView,
       handler: async ({ user, params, body, req }) => {
         const record = await forReview(db, user, params.id);
-        const rules = await checkMarks(db, body);
         if (signOff && !(await markingConfirmed(db, user)))
           throw new HttpError(
             403,
@@ -432,7 +466,7 @@ export function registerMarking(router: Router, db: Db): void {
             throw new HttpError(409, 'not_submitted', 'This record is not submitted yet.');
           const old = await trx
             .selectFrom('assessments')
-            .select(['status', 'rating', 'marks_awarded', 'marks_max', 'feedback'])
+            .select(['id', 'version', 'status', 'rating', 'marks_awarded', 'marks_max', 'feedback'])
             .where('record_id', '=', record.id)
             .forUpdate()
             .executeTakeFirst();
@@ -442,11 +476,13 @@ export function registerMarking(router: Router, db: Db): void {
               'signed_off',
               'This review is signed off. Change it with a reason instead.',
             );
+          checkVersion(body, old);
+          const marks = await checkMarks(trx, body, old);
           const values = {
             assessor_id: user.id,
-            rating: body.rating,
-            marks_awarded: body.marksAwarded,
-            marks_max: rules.marksMax,
+            rating: marks.rating,
+            marks_awarded: marks.marksAwarded,
+            marks_max: marks.marksMax,
             feedback: body.feedback,
             ...(signOff
               ? {
@@ -459,7 +495,12 @@ export function registerMarking(router: Router, db: Db): void {
           const saved = await trx
             .insertInto('assessments')
             .values({ record_id: record.id, ...values })
-            .onConflict((oc) => oc.columns(['tenant_id', 'record_id']).doUpdateSet(values))
+            // Every save is a new version, so a panel opened before it can tell (audit A25).
+            .onConflict((oc) =>
+              oc
+                .columns(['tenant_id', 'record_id'])
+                .doUpdateSet((eb) => ({ ...values, version: eb('assessments.version', '+', 1) })),
+            )
             .returning('id')
             .executeTakeFirstOrThrow();
           if (!signOff) {
@@ -471,9 +512,9 @@ export function registerMarking(router: Router, db: Db): void {
               entityId: record.id,
               ...(old ? { before: snapshot(old) } : {}),
               after: snapshot({
-                rating: body.rating,
-                marks_awarded: body.marksAwarded,
-                marks_max: rules.marksMax,
+                rating: marks.rating,
+                marks_awarded: marks.marksAwarded,
+                marks_max: marks.marksMax,
                 feedback: body.feedback,
               }),
               requestId: req.id,
@@ -505,9 +546,9 @@ export function registerMarking(router: Router, db: Db): void {
             entityType: 'work_record',
             entityId: record.id,
             after: {
-              rating: body.rating,
-              marksAwarded: body.marksAwarded,
-              marksMax: rules.marksMax,
+              rating: marks.rating,
+              marksAwarded: marks.marksAwarded,
+              marksMax: marks.marksMax,
               feedback: body.feedback,
             },
             requestId: req.id,
@@ -537,7 +578,6 @@ export function registerMarking(router: Router, db: Db): void {
     response: ReviewView,
     handler: async ({ user, params, body, req }) => {
       const record = await forReview(db, user, params.id);
-      const rules = await checkMarks(db, body);
       await db.transaction().execute(async (trx) => {
         await trx
           .selectFrom('work_records')
@@ -553,13 +593,15 @@ export function registerMarking(router: Router, db: Db): void {
           .executeTakeFirst();
         if (old?.status !== ASSESSMENT_STATUS.signedOff)
           throw new HttpError(409, 'not_signed_off', 'This review is not signed off yet.');
+        checkVersion(body, old);
+        const marks = await checkMarks(trx, body, old);
         const changed = await trx
           .updateTable('assessments')
           .set((eb) => ({
             assessor_id: user.id,
-            rating: body.rating,
-            marks_awarded: body.marksAwarded,
-            marks_max: rules.marksMax,
+            rating: marks.rating,
+            marks_awarded: marks.marksAwarded,
+            marks_max: marks.marksMax,
             feedback: body.feedback,
             signed_off_at: new Date(),
             signoff_name: user.name.slice(0, 120),
