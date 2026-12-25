@@ -13,7 +13,15 @@ const PrivacyView = z.object({
   noticeVersion: z.string(),
   noticeAccepted: z.boolean(),
   minor: z.boolean(),
-  purposes: z.array(z.object({ key: z.string(), on: z.boolean(), locked: z.boolean() })),
+  purposes: z.array(
+    z.object({
+      key: z.string(),
+      on: z.boolean(),
+      locked: z.boolean(),
+      /** What the latest parent letter said for it: the next letter starts from this (audit A55). */
+      parentGiven: z.boolean(),
+    }),
+  ),
 });
 
 /**
@@ -94,13 +102,14 @@ export async function privacyState(db: Db, userId: string): Promise<z.input<type
     noticeVersion: NOTICE_VERSION,
     noticeAccepted: accepted,
     minor,
-    purposes: OPTIONAL_PURPOSES.map((key) => ({
-      key,
-      ...purposeState(
-        entries.filter((e) => e.purpose_key === key),
-        minor,
-      ),
-    })),
+    purposes: OPTIONAL_PURPOSES.map((key) => {
+      const own = entries.filter((e) => e.purpose_key === key);
+      return {
+        key,
+        ...purposeState(own, minor),
+        parentGiven: own.filter((e) => e.given_by === 'parent').at(-1)?.action === 'given',
+      };
+    }),
   };
 }
 

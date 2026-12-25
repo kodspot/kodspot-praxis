@@ -9,7 +9,9 @@ import {
   expectAccessible,
   mailMatching,
   makePerson,
+  pageApi as api,
   signIn,
+  todayInCollege,
 } from './support.ts';
 
 test.skip(({ browserName }) => browserName !== 'chromium', 'Staff sign in with a virtual passkey');
@@ -216,4 +218,45 @@ test('a principal imports people from an Excel file and exports the list without
   const meera = rows.find((r) => r[1] === email);
   expect(meera?.slice(0, 4)).toEqual(['Meera Synthetic', email, expect.any(String), null]);
   expect(meera?.[6]).toBe('student');
+});
+
+test('a parent letter starts from what the last one allowed, so adding one purpose keeps the others (audit A55)', async ({
+  page,
+  request,
+  baseURL,
+}) => {
+  await staff(page, request, String(baseURL), 'principal');
+  const student = await makePerson(request, String(baseURL), 'student');
+  const name = `Minor ${randomBytes(3).toString('hex')}`;
+  const sixteen = new Date();
+  sixteen.setUTCFullYear(sixteen.getUTCFullYear() - 16);
+  const today = todayInCollege();
+  await api(page, 'PATCH', `/api/people/${student.id}`, {
+    name,
+    dateOfBirth: sixteen.toISOString().slice(0, 10),
+  });
+  // An earlier letter allowed the profile photo.
+  await api(page, 'POST', `/api/people/${student.id}/parent-letter`, {
+    letterOn: today,
+    verified: true,
+    purposes: [{ purpose: 'profile_photo', given: true }],
+  });
+  await page.goto('/people');
+  await page.getByLabel('Search').fill(name);
+  await page.getByRole('button', { name: new RegExp(name) }).click();
+  const sheet = page.getByRole('dialog');
+  await expect(sheet.getByRole('switch', { name: 'Profile photo' })).toBeChecked();
+  // The new letter adds sharing only.
+  await sheet.getByRole('switch', { name: 'Share their dishes on social media' }).click();
+  await sheet.getByLabel('Date on the letter').fill(today);
+  await sheet.getByRole('switch', { name: /I checked the letter/ }).click();
+  await sheet.getByRole('button', { name: 'Record the letter' }).click();
+  await expect(sheet.getByText('Recorded.')).toBeVisible();
+  const privacy: unknown = await api(page, 'GET', `/api/people/${student.id}/privacy`);
+  expect(privacy).toMatchObject({
+    purposes: expect.arrayContaining([
+      expect.objectContaining({ key: 'profile_photo', parentGiven: true }),
+      expect.objectContaining({ key: 'social_sharing', parentGiven: true }),
+    ]),
+  });
 });

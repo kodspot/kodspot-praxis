@@ -636,6 +636,7 @@ describe('J1.8: students under 18', () => {
       key: 'social_sharing',
       on: true,
       locked: false,
+      parentGiven: true,
     });
     const privacy = (await call('GET', '/api/me/privacy', own.cookie)).json<{
       minor: boolean;
@@ -648,7 +649,12 @@ describe('J1.8: students under 18', () => {
       purpose: 'social_sharing',
       on: false,
     });
-    expect(off.json().purposes).toContainEqual({ key: 'social_sharing', on: false, locked: false });
+    expect(off.json().purposes).toContainEqual({
+      key: 'social_sharing',
+      on: false,
+      locked: false,
+      parentGiven: true,
+    });
     expect(await auditActions(id)).toContain('consent.letter_recorded');
   });
 });
@@ -964,8 +970,18 @@ describe('review fixes', () => {
     ]);
     const purposes = second.json<{ purposes: { key: string; on: boolean; locked: boolean }[] }>()
       .purposes;
-    expect(purposes).toContainEqual({ key: 'social_sharing', on: false, locked: false });
-    expect(purposes).toContainEqual({ key: 'location_check', on: true, locked: false });
+    expect(purposes).toContainEqual({
+      key: 'social_sharing',
+      on: false,
+      locked: false,
+      parentGiven: true,
+    });
+    expect(purposes).toContainEqual({
+      key: 'location_check',
+      on: true,
+      locked: false,
+      parentGiven: true,
+    });
     // Each letter is recorded in full, also where it repeats the one before, and audited.
     const entries = await runWithTenant(a.id, () =>
       db

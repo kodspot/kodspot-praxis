@@ -292,7 +292,7 @@ Field-level rules for the three default roles, as the API applies them (ASVS V8.
 | Fields | Principal | Professor | Student | Depends on |
 |---|---|---|---|---|
 | privacy notice accepted | reads, own and any person's; writes own | reads, writes own | reads, writes own | Append-only: an entry is never changed |
-| optional purposes (social sharing, showcase name, attendance selfie, location check): on, locked | reads, own and any person's; writes own | reads, writes own | reads, writes own | Under 18: switching on is refused until a parent's letter allows it; switching off always works |
+| optional purposes (social sharing, showcase name, attendance selfie, location check): on, locked, what the latest parent letter said (a new letter starts from it, audit A55) | reads, own and any person's; writes own | reads, writes own | reads, writes own | Under 18: switching on is refused until a parent's letter allows it; switching off always works |
 | parent letter: date, verified, purposes given or not | writes | — | — | Only for a student under 18; the date cannot be in the future |
 
 ### Programme, batch, term, subject

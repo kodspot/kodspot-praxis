@@ -468,7 +468,7 @@ interface Grant {
 
 interface Privacy {
   minor: boolean;
-  purposes: { key: string; on: boolean; locked: boolean }[];
+  purposes: { key: string; on: boolean; locked: boolean; parentGiven: boolean }[];
 }
 
 function PersonSheet({
@@ -746,6 +746,8 @@ function ParentLetter({ person }: { person: Person }) {
     queryKey: key,
     queryFn: () => apiJson<Privacy>(`/api/people/${person.id}/privacy`),
   });
+  // Each switch starts from what the latest letter said: a letter that adds one purpose never
+  // withdraws the others (audit A55).
   const [wanted, setWanted] = useState<Record<string, boolean>>({});
   const [verified, setVerified] = useState(false);
   const [notice, setNotice] = useState<string>();
@@ -759,7 +761,7 @@ function ParentLetter({ person }: { person: Person }) {
         verified,
         purposes: (privacy.data?.purposes ?? []).map((x) => ({
           purpose: x.key,
-          given: wanted[x.key] ?? false,
+          given: wanted[x.key] ?? x.parentGiven,
         })),
       });
       await queryClient.invalidateQueries({ queryKey: key });
@@ -784,7 +786,7 @@ function ParentLetter({ person }: { person: Person }) {
           <div key={x.key}>
             <Switch
               label={p.person.purposes[x.key] ?? x.key}
-              checked={wanted[x.key] ?? false}
+              checked={wanted[x.key] ?? x.parentGiven}
               onCheckedChange={(on) => setWanted((w) => ({ ...w, [x.key]: on }))}
             />
             <p className="text-xs text-text-muted">{x.on ? p.person.nowOn : p.person.nowOff}</p>
