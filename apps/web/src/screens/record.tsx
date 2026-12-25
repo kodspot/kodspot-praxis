@@ -56,7 +56,14 @@ import { wordDiff } from '../word-diff.ts';
 import { ShowcaseCard, ShowcaseStrip } from '../showcase.tsx';
 import { BackLink } from '../back-link.tsx';
 import { Shell } from '../shell.tsx';
-import { fromServer, linesFrom, mergeAnswer, type Line, type ServerLine } from './record-lines.ts';
+import {
+  fromServer,
+  linesFrom,
+  mergeAnswer,
+  missingForSubmit,
+  type Line,
+  type ServerLine,
+} from './record-lines.ts';
 import {
   amountOf,
   costLine,
@@ -367,6 +374,12 @@ export default function RecordScreen({ data, me, id }: { data: Bootstrap; me: Me
     staleTime: Infinity,
     gcTime: 0,
   });
+  // A submit turned down for a sheet that can no longer change (submitted elsewhere): nothing is
+  // left to fix here, so it stops being "not submitted" (audit A20). The editor clears its own.
+  const leftOver = record.data?.canEdit === false && pending.data?.problem ? pending.data : null;
+  useEffect(() => {
+    if (leftOver) void savePending({ ...leftOver, problem: undefined }).catch(() => undefined);
+  }, [leftOver]);
   let body;
   if (record.error instanceof ApiError && record.error.status === 404) {
     body = <EmptyState title={r.notFound} />;
@@ -1159,6 +1172,26 @@ function Editor({
                 // Asked on the sheet as the student sees it now (audit A21).
                 submitFrom.current = record.returnedAt;
                 if (!navigator.onLine) {
+                  // What the server would refuse is said now, not after the phone said queued.
+                  // The method lives in the save queue while typed, not in the header state.
+                  const typed = dirtyHeader.current.method ?? inFlight.current.patch?.method;
+                  const missing = missingForSubmit(
+                    record.kind,
+                    typeof typed === 'string' ? typed : headerRef.current.method,
+                    latest.current,
+                  );
+                  if (missing.length > 0) {
+                    submitting.setError(
+                      missing
+                        .map((k) =>
+                          k === 'method' && record.kind === 'activity'
+                            ? r.submit.missing.procedure
+                            : r.submit.missing[k],
+                        )
+                        .join(' '),
+                    );
+                    return;
+                  }
                   submitQueued.current = true;
                   persistNow();
                   setConfirming(false);

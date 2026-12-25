@@ -151,6 +151,24 @@ export function mergeAnswer(all: Line[], sent: Line[], answer: ServerLine[]): Li
   });
 }
 
+/**
+ * What the server would refuse a submit for (J5.5): the method, an ingredient (not for an activity,
+ * ADR-0028) and every ingredient's quantity. Checked before a submit waits offline, so the student
+ * hears it now and not after the phone has said it is queued (audit A20).
+ */
+export function missingForSubmit(
+  kind: string | undefined,
+  method: string,
+  lines: Line[],
+): ('method' | 'lines' | 'quantity')[] {
+  const named = lines.filter((l) => l.ingredientName.trim() || l.savedName);
+  return [
+    ...(method.trim() === '' ? (['method'] as const) : []),
+    ...(named.length === 0 && kind !== 'activity' ? (['lines'] as const) : []),
+    ...(named.some((l) => l.quantity === null) ? (['quantity'] as const) : []),
+  ];
+}
+
 export type SaveState = 'saved' | 'saving' | 'waiting' | 'offline' | 'failed';
 export type RowStatus = SaveState | 'problem';
 

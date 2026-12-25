@@ -84,8 +84,11 @@ export async function pendingPhotos(recordId: string): Promise<PendingPhoto[]> {
   return (await readAll<PendingPhoto>('photos')).filter((p) => p.recordId === recordId);
 }
 
-/** What waits, for the chip: changes and photos still to send. */
-export async function waiting(): Promise<{ changes: number; photos: number }> {
+/**
+ * What waits, for the chip: changes and photos still to send, and sheets whose submit the server
+ * turned down, so a student never takes one for submitted (audit A20).
+ */
+export async function waiting(): Promise<{ changes: number; photos: number; notSent: number }> {
   const [entries, photos] = await Promise.all([
     readAll<Pending>('outbox'),
     readAll<PendingPhoto>('photos'),
@@ -93,6 +96,7 @@ export async function waiting(): Promise<{ changes: number; photos: number }> {
   return {
     changes: entries.filter((e) => e.patch || e.lines || e.submit).length,
     photos: photos.filter((p) => !p.problem).length,
+    notSent: entries.filter((e) => e.problem).length,
   };
 }
 

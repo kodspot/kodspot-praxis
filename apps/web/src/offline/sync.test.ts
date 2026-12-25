@@ -116,4 +116,11 @@ describe('syncAll', () => {
     expect(outbox.size).toBe(0);
     expect(await waiting()).toMatchObject({ changes: 0 });
   });
+
+  it('counts a sheet whose submit was turned down as not submitted, never as sent (audit A20)', async () => {
+    outbox.set('a', waits('a'));
+    refused = '/api/records/a/submit';
+    await syncAll();
+    expect(await waiting()).toEqual({ changes: 0, photos: 0, notSent: 1 });
+  });
 });

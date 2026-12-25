@@ -231,6 +231,13 @@ export const r = {
     done: (name: string, when: string) => `Signed off by ${name} on ${when}.`,
     late: 'Submitted after the photo window closed: your professor decides',
     queued: 'Submit waits on this phone and goes as soon as you are back online.',
+    // As the server says them (J5.5): checked on the phone before a submit waits offline.
+    missing: {
+      method: 'Write the method before submitting.',
+      procedure: 'Write the procedure you followed before submitting.',
+      lines: 'Add at least one ingredient.',
+      quantity: 'Give every ingredient a quantity.',
+    },
   },
   start: (dish: string) => `Open ${dish}`,
   continue: (dish: string) => `Continue ${dish}`,

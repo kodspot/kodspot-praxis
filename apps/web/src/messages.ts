@@ -13,6 +13,10 @@ export const t = {
       ]
         .filter(Boolean)
         .join(', '),
+    notSent: (sheets: number) =>
+      sheets === 1
+        ? '1 sheet was not submitted. Open it to see why.'
+        : `${sheets} sheets were not submitted. Open them to see why.`,
     unknownHost: 'There is no college at this address.',
     unreachable: 'Praxis could not be reached.',
     offlineStart:

@@ -184,7 +184,7 @@ export function Shell({
  * is signed in: on opening a screen and when the network is back.
  */
 function SyncBanner({ online }: { online: boolean }) {
-  const [count, setCount] = useState({ changes: 0, photos: 0 });
+  const [count, setCount] = useState({ changes: 0, photos: 0, notSent: 0 });
   useEffect(() => {
     const update = () =>
       void waiting()
@@ -201,6 +201,15 @@ function SyncBanner({ online }: { online: boolean }) {
     };
   }, []);
   const parts = t.app.waiting(count.changes, count.photos);
-  if (!online) return <OfflineBanner message={t.app.offline} waiting={parts || undefined} />;
-  return parts ? <OfflineBanner message={t.app.sending} waiting={parts} /> : null;
+  // A submit the server turned down stays in sight until the sheet is opened (audit A20).
+  const notSent = count.notSent > 0 ? t.app.notSent(count.notSent) : '';
+  if (!online)
+    return (
+      <OfflineBanner
+        message={notSent ? `${t.app.offline} ${notSent}` : t.app.offline}
+        waiting={parts || undefined}
+      />
+    );
+  if (parts) return <OfflineBanner message={t.app.sending} waiting={parts} />;
+  return notSent ? <OfflineBanner message={notSent} /> : null;
 }
