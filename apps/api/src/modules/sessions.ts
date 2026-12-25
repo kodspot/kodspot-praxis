@@ -7,6 +7,7 @@ import { recordStatus, sql, writeAudit, type Db } from '@praxis/db';
 import {
   can,
   ITEM_STATUS,
+  RECORD_STATUS,
   SESSION_STATUS,
   setResourceRule,
   type RequestUser,
@@ -1047,6 +1048,26 @@ export function registerSessions(router: Router, db: Db): void {
           .returning('id')
           .executeTakeFirst();
         if (!changed) throw notFound();
+        // Moved to another day: the sheets not yet submitted that still carry the old day take
+        // the new one and its semester; a date the student wrote, or a signed sheet, stays (audit A59).
+        let sheetsMoved = 0;
+        if (body.scheduledOn !== session.scheduledOn || termId !== termBefore) {
+          const term = termId
+            ? await trx
+                .selectFrom('terms')
+                .select('semester_no')
+                .where('id', '=', termId)
+                .executeTakeFirst()
+            : undefined;
+          const moved = await trx
+            .updateTable('work_records')
+            .set({ record_on: body.scheduledOn, semester_no: term?.semester_no ?? null })
+            .where('session_id', '=', session.id)
+            .where('status', '=', RECORD_STATUS.draft)
+            .where('record_on', '=', session.scheduledOn)
+            .executeTakeFirst();
+          sheetsMoved = Number(moved.numUpdatedRows);
+        }
         await saveMenu(trx, session.id, menuOf(body), courses);
         if (!published && session.status !== status)
           await recordStatus(trx, {
@@ -1093,6 +1114,7 @@ export function registerSessions(router: Router, db: Db): void {
             pax: body.pax,
             publish: body.publish,
             bookedOver: clashes.map((c) => c.id),
+            ...(sheetsMoved > 0 ? { sheetsMoved } : {}),
           },
           requestId: req.id,
         });

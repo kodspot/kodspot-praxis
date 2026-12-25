@@ -1411,3 +1411,55 @@ describe('Phase 15i: every sheet of the student’s in one answer', () => {
     expect(codes[10]).toBe(429);
   });
 });
+
+describe('audit A59: a practical moved to another day', () => {
+  it('moves the day and semester of the sheets still on the old day, never a submitted one', async () => {
+    const [untouched, ownDate, done] = await classmates(3);
+    const dishId = dishes[4] ?? '';
+    const { id } = await plan(teacher, { dishIds: [dishId] });
+    const sheet = async (cookie: string) =>
+      (await join(cookie, id, dishId)).json<{ id: string }>().id;
+    const [first, second, third] = [
+      await sheet(untouched?.cookie ?? ''),
+      await sheet(ownDate?.cookie ?? ''),
+      await sheet(done?.cookie ?? ''),
+    ];
+    // One student wrote another date on their sheet: theirs stays.
+    expect(
+      (await call('PATCH', `/api/records/${second}`, ownDate?.cookie ?? '', { recordOn: day(-2) }))
+        .statusCode,
+    ).toBe(200);
+    // One sheet is submitted: what was signed stays as it was.
+    await runWithTenant(a.id, () =>
+      db.updateTable('work_records').set({ status: 'submitted' }).where('id', '=', third).execute(),
+    );
+    // The second semester's term, and the practical moved into it.
+    expect(
+      (
+        await call('POST', '/api/academic/terms', boss, {
+          batchId: taught,
+          semesterNo: 2,
+          startsOn: day(200),
+          endsOn: day(380),
+        })
+      ).statusCode,
+    ).toBe(200);
+    const moved = await call('PATCH', `/api/sessions/${id}`, teacher, {
+      scheduledOn: day(210),
+      startTime: '09:30',
+      dishIds: [dishId],
+    });
+    expect(moved.statusCode).toBe(200);
+    const sheets = await runWithTenant(a.id, () =>
+      db
+        .selectFrom('work_records')
+        .select(['id', 'record_on', 'semester_no'])
+        .where('session_id', '=', id)
+        .execute(),
+    );
+    const of = (recordId: string) => sheets.find((s) => s.id === recordId);
+    expect(of(first)).toMatchObject({ record_on: day(210), semester_no: 2 });
+    expect(of(second)).toMatchObject({ record_on: day(-2), semester_no: 1 });
+    expect(of(third)).toMatchObject({ record_on: day(0), semester_no: 1 });
+  });
+});
