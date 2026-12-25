@@ -10,6 +10,7 @@ const permitted: PermittedTerms = {
   pricePaise: 35000,
   nature: 'Meeting',
   paxMax: 20,
+  partyName: 'Synthetic Traders',
 };
 
 describe('changedTerms', () => {
@@ -33,12 +34,21 @@ describe('changedTerms', () => {
         pricePaise: 40000,
         nature: 'Lunch',
         paxMax: 21,
+        partyName: 'Other Synthetic Party',
       }),
-    ).toEqual(['date', 'time', 'venue', 'price', 'kind of function', 'guests']);
+    ).toEqual(['date', 'time', 'venue', 'price', 'kind of function', 'guests', 'booking party']);
   });
   it('lets the guests go down, never up, without the principal', () => {
     expect(changedTerms(permitted, { ...permitted, paxMax: 15 })).toEqual([]);
     expect(changedTerms(permitted, { ...permitted, paxMax: 40 })).toEqual(['guests']);
+    // No limit at all is more guests than were permitted (audit A42).
+    expect(changedTerms(permitted, { ...permitted, paxMax: null })).toEqual(['guests']);
+  });
+  it('sends a new booking party back, but not one given before the party was kept (audit A42)', () => {
+    expect(changedTerms(permitted, { ...permitted, partyName: ' synthetic traders' })).toEqual([]);
+    expect(changedTerms(permitted, { ...permitted, partyName: null })).toEqual(['booking party']);
+    const { partyName: _, ...older } = permitted;
+    expect(changedTerms(older, { ...permitted, partyName: 'Anyone' })).toEqual([]);
   });
 });
 

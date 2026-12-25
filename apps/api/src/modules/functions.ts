@@ -149,6 +149,7 @@ const Terms = z.object({
   pricePaise: z.number().nullable(),
   nature: z.string(),
   paxMax: z.number().nullable(),
+  partyName: z.string().nullable().optional(),
 });
 
 const Summary = z.object({
@@ -310,6 +311,7 @@ const termsOf = (r: Row): PermittedTerms => ({
   pricePaise: r.price_paise,
   nature: r.nature,
   paxMax: r.pax_max,
+  partyName: r.party_name,
 });
 const permittedOf = (r: Row): PermittedTerms | null => Terms.safeParse(r.permitted).data ?? null;
 
@@ -1228,6 +1230,30 @@ export function registerFunctions(router: Router, db: Db, queue: Queue): void {
             },
           );
         }
+        // Who is billed, how to reach them, how they pay and who is in charge keep the permission,
+        // but the principal hears of it (audit A42): by name of the field, never its value.
+        const booking = (
+          [
+            ['bill_to', 'who is billed'],
+            ['party_mobile', 'the mobile number'],
+            ['payment_mode', 'the payment mode'],
+            ['in_charge_id', 'who is in charge'],
+          ] as const
+        )
+          .filter(([k]) => fields.includes(k))
+          .map(([, words]) => words);
+        if (permitted && booking.length > 0)
+          await tell(
+            trx,
+            user.tenantId,
+            (await permitters(trx)).filter((p) => p !== user.id),
+            {
+              type: 'function_changed',
+              title: 'A permitted function’s booking details have changed',
+              body: `${named(after)}: ${booking.join(', ')}. The permission stands.`,
+              link: `/functions/${after.id}`,
+            },
+          );
         // The stores hear of what changes their part: the menu or the guests of a function whose
         // permission stands. Never the customer.
         if (permitted && (menuMoved || fields.includes('pax_max')))

@@ -270,7 +270,7 @@ export const fn = {
           : status === 'awaiting'
             ? 'The principal has been asked. You can keep planning meanwhile.'
             : status === 'permitted'
-              ? 'The principal has permitted it. A change to the date, time, venue, price, kind of function or more guests goes back to the principal.'
+              ? 'The principal has permitted it. A change to the date, time, venue, price, kind of function, booking party or more guests goes back to the principal.'
               : status === 'refused'
                 ? 'The principal did not permit it. Change it and send it again.'
                 : status === 'withdrawn'

@@ -359,6 +359,52 @@ describe('Phase 23a: functions', () => {
     });
   });
 
+  it('sends a new booking party or no guest limit back, and tells the principal of new booking details (audit A42)', async () => {
+    const id = await make();
+    await step(id, 'send', professor);
+    await permit(id);
+    expect((await save(id, { partyName: 'Other Synthetic Party' })).json()).toEqual({
+      status: 'awaiting',
+    });
+    expect((await read(id)).changed).toEqual(['booking party']);
+    expect((await save(id, { paxMax: null })).json()).toEqual({ status: 'awaiting' });
+    expect((await read(id)).changed).toEqual(['guests']);
+    expect((await save(id, {})).json()).toEqual({ status: 'permitted' });
+
+    // Who is billed, the mobile, the payment and who is in charge keep the permission; the
+    // principal is told which changed, never what they now say.
+    const before = (await inbox(principal, 'function_changed')).length;
+    expect(
+      (
+        await save(id, {
+          billTo: 'Synthetic Bill, 9 Test Lane',
+          partyMobile: '9000000001',
+          paymentMode: 'Cheque',
+          inChargeId: principal.id,
+        })
+      ).json(),
+    ).toEqual({ status: 'permitted' });
+    const told = await inbox(principal, 'function_changed');
+    expect(told).toHaveLength(before + 1);
+    expect(told.at(-1)).toMatchObject({
+      title: 'A permitted function’s booking details have changed',
+    });
+    expect(told.at(-1)?.body).toContain(
+      'who is billed, the mobile number, the payment mode, who is in charge. The permission stands.',
+    );
+    expect(JSON.stringify(told)).not.toContain('Synthetic Bill');
+    expect(JSON.stringify(told)).not.toContain('Cheque');
+    // A save that changes none of them tells no one.
+    await save(id, {
+      billTo: 'Synthetic Bill, 9 Test Lane',
+      partyMobile: '9000000001',
+      paymentMode: 'Cheque',
+      inChargeId: principal.id,
+      note: 'Only a note',
+    });
+    expect(await inbox(principal, 'function_changed')).toHaveLength(before + 1);
+  });
+
   it('ends a permission when the principal withdraws it, or refuses a change', async () => {
     const id = await make();
     await step(id, 'send', professor);
