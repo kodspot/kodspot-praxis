@@ -163,7 +163,14 @@ export async function erasePerson(
     // lines, revisions, export items, share events and showcase picks with them.
     if (recordIds.length) {
       // A team whose usage the stores counted with one of these sheets keeps what was recorded:
-      // without the sheet it can no longer be worked out again (audit A17). No person in it.
+      // without the sheet it can no longer be worked out again (audit A17). No person in it. Each
+      // team's own lock first, as the API's count of a team takes it, so no count of it at the same
+      // moment sees the sheet gone and the team not yet kept.
+      await sql`
+        select pg_advisory_xact_lock(hashtext('usage:' || t.session_id || ':' || t.dish_id || ':' || t.team_no))
+        from (select distinct session_id, dish_id, team_no from work_records
+              where student_id = ${userId} and kind = 'food_production' and submitted_at is not null
+              order by 1, 2, 3) t`.execute(trx);
       await sql`
         insert into kept_team_usage (session_id, dish_id, team_no)
         select distinct r.session_id, r.dish_id, r.team_no from work_records r

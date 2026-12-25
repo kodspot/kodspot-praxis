@@ -305,6 +305,9 @@ describe('Audit G1: what the practicals used, when something changes after the f
     expect(patch.statusCode).toBe(409);
     expect(patch.json<{ error: string }>().error).toBe('locked');
     expect((await call('POST', `/api/records/${draft}/submit`, cookie)).statusCode).toBe(409);
+    // Nor is a photo added to it.
+    const photo = await call('POST', `/api/records/${draft}/photos`, cookie, { byteSize: 1000 });
+    expect(photo.statusCode).toBe(409);
     expect((await stockOf(bakery, jaggery)).quantity).toBe(10_000_000n);
   });
 
