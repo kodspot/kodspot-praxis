@@ -64,7 +64,8 @@ test('a professor builds a menu course by course and publishes it later', async 
 
   await boss.goto('/sessions/new');
   await expect(boss.getByRole('heading', { name: 'When and where' })).toBeVisible();
-  await choose(boss.getByLabel('Batch'), { label: `P-${t} · Pastry ${t}` });
+  // A programme's code is kept in capitals (audit A52).
+  await choose(boss.getByLabel('Batch'), { label: `P-${t.toUpperCase()} · Pastry ${t}` });
   await boss.getByLabel('Day', { exact: true }).fill(dayIn(2));
   await boss.getByRole('radio', { name: `Pastry lab ${t}` }).click();
 
