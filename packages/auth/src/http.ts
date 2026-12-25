@@ -2,7 +2,10 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import type { Auth } from './auth.ts';
 
-const SESSION_COOKIE = /(?:^|;\s*)(?:__Host-)?praxis\.session_token=([^;]+)/;
+const SIGNED_COOKIES = {
+  session_token: /(?:^|;\s*)(?:__Host-)?praxis\.session_token=([^;]+)/,
+  two_factor: /(?:^|;\s*)(?:__Host-)?praxis\.two_factor=([^;]+)/,
+};
 
 /**
  * The session token in a Cookie header, only if the library signed it with our secret
@@ -12,7 +15,16 @@ export function signedSessionToken(
   cookieHeader: string | undefined,
   secret: string,
 ): string | null {
-  const raw = SESSION_COOKIE.exec(cookieHeader ?? '')?.[1];
+  return signedCookie(cookieHeader, 'session_token', secret);
+}
+
+/** A cookie of ours the library signed (the session's, or the one between password and code). */
+export function signedCookie(
+  cookieHeader: string | undefined,
+  name: 'session_token' | 'two_factor',
+  secret: string,
+): string | null {
+  const raw = SIGNED_COOKIES[name].exec(cookieHeader ?? '')?.[1];
   if (!raw) return null;
   let value: string;
   try {

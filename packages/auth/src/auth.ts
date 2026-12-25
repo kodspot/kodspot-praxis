@@ -5,10 +5,11 @@
 // All instances share the tenant-aware database, so every auth query is row-level secured.
 import { passkey } from '@better-auth/passkey';
 import { log, recordStatus, writeAudit, type Db } from '@praxis/db';
-import { isTurnstileTestKey, USER_STATUS } from '@praxis/shared';
+import { USER_STATUS } from '@praxis/shared';
 import { betterAuth } from 'better-auth';
 import { APIError, createAuthMiddleware, getSessionFromCtx, isAPIError } from 'better-auth/api';
-import { captcha, haveIBeenPwned, twoFactor } from 'better-auth/plugins';
+import { haveIBeenPwned, twoFactor } from 'better-auth/plugins';
+import { frontDoor } from './front-door.ts';
 import { signedSessionToken } from './http.ts';
 import { hashPassword, PASSWORD_MAX, PASSWORD_MIN, verifyPassword } from './password.ts';
 import { resetIdentifier } from './people.ts';
@@ -230,6 +231,16 @@ function emailOf(body: unknown): string {
 }
 
 function buildAuth(o: AuthOptions, origin: string, appName: string) {
+  const { hostname } = new URL(origin);
+  const library = buildLibrary(o, origin, appName);
+  return {
+    ...library,
+    handler: async (request: Request): Promise<Response> =>
+      (await frontDoor(o, hostname, request)) ?? library.handler(request),
+  };
+}
+
+function buildLibrary(o: AuthOptions, origin: string, appName: string) {
   const { hostname, protocol } = new URL(origin);
   const secure = protocol === 'https:';
   const sleep = o.sleep ?? ((ms: number) => new Promise<void>((done) => setTimeout(done, ms)));
@@ -328,8 +339,10 @@ function buildAuth(o: AuthOptions, origin: string, appName: string) {
         // The library's default is 3 per 10 s per IP: a class making its forced first password
         // change together, from the college's one IP, would be turned away.
         '/change-password': { window: 900, max: 200 },
-        // Same for codes (the plugin's own rule is 3 per 10 s): wrong codes are counted per person.
-        '/two-factor/*': { window: 900, max: 200 },
+        // Codes are counted per person, and per session or sign-in cookie in front of the library
+        // (front-door.ts), which lets none in without one: a count per address would let anyone
+        // on the campus use it up (audit A28).
+        '/two-factor/*': false,
         '/request-password-reset': { window: 3600, max: 60 },
       },
     },
@@ -371,21 +384,8 @@ function buildAuth(o: AuthOptions, origin: string, appName: string) {
         },
       }),
       haveIBeenPwned({ enabled: o.breachCheck }),
-      ...(o.turnstile
-        ? [
-            captcha({
-              provider: 'cloudflare-turnstile',
-              secretKey: o.turnstile.secretKey,
-              endpoints: ['/sign-in/email', '/request-password-reset'],
-              // Cloudflare's test keys always answer example.com, so the check would refuse
-              // every sign-in on dev; prod refuses those keys at start-up (env.ts).
-              ...(isTurnstileTestKey(o.turnstile.secretKey)
-                ? {}
-                : { allowedHostnames: [hostname] }),
-              ...(o.turnstile.verifyUrl ? { siteVerifyURLOverride: o.turnstile.verifyUrl } : {}),
-            }),
-          ]
-        : []),
+      // Turnstile is checked in front of the library (front-door.ts), not by its captcha plugin,
+      // which runs after the library has counted the request against the address (audit A28).
     ],
     hooks: {
       before: createAuthMiddleware(async (ctx) => {

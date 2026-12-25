@@ -1122,6 +1122,62 @@ const knownDeviceOf = (response: { cookies: { name: string; value: string }[] })
   return `${found.name}=${found.value}`;
 };
 
+describe('limits a campus shares (audit A28)', () => {
+  it('lets no one use up the address’s code limit without a cookie we signed, and counts each holder on its own', async () => {
+    const from = '203.0.113.92';
+    const code = (cookie?: string) =>
+      app.inject(a.host, {
+        method: 'POST',
+        url: '/api/auth/two-factor/verify-totp',
+        remoteAddress: from,
+        payload: { code: '000000' },
+        ...(cookie ? { cookie } : {}),
+      });
+    for (let i = 0; i < 205; i++)
+      expect(
+        (await code(i % 2 ? 'praxis.two_factor=made-up.c2lnbmF0dXJl' : undefined)).statusCode,
+      ).toBe(401);
+    // A student looping wrong codes in their own session is stopped on their own.
+    const student = await newPerson(a, 'student');
+    const own = (await signIn(app, a, student)).cookie;
+    const answers = [];
+    for (let i = 0; i < 40; i++) answers.push((await code(own)).statusCode);
+    expect(answers.at(-1)).toBe(429);
+
+    const t0 = await freshStep();
+    const professor = await newPerson(a, 'professor');
+    const secret = await enrolTotp(professor, (await signIn(app, a, professor)).cookie);
+    const password = await app.inject(a.host, {
+      method: 'POST',
+      url: '/api/auth/sign-in/email',
+      remoteAddress: from,
+      payload: { email: professor.email, password: professor.password },
+    });
+    const second = await app.inject(a.host, {
+      method: 'POST',
+      url: '/api/auth/two-factor/verify-totp',
+      remoteAddress: from,
+      cookie: cookieFrom(password),
+      payload: { code: totp(secret, t0 + 30_000) },
+    });
+    expect(second.statusCode).toBe(200);
+  });
+
+  it('gives the app’s start its own allowance per address, well above the API’s', async () => {
+    const from = '203.0.113.91';
+    const limited = [];
+    for (let i = 0; i < 1_210; i++) {
+      const boot = await app.inject(a.host, {
+        method: 'GET',
+        url: '/api/bootstrap',
+        remoteAddress: from,
+      });
+      if (boot.statusCode === 429) limited.push(i);
+    }
+    expect(limited).toEqual([]);
+  });
+});
+
 describe('a sign-in paused by someone else (audit A27)', () => {
   const wrong = 'wrong-password-x';
   const attempt = signInWith;
@@ -1265,6 +1321,32 @@ describe('Turnstile', () => {
       expect((await attempt('pass')).statusCode).toBe(200);
       // A token made on another site is refused, so it cannot be carried over from one.
       expect((await attempt('elsewhere')).statusCode).toBe(403);
+    } finally {
+      await guarded.close();
+    }
+  });
+
+  it('counts only requests whose token passed against the address’s sign-in limit (audit A28)', async () => {
+    const guarded = await startApp({
+      auth: { turnstile: { secretKey: 'test-secret', verifyUrl } },
+    });
+    try {
+      const from = '203.0.113.90';
+      const student = await newPerson(a, 'student');
+      const attempt = (token?: string) =>
+        guarded.inject(a.host, {
+          method: 'POST',
+          url: '/api/auth/sign-in/email',
+          remoteAddress: from,
+          payload: { email: student.email, password: student.password },
+          headers: token ? { 'x-captcha-response': token } : {},
+        });
+      // A flood with no token or a failing one, from the campus's one address.
+      for (let i = 0; i < 205; i++) {
+        const refused = await attempt(i % 5 === 0 ? 'fail' : undefined);
+        expect([400, 403]).toContain(refused.statusCode);
+      }
+      expect((await attempt('pass')).statusCode).toBe(200);
     } finally {
       await guarded.close();
     }

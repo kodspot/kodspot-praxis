@@ -10,7 +10,8 @@ Fixed requirements: email and password with Argon2id and a breached-password che
 
 Use **Better Auth 1.7.28**, pinned to the exact version, behind our own interface in `packages/auth`. (1.7.29 was under 7 days old on 4 Dec 2026 and its notes list no security fix.)
 
-- Enabled plugins only: passkey, two-factor, Have I Been Pwned, captcha (Turnstile). Nothing else.
+- Enabled plugins only: passkey, two-factor, Have I Been Pwned (captcha until 25 Dec 2026, see below). Nothing else.
+- Amended 25 Dec 2026 (audit A28): the captcha plugin is no longer used. The library counts its per-address limits before any plugin runs, so requests without a token used them up for a whole campus. Turnstile is checked in `packages/auth/src/front-door.ts`, in front of the library, the same way (Cloudflare's siteverify, the college's host, test keys only outside prod), and code requests reach the library only with a session or sign-in cookie it signed.
 - Amended 4 Dec 2026: the admin plugin is not used. Creating and blocking people is our own code on the same tables (insert the user and its credential row; block = status plus deleting the sessions). The plugin would add its own role field next to our roles and one more surface with a history of advisories.
 - Passwords are hashed with Argon2id through a custom hasher (`@node-rs/argon2`).
 - Sessions are rows in PostgreSQL. The cookie is `__Host-` prefixed, HttpOnly, Secure and SameSite, set for the host only.

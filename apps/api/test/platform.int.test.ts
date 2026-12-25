@@ -486,8 +486,9 @@ describe('web app', () => {
         Array.from({ length: 60 }, () => phone.map((url) => get(url))).flat(),
       );
       expect(sixty.filter((r) => r.statusCode !== 200).map((r) => r.statusCode)).toEqual([]);
-      // The API keeps a limit for an address that is not signed in: 1,200 a minute.
-      const many = await Promise.all(Array.from({ length: 1150 }, () => get('/api/bootstrap')));
+      // The API keeps a limit for an address that is not signed in: 1,200 a minute (the app's
+      // start, /api/bootstrap, has its own since audit A28).
+      const many = await Promise.all(Array.from({ length: 1150 }, () => get('/api/me')));
       expect(many.some((r) => r.statusCode === 429)).toBe(true);
     } finally {
       await web.close();

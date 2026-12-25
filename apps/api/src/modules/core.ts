@@ -121,6 +121,10 @@ export function registerCore(
   router.open({
     method: 'GET',
     url: '/api/bootstrap',
+    // Its own count, not the API's: every phone on the campus's one address loads the app with it,
+    // and a flood of other requests from there must not stop the app loading (audit A28). A
+    // session keeps the usual 300.
+    rateLimit: { max: 300, signedOutMax: 6_000, timeWindow: '1 minute', per: 'session' },
     response: Bootstrap,
     handler: async ({ req, getUser }) => {
       const user = await getUser();
