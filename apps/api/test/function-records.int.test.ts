@@ -78,8 +78,21 @@ const permit = async (id: string) => {
     .updatedAt;
   return call('POST', `/api/functions/${id}/decide`, boss, { decision: 'permit', updatedAt });
 };
-const close = (people: object[], actualPax: number | null = 18, cookie = boss, id = fid) =>
-  call('POST', `/api/functions/${id}/close`, cookie, { actualPax, people });
+const updatedAt = async (id = fid) =>
+  (await call('GET', `/api/functions/${id}`, boss)).json<{ updatedAt: string }>().updatedAt;
+/** Completes or corrects a function from the copy now on the server, or from the one given. */
+const close = async (
+  people: object[],
+  actualPax: number | null = 18,
+  cookie = boss,
+  id = fid,
+  seen?: string,
+) =>
+  call('POST', `/api/functions/${id}/close`, cookie, {
+    actualPax,
+    people,
+    updatedAt: seen ?? (await updatedAt(id)),
+  });
 interface Log {
   enabled: boolean;
   hours: number;
@@ -211,6 +224,31 @@ describe('Phase 23d and 23e: what a function leaves behind', () => {
   });
 
   it('is corrected by saying it again, and tells only whoever is newly confirmed', async () => {
+    // A page read before someone else's correction corrects nothing (audit A44).
+    const stale = await updatedAt();
+    expect(
+      (
+        await close([
+          { userId: cook.id, outcome: 'worked', hours: 3 },
+          { userId: one.id, outcome: 'worked' },
+          { userId: two.id, outcome: 'absent' },
+        ])
+      ).statusCode,
+    ).toBe(200);
+    const late = await close(
+      [
+        { userId: cook.id, outcome: 'worked', hours: 3 },
+        { userId: one.id, outcome: 'absent' },
+        { userId: two.id, outcome: 'worked' },
+      ],
+      18,
+      boss,
+      fid,
+      stale,
+    );
+    expect(late.statusCode).toBe(409);
+    expect(late.json<{ error: string }>().error).toBe('stale');
+    expect(await inbox(two)).toHaveLength(0);
     expect(
       (
         await close([

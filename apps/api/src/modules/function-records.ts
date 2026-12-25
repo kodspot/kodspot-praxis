@@ -157,6 +157,8 @@ export function registerFunctionRecords(
           }),
         )
         .max(TEAM_CAP),
+      /** The copy the person was looking at: a later completion or correction is never undone unseen. */
+      updatedAt: z.iso.datetime(),
     }),
     response: z.object({ status: z.string() }),
     handler: async ({ user, params, body, req }) => {
@@ -178,6 +180,12 @@ export function registerFunctionRecords(
           );
         if (!row.held_on || row.held_on > todayIn(zone))
           throw new HttpError(409, 'conflict', 'This function has not been held yet.');
+        if (new Date(row.updated_at).toISOString() !== body.updatedAt)
+          throw new HttpError(
+            409,
+            'stale',
+            'Someone else completed or corrected this function while you had it open. Open it again, then say it.',
+          );
         const team = await trx
           .selectFrom('function_assignments')
           .select(['user_id', 'outcome'])

@@ -579,6 +579,7 @@ function One({ id, me }: { id: string; me: Me }) {
                 heldOn={f.heldOn}
                 team={f.team}
                 actualPax={f.actualPax}
+                updatedAt={f.updatedAt}
               />
             ),
           },

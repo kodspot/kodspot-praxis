@@ -23,12 +23,15 @@ export function CloseCard({
   heldOn,
   team,
   actualPax,
+  updatedAt,
 }: {
   id: string;
   status: string;
   heldOn: string | null;
   team: Member[];
   actualPax: number | null;
+  /** The copy this card started from: the server refuses it once someone else has said more. */
+  updatedAt: string;
 }) {
   const c = fr.close;
   const queryClient = useQueryClient();
@@ -70,6 +73,7 @@ export function CloseCard({
     void action.run(async () => {
       await apiJson(`/api/functions/${id}/close`, 'POST', {
         actualPax: pax,
+        updatedAt,
         people: typed.map((p) =>
           p.outcome === 'worked' ? p : { userId: p.userId, outcome: p.outcome },
         ),
