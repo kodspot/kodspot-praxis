@@ -3,7 +3,7 @@ import { randomBytes } from 'node:crypto';
 import { runWithTenant, verifyAuditChain } from '@praxis/db';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { importCatalogue } from '../src/catalogue-import.ts';
-import { DishInput, saveDish } from '../src/catalogue.ts';
+import { DishInput, lockNames, saveDish } from '../src/catalogue.ts';
 import {
   closeDbs,
   db,
@@ -1167,5 +1167,36 @@ describe('Audit A23: two people on one recipe', () => {
       updatedAt: corrected.json<{ updatedAt: string }>().updatedAt,
     });
     expect(again.statusCode).toBe(200);
+  });
+
+  it('waits for an import that holds the catalogue, never locking the dish first (no deadlock)', async () => {
+    const t = tag();
+    const rice = await addIngredient(`Kolam rice ${t}`);
+    const body = {
+      code: `KR-${t}`,
+      name: `Kolam rice ${t}`,
+      basePax: 4,
+      lines: [{ ingredientId: rice.id, quantity: 250, unitId: units.g }],
+    };
+    const id = (await call('POST', '/api/catalogue/dishes', boss, body)).json<{ id: string }>().id;
+    const updatedAt = await versionOf(id);
+    // As an import does: the catalogue's lock first, then the dish.
+    const held = Promise.withResolvers<void>();
+    const locked = Promise.withResolvers<void>();
+    const importing = runWithTenant(a.id, () =>
+      db.transaction().execute(async (trx) => {
+        await lockNames(trx);
+        locked.resolve();
+        await held.promise;
+        await trx.updateTable('dishes').set({ base_pax: 8 }).where('id', '=', id).execute();
+      }),
+    );
+    await locked.promise;
+    const saving = call('PATCH', `/api/catalogue/dishes/${id}`, boss, { ...body, updatedAt });
+    await new Promise((done) => setTimeout(done, 300));
+    held.resolve();
+    await importing;
+    // The import changed the dish first: this copy is stale, said as such, and nothing failed.
+    expect((await saving).statusCode).toBe(409);
   });
 });

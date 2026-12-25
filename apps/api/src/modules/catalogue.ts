@@ -9,6 +9,7 @@ import {
   DishInput,
   dishView,
   IngredientInput,
+  lockNames,
   saveDish,
   updateIngredient,
 } from '../catalogue.ts';
@@ -558,6 +559,9 @@ export function registerCatalogue(router: Router, db: Db): void {
     handler: async ({ user, params, body, req }) => {
       const { updatedAt, ...dish } = body;
       const saved = await db.transaction().execute(async (trx) => {
+        // The catalogue's lock before the dish's row, as an import takes them, so a save and an
+        // import never wait on each other in a circle.
+        await lockNames(trx);
         const before = await trx
           .selectFrom('dishes')
           .select('updated_at')
