@@ -15,6 +15,7 @@ import {
   dishView,
   DishInput,
   IngredientInput,
+  lockNames,
   nameClash,
   namesOf,
   saveDish,
@@ -235,6 +236,9 @@ export async function importCatalogue(
           'dishes',
         )
       : [];
+    // Held before any dish is looked up: a dish being saved at this moment is waited for and then
+    // found, never met by the insert, which would end the whole import (audit A97).
+    if (dishRows.length > 0) await lockNames(trx);
     // A code in one form, as the catalogue keeps it: "ind-01" is the dish IND-01 (audit A52).
     const byCode = new Map<string, typeof dishRows>();
     for (const row of dishRows) {

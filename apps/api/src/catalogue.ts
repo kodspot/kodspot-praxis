@@ -73,8 +73,9 @@ export function namesOf(name: string, aliases: readonly string[] = []): string[]
 }
 
 /**
- * One catalogue name change at a time per college: taken before the duplicate check, so two
- * people adding "jeera" at the same moment cannot both pass it. Held until the transaction ends.
+ * One catalogue name or dish code change at a time per college: taken before the duplicate check,
+ * so two people adding "jeera" at the same moment cannot both pass it, and an import never meets a
+ * dish being saved at that moment (audit A97). Held until the transaction ends.
  */
 export async function lockNames(trx: Db): Promise<void> {
   await sql`select pg_advisory_xact_lock(hashtextextended('catalogue:' || current_tenant_id()::text, 0))`.execute(
@@ -387,6 +388,7 @@ export async function saveDish(
   input: DishInput,
   dishId?: string,
 ): Promise<{ id: string }> {
+  await lockNames(trx);
   // The kind is set when the item is added and kept: its records are of that kind (ADR-0028).
   const stored = dishId
     ? await trx.selectFrom('dishes').select('kind').where('id', '=', dishId).executeTakeFirst()

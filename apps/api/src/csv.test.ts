@@ -25,3 +25,16 @@ it('names the row each record starts on, after blank rows and line breaks inside
     [5, 'Ravi'],
   ]);
 });
+
+it('refuses a cell whose quote never closes, naming the row it starts on (audit A97)', () => {
+  const text = 'name,email\nAsha,asha@example.com\n"Ravi,ravi@example.com\nSita,sita@example.com';
+  expect(() => parseCsv(text)).toThrow(/^Row 3: /);
+  // Answered as a refusal of the file, not a failure of the server.
+  expect(() => parseCsv(text)).toThrow(expect.objectContaining({ statusCode: 400 }));
+});
+
+it('refuses a quoted cell that runs over more than ten rows: two stray quotes swallow those between', () => {
+  const people = Array.from({ length: 12 }, (_, i) => `Person ${i},p${i}@example.com`);
+  const text = ['name,email', `"${people.join('\n')}",x`, 'Last,last@example.com'].join('\n');
+  expect(() => parseCsv(text)).toThrow(/^Row 2: /);
+});

@@ -3,6 +3,7 @@ import { randomBytes } from 'node:crypto';
 import { runWithTenant, verifyAuditChain } from '@praxis/db';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { importCatalogue } from '../src/catalogue-import.ts';
+import { DishInput, saveDish } from '../src/catalogue.ts';
 import {
   closeDbs,
   db,
@@ -1046,5 +1047,62 @@ describe('Audit A52: a code in one form', () => {
       code: `DIP-${t.toUpperCase()}`,
       subjects: [{ code: `FP-${t.toUpperCase()}` }],
     });
+  });
+});
+
+describe('Audit A97: an import while a dish is being saved', () => {
+  it('waits for the dish with a code in the file, then finds it there, instead of failing whole', async () => {
+    const t = tag();
+    const salt = await addIngredient(`Rock salt ${t}`);
+    const held = Promise.withResolvers<void>();
+    const saving = Promise.withResolvers<void>();
+    // A dish saved on the screen, its transaction still open when the import comes.
+    const screen = runWithTenant(a.id, () =>
+      db.transaction().execute(async (trx) => {
+        await saveDish(
+          trx,
+          { actorId: principal.id },
+          DishInput.parse({
+            code: `RACE-${t}`,
+            name: `Race dish ${t}`,
+            basePax: 2,
+            lines: [{ ingredientId: salt.id, quantity: 5, unitId: units.g }],
+          }),
+        );
+        saving.resolve();
+        await held.promise;
+      }),
+    );
+    await saving.promise;
+    const importing = runWithTenant(a.id, () =>
+      importCatalogue(
+        db,
+        {
+          dishes: [
+            'dish_code,dish_name,base_pax,ingredient,quantity,unit',
+            `RACE-${t},Race dish ${t},2,Rock salt ${t},5,g`,
+            `NEXT-${t},Next dish ${t},2,Rock salt ${t},5,g`,
+          ].join('\n'),
+        },
+        false,
+      ),
+    );
+    // The import reaches the dish; then the screen's save ends.
+    await new Promise((done) => setTimeout(done, 500));
+    held.resolve();
+    await screen;
+    const report = await importing;
+    expect(report.dishes).toEqual({ created: 1, updated: 0, existing: 1 });
+    expect(report.problems).toEqual([]);
+  });
+
+  it('refuses a file with a stray quote mark, naming its row, rather than read the rest as one cell', async () => {
+    const t = tag();
+    const answer = await call('POST', '/api/catalogue/import/check', boss, {
+      ingredients: `Name,Unit\n"Clove ${t},g\nCinnamon ${t},g`,
+      update: false,
+    });
+    expect(answer.statusCode).toBe(400);
+    expect(answer.json<{ message: string }>().message).toMatch(/^Row 2: /);
   });
 });
