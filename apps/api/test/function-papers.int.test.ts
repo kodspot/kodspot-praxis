@@ -2,6 +2,7 @@
 // tick on the version that was signed, the prospectus as a PDF, and a period's prospectuses as
 // one paper (Kishan, 24 Dec 2026), through the API.
 import { runWithTenant } from '@praxis/db';
+import { extractText, getDocumentProxy } from 'unpdf';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   closeDbs,
@@ -204,6 +205,30 @@ describe('Phase 23c: a function’s prospectus', () => {
     expect((await call('GET', `/api/functions/${fid}/prospectus?version=9`, boss)).statusCode).toBe(
       404,
     );
+  });
+
+  it('carries the number and the stamp onto every page of a prospectus that runs over (audit A66)', async () => {
+    const long = (
+      await call('POST', '/api/functions', boss, {
+        ...lunch,
+        heldOn: '2031-09-01',
+        menu: Array.from({ length: 80 }, (_, i) => `Synthetic dish ${i + 1}`),
+      })
+    ).json<{ id: string }>().id;
+    const { number } = (await call('GET', `/api/functions/${long}`, boss)).json<{
+      number: string;
+    }>();
+    const pdf = await call('GET', `/api/functions/${long}/prospectus`, boss);
+    expect(pdf.statusCode).toBe(200);
+    const { text } = await extractText(await getDocumentProxy(new Uint8Array(pdf.rawPayload)), {
+      mergePages: false,
+    });
+    expect(text.length).toBeGreaterThan(1);
+    // The page with the Registrar's box is no unnamed permission.
+    for (const page of text) {
+      expect(page).toContain(number);
+      expect(page).toContain('DRAFT');
+    }
   });
 
   it('prints a period’s prospectuses as one paper, one function a page, without the drafts', async () => {
