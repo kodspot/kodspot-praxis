@@ -205,6 +205,9 @@ export async function erasePerson(
       .execute();
     await trx.deleteFrom('attendance_entries').where('student_id', '=', userId).execute();
     await trx.deleteFrom('function_assignments').where('user_id', '=', userId).execute();
+    // A planner's note naming them, by name or URN, is blanked through its one narrow function: the
+    // updates are append-only for the app (audit A48). Before the tombstone takes their name.
+    await sql`select erase_function_notes(${userId})`.execute(trx);
     await trx.deleteFrom('pdf_exports').where('user_id', '=', userId).execute();
     // The ledger is append-only for the app; erasure goes through its one narrow function. Before
     // the media: an entry may point at a parent-letter scan.

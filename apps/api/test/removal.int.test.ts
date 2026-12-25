@@ -137,8 +137,52 @@ async function studentWithWork() {
   });
   // Without it, the search below would find nothing because nothing was stored.
   expect(profiled.statusCode).toBe(200);
-  return { person: { ...person, ...marks, guardian }, cookie, recordId, key };
+  // A function they were put on, with planners' notes naming them by name and by URN, and one that
+  // does not (audit A48): the notes that name them are blanked at erasure.
+  const functionId = await runWithTenant(a.id, async () => {
+    const fn = await db
+      .insertInto('functions')
+      .values({
+        number_year: 2019,
+        number_seq: (functionSeq += 1),
+        nature: 'Lunch',
+        in_charge_id: bossId,
+        created_by: bossId,
+      })
+      .returning('id')
+      .executeTakeFirstOrThrow();
+    const duty = await db
+      .insertInto('function_duties')
+      .values({ name: `Duty ${tag()}` })
+      .returning('id')
+      .executeTakeFirstOrThrow();
+    await db
+      .insertInto('function_assignments')
+      .values({ function_id: fn.id, user_id: person.id, duty_id: duty.id, added_by: bossId })
+      .execute();
+    await db
+      .insertInto('function_updates')
+      .values([
+        {
+          function_id: fn.id,
+          kind: 'note',
+          body: `${marks.name} on welcome drinks.`,
+          author_id: bossId,
+        },
+        {
+          function_id: fn.id,
+          kind: 'note',
+          body: `${marks.urn.toLowerCase()} brings the menus`,
+          author_id: bossId,
+        },
+        { function_id: fn.id, kind: 'note', body: 'Start the dal by ten.', author_id: bossId },
+      ])
+      .execute();
+    return fn.id;
+  });
+  return { person: { ...person, ...marks, guardian }, cookie, recordId, key, functionId };
 }
+let functionSeq = 0;
 
 /** A profile photo for the person, with its consent; its file's key. Erased with the rest. */
 async function addPhoto(cookie: string, personId: string): Promise<string> {
@@ -374,7 +418,7 @@ describe('J12: block and delete', () => {
 
   it('erases at once after the grace when there is no hold: no trace in any table (J12.3)', async () => {
     await setting('erasure.statutory_hold_days', 0);
-    const { person, recordId, key, cookie } = await studentWithWork();
+    const { person, recordId, key, cookie, functionId } = await studentWithWork();
     const photoKey = await addPhoto(cookie, person.id);
     // A sign-in counter keyed by the hash of their address, locked past the erasure, so only the
     // erasure can remove it (review, 6 Dec 2026).
@@ -419,6 +463,19 @@ describe('J12: block and delete', () => {
     expect(
       await traces([person.name, person.email, person.urn, person.guardian], person.id),
     ).toEqual([]);
+    // The notes that named them say so; the others stand (audit A48).
+    expect(
+      (
+        await runWithTenant(a.id, () =>
+          db
+            .selectFrom('function_updates')
+            .select('body')
+            .where('function_id', '=', functionId)
+            .orderBy('id')
+            .execute(),
+        )
+      ).map((u) => u.body),
+    ).toEqual(['Erased with the person.', 'Erased with the person.', 'Start the dal by ten.']);
     const attempts = await runWithTenant(a.id, () =>
       db
         .selectFrom('auth_sign_in_attempts')

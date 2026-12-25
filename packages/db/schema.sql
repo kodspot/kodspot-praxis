@@ -417,6 +417,39 @@ end $$;
 
 
 --
+-- Name: erase_function_notes(uuid); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.erase_function_notes(person uuid) RETURNS integer
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public', 'pg_temp'
+    AS $$
+declare
+  who record;
+  blanked integer;
+begin
+  select name, urn into who from users
+  where id = person and tenant_id = current_tenant_id() and status = 'deletion_pending';
+  if not found then
+    raise exception 'erase_function_notes: not a person being deleted in this college';
+  end if;
+  -- Words only, spaced, lower case: so 'Asha Rao,' matches 'asha  rao' and 'Ashar' does not.
+  update function_updates u set body = 'Erased with the person.'
+  where u.tenant_id = current_tenant_id() and u.kind = 'note'
+    and exists (
+      select 1 from unnest(array[who.name, who.urn]) as n(v)
+      where btrim(regexp_replace(lower(coalesce(n.v, '')), '[^[:alnum:]]+', ' ', 'g')) <> ''
+        and position(
+          ' ' || btrim(regexp_replace(lower(n.v), '[^[:alnum:]]+', ' ', 'g')) || ' '
+          in ' ' || regexp_replace(lower(u.body), '[^[:alnum:]]+', ' ', 'g') || ' '
+        ) > 0
+    );
+  get diagnostics blanked = row_count;
+  return blanked;
+end $$;
+
+
+--
 -- Name: refuse_change(); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -7796,4 +7829,5 @@ INSERT INTO public.schema_migrations (version) VALUES
     ('20261226030000'),
     ('20261226030100'),
     ('20261226050000'),
-    ('20261226050100');
+    ('20261226050100'),
+    ('20261226060000');
