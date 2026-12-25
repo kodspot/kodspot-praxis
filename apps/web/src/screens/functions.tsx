@@ -68,6 +68,7 @@ interface Detail extends Summary {
   team: Member[];
   mySeen: boolean | null;
   updates: Update[];
+  updatesCapped: boolean;
   needs: Needs | null;
   actualPax: number | null;
   billTo: string | null;
@@ -589,7 +590,14 @@ function One({ id, me }: { id: string; me: Me }) {
           {
             value: 'updates',
             label: fn.tabs.updates,
-            content: <UpdatesCard id={f.id} updates={f.updates} readOnly={!f.may.edit} />,
+            content: (
+              <UpdatesCard
+                id={f.id}
+                updates={f.updates}
+                capped={f.updatesCapped}
+                readOnly={!f.may.edit}
+              />
+            ),
           },
           {
             value: 'history',

@@ -277,7 +277,13 @@ export const Update = z.object({
   at: z.string(),
 });
 
-/** A function's updates, oldest first, as far as this reader may see them. */
+/** The most updates a function's page shows: the newest, and it says the rest are left out. */
+const UPDATES_CAP = 200;
+
+/**
+ * A function's newest updates, oldest first, as far as this reader may see them, and whether
+ * older ones were left out (audit A47).
+ */
 export async function updatesOf(
   db: Db,
   functionId: string,
@@ -290,16 +296,22 @@ export async function updatesOf(
     .where('e.function_id', '=', functionId)
     .$if(reader === 'kitchen', (q) => q.where('e.audience', 'in', ['kitchen', 'team']))
     .$if(reader === 'team', (q) => q.where('e.audience', '=', 'team'))
-    .orderBy('e.created_at')
-    .orderBy('e.id')
-    .limit(200)
+    .orderBy('e.created_at', 'desc')
+    .orderBy('e.id', 'desc')
+    .limit(UPDATES_CAP + 1)
     .execute();
-  return found.map((e) => ({
-    kind: e.kind,
-    body: e.body,
-    by: e.name,
-    at: new Date(e.created_at).toISOString(),
-  }));
+  return {
+    updates: found
+      .slice(0, UPDATES_CAP)
+      .toReversed()
+      .map((e) => ({
+        kind: e.kind,
+        body: e.body,
+        by: e.name,
+        at: new Date(e.created_at).toISOString(),
+      })),
+    capped: found.length > UPDATES_CAP,
+  };
 }
 
 export const addUpdate = (

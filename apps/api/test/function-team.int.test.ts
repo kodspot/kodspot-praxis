@@ -82,6 +82,7 @@ interface Planner {
   inCatalogue: boolean[];
   team: Member[];
   updates: { kind: string; body: string }[];
+  updatesCapped: boolean;
   needs: {
     pax: number;
     lines: { name: string; need: string }[];
@@ -402,6 +403,37 @@ describe('Phase 23b: a function’s team', () => {
     // Told that there is a note; the words stay on the function.
     expect((await inbox(waiter, 'function_changed')).at(-1)?.title).toBe('A note on your function');
     expect(JSON.stringify(await inbox(waiter, 'function_changed'))).not.toContain('uniform');
+  });
+
+  it('shows the newest updates of a long thread, and says the oldest are left out (audit A47)', async () => {
+    const long = (
+      await call('POST', '/api/functions', boss, { ...lunch, heldOn: '2031-10-01' })
+    ).json<{ id: string }>().id;
+    await runWithTenant(a.id, () =>
+      db
+        .insertInto('function_updates')
+        .values(
+          Array.from({ length: 205 }, (_, i) => ({
+            function_id: long,
+            kind: 'team',
+            body: `Team: 1 put on (${i}).`,
+            audience: 'team',
+            created_at: new Date(Date.UTC(2026, 0, 1, 0, i)),
+          })),
+        )
+        .execute(),
+    );
+    await call('POST', `/api/functions/${long}/updates`, boss, { body: 'The newest note' });
+    const seen = (await call('GET', `/api/functions/${long}`, boss)).json<{
+      updates: { body: string }[];
+      updatesCapped: boolean;
+    }>();
+    expect(seen.updates).toHaveLength(200);
+    // Oldest first, as before, ending with the newest.
+    expect(seen.updates.at(-1)?.body).toBe('The newest note');
+    expect(seen.updates[0]?.body).toBe('Team: 1 put on (6).');
+    expect(seen.updatesCapped).toBe(true);
+    expect((await plan()).updatesCapped).toBe(false);
   });
 
   it('confirms the team when the principal permits, and tells them when it is withdrawn or they are taken off', async () => {

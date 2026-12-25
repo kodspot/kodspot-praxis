@@ -207,6 +207,8 @@ const MemberView = z.object({
     .nullable(),
   team: z.array(z.object({ name: z.string(), duty: z.string(), student: z.boolean() })),
   updates: z.array(Update),
+  /** Older updates were left out: only the newest are shown (audit A47). */
+  updatesCapped: z.boolean(),
   needs: Needs.nullable(),
 });
 
@@ -221,6 +223,8 @@ const View = Summary.extend({
   /** The reader is on the team themselves: whether they have read it as it is now. */
   mySeen: z.boolean().nullable(),
   updates: z.array(Update),
+  /** Older updates were left out: only the newest are shown (audit A47). */
+  updatesCapped: z.boolean(),
   needs: Needs.nullable(),
   /** How many guests came: said when the function is completed (Phase 23d). */
   actualPax: z.number().nullable(),
@@ -539,7 +543,7 @@ const memberView = async (
   prefix: string,
   me: { duty: string; is_kitchen: boolean; seen_at: Date | null; is_student: boolean },
 ) => {
-  const [items, team, updates, needs] = await Promise.all([
+  const [items, team, { updates, capped }, needs] = await Promise.all([
     menuOf(db, r.id),
     teamOf(db, r.id, new Date(r.changed_at)),
     updatesOf(db, r.id, me.is_kitchen ? 'kitchen' : 'team'),
@@ -577,12 +581,13 @@ const memberView = async (
         },
     team: team.map((m) => ({ name: m.name, duty: m.duty, student: m.student })),
     updates,
+    updatesCapped: capped,
     needs,
   };
 };
 
 const view = async (trx: Db, user: RequestUser, r: Row, prefix: string) => {
-  const [items, history, team, updates, needs, issuedPaise] = await Promise.all([
+  const [items, history, team, { updates, capped }, needs, issuedPaise] = await Promise.all([
     menuOf(trx, r.id),
     trx
       .selectFrom('status_events as e')
@@ -611,6 +616,7 @@ const view = async (trx: Db, user: RequestUser, r: Row, prefix: string) => {
     team: team.map(({ kitchen: _kitchen, ...m }) => m),
     mySeen: team.find((m) => m.userId === user.id)?.seen ?? null,
     updates,
+    updatesCapped: capped,
     needs,
     actualPax: r.actual_pax,
     billTo: r.bill_to,

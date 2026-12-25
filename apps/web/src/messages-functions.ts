@@ -111,6 +111,7 @@ export const fn = {
   },
   updates: {
     none: 'Nothing has changed yet.',
+    capped: 'Only the latest 200 are shown here.',
     note: 'Add a note',
     noteHint: 'What was agreed or must be done. Do not name the customer.',
     audience: 'Who reads it',

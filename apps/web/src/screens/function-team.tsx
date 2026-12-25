@@ -80,6 +80,7 @@ export interface MemberDetail {
   } | null;
   team: { name: string; duty: string; student: boolean }[];
   updates: Update[];
+  updatesCapped: boolean;
   needs: Needs | null;
 }
 interface Duty {
@@ -343,7 +344,7 @@ export function NeedsCard({
   );
 }
 
-function UpdateList({ updates }: { updates: Update[] }) {
+function UpdateList({ updates, capped }: { updates: Update[]; capped: boolean }) {
   const u = fn.updates;
   return updates.length === 0 ? (
     <p className="text-text-muted">{u.none}</p>
@@ -358,6 +359,7 @@ function UpdateList({ updates }: { updates: Update[] }) {
           </p>
         </li>
       ))}
+      {capped ? <li className="pt-2 text-sm text-text-muted">{u.capped}</li> : null}
     </ul>
   );
 }
@@ -366,10 +368,12 @@ function UpdateList({ updates }: { updates: Update[] }) {
 export function UpdatesCard({
   id,
   updates,
+  capped,
   readOnly,
 }: {
   id: string;
   updates: Update[];
+  capped: boolean;
   readOnly: boolean;
 }) {
   const u = fn.updates;
@@ -420,7 +424,7 @@ export function UpdatesCard({
           </div>
         </div>
       )}
-      <UpdateList updates={updates} />
+      <UpdateList updates={updates} capped={capped} />
     </Card>
   );
 }
@@ -545,7 +549,7 @@ export function MemberPage({ f }: { f: MemberDetail }) {
         </Card>
         <Card className="flex flex-col gap-2 p-5">
           <h2 className="font-display text-lg font-semibold">{fn.tabs.updates}</h2>
-          <UpdateList updates={f.updates} />
+          <UpdateList updates={f.updates} capped={f.updatesCapped} />
         </Card>
       </div>
     </>
