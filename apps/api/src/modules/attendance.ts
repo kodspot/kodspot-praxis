@@ -230,7 +230,20 @@ async function sessionFor(db: Db, user: RequestUser, id: string) {
   if (!session) throw notFound();
   const members = await batchMembers(db, session.batch_id);
   if (!can(user, 'attendance.manage', { facultyIds: members.facultyIds })) throw notFound();
-  return { ...session, members };
+  // Its students are those in the batch on its day, as the dashboard counts them: one moved out
+  // since can still be corrected, one who joined since is not on an old roster (audit A26).
+  const students = await db
+    .selectFrom('batch_members')
+    .select('user_id')
+    .where('batch_id', '=', session.batch_id)
+    .where('member_kind', '=', 'student')
+    .where('joined_on', '<=', session.scheduled_on)
+    .where((eb) => eb.or([eb('left_on', 'is', null), eb('left_on', '>', session.scheduled_on)]))
+    .execute();
+  return {
+    ...session,
+    members: { facultyIds: members.facultyIds, studentIds: students.map((s) => s.user_id) },
+  };
 }
 
 const WindowView = z.object({

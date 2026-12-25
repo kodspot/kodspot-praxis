@@ -2,7 +2,7 @@
 // options: a recent fingerprint or face check, the location check that keeps only inside or outside,
 // and the selfie for students who consent.
 import { createHash, randomBytes } from 'node:crypto';
-import { runWithTenant, seal } from '@praxis/db';
+import { runWithTenant, seal, sql } from '@praxis/db';
 import { attendanceCode, fromBase64url, stepAt } from '@praxis/shared';
 import sharp from 'sharp';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -39,6 +39,8 @@ const call = (method: Method, url: string, cookie: string, payload?: object) =>
   app.inject(a.host, { method, url, cookie, ...(payload ? { payload } : {}) });
 const tag = () => randomBytes(3).toString('hex');
 const msAgo = (ms: number) => new Date(Date.now() - ms);
+// Long before any practical here, whatever the database's own date (the roster is by the day, A26).
+const JOINED = '2026-01-01';
 
 /** A phone: an ECDSA P-256 key, as the app makes it with Web Crypto. */
 async function phone() {
@@ -132,7 +134,7 @@ async function freshStudent() {
   await runWithTenant(a.id, () =>
     db
       .insertInto('batch_members')
-      .values({ batch_id: batchId, user_id: person.id, member_kind: 'student' })
+      .values({ batch_id: batchId, user_id: person.id, member_kind: 'student', joined_on: JOINED })
       .execute(),
   );
   const cookie = (await signIn(app, a, person)).cookie;
@@ -198,9 +200,9 @@ beforeAll(async () => {
     db
       .insertInto('batch_members')
       .values([
-        { batch_id: batchId, user_id: me.id, member_kind: 'student' },
-        { batch_id: batchId, user_id: them.id, member_kind: 'student' },
-        { batch_id: otherBatch, user_id: stranger.id, member_kind: 'student' },
+        { batch_id: batchId, user_id: me.id, member_kind: 'student', joined_on: JOINED },
+        { batch_id: batchId, user_id: them.id, member_kind: 'student', joined_on: JOINED },
+        { batch_id: otherBatch, user_id: stranger.id, member_kind: 'student', joined_on: JOINED },
       ])
       .execute(),
   );
@@ -476,6 +478,55 @@ describe('J6: attendance', () => {
         })
       ).statusCode,
     ).toBe(404);
+  });
+
+  it('lists and corrects the students in the class on the practical’s day, not today (audit A26)', async () => {
+    const sessionId = await session();
+    const today = todayIn(ZONE);
+    const day = (n: number) =>
+      new Date(Date.parse(today) + n * 86_400_000).toISOString().slice(0, 10);
+    // The practical was three days ago.
+    await runWithTenant(a.id, () =>
+      db
+        .updateTable('activity_sessions')
+        .set((eb) => ({
+          scheduled_on: day(-3),
+          starts_at: sql<Date>`${eb.ref('starts_at')} - interval '3 days'`,
+        }))
+        .where('id', '=', sessionId)
+        .execute(),
+    );
+    const [moved, newcomer] = await Promise.all([newPerson(a, 'student'), newPerson(a, 'student')]);
+    await runWithTenant(a.id, () =>
+      db
+        .insertInto('batch_members')
+        .values([
+          // In the class then, moved out yesterday.
+          {
+            batch_id: batchId,
+            user_id: moved.id,
+            member_kind: 'student',
+            joined_on: day(-30),
+            left_on: day(-1),
+          },
+          // Joined today: not in the class that day.
+          { batch_id: batchId, user_id: newcomer.id, member_kind: 'student', joined_on: today },
+        ])
+        .execute(),
+    );
+    const roster = (await call('GET', `/api/sessions/${sessionId}/attendance`, teacher)).json<{
+      students: { id: string }[];
+    }>();
+    const ids = roster.students.map((s) => s.id);
+    expect(ids).toContain(moved.id);
+    expect(ids).not.toContain(newcomer.id);
+    const fix = (id: string) =>
+      call('PUT', `/api/sessions/${sessionId}/attendance/${id}`, teacher, {
+        status: 'excused',
+        reason: 'Phone failed that day',
+      });
+    expect((await fix(moved.id)).json()).toMatchObject({ status: 'excused' });
+    expect((await fix(newcomer.id)).statusCode).toBe(404);
   });
 
   it('takes a selfie only from a student who consents; others are marked and flagged (J6.7)', async () => {
