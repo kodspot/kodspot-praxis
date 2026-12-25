@@ -214,10 +214,9 @@ function Planner({
         ? 'at'
         : 'now';
   const [publish, setPublish] = useState<Publish>(initialPublish);
+  // The college's clock, never this device's (audit A60).
   const [publishAt, setPublishAt] = useState(
-    editing?.publishState === 'scheduled' && editing.publishedAt
-      ? toLocalInput(editing.publishedAt)
-      : '',
+    editing?.publishState === 'scheduled' ? (editing.publishAtLocal ?? '') : '',
   );
   const [items, setItems] = useState<Item[]>(() =>
     (
@@ -313,11 +312,17 @@ function Planner({
       labId: labId || null,
       pax,
       publish,
-      ...(publish === 'at' && publishAt ? { publishAt: new Date(publishAt).toISOString() } : {}),
+      // As typed: the server reads it on the college's clock (audit A60).
+      ...(publish === 'at' && publishAt ? { publishAt } : {}),
       bookAnyway,
     };
     try {
-      if (editing) await apiJson(`/api/sessions/${editing.id}`, 'PATCH', body);
+      // The copy this form was made from: a save someone made since is not undone unseen (A24).
+      if (editing)
+        await apiJson(`/api/sessions/${editing.id}`, 'PATCH', {
+          ...body,
+          ...(editing.updatedAt ? { updatedAt: editing.updatedAt } : {}),
+        });
       else
         await apiJson('/api/sessions', 'POST', {
           ...body,
@@ -331,7 +336,11 @@ function Planner({
       else void navigate({ to: '/sessions' });
     } catch (error) {
       if (error instanceof ApiError && error.code === 'clash') setClash(error.message);
-      else if (error instanceof ApiError) {
+      else if (error instanceof ApiError && error.code === 'stale') {
+        // What was typed stays; the next save is made over the copy read now.
+        setProblem(error.message);
+        await queryClient.invalidateQueries({ queryKey: ['sessions', 'one', editing?.id] });
+      } else if (error instanceof ApiError) {
         setProblem(error.message);
         setIssues(error.issues);
       } else setProblem(navigator.onLine ? t.app.unreachable : t.app.offlineAction);
@@ -756,13 +765,6 @@ function Planner({
       ) : null}
     </>
   );
-}
-
-/** "2026-11-30T18:00" in this device's time, as datetime-local takes it. */
-const pad = (n: number) => String(n).padStart(2, '0');
-function toLocalInput(iso: string): string {
-  const at = new Date(iso);
-  return `${at.getFullYear()}-${pad(at.getMonth() + 1)}-${pad(at.getDate())}T${pad(at.getHours())}:${pad(at.getMinutes())}`;
 }
 
 function MenuRow({

@@ -58,8 +58,9 @@ test('a professor builds a menu course by course and publishes it later', async 
     lines: [],
   });
 
-  // The professor plans it: they see only their own batches' practicals.
-  const boss = await (await browser.newContext()).newPage();
+  // The professor plans it: they see only their own batches' practicals. Their laptop's clock is
+  // set to another zone: the publish time is the college's all the same (audit A60).
+  const boss = await (await browser.newContext({ timezoneId: 'America/New_York' })).newPage();
   await staff(boss, professor);
 
   await boss.goto('/sessions/new');
@@ -125,4 +126,23 @@ test('a professor builds a menu course by course and publishes it later', async 
     'aria-checked',
     'true',
   );
+  await expect(boss.getByLabel('Publish at')).toHaveValue(`${dayIn(1)}T08:00`);
+  const id = /\/sessions\/([0-9a-f-]{36})/.exec(boss.url())?.[1] ?? '';
+  const stored = await api(head, 'GET', `/api/sessions/${id}`);
+  // 08:00 in Kolkata, whatever the laptop's zone.
+  expect(Reflect.get(Object(stored), 'publishedAt')).toBe(`${dayIn(1)}T02:30:00.000Z`);
+
+  // Audit A24: the principal saves a change while the professor has it open. The professor's save
+  // is refused with what they typed kept, and taken when made again.
+  await api(head, 'PATCH', `/api/sessions/${id}`, {
+    scheduledOn: dayIn(2),
+    startTime: '09:30',
+    pax: 30,
+  });
+  await note.fill('Use full-cream milk, warmed.');
+  await boss.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(boss.getByText(/Someone else saved this practical/)).toBeVisible();
+  await expect(note).toHaveValue('Use full-cream milk, warmed.');
+  await boss.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(boss.getByText('Saved.')).toBeVisible();
 });

@@ -6,6 +6,7 @@
 import { recordStatus, sql, writeAudit, type Db } from '@praxis/db';
 import {
   can,
+  FUNCTION_STATUS,
   ITEM_STATUS,
   RECORD_STATUS,
   SESSION_STATUS,
@@ -82,7 +83,11 @@ const Fields = {
   /** The menu as dishes only (before Phase 15d), or as items. */
   dishIds: DishIds.optional(),
   items: Items.optional(),
-  publishAt: z.iso.datetime().optional(),
+  /** The college's own time, as a datetime-local field gives it (audit A60); or an instant in UTC. */
+  publishAt: z.iso
+    .datetime({ local: true })
+    .refine((at) => at >= '2000-01-01' && at < '2101-01-01', 'A time between 2000 and 2100')
+    .optional(),
   /** The planner was told of a clash in the lab, and books anyway. */
   bookAnyway: z.boolean().default(false),
 };
@@ -112,6 +117,8 @@ const Change = z
     labId: LabId.optional(),
     pax: Pax.optional(),
     publish: Publish.optional(),
+    /** The copy the planner read (audit A24): a change saved since is never overwritten unseen. */
+    updatedAt: z.iso.datetime().optional(),
   })
   .refine(menuOnce, once);
 const NewSession = Changes.and(
@@ -159,6 +166,10 @@ const Summary = z.object({
   /** draft (staff only), scheduled (students from publishedAt), published. */
   publishState: z.enum(['draft', 'scheduled', 'published']),
   publishedAt: z.string().nullable(),
+  /** publishedAt in the college's time, as a datetime-local field takes it (audit A60). */
+  publishAtLocal: z.string().nullable(),
+  /** The version a change sends back (audit A24). */
+  updatedAt: z.string(),
   labClashAccepted: z.boolean(),
   /** Until when students pick their dishes (Phase 15e); null, picking never closes. */
   pickingClosesAt: z.string().nullable(),
@@ -254,6 +265,10 @@ function sessionsQuery(db: Db, zone: string) {
       sql<string | null>`to_char(s.ends_at at time zone ${zone}, 'HH24:MI')`.as('end_time'),
       's.pax',
       's.published_at',
+      sql<string | null>`to_char(s.published_at at time zone ${zone}, 'YYYY-MM-DD"T"HH24:MI')`.as(
+        'publish_at_local',
+      ),
+      's.updated_at',
       's.lab_clash_accepted',
       's.id',
       's.kind',
@@ -369,6 +384,8 @@ async function present(
                 ? ('published' as const)
                 : ('scheduled' as const),
           publishedAt: r.published_at?.toISOString() ?? null,
+          publishAtLocal: r.publish_at_local,
+          updatedAt: r.updated_at.toISOString(),
           labClashAccepted: r.lab_clash_accepted,
           pickingClosesAt:
             pickingMinutes > 0
@@ -502,6 +519,10 @@ async function checkChanges(
     .where('batch_id', '=', batchId)
     .where('starts_on', '<=', input.scheduledOn)
     .where('ends_on', '>=', input.scheduledOn)
+    // Semesters written before overlaps were refused may share a day: the later one has it, as
+    // academic.ts refile() decides (audit A29).
+    .orderBy('starts_on', 'desc')
+    .limit(1)
     .executeTakeFirst();
   return { termId: term?.id ?? null, courses };
 }
@@ -537,13 +558,33 @@ const endsAt = (input: ChangesInput, zone: string) =>
   input.endTime === null
     ? null
     : sql<Date>`(${input.scheduledOn}::date + ${input.endTime}::time) at time zone ${zone}`;
+/** The time chosen: an instant ending in Z, else the college's own clock time (audit A60). */
+const publishInstant = (at: string, zone: string) =>
+  at.endsWith('Z')
+    ? sql<Date>`${at}::timestamptz`
+    : sql<Date>`${at}::timestamp at time zone ${zone}`;
 /** When students see it: now, the time chosen (now if already gone), or not yet (a draft). */
-const publishedAt = (input: ChangesInput) =>
+const publishedAt = (input: ChangesInput, zone: string) =>
   input.publish === 'draft'
     ? null
     : input.publish === 'at' && input.publishAt
-      ? sql<Date>`greatest(${new Date(input.publishAt)}::timestamptz, now())`
+      ? sql<Date>`greatest(${publishInstant(input.publishAt, zone)}, now())`
       : sql<Date>`now()`;
+
+/** A practical students would first see after it starts could not be picked or scanned (A60). */
+async function refuseLatePublish(trx: Db, input: ChangesInput, zone: string): Promise<void> {
+  if (input.publish !== 'at' || !input.publishAt) return;
+  const { rows } = await sql<{
+    late: boolean;
+  }>`select ${publishInstant(input.publishAt, zone)} > ${startsAt(input, zone)} as late`.execute(
+    trx,
+  );
+  if (rows[0]?.late)
+    throw invalid(
+      'publishAt',
+      'Students would see it only after it starts. Choose a time before the start.',
+    );
+}
 
 /**
  * Other practicals at the same time in the same lab (Phase 15d). A practical with no set end runs
@@ -581,6 +622,8 @@ async function clashesWith(
       ),
     ])
     .where('s.status', '!=', SESSION_STATUS.archived)
+    // A removed batch's practicals book nothing (audit A58).
+    .where('b.status', '=', ITEM_STATUS.active)
     .$if(exceptId !== null, (q) => q.where('s.id', '!=', exceptId ?? ''))
     .where('s.lab_id', '=', input.labId)
     .where(sql<boolean>`s.starts_at < ${end}`)
@@ -590,12 +633,40 @@ async function clashesWith(
     .orderBy('s.starts_at')
     .limit(5)
     .execute();
-  return rows.map((r) => ({
-    id: r.id,
-    message: r.same_batch
-      ? `${r.batch} already has a practical from ${r.from} to ${r.to}${r.lab ? ` in ${r.lab}` : ''}.`
-      : `${r.lab ?? 'The lab'} is booked from ${r.from} to ${r.to} for ${r.batch}${r.by ? ` (${r.by})` : ''}.`,
-  }));
+  // Functions booked in the lab (ADR-0032), counted as functions.ts counts them; the time only,
+  // never who booked it (audit A41).
+  const functions = await trx
+    .selectFrom('functions as o')
+    .leftJoin('labs as l', 'l.id', 'o.lab_id')
+    .select([
+      'o.id',
+      'l.name as lab',
+      sql<string>`to_char(o.starts_at at time zone ${zone}, 'HH24:MI')`.as('from'),
+      sql<string>`to_char(o.ends_at at time zone ${zone}, 'HH24:MI')`.as('to'),
+    ])
+    .where('o.status', 'not in', [
+      FUNCTION_STATUS.cancelled,
+      FUNCTION_STATUS.refused,
+      FUNCTION_STATUS.withdrawn,
+    ])
+    .where('o.lab_id', '=', input.labId)
+    .where(sql<boolean>`o.starts_at < ${end}`)
+    .where(sql<boolean>`${start} < o.ends_at`)
+    .orderBy('o.starts_at')
+    .limit(5)
+    .execute();
+  return [
+    ...rows.map((r) => ({
+      id: r.id,
+      message: r.same_batch
+        ? `${r.batch} already has a practical from ${r.from} to ${r.to}${r.lab ? ` in ${r.lab}` : ''}.`
+        : `${r.lab ?? 'The lab'} is booked from ${r.from} to ${r.to} for ${r.batch}${r.by ? ` (${r.by})` : ''}.`,
+    })),
+    ...functions.map((o) => ({
+      id: o.id,
+      message: `${o.lab ?? 'The lab'} is booked for a function from ${o.from} to ${o.to}.`,
+    })),
+  ];
 }
 
 /** Told of a clash and not booking anyway: the planner's answer, the clashes in words. */
@@ -887,6 +958,7 @@ export function registerSessions(router: Router, db: Db): void {
           throw invalid('publishAt', 'Choose when students see it.');
         if (body.endTime !== null && body.endTime <= body.startTime)
           throw invalid('endTime', 'The end comes after the start.');
+        await refuseLatePublish(trx, body, zone);
         const clashes = await clashesWith(trx, zone, body, batch.id, null);
         refuseClash(clashes, body.bookAnyway);
         const { id } = await trx
@@ -905,7 +977,7 @@ export function registerSessions(router: Router, db: Db): void {
             created_by: user.id,
             lab_id: body.labId,
             pax: body.pax,
-            published_at: publishedAt(body),
+            published_at: publishedAt(body, zone),
             // A draft is a draft in the session's status too; publishing it is in its history.
             status: body.publish === 'draft' ? SESSION_STATUS.draft : SESSION_STATUS.open,
             lab_clash_accepted: clashes.length > 0,
@@ -985,7 +1057,22 @@ export function registerSessions(router: Router, db: Db): void {
         .executeTakeFirstOrThrow();
       await db.transaction().execute(async (trx) => {
         // One change at a time, and no sheet is started on a dish while the menu is replaced.
-        await sql`select 1 from activity_sessions where id = ${session.id} for update`.execute(trx);
+        const { rows: locked } = await sql<{
+          updated_at: Date;
+        }>`select updated_at from activity_sessions where id = ${session.id} for update`.execute(
+          trx,
+        );
+        // Saved by someone else since the planner read it (audit A24); the whole form would undo it.
+        if (
+          change.updatedAt !== undefined &&
+          locked[0]?.updated_at.toISOString() !== change.updatedAt
+        )
+          throw new HttpError(
+            409,
+            'stale',
+            'Someone else saved this practical while you had it open. What you entered is still here: check it, then save again to keep it over theirs.',
+          );
+        if (session.publishState !== 'published') await refuseLatePublish(trx, body, zone);
         const { termId, courses } = await checkChanges(
           trx,
           session.kind,
@@ -1040,7 +1127,7 @@ export function registerSessions(router: Router, db: Db): void {
             lab_id: body.labId,
             pax: body.pax,
             // Published stays published; a draft or a scheduled one takes the planner's choice.
-            ...(published ? {} : { published_at: publishedAt(body), status }),
+            ...(published ? {} : { published_at: publishedAt(body, zone), status }),
             lab_clash_accepted: clashes.length > 0,
           })
           .where('id', '=', session.id)
