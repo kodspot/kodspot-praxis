@@ -165,6 +165,7 @@ A whole class shares the college's one public IP, so per-IP limits stay high and
 | Password reset by email | Per person: at most 3 emails an hour, counted under a lock per person. Per IP: 60 an hour, counting only requests whose Turnstile token passed. Turnstile on every request |
 | Attendance scan | 10 per minute per student, however many sessions they sign in (built in Phase 8; counted in the API process until there is a second one); setting up a phone, 10 an hour |
 | "Improve my method" | 5 per day per student, 30 per minute per session, and 30 calls to the provider per minute per tenant (built in Phase 5; the daily count and the college's minute are counted under a per-college lock, after the caller and the record are checked, so signed-out or refused calls use none of it: audit A38) |
+| Live roster (attendance) | 4 open at once per person, counted in the API process; a fifth ends the oldest. Each reads the database every 2 seconds until its window closes (audit A39) |
 | Photo upload | 60 asks per hour per session (built in Phase 5) |
 | Journal export | 10 per hour per student (the college's setting `journal.per_hour`), new or made again, counted by request under a lock per person, however many times they sign in; and 10 per hour per session |
 | Share cards | 120 cards and 60 logged shares per hour per session (built in Phase 10) |

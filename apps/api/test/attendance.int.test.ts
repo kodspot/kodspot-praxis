@@ -229,6 +229,8 @@ afterAll(async () => {
   await closeDbs();
 });
 
+const pause = (ms: number) => new Promise((done) => setTimeout(done, ms));
+
 describe('J6: attendance', () => {
   it('opens one window per session with a code that changes every 5 seconds (J6.1)', async () => {
     const sessionId = await session();
@@ -255,6 +257,27 @@ describe('J6: attendance', () => {
     );
     expect((await open(sessionId)).response.statusCode).toBe(404);
     expect((await open(sessionId, boss)).response.statusCode).toBe(404);
+  });
+
+  it('keeps at most 4 live rosters open per person: a fifth ends the oldest (audit A39)', async () => {
+    const sessionId = await session();
+    const { window } = await open(sessionId);
+    const url = `/api/attendance/windows/${window.id}/stream`;
+    const first = call('GET', url, teacher);
+    await pause(300);
+    const later = [];
+    for (let i = 0; i < 4; i++) {
+      later.push(call('GET', url, teacher));
+      await pause(100);
+    }
+    const oldest = await Promise.race([
+      first.then((r) => r.body),
+      pause(5_000).then(() => 'still open'),
+    ]);
+    expect(oldest).not.toBe('still open');
+    expect(oldest).not.toContain('event: closed');
+    await call('POST', `/api/attendance/windows/${window.id}/close`, teacher);
+    for (const stream of later) expect((await stream).body).toContain('event: closed');
   });
 
   it('marks a student present from their phone; the roster shows it live (J6.2)', async () => {

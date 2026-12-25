@@ -56,6 +56,14 @@ setResourceRule(
 
 const IdParams = z.object({ id: z.uuid() });
 const ROSTER_EVERY_MS = 2000;
+/**
+ * Live rosters one person may hold open at once, in this process: each reads the database every
+ * 2 seconds, so a reconnect loop or a stolen cookie must not open hundreds (audit A39). A new one
+ * past this ends the oldest. Two screens of the same lab still fit.
+ */
+const STREAMS_PER_PERSON = 4;
+// shortcut: counted in this process only; one API process per environment today.
+const liveStreams = new Map<string, AbortController[]>();
 const SELFIE_PIXELS = 4_000_000;
 const SCANS_PER_MINUTE = 10;
 const SELFIE_DAYS = 7;
@@ -1469,9 +1477,13 @@ export function registerAttendance(
         // Cloudflare and other proxies pass events through at once.
         'x-accel-buffering': 'no',
       });
-      // The professor closed the screen or lost the connection.
+      // The professor closed the screen or lost the connection, or opened too many others.
       const ended = new AbortController();
       req.raw.on('close', () => ended.abort());
+      const held = liveStreams.get(user.id) ?? [];
+      while (held.length >= STREAMS_PER_PERSON) held.shift()?.abort();
+      held.push(ended);
+      liveStreams.set(user.id, held);
       let last = '';
       try {
         while (!ended.signal.aborted) {
@@ -1510,6 +1522,9 @@ export function registerAttendance(
           'attendance roster stream failed',
         );
       } finally {
+        const left = (liveStreams.get(user.id) ?? []).filter((c) => c !== ended);
+        if (left.length > 0) liveStreams.set(user.id, left);
+        else liveStreams.delete(user.id);
         reply.raw.end();
       }
       return reply;
