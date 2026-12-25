@@ -1582,13 +1582,23 @@ export function registerRecords(router: Router, db: Db): void {
           const follows = old !== undefined && l.followPax && old.base_quantity !== null;
           // Left out (an app from before costing, a replay of a table kept on a phone): the stored
           // rate stays as it is, checked when it was written. A rate sent as "college" stays so
-          // only if it is one of the college's rates for this ingredient; else it is the student's.
+          // only if it is the line's own college rate unchanged (a store's price the sheet started
+          // with is in no list, audit A53), or one of the college's rates for this ingredient;
+          // else it is the student's.
+          const keptAsStored = (r: { pricePaise: number; quantity: number; unitId: string }) =>
+            old?.rate_source === 'college' &&
+            old.ingredient_id === named.ingredientId &&
+            old.rate_price_paise === r.pricePaise &&
+            number(old.rate_quantity) === r.quantity &&
+            old.rate_unit_id === r.unitId;
           const rate =
             l.rate === undefined
               ? old
                 ? rateOf(old)
                 : null
-              : l.rate?.source === 'college' && !(await isCollegeRate(named.ingredientId, l.rate))
+              : l.rate?.source === 'college' &&
+                  !keptAsStored(l.rate) &&
+                  !(await isCollegeRate(named.ingredientId, l.rate))
                 ? { ...l.rate, source: 'other' as const }
                 : l.rate;
           const manual = follows ? false : old ? old.is_manual || l.isManual : true;

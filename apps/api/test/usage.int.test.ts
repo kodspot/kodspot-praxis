@@ -850,3 +850,82 @@ describe('Audit A19: the newest delivery is the bill of the latest date', () => 
     expect(await stockOf(jaggery)).toMatchObject({ quantity: '-1000.000', valuePaise: -6000 });
   });
 });
+
+describe('Audit A53: a price the sheet started with from the store', () => {
+  it('stays the college’s when the table is saved with it unchanged', async () => {
+    await ok(call('PUT', '/api/settings/stores', boss, { enabled: true, defaultRate: 'store' }));
+    try {
+      const practical = (
+        await ok(
+          call('POST', '/api/sessions', boss, {
+            kind: 'kitchen_lab',
+            batchId,
+            labId: lab,
+            scheduledOn: todayIn('Asia/Kolkata', new Date(Date.now() + 21 * 86_400_000)),
+            startTime: '10:00',
+            items: [{ dishId: dish, teamSize: 4 }],
+          }),
+        )
+      ).json<{ id: string }>().id;
+      const cookie = pupils[0]?.cookie ?? '';
+      const sheet = (
+        await ok(call('POST', '/api/records', cookie, { sessionId: practical, dishId: dish }))
+      ).json<{ id: string }>().id;
+      interface Line {
+        id: string;
+        ingredientId: string | null;
+        ingredientName: string;
+        unitId: string | null;
+        version: number;
+        rate: { pricePaise: number; quantity: number; unitId: string; source: string } | null;
+      }
+      const lines = async () =>
+        (await call('GET', `/api/records/${sheet}`, cookie)).json<{ lines: Line[] }>().lines;
+      const [first] = await lines();
+      expect(first?.rate?.source).toBe('college');
+      // The screen saves the table as it shows it: one quantity changed, the price as it was.
+      await ok(
+        call('PUT', `/api/records/${sheet}/lines`, cookie, {
+          lines: [
+            {
+              id: first?.id,
+              ingredientId: first?.ingredientId,
+              ingredientName: first?.ingredientName,
+              quantity: 650,
+              unitId: first?.unitId,
+              miseEnPlace: null,
+              isManual: true,
+              version: first?.version,
+              rate: first?.rate,
+            },
+          ],
+        }),
+      );
+      const [after] = await lines();
+      expect(after).toMatchObject({ rate: { ...first?.rate, source: 'college' } });
+      // A price the student changes is theirs, whatever it says it is.
+      await ok(
+        call('PUT', `/api/records/${sheet}/lines`, cookie, {
+          lines: [
+            {
+              id: after?.id,
+              ingredientId: after?.ingredientId,
+              ingredientName: after?.ingredientName,
+              quantity: 650,
+              unitId: after?.unitId,
+              miseEnPlace: null,
+              isManual: true,
+              version: after?.version,
+              rate: { ...after?.rate, pricePaise: 1 },
+            },
+          ],
+        }),
+      );
+      expect((await lines())[0]?.rate).toMatchObject({ pricePaise: 1, source: 'other' });
+    } finally {
+      await ok(
+        call('PUT', '/api/settings/stores', boss, { enabled: true, defaultRate: 'catalogue' }),
+      );
+    }
+  });
+});
