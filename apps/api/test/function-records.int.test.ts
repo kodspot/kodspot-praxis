@@ -396,13 +396,17 @@ describe('Phase 23d and 23e: what a function leaves behind', () => {
   it('shows the stores the permitted functions to come and what they need, never the customer', async () => {
     const coming = (cookie: string) => call('GET', '/api/stores/functions', cookie);
     // The stores are off: nothing.
-    expect((await coming(boss)).json()).toEqual([]);
+    expect((await coming(boss)).json()).toEqual({ functions: [], capped: false });
     await call('PUT', '/api/settings/stores', boss, { enabled: true });
     const seen = await coming(keeper);
     expect(seen.statusCode).toBe(200);
     // The function three days on, permitted in the first test, and the ones held in the last
     // week, so what came back from them can be taken in (Phase 24); never one not permitted.
-    const list = seen.json<{ on: string; held: boolean }[]>();
+    const { functions: list, capped } = seen.json<{
+      functions: { on: string; held: boolean }[];
+      capped: boolean;
+    }>();
+    expect(capped).toBe(false);
     expect(list).toContainEqual(
       expect.objectContaining({
         on: day(3),
@@ -422,7 +426,10 @@ describe('Phase 23d and 23e: what a function leaves behind', () => {
     await call('PUT', '/api/settings/functions', boss, { enabled: false });
     expect((await log(first)).json()).toEqual({ enabled: false, hours: 0, entries: [] });
     expect((await call('GET', `/api/functions/register?${period}`, boss)).statusCode).toBe(404);
-    expect((await call('GET', '/api/stores/functions', keeper)).json()).toEqual([]);
+    expect((await call('GET', '/api/stores/functions', keeper)).json()).toEqual({
+      functions: [],
+      capped: false,
+    });
     expect((await call('GET', '/api/functions/log/paper', first)).statusCode).toBe(404);
   });
 });

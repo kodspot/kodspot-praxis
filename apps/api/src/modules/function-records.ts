@@ -36,6 +36,8 @@ const Period = z
   .refine((p) => p.from <= p.to, { path: ['to'], message: 'The period ends before it starts.' });
 /** The most rows one register or report holds: more is refused, never cut short. */
 const REPORT_CAP = 1000;
+/** The most functions the stores' list holds; past it the answer says so (audit A46). */
+const STORE_LIST_CAP = 80;
 
 const STATUS_WORDS: Record<string, string> = {
   draft: 'Draft',
@@ -694,6 +696,9 @@ export function registerFunctionRecords(
   // --- For the stores: the functions of the last week and the next two whose permission stands
   // or that were held, about what their menus need, what a store has of it, and what that store
   // has given out for each. The day, venue, kind, guests and menu; never the customer or the team.
+  // A function a store still has something out for stays listed for it until a week after its
+  // day: what is out after that was used, or the list would fill with every function whose food
+  // was eaten and leave out the coming ones (audit A46).
   const StoreLine = z.object({
     ingredientId: z.string(),
     name: z.string(),
@@ -711,25 +716,30 @@ export function registerFunctionRecords(
     url: '/api/stores/functions',
     permission: 'stores.read',
     query: z.object({ store: z.uuid().optional() }),
-    response: z.array(
-      z.object({
-        id: z.string(),
-        on: z.string(),
-        startTime: z.string().nullable(),
-        place: z.string().nullable(),
-        nature: z.string(),
-        pax: z.number().nullable(),
-        held: z.boolean(),
-        /** Its permission stands, or it was held: the store may give out for it. */
-        open: z.boolean(),
-        menu: z.array(z.string()),
-        lines: z.array(StoreLine),
-        notEstimated: z.array(z.string()),
-      }),
-    ),
+    response: z.object({
+      functions: z.array(
+        z.object({
+          id: z.string(),
+          on: z.string(),
+          startTime: z.string().nullable(),
+          place: z.string().nullable(),
+          nature: z.string(),
+          pax: z.number().nullable(),
+          held: z.boolean(),
+          /** Its permission stands, or it was held: the store may give out for it. */
+          open: z.boolean(),
+          menu: z.array(z.string()),
+          lines: z.array(StoreLine),
+          notEstimated: z.array(z.string()),
+        }),
+      ),
+      /** More than the list holds: the furthest ahead are left out, and the screen says so. */
+      capped: z.boolean(),
+    }),
     handler: async ({ user, query }) => {
+      const none = { functions: [], capped: false };
       if (!(await on()) || !(await setting(db, 'stores.enabled')) || !can(user, 'stores.read'))
-        return [];
+        return none;
       // The store as its own register shows it: one in use, or archived for the principal only.
       const store = query.store ?? null;
       if (store !== null) {
@@ -743,18 +753,18 @@ export function registerFunctionRecords(
       }
       const zone = await zoneOf(db);
       const found = await rows(db, zone)
+        .where('f.held_on', '>=', todayIn(zone, new Date(Date.now() - 7 * 86_400_000)))
         .where((eb) =>
           eb.or([
             eb.and([
-              eb('f.held_on', '>=', todayIn(zone, new Date(Date.now() - 7 * 86_400_000))),
               eb('f.held_on', '<=', todayIn(zone, new Date(Date.now() + 13 * 86_400_000))),
               eb.or([
                 eb('f.status', 'in', [S.permitted, S.completed]),
                 eb.and([eb('f.status', '=', S.awaiting), eb('f.permitted', 'is not', null)]),
               ]),
             ]),
-            // Whenever it is and whatever became of it, while this store still has something out
-            // for it: it must be able to come back (review).
+            // However far ahead and whatever became of it, while this store still has something
+            // out for it: it must be able to come back (review).
             ...(store === null
               ? []
               : [
@@ -766,9 +776,11 @@ export function registerFunctionRecords(
         )
         .orderBy('f.held_on')
         .orderBy('f.starts_at')
-        .limit(80)
+        .limit(STORE_LIST_CAP + 1)
         .execute();
-      if (found.length === 0) return [];
+      const capped = found.length > STORE_LIST_CAP;
+      found.splice(STORE_LIST_CAP);
+      if (found.length === 0) return none;
       const [stock, given] = await Promise.all([
         store === null
           ? []
@@ -863,7 +875,7 @@ export function registerFunctionRecords(
             : [],
         });
       }
-      return out;
+      return { functions: out, capped };
     },
   });
 }

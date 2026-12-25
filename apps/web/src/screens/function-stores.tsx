@@ -247,21 +247,23 @@ export function ComingFunctions({
 }) {
   const coming = useQuery({
     queryKey: ['stores', store.id, 'functions'],
-    queryFn: () => apiJson<Coming[]>(`/api/stores/functions?store=${store.id}`),
+    queryFn: () =>
+      apiJson<{ functions: Coming[]; capped: boolean }>(`/api/stores/functions?store=${store.id}`),
     retry: false,
   });
   const [open, setOpen] = useState<{ id: string; kind: 'issued' | 'returned' }>();
-  if (!coming.data || coming.data.length === 0) return null;
-  const sheetFor = coming.data.find((f) => f.id === open?.id);
+  if (!coming.data || coming.data.functions.length === 0) return null;
+  const sheetFor = coming.data.functions.find((f) => f.id === open?.id);
   return (
     <details className="rounded-md border border-border bg-surface-raised p-4">
       <summary className="cursor-pointer font-semibold">
-        {s.title} ({coming.data.length})
+        {s.title} ({coming.data.functions.length})
       </summary>
       <div className="mt-3 flex flex-col gap-3">
         <p className="text-sm text-text-muted">{s.lead}</p>
+        {coming.data.capped ? <p className="text-sm text-text-muted">{s.capped}</p> : null}
         <ul className="flex flex-col divide-y divide-border">
-          {coming.data.map((f) => (
+          {coming.data.functions.map((f) => (
             <li key={f.id} className="flex flex-col gap-2 py-3">
               <p className="flex flex-wrap items-center gap-2 font-medium">
                 {dateLabel(f.on)}

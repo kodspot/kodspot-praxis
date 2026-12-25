@@ -120,7 +120,8 @@ export const fr = {
   },
   stores: {
     title: 'Functions',
-    lead: 'The permitted functions of the next two weeks and those of the last week: about what their menus need, what this store has, and what it has given out. The need is an estimate.',
+    lead: 'The permitted functions of the next two weeks and those of the last week: about what their menus need, what this store has, and what it has given out. The need is an estimate. One that is off or further ahead stays while something is out for it, until a week after its day.',
+    capped: 'Only the nearest 80 are shown: those furthest ahead are left out.',
     held: 'Held',
     off: 'Not permitted: take back what is out',
     ingredient: 'Ingredient',
