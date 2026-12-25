@@ -132,6 +132,7 @@ export function TeamCard({
   const [q, setQ] = useState('');
   const [dutyId, setDutyId] = useState('');
   const [outcome, setOutcome] = useState('');
+  const [removing, setRemoving] = useState<string>();
   const found = useQuery({
     queryKey: ['functions', 'people', q.trim()],
     queryFn: () => apiJson<Found[]>(`/api/functions/people?q=${encodeURIComponent(q.trim())}`),
@@ -196,15 +197,35 @@ export function TeamCard({
                       ]}
                     />
                   )}
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    disabled={action.busy}
-                    onClick={() => change(p.userId, null)}
-                  >
-                    {m.remove}
-                    <span className="sr-only"> {p.name}</span>
-                  </Button>
+                  {/* Taking off tells the person at once: asked first, as other removals are (audit A69). */}
+                  {removing === p.userId ? (
+                    <>
+                      <Button
+                        variant="danger"
+                        size="sm"
+                        loading={action.busy}
+                        onClick={() => {
+                          setRemoving(undefined);
+                          change(p.userId, null);
+                        }}
+                      >
+                        {m.removeConfirm(p.name)}
+                      </Button>
+                      <Button variant="ghost" size="sm" onClick={() => setRemoving(undefined)}>
+                        {m.keep}
+                      </Button>
+                    </>
+                  ) : (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      disabled={action.busy}
+                      onClick={() => setRemoving(p.userId)}
+                    >
+                      {m.remove}
+                      <span className="sr-only"> {p.name}</span>
+                    </Button>
+                  )}
                 </>
               )}
             </li>

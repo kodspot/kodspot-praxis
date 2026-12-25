@@ -62,6 +62,8 @@ export const fn = {
     notSeen: 'Not read since the last change',
     dutyOf: (name: string) => `Duty of ${name}`,
     remove: 'Take off',
+    removeConfirm: (name: string) => `Take ${name} off and tell them`,
+    keep: 'Keep them on',
     addTitle: 'Put someone on',
     find: 'Name or URN',
     findHint: 'Two letters or more. Students of every batch and staff.',
@@ -246,6 +248,8 @@ export const fn = {
     clashTitle: 'The lab is booked at that time',
     bookAnyway: 'Book anyway',
     notSaved: 'You have changes that are not saved.',
+    moved:
+      'This function changed since you began. It is shown as it is now, with your changes over it: check them and save.',
     badNumber: 'Write a number.',
   },
   detail: {
@@ -254,6 +258,7 @@ export const fn = {
     missing: (what: string) => `Before it goes to the principal, add ${what}.`,
     send: 'Send to the principal',
     sendAgain: 'Send to the principal again',
+    saveFirst: 'Save the changes before you send it.',
     sendAnyway: 'Send anyway',
     permit: 'Permit',
     refuse: 'Do not permit',

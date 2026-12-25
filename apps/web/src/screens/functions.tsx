@@ -19,7 +19,7 @@ import {
 } from '@praxis/ui';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { Notice, Problem, useAction } from '../action.tsx';
 import { ApiError, apiJson, can, type Bootstrap, type Me } from '../api.ts';
 import { BackLink } from '../back-link.tsx';
@@ -402,6 +402,8 @@ function One({ id, me }: { id: string; me: Me }) {
   const [reason, setReason] = useState('');
   const [clash, setClash] = useState<string>();
   const [tab, setTab] = useState('plan');
+  // The Plan tab has changes not saved: Send would send the copy without them (audit A45).
+  const [unsaved, setUnsaved] = useState(false);
   const one = useQuery({
     queryKey: ['functions', id],
     queryFn: () => apiJson<Detail | MemberDetail>(`/api/functions/${id}`),
@@ -477,6 +479,8 @@ function One({ id, me }: { id: string; me: Me }) {
         ) : null}
         {f.may.send && f.missing.length > 0 ? (
           <p className="text-sm text-text-muted">{fn.detail.missing(f.missing.join(', '))}</p>
+        ) : f.may.send && unsaved ? (
+          <p className="text-sm text-text-muted">{fn.detail.saveFirst}</p>
         ) : null}
         {f.mySeen === false && f.may.edit ? (
           <Button
@@ -507,7 +511,7 @@ function One({ id, me }: { id: string; me: Me }) {
           {f.may.send ? (
             <Button
               loading={action.busy}
-              disabled={f.missing.length > 0}
+              disabled={f.missing.length > 0 || unsaved}
               onClick={() => step('send')}
             >
               {f.status === 'draft' ? fn.detail.send : fn.detail.sendAgain}
@@ -550,17 +554,16 @@ function One({ id, me }: { id: string; me: Me }) {
           {
             value: 'plan',
             label: fn.tabs.plan,
+            // Kept while another tab is open, so what was typed is not lost (audit A45).
+            keepMounted: true,
             content: (
-              <>
-                {/* A new copy from the server starts the form again: never an old copy over a newer one. */}
-                <Editor
-                  key={f.updatedAt}
-                  initial={fromDetail(f)}
-                  saved={f}
-                  readOnly={!f.may.edit}
-                  catalogueEdit={can(me, 'catalogue.edit')}
-                />
-              </>
+              <Editor
+                initial={fromDetail(f)}
+                saved={f}
+                readOnly={!f.may.edit}
+                catalogueEdit={can(me, 'catalogue.edit')}
+                onUnsaved={setUnsaved}
+              />
             ),
           },
           {
@@ -585,6 +588,7 @@ function One({ id, me }: { id: string; me: Me }) {
           {
             value: 'close',
             label: fr.close.tab,
+            keepMounted: true,
             content: (
               // What was said last comes back from the server: the card starts again with it.
               <CloseCard
@@ -824,22 +828,48 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
   );
 }
 
+const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+/** What was typed since `from`, laid over the newer copy `to`; every other field takes `to`. */
+const overNewer = (typed: Form, from: Form, to: Form): Form => {
+  const next = { ...to };
+  for (const [key, value] of Object.entries(typed))
+    if (!same(value, Reflect.get(from, key))) Reflect.set(next, key, value);
+  return next;
+};
+
 /** The prospectus form: a new function, or one being planned (`saved`). */
 function Editor({
   initial,
   saved,
   readOnly = false,
   catalogueEdit,
+  onUnsaved,
 }: {
   initial: Form;
   saved?: Detail;
   readOnly?: boolean;
   /** May make a dish and write its recipe from the menu. */
   catalogueEdit: boolean;
+  /** Told whether the form has changes not saved. */
+  onUnsaved?: (unsaved: boolean) => void;
 }) {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
+  // `base` is the server's copy the form started from; `form` is what is on the screen.
+  const [base, setBase] = useState(initial);
   const [form, setForm] = useState(initial);
+  // Saved here: the next copy from the server is taken as it is.
+  const [adopt, setAdopt] = useState(false);
+  const [moved, setMoved] = useState(false);
+  // A newer copy from the server (this save, a step, a colleague's save): what was typed and not
+  // saved is laid over it, never lost, and an old copy never goes over the newer one (audit A45).
+  if (!same(initial, base)) {
+    const next = adopt ? initial : overNewer(form, base, initial);
+    setBase(initial);
+    setForm(next);
+    setAdopt(false);
+    setMoved(!same(next, initial));
+  }
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string>();
   const [issues, setIssues] = useState<Record<string, string>>({});
@@ -854,7 +884,8 @@ function Editor({
     queryFn: () => apiJson<{ id: string; name: string }[]>('/api/functions/planners'),
     enabled: !readOnly,
   });
-  const dirty = JSON.stringify(form) !== JSON.stringify(initial);
+  const dirty = !same(form, base);
+  useEffect(() => onUnsaved?.(dirty && !readOnly), [dirty, readOnly, onUnsaved]);
   const field = (
     key: Exclude<keyof Form, 'idCopyCollected' | 'menu'>,
     label: string,
@@ -887,6 +918,7 @@ function Editor({
           bookAnyway,
           updatedAt: saved.updatedAt,
         });
+        setAdopt(true);
         await queryClient.invalidateQueries({ queryKey: ['functions'] });
       } else {
         const made = await apiJson<{ id: string }>('/api/functions', 'POST', {
@@ -898,6 +930,9 @@ function Editor({
       }
     } catch (error) {
       if (error instanceof ApiError && error.code === 'clash') setClash(error.message);
+      // Changed since this page read it: the newer copy is taken, with what was typed over it.
+      else if (error instanceof ApiError && error.code === 'stale')
+        await queryClient.invalidateQueries({ queryKey: ['functions'] });
       else if (error instanceof ApiError) {
         setProblem(error.message);
         setIssues(error.issues);
@@ -1012,6 +1047,7 @@ function Editor({
       {readOnly ? null : (
         <div className="flex flex-col gap-3">
           <Problem>{problem}</Problem>
+          <Problem>{moved && dirty ? f.moved : undefined}</Problem>
           {clash ? (
             <Card className="flex flex-col gap-2 border-warning p-4" role="alert">
               <p className="font-semibold">{f.clashTitle}</p>

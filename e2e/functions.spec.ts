@@ -396,6 +396,103 @@ test('a function is completed person by person, registered, and in the studentâ€
 
 const idOf = (made: unknown) => String(Reflect.get(Object(made), 'id'));
 
+// Audit A45 and A69: what is typed on the Plan tab outlives a look at another tab and a colleague's
+// save, and is never sent to the principal unsaved; taking someone off the team asks first.
+test('an unsaved plan survives the tabs and a colleagueâ€™s save; taking off asks first', async ({
+  page,
+  request,
+  baseURL,
+}) => {
+  const t = tag();
+  const base = String(baseURL);
+  const [principal, student] = await Promise.all([
+    makePerson(request, base, 'principal'),
+    makePerson(request, base, 'student'),
+  ]);
+  await staff(page, principal);
+  const before = await api(page, 'GET', '/api/settings/functions');
+  try {
+    await api(page, 'PUT', '/api/settings/functions', { enabled: true });
+    const plan = {
+      nature: `Brunch ${t}`,
+      partyName: 'Synthetic Traders',
+      billTo: null,
+      bookedBy: null,
+      partyMobile: null,
+      idCopyCollected: false,
+      paymentMode: null,
+      pricePaise: null,
+      heldOn: '2031-08-12',
+      startTime: '10:00',
+      endTime: '12:00',
+      bookedOn: null,
+      labId: null,
+      venue: 'Basic Training Restaurant',
+      seating: null,
+      paxMin: null,
+      paxMax: 25,
+      service: null,
+      vips: null,
+      specialArrangements: null,
+      entranceExit: null,
+      visitorBook: null,
+      flowers: null,
+      otherArrangements: null,
+      note: null,
+      menu: ['Masala dosa'],
+    };
+    const id = idOf(await api(page, 'POST', '/api/functions', plan));
+    const duties: unknown = await api(page, 'GET', '/api/functions/duties');
+    const service = (Array.isArray(duties) ? duties : []).find(
+      (d: unknown) => Reflect.get(Object(d), 'name') === 'Service',
+    );
+    await api(page, 'PUT', `/api/functions/${id}/team/${student.id}`, {
+      dutyId: String(Reflect.get(Object(service), 'id')),
+    });
+
+    await page.goto(`/functions/${id}`);
+    await page.getByLabel('Seating plan').fill('Round tables of eight');
+    // Unsaved: the principal would be sent the copy without it.
+    await expect(page.getByRole('button', { name: 'Send to the principal' })).toBeDisabled();
+    await expect(page.getByText('Save the changes before you send it.')).toBeVisible();
+
+    // A tap on Take off asks first; keeping them on changes nothing.
+    await page.getByRole('tab', { name: 'Team (1)' }).click();
+    await page.getByRole('button', { name: 'Take off Synthetic Tester' }).click();
+    await page.getByRole('button', { name: 'Keep them on' }).click();
+    await expect(page.getByRole('tab', { name: 'Team (1)' })).toBeVisible();
+    await page.getByRole('button', { name: 'Take off Synthetic Tester' }).click();
+    await page.getByRole('button', { name: 'Take Synthetic Tester off and tell them' }).click();
+    await expect(page.getByText('No one is on this function yet.')).toBeVisible();
+
+    // Back on the plan, what was typed is still there.
+    await page.getByRole('tab', { name: 'Plan' }).click();
+    await expect(page.getByLabel('Seating plan')).toHaveValue('Round tables of eight');
+
+    // A colleague saves meanwhile: the save is refused as stale, and the page lays what was
+    // typed over the colleague's copy, keeping both.
+    const read = await api(page, 'GET', `/api/functions/${id}`);
+    await api(page, 'PUT', `/api/functions/${id}`, {
+      ...plan,
+      service: 'Plated',
+      updatedAt: Reflect.get(Object(read), 'updatedAt'),
+    });
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(page.getByText('This function changed since you began.')).toBeVisible();
+    await expect(page.getByLabel('Seating plan')).toHaveValue('Round tables of eight');
+    await expect(page.getByLabel('Type of service')).toHaveValue('Plated');
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(page.getByRole('button', { name: 'Send to the principal' })).toBeEnabled();
+    await page.reload();
+    await expect(page.getByLabel('Seating plan')).toHaveValue('Round tables of eight');
+    await expect(page.getByLabel('Type of service')).toHaveValue('Plated');
+  } finally {
+    await api(page, 'PUT', '/api/settings/functions', {
+      enabled: Reflect.get(Object(before), 'enabled') === true,
+    });
+  }
+});
+
 // Phase 24: the menu is chosen from the Catalogue, and the stores give out what it needs. (Whose
 // store, the averages and what is refused are proved in apps/api/test/function-menu-stores.int.test.ts.)
 test('a menu is chosen from the Catalogue and a store gives out what it needs', async ({

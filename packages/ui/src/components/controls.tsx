@@ -53,7 +53,8 @@ export function Tabs({
   onValueChange,
   className,
 }: {
-  items: { value: string; label: string; content: ReactNode }[];
+  /** keepMounted: a hidden panel keeps what was typed in it (a form left unsaved). */
+  items: { value: string; label: string; content: ReactNode; keepMounted?: boolean }[];
   value: string;
   onValueChange: (value: string) => void;
   className?: string;
@@ -77,7 +78,12 @@ export function Tabs({
         <BaseTabs.Indicator className="absolute left-(--active-tab-left) top-1 h-[calc(100%-0.5rem)] w-(--active-tab-width) rounded-pill bg-surface-raised shadow-raised transition-[left,width] duration-(--duration-3) ease-(--ease-standard)" />
       </BaseTabs.List>
       {items.map((item) => (
-        <BaseTabs.Panel key={item.value} value={item.value} className="mt-5">
+        <BaseTabs.Panel
+          key={item.value}
+          value={item.value}
+          keepMounted={item.keepMounted ?? false}
+          className="mt-5"
+        >
           {item.content}
         </BaseTabs.Panel>
       ))}
