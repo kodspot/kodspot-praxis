@@ -71,8 +71,22 @@ const shortDay = (day: string | null) =>
 const wrapping = (number: string) => number.replaceAll('/', '/\u200B');
 const hoursInWords = (hours: number) => String(Math.round(hours * 10) / 10);
 
-/** One person's confirmed work at the college's functions, newest first. */
+/** The most entries one person's record lists; its totals always count them all (audit A70). */
+const LOG_CAP = 500;
+
+/** One person's confirmed work at the college's functions, newest first, with its totals. */
 async function logOf(db: Db, zone: string, userId: string) {
+  const totals = await db
+    .selectFrom('function_assignments as a')
+    .innerJoin('functions as f', 'f.id', 'a.function_id')
+    .select([
+      sql<number>`count(*)::int`.as('count'),
+      sql<string>`coalesce(sum(a.hours), 0)::text`.as('hours'),
+    ])
+    .where('a.user_id', '=', userId)
+    .where('f.status', '=', S.completed)
+    .where('a.outcome', '=', 'worked')
+    .executeTakeFirstOrThrow();
   const found = await rows(db, zone)
     .innerJoin('function_assignments as a', (join) =>
       join.onRef('a.function_id', '=', 'f.id').on('a.user_id', '=', userId),
@@ -87,17 +101,22 @@ async function logOf(db: Db, zone: string, userId: string) {
     .where('f.status', '=', S.completed)
     .where('a.outcome', '=', 'worked')
     .orderBy('f.held_on', 'desc')
-    .limit(500)
+    .limit(LOG_CAP)
     .execute();
-  return found.map((r) => ({
-    number: functionNumber(r.number_prefix, r.number_year, r.number_seq),
-    nature: r.nature,
-    heldOn: r.held_on,
-    duty: r.duty,
-    hours: r.hours === null ? 0 : Number(r.hours),
-    guests: r.actual_pax ?? r.pax_max,
-    confirmedBy: r.confirmed_by_name,
-  }));
+  return {
+    count: totals.count,
+    hours: Number(totals.hours),
+    capped: totals.count > found.length,
+    entries: found.map((r) => ({
+      number: functionNumber(r.number_prefix, r.number_year, r.number_seq),
+      nature: r.nature,
+      heldOn: r.held_on,
+      duty: r.duty,
+      hours: r.hours === null ? 0 : Number(r.hours),
+      guests: r.actual_pax ?? r.pax_max,
+      confirmedBy: r.confirmed_by_name,
+    })),
+  };
 }
 
 const pdf = (reply: { header: (k: string, v: string) => unknown }, name: string) => {
@@ -264,7 +283,11 @@ export function registerFunctionRecords(
     query: LogQuery,
     response: z.object({
       enabled: z.boolean(),
+      /** Every function and hour confirmed, whether or not all are listed. */
+      count: z.number(),
       hours: z.number(),
+      /** Only the latest are listed. */
+      capped: z.boolean(),
       entries: z.array(
         z.object({
           number: z.string(),
@@ -279,10 +302,9 @@ export function registerFunctionRecords(
     }),
     handler: async ({ user, query }) => {
       // Asked for by every student's records page: off, it is simply empty.
-      if (!(await on())) return { enabled: false, hours: 0, entries: [] };
+      if (!(await on())) return { enabled: false, count: 0, hours: 0, capped: false, entries: [] };
       const id = await whose(user, query.userId);
-      const entries = await logOf(db, await zoneOf(db), id);
-      return { enabled: true, hours: entries.reduce((sum, e) => sum + e.hours, 0), entries };
+      return { enabled: true, ...(await logOf(db, await zoneOf(db), id)) };
     },
   });
   router.guarded({
@@ -300,14 +322,13 @@ export function registerFunctionRecords(
         .select(['name', 'urn'])
         .where('id', '=', id)
         .executeTakeFirstOrThrow();
-      const entries = await logOf(db, zone, id);
+      const { entries, count, hours, capped } = await logOf(db, zone, id);
       const college = await collegeFor(db, storage, req.tenant);
-      const hours = entries.reduce((sum, e) => sum + e.hours, 0);
       const file = await makePaper(typst, college, {
         kind: 'report',
         footer: `${college.name} · printed ${momentInWords(new Date(), zone)} · Praxis`,
         title: 'Record of functions',
-        subtitle: `${person.name}${person.urn ? ` · URN ${person.urn}` : ''} · ${entries.length} ${entries.length === 1 ? 'function' : 'functions'}, ${hoursInWords(hours)} hours. Work confirmed by the staff in charge.`,
+        subtitle: `${person.name}${person.urn ? ` · URN ${person.urn}` : ''} · ${count} ${count === 1 ? 'function' : 'functions'}, ${hoursInWords(hours)} hours. Work confirmed by the staff in charge.${capped ? ` The latest ${entries.length} are listed.` : ''}`,
         columns: ['Date', 'Function', 'No.', 'Duty', 'Hours', 'Guests', 'Confirmed by'],
         widths: [3, 4, 4, 3, 2, 2, 4],
         rows: entries.map((e) => [

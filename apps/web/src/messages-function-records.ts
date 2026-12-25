@@ -39,6 +39,7 @@ export const fr = {
       `${n} ${n === 1 ? 'function' : 'functions'}, ${hours} ${hours === 1 ? 'hour' : 'hours'}.`,
     row: (duty: string, hours: number) => `${duty} · ${hours} ${hours === 1 ? 'hour' : 'hours'}`,
     by: (name: string) => `Confirmed by ${name}`,
+    capped: (n: number) => `The latest ${n} are listed here.`,
     print: 'Download the record',
     file: 'record-of-functions.pdf',
     notSaved: 'The record could not be made. Try again.',

@@ -301,6 +301,49 @@ describe('Phase 23d and 23e: what a function leaves behind', () => {
     );
   });
 
+  it('counts every function in a long record, and says when only the latest are listed (audit A70)', async () => {
+    const veteran = await newPerson(a, 'chef');
+    await runWithTenant(a.id, async () => {
+      const made = await db
+        .insertInto('functions')
+        .values(
+          Array.from({ length: 501 }, (_, i) => ({
+            number_year: 2020,
+            number_seq: i + 1,
+            nature: 'Dinner',
+            status: 'completed',
+            held_on: `2020-${String((i % 12) + 1).padStart(2, '0')}-01`,
+            in_charge_id: principal.id,
+            created_by: principal.id,
+          })),
+        )
+        .returning('id')
+        .execute();
+      await db
+        .insertInto('function_assignments')
+        .values(
+          made.map((f) => ({
+            function_id: f.id,
+            user_id: veteran.id,
+            duty_id: duty.Chef ?? '',
+            added_by: principal.id,
+            outcome: 'worked',
+            hours: '2',
+            confirmed_by: principal.id,
+            confirmed_at: new Date(),
+          })),
+        )
+        .execute();
+    });
+    const long = (await log(boss, veteran.id)).json<Log & { count: number; capped: boolean }>();
+    expect(long).toMatchObject({ count: 501, hours: 1002, capped: true });
+    expect(long.entries).toHaveLength(500);
+    expect((await log(boss, one.id)).json()).toMatchObject({ count: 1, capped: false });
+    expect(isPdf(await call('GET', `/api/functions/log/paper?userId=${veteran.id}`, boss))).toBe(
+      true,
+    );
+  });
+
   it('keeps the register of a period, on screen and on paper, for those who plan only', async () => {
     const rows = (await call('GET', `/api/functions/register?${period}`, boss)).json<{
       rows: {
@@ -424,7 +467,13 @@ describe('Phase 23d and 23e: what a function leaves behind', () => {
 
   it('answers with nothing while the college does not use Functions', async () => {
     await call('PUT', '/api/settings/functions', boss, { enabled: false });
-    expect((await log(first)).json()).toEqual({ enabled: false, hours: 0, entries: [] });
+    expect((await log(first)).json()).toEqual({
+      enabled: false,
+      count: 0,
+      hours: 0,
+      capped: false,
+      entries: [],
+    });
     expect((await call('GET', `/api/functions/register?${period}`, boss)).statusCode).toBe(404);
     expect((await call('GET', '/api/stores/functions', keeper)).json()).toEqual({
       functions: [],
