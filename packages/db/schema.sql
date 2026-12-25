@@ -1052,7 +1052,8 @@ CREATE TABLE public.auth_sessions (
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
     last_seen_at timestamp with time zone DEFAULT now() NOT NULL,
-    last_strong_auth_at timestamp with time zone
+    last_strong_auth_at timestamp with time zone,
+    last_passkey_auth_at timestamp with time zone
 );
 
 ALTER TABLE ONLY public.auth_sessions FORCE ROW LEVEL SECURITY;
@@ -7792,4 +7793,5 @@ INSERT INTO public.schema_migrations (version) VALUES
     ('20261226010100'),
     ('20261226020000'),
     ('20261226030000'),
-    ('20261226030100');
+    ('20261226030100'),
+    ('20261226050000');

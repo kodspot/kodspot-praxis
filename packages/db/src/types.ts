@@ -217,6 +217,7 @@ export interface AuthSessions {
   expires_at: Timestamp;
   id: Generated<string>;
   ip_address: string | null;
+  last_passkey_auth_at: Timestamp | null;
   last_seen_at: Generated<Timestamp>;
   last_strong_auth_at: Timestamp | null;
   tenant_id: Generated<string>;

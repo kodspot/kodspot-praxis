@@ -60,6 +60,8 @@ const SELFIE_PIXELS = 4_000_000;
 const SCANS_PER_MINUTE = 10;
 const SELFIE_DAYS = 7;
 const REBOUND_DAYS = 7;
+/** A phone set up this recently is marked on the roster with its date (audit A31). */
+const NEW_DEVICE_DAYS = 14;
 const notFound = () => new HttpError(404, 'not_found', 'There is no such session.');
 const noSelfie = () => new HttpError(404, 'not_found', 'There is no selfie for this entry.');
 const refuse = (status: number, code: string, message: string) =>
@@ -630,7 +632,7 @@ export function registerAttendance(
         location: await setting(db, 'attendance.location'),
         selfie: await setting(db, 'attendance.selfie'),
         verifiedRecently:
-          !!user.strongAuthAt && Date.now() - user.strongAuthAt.getTime() < STRONG_AUTH_WINDOW_MS,
+          !!user.passkeyAuthAt && Date.now() - user.passkeyAuthAt.getTime() < STRONG_AUTH_WINDOW_MS,
         requestedThumbprint: requested?.key_thumbprint ?? null,
       };
     },
@@ -1360,7 +1362,15 @@ export function registerAttendance(
       window: WindowView.nullable(),
       /** The server's clock: the page opens attendance by itself by it, not by its own. */
       serverTime: z.number(),
-      students: z.array(z.object({ id: z.string(), name: z.string(), urn: z.string().nullable() })),
+      students: z.array(
+        z.object({
+          id: z.string(),
+          name: z.string(),
+          urn: z.string().nullable(),
+          /** When their attendance phone was set up, if in the last 14 days: a new browser key. */
+          newDeviceSince: z.string().nullable(),
+        }),
+      ),
       entries: z.array(EntryView),
     }),
     handler: async ({ user, params }) => {
@@ -1381,10 +1391,16 @@ export function registerAttendance(
         session.members.studentIds.length === 0
           ? []
           : db
-              .selectFrom('users')
-              .select(['id', 'name', 'urn'])
-              .where('id', 'in', session.members.studentIds)
-              .orderBy('name')
+              .selectFrom('users as u')
+              .leftJoin('user_devices as d', (j) =>
+                j
+                  .onRef('d.user_id', '=', 'u.id')
+                  .on('d.revoked_at', 'is', null)
+                  .on('d.bound_at', '>', new Date(Date.now() - NEW_DEVICE_DAYS * 86_400_000)),
+              )
+              .select(['u.id', 'u.name', 'u.urn', 'd.bound_at'])
+              .where('u.id', 'in', session.members.studentIds)
+              .orderBy('u.name')
               .execute(),
         entriesOf(db, session.id),
       ]);
@@ -1401,7 +1417,12 @@ export function registerAttendance(
         },
         window: open && secret ? windowView(open, secret) : null,
         serverTime: Date.now(),
-        students,
+        students: students.map((s) => ({
+          id: s.id,
+          name: s.name,
+          urn: s.urn,
+          newDeviceSince: s.bound_at?.toISOString() ?? null,
+        })),
         entries,
       };
     },
@@ -1661,7 +1682,7 @@ export function registerAttendance(
       const options = target.options;
       const flags: string[] = [];
       const verified =
-        !!user.strongAuthAt && now - user.strongAuthAt.getTime() < STRONG_AUTH_WINDOW_MS;
+        !!user.passkeyAuthAt && now - user.passkeyAuthAt.getTime() < STRONG_AUTH_WINDOW_MS;
       if (options.userVerification && !verified) flags.push('not_verified');
       // Six digits are easy to pass on by message; the professor sees which scans were typed.
       if (!parsed && !poster) flags.push('typed_code');

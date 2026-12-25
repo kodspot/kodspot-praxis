@@ -62,7 +62,7 @@ export interface Roster {
   window: Window | null;
   /** The server's clock less this one's, when the roster came. */
   offset: number;
-  students: { id: string; name: string; urn: string | null }[];
+  students: { id: string; name: string; urn: string | null; newDeviceSince: string | null }[];
   entries: Entry[];
 }
 
@@ -275,6 +275,15 @@ function Taking({ roster }: { roster: Roster }) {
                     {s.name}
                     {s.urn ? <span className="font-normal text-text-muted"> · {s.urn}</span> : null}
                   </span>
+                  {s.newDeviceSince ? (
+                    <span className="text-sm text-warning">
+                      {at.window.newDevice(
+                        new Intl.DateTimeFormat('en-IN', { dateStyle: 'medium' }).format(
+                          new Date(s.newDeviceSince),
+                        ),
+                      )}
+                    </span>
+                  ) : null}
                   <span className="flex flex-wrap items-center gap-1 text-sm text-text-muted">
                     {entry ? (
                       <>

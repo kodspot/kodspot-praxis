@@ -125,6 +125,12 @@ const setting = (key: string, value: unknown) =>
 const clear = (...keys: string[]) =>
   runWithTenant(a.id, () => db.deleteFrom('tenant_settings').where('key', 'in', keys).execute());
 
+/** A student's sessions, as a strong check or a passkey sign-in left them (audit A31). */
+const stamp = (person: Person, set: { last_strong_auth_at: Date; last_passkey_auth_at?: Date }) =>
+  runWithTenant(a.id, () =>
+    db.updateTable('auth_sessions').set(set).where('user_id', '=', person.id).execute(),
+  );
+
 let mine: Phone;
 let theirs: Phone;
 
@@ -777,6 +783,46 @@ describe('J6: attendance', () => {
     // Signed in with a password only: marked, flagged.
     const flagged = await scan(someone.cookie, someone.device, (await codeNow(window)).qr);
     expect(flagged.json<{ flags: string[] }>().flags).toContain('not_verified');
+  });
+
+  it('counts only a passkey sign-in as the fingerprint or face check, never registering one (audit A31)', async () => {
+    // Registering a passkey marks the session's strong check, but not a passkey sign-in.
+    const registered = await freshStudent();
+    await stamp(registered.person, { last_strong_auth_at: new Date() });
+    expect(
+      (await call('GET', '/api/attendance/device', registered.cookie)).json<{
+        verifiedRecently: boolean;
+      }>().verifiedRecently,
+    ).toBe(false);
+    const { window } = await open(await session());
+    const flagged = await scan(registered.cookie, registered.device, (await codeNow(window)).qr);
+    expect(flagged.json<{ flags: string[] }>().flags).toContain('not_verified');
+    // Signed in with the passkey: verified, not flagged.
+    const signedIn = await freshStudent();
+    await stamp(signedIn.person, {
+      last_strong_auth_at: new Date(),
+      last_passkey_auth_at: new Date(),
+    });
+    const verified = await scan(signedIn.cookie, signedIn.device, (await codeNow(window)).qr);
+    expect(verified.json<{ flags: string[] }>().flags).not.toContain('not_verified');
+  });
+
+  it('marks on the roster a phone set up in the last 14 days, with its date (audit A31)', async () => {
+    const recent = await freshStudent();
+    const settled = await freshStudent();
+    await runWithTenant(a.id, () =>
+      db
+        .updateTable('user_devices')
+        .set({ bound_at: msAgo(20 * 86_400_000) })
+        .where('user_id', '=', settled.person.id)
+        .execute(),
+    );
+    const roster = (
+      await call('GET', `/api/sessions/${await session()}/attendance`, teacher)
+    ).json<{ students: { id: string; newDeviceSince: string | null }[] }>();
+    const of = (id: string) => roster.students.find((s) => s.id === id)?.newDeviceSince;
+    expect(of(recent.person.id)).toEqual(expect.any(String));
+    expect(of(settled.person.id)).toBeNull();
   });
 });
 

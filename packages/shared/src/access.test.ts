@@ -12,6 +12,7 @@ const user = (permissions: string[]): RequestUser => ({
   mfaStepUpRequired: false,
   mfaEnrolmentRequired: false,
   strongAuthAt: null,
+  passkeyAuthAt: null,
   sessionId: 's1',
 });
 

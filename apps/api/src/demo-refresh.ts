@@ -321,6 +321,7 @@ export async function fillAcademy(
       mfaStepUpRequired: false,
       mfaEnrolmentRequired: false,
       strongAuthAt: null,
+      passkeyAuthAt: null,
       sessionId: 'demo-fill',
     };
 

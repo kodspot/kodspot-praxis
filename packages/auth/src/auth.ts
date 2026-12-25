@@ -57,7 +57,8 @@ const ACTIVE_STATUSES = new Set(['active', 'invited']);
 export const ONE_TIME_PASSWORD_MS = 7 * DAY_S * 1000;
 // These record a passkey (with fingerprint or face) or second-factor check on the session.
 // Registering a passkey counts: it needs user verification, and FACTOR_PATHS makes sure only an
-// account's first factor can be registered without an earlier strong check.
+// account's first factor can be registered without an earlier strong check. The attendance
+// fingerprint-or-face check counts only a passkey sign-in (last_passkey_auth_at).
 const STRONG_AUTH_PATHS = new Set([
   '/passkey/verify-registration',
   '/passkey/verify-authentication',
@@ -473,9 +474,17 @@ function buildAuth(o: AuthOptions, origin: string, appName: string) {
               code: 'CODE_ALREADY_USED',
             });
           }
+          const at = new Date();
           await o.db
             .updateTable('auth_sessions')
-            .set({ last_strong_auth_at: new Date() })
+            .set({
+              last_strong_auth_at: at,
+              // The attendance check counts a passkey sign-in only: registering one proves
+              // nothing about who holds the account (audit A31).
+              ...(ctx.path === '/passkey/verify-authentication'
+                ? { last_passkey_auth_at: at }
+                : {}),
+            })
             .where('token', '=', current.token)
             .execute();
           if (fresh && ctx.path === '/passkey/verify-authentication') {

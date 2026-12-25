@@ -245,6 +245,8 @@ export interface RequestUser {
   mfaEnrolmentRequired: boolean;
   /** When this session last checked a passkey or second factor. */
   strongAuthAt: Date | null;
+  /** When this session last signed in with a passkey: the attendance fingerprint-or-face check. */
+  passkeyAuthAt: Date | null;
   /** This session's id: never its token. */
   sessionId: string;
 }

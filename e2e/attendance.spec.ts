@@ -6,6 +6,7 @@
 import {
   expect,
   test,
+  addVirtualAuthenticator,
   expectAccessible,
   idOf,
   makePerson,
@@ -115,6 +116,9 @@ test('a class is marked present with the rotating code, live, and corrected by h
   await sheet.getByRole('button', { name: 'Save' }).click();
   // In the roster, not in the closing sheet, whose list still shows the choice.
   await expect(teacher.getByRole('main').getByText('Late', { exact: true })).toBeVisible();
+  // The phone was set up today: marked for the professor to weigh (audit A31).
+  await teacher.reload();
+  await expect(teacher.getByText(/^New device since /)).toBeVisible();
   await teacher.getByRole('button', { name: 'History' }).click();
   await expect(teacher.getByRole('dialog')).toContainText('Came in after the code closed');
   await teacher.keyboard.press('Escape');
@@ -127,4 +131,27 @@ test('a class is marked present with the rotating code, live, and corrected by h
   await expect(release.getByRole('status')).toHaveText(/Released/);
   await pupil.reload();
   await expect(pupil.getByRole('button', { name: 'Set up this phone' })).toBeVisible();
+});
+
+test('adding a passkey is not the fingerprint or face check at a scan; signing in with it is (audit A31)', async ({
+  page,
+  request,
+  baseURL,
+}) => {
+  await addVirtualAuthenticator(page);
+  const student = await makePerson(request, String(baseURL), 'student');
+  await signIn(page, student);
+  await expect(page.getByRole('heading', { name: /Good to see you/ })).toBeVisible();
+  await page.goto('/security');
+  await page.getByRole('button', { name: 'Add a passkey' }).click();
+  await expect(
+    page.getByRole('region', { name: 'Your passkeys' }).getByRole('button', { name: 'Remove' }),
+  ).toHaveCount(1);
+  await page.getByRole('link', { name: 'Attendance' }).first().click();
+  await page.getByRole('button', { name: 'Set up this phone' }).click();
+  // Just added, still not confirmed: the passkey must be used.
+  const use = page.getByRole('button', { name: 'Use fingerprint or face' });
+  await expect(use).toBeVisible();
+  await use.click();
+  await expect(page.getByText('Confirmed: it is you.')).toBeVisible();
 });

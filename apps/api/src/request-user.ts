@@ -32,7 +32,7 @@ export async function loadRequestUser(
   const [session, user, roles] = await Promise.all([
     db
       .selectFrom('auth_sessions')
-      .select(['id', 'created_at', 'last_seen_at', 'last_strong_auth_at'])
+      .select(['id', 'created_at', 'last_seen_at', 'last_strong_auth_at', 'last_passkey_auth_at'])
       .where('token', '=', found.token)
       .executeTakeFirst(),
     db
@@ -106,6 +106,7 @@ export async function loadRequestUser(
       mfaStepUpRequired:
         staff && (user.two_factor_enabled || hasPasskey) && !session.last_strong_auth_at,
       strongAuthAt: session.last_strong_auth_at,
+      passkeyAuthAt: session.last_passkey_auth_at,
       sessionId: session.id,
     },
   };

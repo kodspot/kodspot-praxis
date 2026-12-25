@@ -12,11 +12,13 @@ The professor shows a QR code and the whole class scans it. The design must resi
 
 **Device binding.** Each student has one bound device. The app creates a non-exportable P-256 key on the phone with WebCrypto and registers its public key once. Every scan is signed with it. One device per student and one student per device. Re-binding needs staff approval or a cool-down, and is audited.
 
+*Correction (audit A31, 25 Dec 2026):* the binding is per browser key, not per phone. The key lives in one browser's storage, so a second browser on any phone can be set up for an account that has no key yet, or after a release, and nothing ties the key to the student's own hardware. The roster therefore marks every key set up in the last 14 days ("New device since <date>"), besides the 7-day flag after a release, for the professor to weigh against who is in the room.
+
 **Options per tenant.**
 
 | Option | Default | Note |
 |---|---|---|
-| Fingerprint or face check at scan | On | A passkey user-verification prompt. Stops shared logins. A student without it is marked and flagged. |
+| Fingerprint or face check at scan | On | A passkey sign-in with user verification in the last 10 minutes; registering a passkey does not count (audit A31). Makes shared logins harder, but a passkey the borrower registered on the account passes it too: the roster mark and the passkey-added email are the other controls. A student without it is marked and flagged. |
 | Location check | Off | Stores only inside, outside or unknown. Never coordinates. Needs consent. |
 | Selfie | Off | Needs consent, and a parent letter for a minor. Deleted after 7 days. No face matching. |
 
