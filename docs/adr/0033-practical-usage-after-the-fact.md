@@ -13,6 +13,7 @@ Phase 21d records a team's usage when one of its sheets is submitted: the middle
 - A practical moved to another lab kept taking every later team from the first lab's store (A18).
 - A store archived under a running practical kept receiving its new teams, unseen (A75).
 - The count read an ingredient's unit kind before holding it, unlike the register's own entries (A76).
+- A sheet returned for correction stayed counted until resubmitted, so a slip stayed if it never was (A54).
 
 ## Decision
 
@@ -25,6 +26,7 @@ The register stays append-only and "the stock is the sum of the entries" stays t
 5. **A practical moved to another lab draws from that lab's store (A18).** Changing a practical's lab counts every team of it again into the new lab's store, giving back to the old one (rule 1 applies to each store). A lab given another store still does not move past usage.
 6. **No new team draws from an archived store (A75).** A team that drew from a store archived since keeps it (the food came from there); a new team of the practical takes its lab's store now, else the main store.
 7. **The unit kinds are held before they are read (A76).** A count takes a key-share lock on every ingredient involved after the store locks, as the register's entries do.
+8. **A returned sheet counts again only when submitted again (A54).** Returning it counts its team without it.
 
 `stores:recount` follows the same rules: it counts every team of a submitted sheet and every team that drew, writes only differences (and their counts' shares), and says per ingredient how the usage and the stock change.
 
@@ -40,5 +42,5 @@ The register stays append-only and "the stock is the sum of the entries" stays t
 
 - Food given out before a practical's start, with the shelf counted between that and the start, is still taken twice; a later count puts it right.
 - A kept team's later corrections (a teammate's resubmission, a weight for their pieces) no longer reach the stock; a count puts it right. Teams emptied by erasure before this change were not marked.
-- What a cancelled practical or a moved lab gives back appears in the register on the day of the change, with the count's share where the shelf was counted since.
+- What a cancelled practical, a returned sheet or a moved lab gives back appears in the register on the day of the change, with the count's share where the shelf was counted since.
 - The register can hold `count` entries made by no person; the history shows them with their practical and reason.

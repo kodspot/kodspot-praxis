@@ -15,6 +15,7 @@ import { z } from 'zod';
 import { STRONG_AUTH_WINDOW_MS } from '@praxis/auth';
 import { HttpError, type Router } from '../routes.ts';
 import { setSettings, setting } from '../settings.ts';
+import { syncAfter } from '../stock-usage.ts';
 import { batchMembers } from './sessions.ts';
 
 setResourceRule(
@@ -600,10 +601,10 @@ export function registerMarking(router: Router, db: Db): void {
     response: z.object({ status: z.string() }),
     handler: async ({ user, params, body, req }) => {
       const record = await forReview(db, user, params.id);
-      await db.transaction().execute(async (trx) => {
+      const team = await db.transaction().execute(async (trx) => {
         const current = await trx
           .selectFrom('work_records')
-          .select(['status', 'method', 'notes'])
+          .select(['status', 'method', 'notes', 'session_id', 'dish_id', 'team_no'])
           .where('id', '=', record.id)
           .forUpdate()
           .executeTakeFirstOrThrow();
@@ -662,7 +663,11 @@ export function registerMarking(router: Router, db: Db): void {
           body: body.note,
           recordId: record.id,
         });
+        return { sessionId: current.session_id, dishId: current.dish_id, teamNo: current.team_no };
       });
+      // A returned sheet counts again only when it is submitted again: its team's usage is worked
+      // out without it meanwhile (audit A54).
+      await syncAfter(db, [team]);
       return { status: RECORD_STATUS.draft };
     },
   });

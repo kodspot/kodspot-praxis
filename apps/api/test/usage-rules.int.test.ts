@@ -1,8 +1,8 @@
 // What the practicals used, when something changes after the fact (audit of 24 Dec 2026, group
 // G1), through the API: a sheet that comes after a count of the shelf (A7), a cancelled practical
 // (A15), the stores switched off and on (A16), an erased student's team (A17), a practical moved
-// to another lab (A18), a store archived under a practical (A75), and a change of an ingredient's
-// unit kind at the same moment as a sheet (A76).
+// to another lab (A18), a sheet returned for correction (A54), a store archived under a practical
+// (A75), and a change of an ingredient's unit kind at the same moment as a sheet (A76).
 import { runWithTenant, sql } from '@praxis/db';
 import { milli } from '@praxis/shared';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -27,6 +27,7 @@ const DAY = 86_400_000;
 let app: TestApp;
 let a: College;
 let boss = '';
+let teacher = '';
 let keeper = '';
 let keeperId = '';
 let units: Record<string, string> = {};
@@ -174,8 +175,9 @@ beforeAll(async () => {
     newPerson(a, 'stores_manager'),
   ]);
   keeperId = storesManager.id;
-  [boss, keeper] = await Promise.all([
+  [boss, teacher, keeper] = await Promise.all([
     strongSession(app, a, principal),
+    strongSession(app, a, professor),
     strongSession(app, a, storesManager),
   ]);
   units = Object.fromEntries(
@@ -409,6 +411,18 @@ describe('Audit G1: what the practicals used, when something changes after the f
     await sheet(await student(), p, 'alone', [{ ingredientId: sugar, quantity: 300, unit: 'g' }]);
     expect((await stockOf(pastry.store, sugar)).quantity).toBe(9_300_000n);
     expect((await stockOf(bakery, sugar)).quantity).toBe(10_000_000n);
+  });
+
+  it('takes back what a sheet used while it is returned for correction (A54)', async () => {
+    const cream = await ingredient('Cream');
+    const p = await practical({ on: day(1) });
+    const who = await student();
+    const id = await sheet(who, p, 'alone', [{ ingredientId: cream, quantity: 250, unit: 'g' }]);
+    expect((await stockOf(bakery, cream)).quantity).toBe(9_750_000n);
+    await ok(call('POST', `/api/records/${id}/return`, teacher, { note: 'Check the cream.' }));
+    expect(await stockOf(bakery, cream)).toEqual({ quantity: 10_000_000n, valuePaise: 50_000 });
+    await ok(call('POST', `/api/records/${id}/submit`, pupils[who]?.cookie ?? ''));
+    expect((await stockOf(bakery, cream)).quantity).toBe(9_750_000n);
   });
 
   it('puts no new team of a practical into a store archived meanwhile (A75)', async () => {
