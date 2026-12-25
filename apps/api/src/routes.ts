@@ -81,8 +81,11 @@ interface RouteBase<P, Q, B, R> {
   body?: B;
   /** When given, only the fields it declares leave the server. */
   response?: R;
-  /** A limit of its own on top of the app-wide one: per session, or per college. */
-  rateLimit?: { max: number; timeWindow: string; per: 'session' | 'college' | 'ip' };
+  /**
+   * A limit of its own in place of the app-wide one: per session (signed out, per IP), or per IP.
+   * Never per college: it runs before the caller is known, so anyone could use a college's up.
+   */
+  rateLimit?: { max: number; timeWindow: string; per: 'session' | 'ip' };
 }
 
 export interface Input<P, Q, B> {
@@ -197,11 +200,9 @@ export function createRouter(
               rateLimit: {
                 max: def.rateLimit.max,
                 timeWindow: def.rateLimit.timeWindow,
-                ...(def.rateLimit.per === 'college'
-                  ? { keyGenerator: (req: FastifyRequest) => `college:${req.tenant?.id ?? 'none'}` }
-                  : def.rateLimit.per === 'ip'
-                    ? { keyGenerator: (req: FastifyRequest) => `ip:${clientIp(req)}` }
-                    : {}),
+                ...(def.rateLimit.per === 'ip'
+                  ? { keyGenerator: (req: FastifyRequest) => `ip:${clientIp(req)}` }
+                  : {}),
               },
             }
           : {}),

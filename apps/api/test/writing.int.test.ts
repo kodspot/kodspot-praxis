@@ -306,6 +306,63 @@ describe('J5.2: improve my method', () => {
     expect(answer.json<{ improved: string }>().improved).toContain(classmateName);
   });
 
+  it('does not let signed-out calls use up the college’s limit (audit A38)', async () => {
+    const zero = '00000000-0000-0000-0000-000000000000';
+    for (let i = 0; i < 31; i++) {
+      const refused = await app.inject(a.host, {
+        method: 'POST',
+        url: `/api/records/${zero}/improve`,
+        payload: { text: 'x' },
+      });
+      expect(refused.statusCode).toBe(401);
+    }
+    await setSetting('ai.daily_limit', (await usedToday()) + 1);
+    try {
+      expect((await improve(`after a flood ${tag()}`)).statusCode).toBe(200);
+    } finally {
+      await clearSetting('ai.daily_limit');
+    }
+  });
+
+  it('still stops the college at 30 calls to the provider a minute', async () => {
+    const hash = Buffer.alloc(32);
+    const rows = await runWithTenant(a.id, () =>
+      db
+        .insertInto('ai_usage')
+        .values(
+          Array.from({ length: 30 }, () => ({
+            user_id: principalId,
+            feature: 'improve_method' as const,
+            model: 'test-model',
+            cost_paise: 0,
+            input_hash: hash,
+          })),
+        )
+        .returning('id')
+        .execute(),
+    );
+    await setSetting('ai.daily_limit', 1000);
+    try {
+      const before = sent.length;
+      const busy = await improve(`busy minute ${tag()}`);
+      expect(busy.statusCode).toBe(429);
+      expect(busy.json<{ error: string }>().error).toBe('rate_limited');
+      expect(sent).toHaveLength(before);
+    } finally {
+      await clearSetting('ai.daily_limit');
+      await runWithTenant(a.id, () =>
+        db
+          .deleteFrom('ai_usage')
+          .where(
+            'id',
+            'in',
+            rows.map((r) => r.id),
+          )
+          .execute(),
+      );
+    }
+  });
+
   it('is only for the student’s own draft', async () => {
     expect((await improve('anything', classmate)).statusCode).toBe(404);
     await runWithTenant(a.id, () =>

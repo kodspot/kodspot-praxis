@@ -13,6 +13,8 @@ const MAX_CHARS = 4000;
 // What one call can cost at most (4,000 characters in, a reply of the same size), in paise.
 const RESERVE_PAISE = costPaise(4000, 4000);
 const CACHE_DAYS = 30;
+/** Calls to the provider a minute for the whole college (SECURITY.md section 6). */
+const COLLEGE_PER_MINUTE = 30;
 
 const unavailable = (reason: string, message: string) =>
   new HttpError(503, 'ai_unavailable', message, [{ path: 'reason', message: reason }]);
@@ -26,8 +28,10 @@ export function registerWriting(
     method: 'POST',
     url: '/api/records/:id/improve',
     permission: 'records.write',
-    // SECURITY.md section 6: 30 a minute for the whole college.
-    rateLimit: { max: 30, timeWindow: '1 minute', per: 'college' },
+    // SECURITY.md section 6. The 30 a minute for the whole college is counted below, after the
+    // caller and the record are known: a limit keyed on the college here would let signed-out or
+    // refused calls use it up (audit A38).
+    rateLimit: { max: 30, timeWindow: '1 minute', per: 'session' },
     params: z.object({ id: z.uuid() }),
     body: z.object({ text: z.string().trim().min(1).max(MAX_CHARS) }),
     response: z.object({ improved: z.string(), remaining: z.number() }),
@@ -145,6 +149,18 @@ export function registerWriting(
         await sql`select pg_advisory_xact_lock(hashtextextended('ai:' || current_tenant_id()::text, 0))`.execute(
           trx,
         );
+        const { lastMinute } = await trx
+          .selectFrom('ai_usage')
+          .select((eb) => eb.fn.countAll<string>().as('lastMinute'))
+          .where('is_cache_hit', '=', false)
+          .where('created_at', '>', sql<Date>`now() - interval '1 minute'`)
+          .executeTakeFirstOrThrow();
+        if (Number(lastMinute) >= COLLEGE_PER_MINUTE)
+          throw new HttpError(
+            429,
+            'rate_limited',
+            'AI help is busy at your college. Try again in a minute.',
+          );
         if ((await used(trx)) >= limit)
           throw unavailable(
             'daily_limit',

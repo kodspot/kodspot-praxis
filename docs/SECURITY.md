@@ -164,7 +164,7 @@ A whole class shares the college's one public IP, so per-IP limits stay high and
 | Password change | Per IP: 200 per 15 minutes (the library's default of 3 per 10 seconds would turn away a class making its first change together). A session and the current password are needed. |
 | Password reset by email | Per person: at most 3 emails an hour, counted under a lock per person. Per IP: 60 an hour. Turnstile on every request |
 | Attendance scan | 10 per minute per student, however many sessions they sign in (built in Phase 8; counted in the API process until there is a second one); setting up a phone, 10 an hour |
-| "Improve my method" | 5 per day per student, 30 per minute per tenant (built in Phase 5; the daily count is checked under a per-college lock) |
+| "Improve my method" | 5 per day per student, 30 per minute per session, and 30 calls to the provider per minute per tenant (built in Phase 5; the daily count and the college's minute are counted under a per-college lock, after the caller and the record are checked, so signed-out or refused calls use none of it: audit A38) |
 | Photo upload | 60 asks per hour per session (built in Phase 5) |
 | Journal export | 10 per hour per student (the college's setting `journal.per_hour`), new or made again, counted by request under a lock per person, however many times they sign in; and 10 per hour per session |
 | Share cards | 120 cards and 60 logged shares per hour per session (built in Phase 10) |
