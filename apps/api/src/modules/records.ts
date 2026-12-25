@@ -1186,6 +1186,116 @@ export function registerRecords(router: Router, db: Db): void {
     },
   });
 
+  // A sheet opened by mistake gives its place back (audit A8): its student, while picking is open,
+  // or a professor of the batch removes a sheet nothing was done on: no change, no photo, never
+  // submitted. Under the dish's places lock, as picking takes one, and audited.
+  router.guarded({
+    method: 'DELETE',
+    url: '/api/records/:id',
+    permission: 'records.read',
+    params: IdParams,
+    response: z.object({ ok: z.literal(true) }),
+    handler: async ({ user, params, req }) => {
+      const { record } = await findRecord(db, user, params.id, 'records.read');
+      const staff = can(user, 'sessions.manage', { ...(await batchMembers(db, record.batch_id)) });
+      const own = can(user, 'records.write', { studentId: record.student_id });
+      // Someone else's sheet a professor of another batch, or a classmate, cannot see.
+      if (!staff && !own) throw notFound();
+      if (!staff) {
+        const session = await db
+          .selectFrom('activity_sessions')
+          .select('starts_at')
+          .where('id', '=', record.session_id)
+          .executeTakeFirstOrThrow();
+        const minutes = await setting(db, 'practical.picking_minutes');
+        if (minutes > 0 && Date.now() > session.starts_at.getTime() + minutes * 60_000)
+          throw new HttpError(
+            409,
+            'picking_closed',
+            'Picking dishes for this practical has closed. Ask your professor to take you off this dish.',
+          );
+      }
+      await db.transaction().execute(async (trx) => {
+        await sql`select pg_advisory_xact_lock(hashtext(${`places:${record.session_id}:${record.dish_id ?? ''}`}))`.execute(
+          trx,
+        );
+        const now = await trx
+          .selectFrom('work_records as r')
+          .innerJoin('activity_sessions as s', 's.id', 'r.session_id')
+          .select([
+            'r.status',
+            'r.submitted_at',
+            'r.returned_at',
+            'r.header_version',
+            'r.lines_version',
+            'r.method_version',
+            'r.notes_version',
+            'r.team_no',
+            'r.sheet_no',
+            's.status as session_status',
+          ])
+          .where('r.id', '=', record.id)
+          .forUpdate('r')
+          .executeTakeFirstOrThrow();
+        if (now.session_status === SESSION_STATUS.archived)
+          throw new HttpError(
+            409,
+            'locked',
+            'This practical was cancelled: its sheets stay as they were and can no longer be changed.',
+          );
+        const photo = await trx
+          .selectFrom('media')
+          .select('id')
+          .where('entity_type', '=', 'work_record')
+          .where('entity_id', '=', record.id)
+          .executeTakeFirst();
+        const touched =
+          now.status !== RECORD_STATUS.draft ||
+          now.submitted_at !== null ||
+          now.returned_at !== null ||
+          [now.header_version, now.lines_version, now.method_version, now.notes_version].some(
+            (v) => v !== 1,
+          ) ||
+          photo !== undefined;
+        if (touched)
+          throw new HttpError(
+            409,
+            'touched',
+            'Something was written or photographed on this sheet, so it stays.',
+          );
+        const kept = await trx
+          .selectFrom('kept_team_usage')
+          .select('team_no')
+          .where('session_id', '=', record.session_id)
+          .where('dish_id', '=', record.dish_id ?? '')
+          .where('team_no', '=', now.team_no)
+          .executeTakeFirst();
+        if (kept)
+          throw new HttpError(
+            409,
+            'kept',
+            'A student of this team was erased, so the stores keep what it used as recorded: its sheets stay in it.',
+          );
+        await trx.deleteFrom('work_records').where('id', '=', record.id).execute();
+        await writeAudit(trx, {
+          actorId: user.id,
+          action: 'record.removed',
+          entityType: 'work_record',
+          entityId: record.id,
+          before: {
+            sessionId: record.session_id,
+            dishId: record.dish_id,
+            studentId: record.student_id,
+            teamNo: now.team_no,
+            sheetNo: now.sheet_no,
+          },
+          requestId: req.id,
+        });
+      });
+      return { ok: true as const };
+    },
+  });
+
   // My records: every record of the signed-in student, newest first (J4.9). A review shows only
   // once signed off, and its rating and marks only as far as the college shows them (J7.3, J7.4):
   // exactly what the record itself shows the student.

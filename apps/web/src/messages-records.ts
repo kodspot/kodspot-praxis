@@ -214,6 +214,11 @@ export const r = {
     tooLong: (max: number) =>
       `"Improve my method" takes up to ${max.toLocaleString('en-IN')} characters. Shorten the method to use it.`,
   },
+  // A sheet opened by mistake, with nothing on it, gives its place back (audit A8).
+  giveBack: {
+    action: 'Not cooking this? Give the place back',
+    lead: 'Nothing is written on this sheet yet, so it can go and someone else can take the place.',
+  },
   // Text replaced on the sheet, to read and put back (ADR-0004 rule 4, audit A22).
   revisions: {
     title: 'Earlier versions',

@@ -30,7 +30,7 @@ let dishes: string[] = [];
 let foreignDish = '';
 let foreignBoss = '';
 
-type Method = 'GET' | 'POST' | 'PATCH' | 'PUT';
+type Method = 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE';
 const call = (method: Method, url: string, cookie: string, payload?: object, college = a) =>
   app.inject(college.host, { method, url, cookie, ...(payload ? { payload } : {}) });
 
@@ -1461,5 +1461,60 @@ describe('audit A59: a practical moved to another day', () => {
     expect(of(first)).toMatchObject({ record_on: day(210), semester_no: 2 });
     expect(of(second)).toMatchObject({ record_on: day(-2), semester_no: 1 });
     expect(of(third)).toMatchObject({ record_on: day(0), semester_no: 1 });
+  });
+});
+
+describe('audit A8: a sheet opened by mistake gives its place back', () => {
+  it('lets its student, while picking is open, or their professor remove an untouched sheet, audited', async () => {
+    const [p, q, r] = await classmates(3);
+    const dishId = dishes[0] ?? '';
+    const { id } = await plan(teacher, { dishIds: undefined, items: [{ dishId, teamSize: 1 }] });
+    const remove = (cookie: string, recordId: string) =>
+      call('DELETE', `/api/records/${recordId}`, cookie);
+    // One tap by mistake takes the only place.
+    const stray = (await join(p?.cookie ?? '', id, dishId)).json<{ id: string }>().id;
+    expect((await join(q?.cookie ?? '', id, dishId)).statusCode).toBe(409);
+    // Not a classmate's to remove, nor a professor's of another batch.
+    expect((await remove(q?.cookie ?? '', stray)).statusCode).toBe(404);
+    const colleague = await strongSession(app, a, await newPerson(a, 'professor'));
+    expect((await remove(colleague, stray)).statusCode).toBe(404);
+    // Its student removes it, and the place is free again.
+    expect((await remove(p?.cookie ?? '', stray)).statusCode).toBe(200);
+    expect((await call('GET', `/api/records/${stray}`, p?.cookie ?? '')).statusCode).toBe(404);
+    const kept = (await join(q?.cookie ?? '', id, dishId)).json<{ id: string }>().id;
+    // A sheet with anything written on it stays, for the student and the professor alike.
+    await call('PATCH', `/api/records/${kept}`, q?.cookie ?? '', { method: 'Started.' });
+    const touched = await remove(q?.cookie ?? '', kept);
+    expect(touched.statusCode).toBe(409);
+    expect(touched.json<{ error: string }>().error).toBe('touched');
+    expect((await remove(teacher, kept)).statusCode).toBe(409);
+    const audit = await runWithTenant(a.id, () =>
+      db
+        .selectFrom('audit_log')
+        .select(['action', 'actor_id', 'before'])
+        .where('entity_id', '=', stray)
+        .where('action', '=', 'record.removed')
+        .execute(),
+    );
+    expect(audit).toHaveLength(1);
+    expect(audit[0]?.actor_id).toBe(p?.id);
+    // After picking has closed the student cannot; the professor still can.
+    expect((await picking(30)).statusCode).toBe(200);
+    try {
+      const { id: past } = await plan(teacher, { scheduledOn: day(-1), dishIds: [dishes[1]] });
+      const sheet = (
+        await call('POST', '/api/records/assign', teacher, {
+          sessionId: past,
+          dishId: dishes[1],
+          studentId: r?.id,
+        })
+      ).json<{ id: string }>().id;
+      const late = await remove(r?.cookie ?? '', sheet);
+      expect(late.statusCode).toBe(409);
+      expect(late.json<{ error: string }>().error).toBe('picking_closed');
+      expect((await remove(teacher, sheet)).statusCode).toBe(200);
+    } finally {
+      expect((await picking(0)).statusCode).toBe(200);
+    }
   });
 });

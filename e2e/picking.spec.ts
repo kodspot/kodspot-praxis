@@ -121,6 +121,20 @@ test('students pick dishes with places; a full dish is closed to the rest', asyn
   await boss.getByRole('button', { name: 'Alone, separately' }).click();
   await expect(card.getByText('Cooking alone')).toHaveCount(2);
   await expect(card.getByText('Team 1')).toHaveCount(0);
+
+  // The first opened the soup by mistake: nothing is on it, so the place goes back (audit A8).
+  await one.goto('/');
+  await one.getByRole('button', { name: `Continue Tomato soup ${t}` }).click();
+  await one.getByRole('button', { name: 'Not cooking this? Give the place back' }).click();
+  await expect(one.getByRole('region', { name: 'Soup' })).toContainText('0 of 1 place taken');
+  await two.goto('/');
+  await two.getByRole('button', { name: `Open Tomato soup ${t}` }).click();
+  await expect(two).toHaveURL(/\/records\//);
+  // The principal takes a student off a dish from the live view in the same way.
+  await boss.goto(`/sessions/${sessionId}/live`);
+  const soupCard = boss.getByRole('region', { name: `Tomato soup ${t}` });
+  await soupCard.getByRole('button', { name: /off this dish$/u }).click();
+  await expect(soupCard).toContainText('Nobody yet.');
 });
 
 // Kishan, 13 Dec 2026: food cooked at an outside activity is recorded as in a lab (Phase 15h).

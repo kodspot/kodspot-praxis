@@ -863,6 +863,25 @@ function Editor({
     method: waitingPatch.method ?? record.method,
     notes: waitingPatch.notes ?? record.notes,
   }));
+  // A sheet opened by mistake gives its place back while nothing is on it (audit A8); the server
+  // decides, under the dish's places lock.
+  const navigate = useNavigate();
+  const givingBack = useAction();
+  const untouched =
+    record.methodVersion === 1 &&
+    record.notesVersion === 1 &&
+    record.photos.length === 0 &&
+    record.returnedAt === null;
+  const giveBack = () =>
+    void givingBack.run(async () => {
+      await apiJson(`/api/records/${record.id}`, 'DELETE');
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['records', record.sessionId] }),
+        queryClient.invalidateQueries({ queryKey: ['records', 'mine'] }),
+      ]);
+      await navigate({ to: '/' });
+    });
+
   /** Puts an earlier text back (audit A22), once everything typed is on the server. */
   async function restore(revision: Revision): Promise<void> {
     if (!(await flush()) || Object.keys(dirtyHeader.current).length > 0)
@@ -1168,6 +1187,15 @@ function Editor({
         <Send aria-hidden className="size-4" />
         {r.submit.action}
       </Button>
+      {untouched ? (
+        <div className="flex flex-col gap-2">
+          <Problem>{givingBack.error}</Problem>
+          <Button variant="ghost" loading={givingBack.busy} onClick={giveBack}>
+            {r.giveBack.action}
+          </Button>
+          <p className="text-sm text-text-muted">{r.giveBack.lead}</p>
+        </div>
+      ) : null}
       <Sheet
         open={confirming}
         onOpenChange={setConfirming}
