@@ -1703,24 +1703,38 @@ describe('Phase 16a: a lab’s printed attendance poster (Kishan, 14 Dec 2026; A
   });
 });
 
-// Last in the file: it uses up this address's pairing tries for 15 minutes.
-// One fixed address: the helper otherwise gives every request a new one.
-const pairFromOneAddress = () =>
+// One fixed address, as a whole campus behind one IP: the helper otherwise gives every request a new one.
+const pairFromOneAddress = (code: string) =>
   app.inject(a.host, {
     method: 'POST',
     url: '/api/lab-screen/pair',
     remoteAddress: '203.0.113.77',
-    payload: { code: 'ZZZZ-ZZZZ' },
+    payload: { code },
   });
-describe('Phase 15g: pairing tries are limited per address (review, 14 Dec 2026)', () => {
-  it('refuses further tries from one address after 20 in 15 minutes', async () => {
-    const codes: number[] = [];
-    for (let n = 0; n < 22; n += 1) codes.push((await pairFromOneAddress()).statusCode);
-    expect(codes.slice(0, 20).every((c) => c === 400)).toBe(true);
-    expect(codes.slice(20)).toEqual([429, 429]);
-    // Another address still gets its own tries.
+describe('pairing tries count against the code, not the address (audit A57)', () => {
+  it('pairs with the right code whatever wrong tries came from the same address', async () => {
+    const kitchen = await newLab();
+    const { pairCode } = (
+      await call('POST', `/api/labs/${kitchen}/screens`, boss, { name: 'Wall tablet' })
+    ).json<{ pairCode: string }>();
+    for (let n = 0; n < 25; n += 1)
+      expect((await pairFromOneAddress('ZZZZ-ZZZZ')).statusCode).toBe(400);
+    expect((await pairFromOneAddress(pairCode)).statusCode).toBe(200);
+  });
+
+  it('locks a code once 1,000 wrong codes were tried in its college while it waited', async () => {
+    const kitchen = await newLab();
+    const { id, pairCode } = (
+      await call('POST', `/api/labs/${kitchen}/screens`, boss, { name: 'Wall tablet' })
+    ).json<{ id: string; pairCode: string }>();
+    await runWithTenant(a.id, () =>
+      db.updateTable('lab_screens').set({ pair_failures: 999 }).where('id', '=', id).execute(),
+    );
     expect((await call('POST', '/api/lab-screen/pair', '', { code: 'ZZZZ-ZZZZ' })).statusCode).toBe(
       400,
     );
+    const locked = await call('POST', '/api/lab-screen/pair', '', { code: pairCode });
+    expect(locked.statusCode).toBe(409);
+    expect(locked.json<{ error: string }>().error).toBe('code_locked');
   });
 });

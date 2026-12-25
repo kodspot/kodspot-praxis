@@ -91,6 +91,8 @@ export const windowKey = (env: { AUTH_SECRET: string; DATA_ENCRYPTION_KEY?: stri
 // A lab's screen (Phase 15g): its one-time pairing code and its token, both kept hashed.
 const PAIR_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 const PAIR_MINUTES = 15;
+/** Wrong codes tried in a college while a pairing code waits, before it is locked (audit A57). */
+const PAIR_FAILURES = 1000;
 const hashOf = (text: string) => createHash('sha256').update(text).digest();
 /** 8 letters and digits, none that read alike (0 and O, 1 and I and L). */
 function pairCode(): string {
@@ -1058,14 +1060,14 @@ export function registerAttendance(
     },
   });
 
-  // The device enters the code once (no staff account). Few tries a college: a code is 8 letters
-  // and digits from 31 and lives 15 minutes.
+  // The device enters the code once (no staff account). A code is 8 letters and digits from 31
+  // (31^8, about 8.5e11) and lives 15 minutes. Every wrong code tried in the college counts against
+  // each code waiting there, which is locked at 1,000: at most a 1 in 850 million chance per code.
+  // No limit per address: a campus shares one, so one student could use it up for the principal
+  // (audit A57); the right code always pairs unless its code was locked.
   router.open({
     method: 'POST',
     url: '/api/lab-screen/pair',
-    // Per address: a code is one of 31^8, so guessing is hopeless, and nobody elsewhere can use up
-    // the principal's tries.
-    rateLimit: { max: 20, timeWindow: '15 minutes', per: 'ip' },
     body: z.object({ code: z.string().max(20) }),
     response: z.object({ labName: z.string(), name: z.string() }),
     handler: async ({ body, req, reply }) => {
@@ -1085,6 +1087,7 @@ export function registerAttendance(
           .where('pair_code_hash', '=', hashOf(code))
           .where('pair_expires_at', '>', new Date())
           .where('revoked_at', 'is', null)
+          .where('pair_failures', '<', PAIR_FAILURES)
           .returning(['id', 'lab_id', 'name'])
           .executeTakeFirst();
         if (!row) return null;
@@ -1098,8 +1101,24 @@ export function registerAttendance(
         });
         return row;
       });
-      if (!paired)
+      if (!paired) {
+        // Each code waiting in this college counts the wrong try; a locked one says so.
+        const counted = await db
+          .updateTable('lab_screens')
+          .set((eb) => ({ pair_failures: eb('pair_failures', '+', 1) }))
+          .where('pair_code_hash', 'is not', null)
+          .where('pair_expires_at', '>', new Date())
+          .where('revoked_at', 'is', null)
+          .returning('pair_code_hash')
+          .execute();
+        if (counted.some((c) => c.pair_code_hash?.equals(hashOf(code))))
+          throw new HttpError(
+            409,
+            'code_locked',
+            'Too many wrong codes were tried while this one waited. Ask the principal for a new screen code.',
+          );
         throw new HttpError(400, 'invalid_code', 'That code is not right, or it has expired.');
+      }
       const lab = await db
         .selectFrom('labs')
         .select('name')

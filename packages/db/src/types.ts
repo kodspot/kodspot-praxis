@@ -595,6 +595,7 @@ export interface LabScreens {
   next_token_hash: Buffer | null;
   pair_code_hash: Buffer | null;
   pair_expires_at: Timestamp | null;
+  pair_failures: Generated<number>;
   paired_at: Timestamp | null;
   prev_token_hash: Buffer | null;
   revoked_at: Timestamp | null;

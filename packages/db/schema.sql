@@ -1704,6 +1704,7 @@ CREATE TABLE public.lab_screens (
     last_seen_at timestamp with time zone,
     revoked_at timestamp with time zone,
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    pair_failures integer DEFAULT 0 NOT NULL,
     CONSTRAINT lab_screens_check CHECK (((revoked_at IS NULL) OR ((token_hash IS NULL) AND (prev_token_hash IS NULL) AND (next_token_hash IS NULL)))),
     CONSTRAINT lab_screens_name_check CHECK (((length(name) >= 1) AND (length(name) <= 80)))
 );
@@ -7794,4 +7795,5 @@ INSERT INTO public.schema_migrations (version) VALUES
     ('20261226020000'),
     ('20261226030000'),
     ('20261226030100'),
-    ('20261226050000');
+    ('20261226050000'),
+    ('20261226050100');
