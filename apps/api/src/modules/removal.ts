@@ -4,7 +4,7 @@
 // cannot sign in, and the principal can undo it until the worker's nightly retention erases them
 // (J12.2, J12.3). More than 5 people in one action needs a fresh passkey or code check and a typed
 // confirmation (J12.4). Every action is audited and in the person's status history (J12.5).
-import { endResetLinks } from '@praxis/auth';
+import { clearAttemptsOf, endResetLinks } from '@praxis/auth';
 import {
   inTransaction,
   QUEUES,
@@ -236,6 +236,8 @@ export function registerRemoval(router: Router, db: Db, queue: Queue): void {
             .set({ status: back, deletion_scheduled_for: null })
             .where('id', '=', person.id)
             .execute();
+          // Back in: a pause someone else put on their sign-in meanwhile is lifted (audit A27).
+          await clearAttemptsOf(trx, person.id);
           await recordStatus(trx, {
             entityType: 'user',
             entityId: person.id,

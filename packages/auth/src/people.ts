@@ -3,6 +3,7 @@
 import { createHash } from 'node:crypto';
 import type { Db } from '@praxis/db';
 import { hashPassword, PASSWORD_MAX, PASSWORD_MIN } from './password.ts';
+import { clearAttemptsOf } from './sign-in-guard.ts';
 
 const RESET_PREFIX = 'reset-password:';
 
@@ -73,7 +74,10 @@ export async function createPerson(db: Db, person: NewPerson): Promise<{ id: str
   return db.isTransaction ? write(db) : db.transaction().execute(write);
 }
 
-/** Sets a person's password, replacing any earlier one. Runs in the tenant in context. */
+/**
+ * Sets a person's password, replacing any earlier one, and lifts a pause on their sign-in: it is
+ * their new way in. Runs in the tenant in context.
+ */
 export async function setPassword(db: Db, userId: string, password: string): Promise<void> {
   checkLength(password);
   const passwordHash = await hashPassword(password);
@@ -84,6 +88,7 @@ export async function setPassword(db: Db, userId: string, password: string): Pro
       .where('provider_id', '=', 'credential')
       .execute();
     await saveCredential(trx, userId, passwordHash);
+    await clearAttemptsOf(trx, userId);
   };
   await (db.isTransaction ? write(db) : db.transaction().execute(write));
 }

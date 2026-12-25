@@ -146,6 +146,22 @@ describe('a taken-over account', () => {
     expect(me.json<{ mfaEnrolmentRequired: boolean }>().mfaEnrolmentRequired).toBe(true);
   });
 
+  it('lifts a pause someone else put on the email while it was locked (audit A27)', async () => {
+    const victim = await newPerson(a, 'student');
+    const { oneTimePassword } = await lockAccount(db, a.host, victim.email, 'Phished');
+    for (let i = 0; i < 6; i++)
+      await signIn(app, a, { email: victim.email, password: 'wrong-password-x' });
+    expect(
+      (await signIn(app, a, { email: victim.email, password: oneTimePassword })).response
+        .statusCode,
+    ).toBe(429);
+    await reopenAccount(db, a.host, victim.email, 'Secured after the incident');
+    expect(
+      (await signIn(app, a, { email: victim.email, password: oneTimePassword })).response
+        .statusCode,
+    ).toBe(200);
+  });
+
   it('refuses an unknown college or person, changing nothing', async () => {
     await expect(
       lockAccount(db, 'nowhere.test.localhost', 'x@example.com', 'test'),

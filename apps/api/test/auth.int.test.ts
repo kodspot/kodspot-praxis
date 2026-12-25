@@ -13,6 +13,7 @@ import {
   platformDb,
   signIn,
   startApp,
+  strongSession,
   totp,
   type College,
   type Person,
@@ -1104,6 +1105,85 @@ describe('breach check', () => {
       spy.mockRestore();
       await checked.close();
     }
+  });
+});
+
+const signInWith = (email: string, password: string, cookie?: string) =>
+  app.inject(a.host, {
+    method: 'POST',
+    url: '/api/auth/sign-in/email',
+    payload: { email, password },
+    ...(cookie ? { cookie } : {}),
+  });
+/** The known-device cookie a sign-in set, as a Cookie header. */
+const knownDeviceOf = (response: { cookies: { name: string; value: string }[] }) => {
+  const found = response.cookies.find((c) => c.name.endsWith('known_device'));
+  if (!found) throw new Error('no known-device cookie');
+  return `${found.name}=${found.value}`;
+};
+
+describe('a sign-in paused by someone else (audit A27)', () => {
+  const wrong = 'wrong-password-x';
+  const attempt = signInWith;
+  const pause = async (email: string) => {
+    for (let i = 0; i < 5; i++) await attempt(email, wrong);
+    expect((await attempt(email, wrong)).statusCode).toBe(429);
+  };
+
+  it('is lifted by a reset link and by a one-time password', async () => {
+    const student = await newPerson(a, 'student');
+    await pause(student.email);
+    expect((await requestReset(a, student.email)).statusCode).toBe(200);
+    expect((await reset(a, await tokenFor(student), 'a-new-password-2026')).statusCode).toBe(200);
+    expect((await attempt(student.email, 'a-new-password-2026')).statusCode).toBe(200);
+
+    await pause(student.email);
+    const boss = await strongSession(app, a, await newPerson(a, 'principal'));
+    const given = await app.inject(a.host, {
+      method: 'POST',
+      url: `/api/people/${student.id}/one-time-password`,
+      cookie: boss,
+    });
+    expect(given.statusCode).toBe(200);
+    const { oneTimePassword } = given.json<{ oneTimePassword: string }>();
+    expect((await attempt(student.email, oneTimePassword)).statusCode).toBe(200);
+  });
+
+  it('lets a device that signed in to the account before through, with a count of its own', async () => {
+    const professor = await newPerson(a, 'professor');
+    const own = knownDeviceOf(await attempt(professor.email, professor.password));
+    const student = await newPerson(a, 'student');
+    const theirs = knownDeviceOf(await attempt(student.email, student.password));
+    await pause(professor.email);
+
+    // A device known for another account is no way past the pause, even with the right password.
+    expect((await attempt(professor.email, professor.password, theirs)).statusCode).toBe(429);
+    // The professor's own device signs in.
+    expect((await attempt(professor.email, professor.password, own)).statusCode).toBe(200);
+    // Others are still paused.
+    expect((await attempt(professor.email, wrong)).statusCode).toBe(429);
+    // Wrong passwords from the known device are counted for it, and pause it too.
+    for (let i = 0; i < 5; i++)
+      expect((await attempt(professor.email, wrong, own)).statusCode).toBe(401);
+    expect((await attempt(professor.email, professor.password, own)).statusCode).toBe(429);
+  });
+
+  it('forgets the devices of a password that was replaced', async () => {
+    const student = await newPerson(a, 'student');
+    const first = await attempt(student.email, student.password);
+    const device = first.cookies.find((c) => c.name.endsWith('known_device'));
+    const boss = await strongSession(app, a, await newPerson(a, 'principal'));
+    const given = await app.inject(a.host, {
+      method: 'POST',
+      url: `/api/people/${student.id}/one-time-password`,
+      cookie: boss,
+    });
+    const { oneTimePassword } = given.json<{ oneTimePassword: string }>();
+    await pause(student.email);
+    expect(
+      (await attempt(student.email, oneTimePassword, `${device?.name}=${device?.value}`))
+        .statusCode,
+    ).toBe(429);
   });
 });
 

@@ -15,8 +15,11 @@ import { resetIdentifier } from './people.ts';
 import { consume } from './rate-window.ts';
 import {
   clearAttempts,
+  clearAttemptsOf,
   clearCodeChecks,
   delayMs,
+  knownDevice,
+  knownDeviceCookie,
   reserveAttempt,
   reserveCodeCheck,
   takeCode,
@@ -51,6 +54,8 @@ export interface AuthOptions {
 export type Auth = ReturnType<typeof buildAuth>;
 
 const DAY_S = 24 * 3600;
+/** Marks a device that signed in to an account with its password: its own failed-sign-in count. */
+const KNOWN_DEVICE_COOKIE = 'known_device';
 // Signing in is allowed for these statuses only. Blocking also deletes the sessions.
 const ACTIVE_STATUSES = new Set(['active', 'invited']);
 /** A one-time password the person never replaced stops working after this, as an invite link does. */
@@ -167,6 +172,7 @@ async function passwordChosen(
     .set({ must_change_password: false })
     .where('id', '=', userId)
     .execute();
+  await clearAttemptsOf(o.db, userId);
   await writeAudit(o.db, {
     actorId: userId,
     action: how === 'reset' ? 'password.reset' : 'password.changed',
@@ -384,7 +390,10 @@ function buildAuth(o: AuthOptions, origin: string, appName: string) {
     hooks: {
       before: createAuthMiddleware(async (ctx) => {
         if (ctx.path === '/sign-in/email') {
-          const { locked, previous } = await reserveAttempt(o.db, emailOf(ctx.body), new Date());
+          const email = emailOf(ctx.body);
+          const cookie = ctx.context.createAuthCookie(KNOWN_DEVICE_COOKIE);
+          const device = await knownDevice(o.db, o.secret, ctx.getCookie(cookie.name), email);
+          const { locked, previous } = await reserveAttempt(o.db, email, new Date(), device);
           if (locked) {
             throw new APIError('TOO_MANY_REQUESTS', {
               message: 'Too many failed sign-ins. Try again in 15 minutes.',
@@ -501,8 +510,14 @@ function buildAuth(o: AuthOptions, origin: string, appName: string) {
         }
         // Every attempt was counted as failed beforehand; a success clears the count.
         // A password change starts a new session that has passed no check: staff pass it again.
-        if (ctx.path === '/sign-in/email' && !isAPIError(returned))
-          await clearAttempts(o.db, emailOf(ctx.body));
+        if (ctx.path === '/sign-in/email' && !isAPIError(returned)) {
+          const email = emailOf(ctx.body);
+          const cookie = ctx.context.createAuthCookie(KNOWN_DEVICE_COOKIE, { maxAge: 180 * DAY_S });
+          const device = await knownDevice(o.db, o.secret, ctx.getCookie(cookie.name), email);
+          await clearAttempts(o.db, email, device);
+          const value = await knownDeviceCookie(o.db, o.secret, email);
+          if (value) ctx.setCookie(cookie.name, value, cookie.attributes);
+        }
       }),
     },
     databaseHooks: {

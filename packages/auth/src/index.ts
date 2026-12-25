@@ -13,6 +13,7 @@ export {
   verifyPassword,
 } from './password.ts';
 export { createPerson, endResetLinks, setPassword, type NewPerson } from './people.ts';
+export { clearAttemptsOf } from './sign-in-guard.ts';
 export {
   sessionExpired,
   sessionLimits,

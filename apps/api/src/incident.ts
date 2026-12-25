@@ -1,7 +1,7 @@
 // The operator's steps for a taken-over account (INCIDENT_RUNBOOK section 3), run by the admin CLI.
 // They run as the app role inside the college's context, so row-level security keeps every
 // statement to that one college, and each step is one transaction with its audit entry.
-import { endResetLinks, setPassword } from '@praxis/auth';
+import { clearAttemptsOf, endResetLinks, setPassword } from '@praxis/auth';
 import { recordStatus, runWithTenant, sql, writeAudit, type Db } from '@praxis/db';
 import { USER_STATUS } from '@praxis/shared';
 import { endInvites, oneTimePassword } from './people.ts';
@@ -103,6 +103,7 @@ export async function reopenAccount(
         .set({ status: USER_STATUS.active })
         .where('id', '=', person.id)
         .execute();
+      await clearAttemptsOf(trx, person.id);
       await recordStatus(trx, {
         entityType: 'user',
         entityId: person.id,
