@@ -89,6 +89,7 @@ export const st = {
     inStock: 'In stock',
     history: 'History',
     noHistory: 'Nothing recorded for it in this store yet.',
+    olderHistory: 'Show older entries',
     kinds: {
       received: 'Received',
       wastage: 'Wastage',

@@ -481,7 +481,9 @@ describe('Phase 24: a function and the stores', () => {
     expect(line).toMatchObject({ need: '1000.000', out: '1000.000', short: false });
     // The ingredient's history names the function by its kind and day, never the customer.
     const history = await call('GET', `/api/stores/${main}/stock/${rice}`, keeper);
-    expect(history.json<{ kind: string; function: object | null }[]>().slice(0, 2)).toEqual([
+    expect(
+      history.json<{ items: { kind: string; function: object | null }[] }>().items.slice(0, 2),
+    ).toEqual([
       expect.objectContaining({ kind: 'returned', function: { nature: 'Lunch', on: day(2) } }),
       expect.objectContaining({ kind: 'issued', function: { nature: 'Lunch', on: day(2) } }),
     ]);
@@ -495,9 +497,9 @@ describe('Phase 24: a function and the stores', () => {
         .rows.find((r) => r.id === fid);
     expect(await register()).toMatchObject({ issuedPaise: 10_100 });
     // The salt was a mistake: undone, with the reason.
-    const entry = (await call('GET', `/api/stores/${main}/stock/${salt}`, keeper)).json<
-      { id: string; kind: string }[]
-    >()[0];
+    const entry = (await call('GET', `/api/stores/${main}/stock/${salt}`, keeper)).json<{
+      items: { id: string; kind: string }[];
+    }>().items[0];
     expect(entry?.kind).toBe('issued');
     expect(
       (

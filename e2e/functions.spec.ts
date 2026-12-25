@@ -511,6 +511,12 @@ test('a menu is chosen from the Catalogue and a store gives out what it needs', 
     const sheet = page.getByRole('dialog');
     await expect(sheet.getByLabel(/^Quantity/)).toHaveValue('500');
     await expectAccessible(page);
+    // A quantity written with a comma stops the sheet, never quietly left out (audit A72).
+    await sheet.getByLabel(/^Quantity/).fill('1,500');
+    await expect(
+      sheet.getByText('Write a number, such as 1500 or 1.5, without commas.'),
+    ).toBeVisible();
+    await expect(sheet.getByRole('button', { name: 'Record' })).toBeDisabled();
     await sheet.getByLabel(/^Quantity/).fill('600');
     await sheet.getByRole('button', { name: 'Record' }).click();
     // The stock list is drawn again with everything in the Catalogue: slow where it is long.

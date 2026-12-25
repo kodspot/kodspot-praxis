@@ -295,14 +295,19 @@ export function registerStock(router: Router, db: Db): void {
     },
   });
 
-  // One ingredient's register in a store, newest first.
+  // One ingredient's register in a store, newest first, a page at a time: `more` says there are
+  // older entries, which come after the last one shown (`before`), so none is out of reach
+  // (audit A72).
   router.guarded({
     method: 'GET',
     url: '/api/stores/:id/stock/:ingredientId',
     permission: 'stores.read',
     params: z.object({ id: z.uuid(), ingredientId: z.uuid() }),
-    query: z.object({ limit: z.coerce.number().int().min(1).max(500).default(100) }),
-    response: z.array(EntryView),
+    query: z.object({
+      limit: z.coerce.number().int().min(1).max(500).default(100),
+      before: z.uuid().optional(),
+    }),
+    response: z.object({ items: z.array(EntryView), more: z.boolean() }),
     handler: async ({ user, params, query }) => {
       const store = await readableStore(db, params.id);
       if (store.status !== ITEM_STATUS.active && !can(user, 'settings.manage')) throw notFound();
@@ -345,11 +350,17 @@ export function registerStock(router: Router, db: Db): void {
         ])
         .where('e.store_id', '=', store.id)
         .where('e.ingredient_id', '=', params.ingredientId)
+        .$if(query.before !== undefined, (q) =>
+          q.where(
+            sql<boolean>`(e.created_at, e.id) < (select created_at, id from stock_entries where id = ${query.before ?? null})`,
+          ),
+        )
         .orderBy('e.created_at', 'desc')
         .orderBy('e.id', 'desc')
-        .limit(query.limit)
+        .limit(query.limit + 1)
         .execute();
-      return rows.map((r) => ({
+      const more = rows.length > query.limit;
+      const items = rows.slice(0, query.limit).map((r) => ({
         id: r.id,
         kind: r.kind,
         quantity: fromMilli(milli(r.quantity)),
@@ -372,6 +383,7 @@ export function registerStock(router: Router, db: Db): void {
         correctsId: r.corrects_id,
         corrected: Boolean(r.corrected),
       }));
+      return { items, more };
     },
   });
 

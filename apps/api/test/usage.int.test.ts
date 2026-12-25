@@ -262,14 +262,14 @@ describe('Phase 21d: what the practicals used', () => {
   });
 
   it('names the practical, the dish and the team in the stores, never a student; usage is not undone by hand', async () => {
-    const history = (await call('GET', `/api/stores/${bakery}/stock/${atta}`, keeper)).json<
-      {
+    const history = (await call('GET', `/api/stores/${bakery}/stock/${atta}`, keeper)).json<{
+      items: {
         id: string;
         kind: string;
         by: string | null;
         practical: { dish: string; team: number } | null;
-      }[]
-    >();
+      }[];
+    }>().items;
     const used = history.filter((e) => e.kind === 'used');
     expect(used.length).toBeGreaterThan(0);
     for (const e of used) {
@@ -771,9 +771,9 @@ describe('Admin stores:recount (review of the audit fixes)', () => {
       }),
     );
     expect(milli((await stockOf(onion))?.quantity ?? '0')).toBe(shelf);
-    const history = (await call('GET', `/api/stores/${bakery}/stock/${onion}`, keeper)).json<
-      { kind: string; quantity: string; practical: object | null; by: string | null }[]
-    >();
+    const history = (await call('GET', `/api/stores/${bakery}/stock/${onion}`, keeper)).json<{
+      items: { kind: string; quantity: string; practical: object | null; by: string | null }[];
+    }>().items;
     expect(history.slice(0, 2)).toEqual(
       expect.arrayContaining([
         expect.objectContaining({ kind: 'used', quantity: '1000.000', by: null }),

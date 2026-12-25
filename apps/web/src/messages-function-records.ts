@@ -138,6 +138,7 @@ export const fr = {
     backLead: 'What came back unused. It returns to the stock at what it went out for.',
     quantity: 'Quantity',
     unit: 'Unit',
+    notANumber: 'Write a number, such as 1500 or 1.5, without commas.',
     stillOut: (amount: string) => `${amount} out`,
     has: (amount: string) => `${amount} in the store`,
     another: 'Add an ingredient',

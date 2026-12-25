@@ -69,7 +69,9 @@ const stockOf = async (store: string, ingredientId: string, cookie = keeper) => 
   return { quantity: milli(item?.quantity ?? '0'), valuePaise: item?.valuePaise ?? 0 };
 };
 const historyOf = async (store: string, ingredientId: string) =>
-  (await ok(call('GET', `/api/stores/${store}/stock/${ingredientId}`, keeper))).json<Entry[]>();
+  (await ok(call('GET', `/api/stores/${store}/stock/${ingredientId}`, keeper))).json<{
+    items: Entry[];
+  }>().items;
 /** Every register entry that names this practical. */
 const entriesOf = (sessionId: string) =>
   runWithTenant(a.id, async () =>

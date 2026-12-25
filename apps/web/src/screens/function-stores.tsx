@@ -107,7 +107,9 @@ function IssueSheet({
     setRows((all) => all.map((r) => (r.key === key ? { ...r, ...patch } : r)));
   const itemOf = (id: string) =>
     items.find((i) => i.ingredientId === id) ?? fn.lines.find((l) => l.ingredientId === id);
-  // Only the lines with a quantity are sent; their place in what is sent finds their error.
+  // Only the lines with a quantity are sent; their place in what is sent finds their error. One
+  // typed that is not a number (1,500) stops the sheet, never quietly dropped (audit A72).
+  const unreadable = (r: Row) => r.quantity.trim() !== '' && !(Number(r.quantity) >= 0);
   const sent = rows.filter((r) => r.ingredientId && r.unitId && Number(r.quantity) > 0);
   const title = (kind === 'issued' ? s.giveTitle : s.backTitle)(fn.nature, dateLabel(fn.on));
   return (
@@ -184,7 +186,13 @@ function IssueSheet({
                   inputMode="decimal"
                   value={r.quantity}
                   onChange={(e) => change(r.key, { quantity: e.target.value })}
-                  error={at === -1 ? undefined : action.issues[`lines.${at}.quantity`]}
+                  error={
+                    unreadable(r)
+                      ? s.notANumber
+                      : at === -1
+                        ? undefined
+                        : action.issues[`lines.${at}.quantity`]
+                  }
                 />
                 <SelectField
                   className="w-28"
@@ -218,7 +226,11 @@ function IssueSheet({
           </div>
         ) : null}
         <div className="flex flex-wrap gap-2">
-          <Button type="submit" loading={action.busy} disabled={sent.length === 0}>
+          <Button
+            type="submit"
+            loading={action.busy}
+            disabled={sent.length === 0 || rows.some(unreadable)}
+          >
             {s.save}
           </Button>
           <Button variant="ghost" onClick={onClose}>

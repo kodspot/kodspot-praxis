@@ -16,7 +16,7 @@ import {
   TextField,
 } from '@praxis/ui';
 import { formatRupees, milli, rupeesToPaise, showQuantity } from '@praxis/shared';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { Notice, Problem, useAction } from '../action.tsx';
 import { apiJson, can, type Bootstrap, type Me } from '../api.ts';
@@ -320,10 +320,17 @@ function ItemSheet({
 }) {
   const action = useAction();
   const [form, setForm] = useState<'wastage' | 'count' | Entry>();
-  const history = useQuery({
+  // A page at a time, newest first; older entries on request, so none is out of reach (audit A72).
+  const pages = useInfiniteQuery({
     queryKey: ['stores', store.id, 'history', item.ingredientId],
-    queryFn: () => apiJson<Entry[]>(`/api/stores/${store.id}/stock/${item.ingredientId}`),
+    queryFn: ({ pageParam }) =>
+      apiJson<{ items: Entry[]; more: boolean }>(
+        `/api/stores/${store.id}/stock/${item.ingredientId}${pageParam ? `?before=${pageParam}` : ''}`,
+      ),
+    initialPageParam: undefined as string | undefined,
+    getNextPageParam: (last) => (last.more ? last.items.at(-1)?.id : undefined),
   });
+  const history = pages.data?.pages.flatMap((p) => p.items);
   const done = async () => {
     setForm(undefined);
     await onChanged();
@@ -377,19 +384,19 @@ function ItemSheet({
         ) : null}
         <section className="flex flex-col gap-2">
           <h3 className="font-semibold">{s.history}</h3>
-          {history.error ? (
+          {pages.error ? (
             <ErrorState
               title={s.unreachable}
-              onRetry={() => void history.refetch()}
+              onRetry={() => void pages.refetch()}
               retryLabel={t.app.retry}
             />
-          ) : !history.data ? (
+          ) : !history ? (
             <LoadingList rows={3} label={s.loading} />
-          ) : history.data.length === 0 ? (
+          ) : history.length === 0 ? (
             <p className="text-sm text-text-muted">{s.noHistory}</p>
           ) : (
             <ul className="flex flex-col divide-y divide-border">
-              {history.data.map((e) => (
+              {history.map((e) => (
                 <li key={e.id} className="flex flex-col gap-1 py-2">
                   <span className="flex flex-wrap items-center justify-between gap-2">
                     <span className="flex items-center gap-2 font-semibold">
@@ -434,6 +441,17 @@ function ItemSheet({
               ))}
             </ul>
           )}
+          {pages.hasNextPage ? (
+            <span>
+              <Button
+                variant="secondary"
+                loading={pages.isFetchingNextPage}
+                onClick={() => void pages.fetchNextPage()}
+              >
+                {s.olderHistory}
+              </Button>
+            </span>
+          ) : null}
         </section>
       </div>
     </Sheet>
