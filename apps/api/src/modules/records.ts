@@ -1430,11 +1430,31 @@ export function registerRecords(router: Router, db: Db): void {
     url: '/api/records/:id/submit',
     permission: 'records.write',
     params: IdParams,
+    body: z
+      .object({
+        /** When the sheet the device submits from was last returned; null if never. Left out
+         * (an app from before it), not checked. */
+        returnedAt: z.iso.datetime({ offset: true }).nullable().optional(),
+      })
+      .optional(),
     response: RecordView,
-    handler: async ({ user, params, req }) => {
+    handler: async ({ user, params, body, req }) => {
       const { record } = await findRecord(db, user, params.id, 'records.write');
       await db.transaction().execute(async (trx) => {
         const current = await lockDraft(trx, record.id);
+        // A submit made on the sheet before it was returned (an answer lost, the submit sent
+        // again later) is not a submit of the corrected sheet (audit A21).
+        const sent = body?.returnedAt;
+        if (
+          sent !== undefined &&
+          (sent === null ? null : new Date(sent).getTime()) !==
+            (current.returned_at?.getTime() ?? null)
+        )
+          throw new HttpError(
+            409,
+            'stale',
+            'This sheet came back to you for correction since. Read the note, then submit it again.',
+          );
         const lines = await linesOf(trx, record.id);
         const issues: { path: string; message: string }[] = [];
         // An activity needs its procedure; its materials are optional (ADR-0028).

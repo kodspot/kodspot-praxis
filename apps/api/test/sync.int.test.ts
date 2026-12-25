@@ -373,3 +373,34 @@ describe('review fixes: resends and lost answers', () => {
     expect(again.method).toBe('First words, and more.');
   });
 });
+
+describe('a submit replayed after the sheet came back (audit A21)', () => {
+  it('refuses a submit sent from before the sheet was returned, and takes one sent after', async () => {
+    const professor = await newPerson(a, 'professor');
+    const teacher = await strongSession(app, a, professor);
+    await call('POST', `/api/academic/batches/${batchOf}/faculty`, boss, { userId: professor.id });
+    const id = await freshRecord();
+    await call('PATCH', `/api/records/${id}`, pupil, { method: 'Wash, soak, cook.' });
+    // Submitted, but the phone never heard back: it keeps the submit, made on a sheet never returned.
+    const first = await call('POST', `/api/records/${id}/submit`, pupil, { returnedAt: null });
+    expect(first.statusCode).toBe(200);
+    expect(
+      (await call('POST', `/api/records/${id}/return`, teacher, { note: 'Add the soaking time.' }))
+        .statusCode,
+    ).toBe(200);
+    // The next morning the phone sends the submit again: the returned sheet stays with the student.
+    const replay = await call('POST', `/api/records/${id}/submit`, pupil, { returnedAt: null });
+    expect(replay.statusCode).toBe(409);
+    expect(replay.json<{ error: string }>().error).toBe('stale');
+    const now = (await call('GET', `/api/records/${id}`, pupil)).json<{
+      status: string;
+      returnedAt: string;
+    }>();
+    expect(now.status).toBe('draft');
+    // Submitted from the returned sheet the student sees: taken.
+    const again = await call('POST', `/api/records/${id}/submit`, pupil, {
+      returnedAt: now.returnedAt,
+    });
+    expect(again.statusCode).toBe(200);
+  });
+});

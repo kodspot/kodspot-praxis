@@ -54,3 +54,7 @@ Workbox (through vite-plugin-pwa) is not used. Its build tool 7.4.1 depends on a
 - **Order** when the network is back: the header, the ingredient table, photos, then a submit. The record open in the editor sends its own; the rest are sent from the outbox when the app opens or the network returns.
 - **Rule 4**: the header save carries the text versions the device started from; on a mismatch the newest edit wins and the replaced text goes to `record_revisions`. **Rule 5**: the line save carries each line's version, whether this device changed it, and the lines it knew; only known lines are removed, and a line removed elsewhere stays removed. **Rule 7**: changes refused because the record was submitted are kept on the device and shown under "Changes not applied".
 - Background Sync (Android) is not used yet: the app sends when it opens or comes back online, which also covers iOS.
+
+## Amendment, 26 Dec 2026: the whole-project audit
+
+- **A submit names the sheet it was asked on.** It carries when that sheet was last returned (none if never). If the professor returned the sheet since, the server refuses the submit as stale: a submit whose answer was lost and that is sent again after a return no longer locks the uncorrected sheet. The device keeps it as not submitted and the editor shows why; the student reads the note and submits again. A submit with no such field (an app from before) is not checked.

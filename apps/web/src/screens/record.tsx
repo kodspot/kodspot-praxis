@@ -516,6 +516,10 @@ function Editor({
   const unanswered = useRef<unknown>(pending?.patch?.sentBefore);
   // A submit asked for without network: sent once everything else is.
   const submitQueued = useRef(pending?.submit === true);
+  // The sheet a submit was asked on: when it was last returned. A return since refuses it (audit A21).
+  const submitFrom = useRef<string | null | undefined>(
+    pending?.submit ? pending.returnedAt : undefined,
+  );
   // What a save under way is sending: kept on the device until the server has it.
   const inFlight = useRef<{ patch?: Record<string, unknown>; lines?: Pending['lines'] }>({});
   // Set while a change is not yet written to the device, with when the first such change came.
@@ -629,7 +633,12 @@ function Editor({
       recordId: record.id,
       ...(patch ? { patch } : {}),
       ...(table ? { lines: table } : {}),
-      ...(submitQueued.current ? { submit: true } : {}),
+      ...(submitQueued.current
+        ? {
+            submit: true,
+            ...(submitFrom.current === undefined ? {} : { returnedAt: submitFrom.current }),
+          }
+        : {}),
     }).then(
       () => true,
       () => false,
@@ -836,7 +845,11 @@ function Editor({
   async function submitNow(): Promise<void> {
     try {
       const done = await oneAtATime(record.id, () =>
-        apiJson<RecordData>(`/api/records/${record.id}/submit`, 'POST'),
+        apiJson<RecordData>(
+          `/api/records/${record.id}/submit`,
+          'POST',
+          submitFrom.current === undefined ? undefined : { returnedAt: submitFrom.current },
+        ),
       );
       submitQueued.current = false;
       persistNow();
@@ -850,6 +863,14 @@ function Editor({
         // Neither sent nor kept: the student must know, and try again.
         if (!(await persisted.current)) throw new ApiError(0, 'unreachable', t.app.unreachable);
         setNotice(r.submit.queued);
+        return;
+      }
+      if (error instanceof ApiError && error.code === 'stale') {
+        // Returned since the submit was asked for: the student reads the note and submits again.
+        submitQueued.current = false;
+        persistNow();
+        setNotice(error.message);
+        await queryClient.invalidateQueries({ queryKey: ['record', record.id] });
         return;
       }
       if (error instanceof ApiError && error.status === 409) {
@@ -1135,6 +1156,8 @@ function Editor({
             onClick={() =>
               void submitting.run(async () => {
                 // Offline, the submit waits on the device with the changes, and goes when online.
+                // Asked on the sheet as the student sees it now (audit A21).
+                submitFrom.current = record.returnedAt;
                 if (!navigator.onLine) {
                   submitQueued.current = true;
                   persistNow();

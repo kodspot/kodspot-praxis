@@ -53,6 +53,9 @@ export interface Pending {
   patch?: Record<string, unknown>;
   lines?: { lines: unknown[]; knownIds: string[] };
   submit?: boolean;
+  /** When the sheet the submit was asked on was last returned (null: never). The server refuses the
+   * submit if the sheet came back since (audit A21). Absent from an entry made before it. */
+  returnedAt?: string | null;
   /** The server refused them (the record was submitted elsewhere): kept to read (rule 7). */
   refused?: { patch?: Record<string, unknown>; lines?: unknown[]; at: string };
   /** The server turned the changes or the submit down: shown in the editor. */
@@ -235,11 +238,17 @@ function syncRecord(id: string): Promise<void> {
       for (const photo of await pendingPhotos(id)) if (!photo.problem) await sendPhoto(photo);
       if (entry.submit) {
         try {
-          const done = await apiJson(`/api/records/${id}/submit`, 'POST');
+          const done = await apiJson(
+            `/api/records/${id}/submit`,
+            'POST',
+            entry.returnedAt === undefined ? undefined : { returnedAt: entry.returnedAt },
+          );
           void keep(`/api/records/${id}`, done);
         } catch (error) {
-          // Already submitted (the answer to an earlier try was lost): done.
-          if (!(error instanceof ApiError && error.status === 409)) throw error;
+          // Already submitted (the answer to an earlier try was lost): done. Returned since it was
+          // asked for: not the student's word on the corrected sheet; the editor says so (audit A21).
+          if (!(error instanceof ApiError && error.status === 409) || error.code === 'stale')
+            throw error;
         }
         await markSent(id, 'submit', true);
       }
@@ -262,7 +271,7 @@ function syncRecord(id: string): Promise<void> {
       }
       // Turned down (something missing or wrong): the editor shows why; the submit waits for the
       // student to try again. Anything else (signed out, too many tries, server trouble): later.
-      if (error.status === 400)
+      if (error.status === 400 || error.code === 'stale')
         await savePending({ ...now, submit: undefined, problem: error.message });
     }
   });
