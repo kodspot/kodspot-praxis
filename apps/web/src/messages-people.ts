@@ -256,7 +256,7 @@ export const p = {
       'It disappears from lists. Remove its batches first. Its practicals and records stay.',
     removeBatch: 'Remove this batch',
     removeBatchNote:
-      'It disappears from lists and its teachers stop teaching it. Move its students to another batch first. Its practicals and records stay.',
+      'It disappears from lists and its teachers stop teaching it. Move its students to another batch first. Its practicals still to come are cancelled; past practicals and records stay.',
     removeTerm: 'Remove these dates',
     removeTermNote: 'Only while no practical belongs to this semester.',
     removeSubject: 'Remove this subject',

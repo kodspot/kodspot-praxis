@@ -379,10 +379,71 @@ describe('J1.15 corrections that touch other data', () => {
     });
     const sessionId = planned.json<{ id: string }>().id;
     expect(await sessionTerm(sessionId)).toBe(first);
-    await call('PATCH', `/api/academic/terms/${second}`, boss, { startsOn: '2026-12-01' });
+    // Dates that share a day with the first semester are refused (audit A29): the first is
+    // shortened, then the second starts earlier.
+    const overlap = await call('PATCH', `/api/academic/terms/${second}`, boss, {
+      startsOn: '2026-12-01',
+    });
+    expect(overlap.statusCode).toBe(400);
     expect(await sessionTerm(sessionId)).toBe(first);
     await call('PATCH', `/api/academic/terms/${first}`, boss, { endsOn: '2026-11-30' });
+    expect(await sessionTerm(sessionId)).toBeNull();
+    await call('PATCH', `/api/academic/terms/${second}`, boss, { startsOn: '2026-12-01' });
     expect(await sessionTerm(sessionId)).toBe(second);
+  });
+
+  it('audit A29: refuses a semester sharing a day with another of the batch', async () => {
+    const { batchId } = await structure();
+    const term = (semesterNo: number, startsOn: string, endsOn: string) =>
+      call('POST', '/api/academic/terms', boss, { batchId, semesterNo, startsOn, endsOn });
+    const first = await term(1, '2026-06-01', '2026-11-30');
+    expect(first.statusCode).toBe(200);
+    // "Ends 30 Nov, starts 30 Nov": the 30th would belong to both.
+    const shared = await term(2, '2026-11-30', '2027-04-30');
+    expect(shared.statusCode).toBe(400);
+    expect(shared.json<{ issues: { path: string }[] }>().issues[0]?.path).toBe('startsOn');
+    expect((await term(2, '2026-12-01', '2027-04-30')).statusCode).toBe(200);
+    const stretched = await call(
+      'PATCH',
+      `/api/academic/terms/${first.json<{ id: string }>().id}`,
+      boss,
+      { endsOn: '2026-12-01' },
+    );
+    expect(stretched.statusCode).toBe(400);
+  });
+
+  it('audit A64: refuses a syllabus made from a copy someone else changed since', async () => {
+    const { programmeId } = await structure();
+    const subjectId = await id(
+      call('POST', '/api/academic/subjects', boss, {
+        programmeId,
+        semesterNo: 1,
+        code: `S${randomBytes(2).toString('hex')}`,
+        name: 'Syllabus',
+      }),
+    );
+    const dish = async () =>
+      id(
+        call('POST', '/api/catalogue/dishes', boss, {
+          code: `D-${randomBytes(3).toString('hex')}`,
+          name: `Dish ${randomBytes(3).toString('hex')}`,
+          basePax: 4,
+          lines: [],
+        }),
+      );
+    const [soup, bread] = [await dish(), await dish()];
+    const put = (dishIds: string[], was: string[]) =>
+      app.inject(a.host, {
+        method: 'PUT',
+        url: `/api/academic/subjects/${subjectId}/syllabus`,
+        cookie: boss,
+        payload: { dishIds, was },
+      });
+    expect((await put([soup], [])).statusCode).toBe(200);
+    const stale = await put([bread], []);
+    expect(stale.statusCode).toBe(409);
+    expect(stale.json<{ error: string }>().error).toBe('stale');
+    expect((await put([soup, bread], [soup])).statusCode).toBe(200);
   });
 
   it('archives a programme with its subjects, recorded, and then adds no batch under it', async () => {

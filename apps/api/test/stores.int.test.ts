@@ -247,3 +247,26 @@ describe('Phase 21b: the college’s stores', () => {
     ).toBe(200);
   });
 });
+
+describe('audit A64: a store’s keepers, saved over an older list', () => {
+  it('refuses a list made from a copy someone else changed since', async () => {
+    const store = (
+      await call('POST', '/api/stores', boss, { name: `Cold store ${Date.now()}` })
+    ).json<{
+      id: string;
+    }>().id;
+    const give = (userIds: string[], was: string[]) =>
+      call('PUT', `/api/stores/${store}/managers`, boss, { userIds, was });
+    // One principal gives it to the keeper.
+    expect((await give([keeper.id], [])).statusCode).toBe(200);
+    // Another, with the sheet opened before, saves the empty list it read.
+    const stale = await give([], []);
+    expect(stale.statusCode).toBe(409);
+    expect(stale.json<{ error: string }>().error).toBe('stale');
+    expect(
+      (await stores(boss)).stores.find((s) => s.id === store)?.managers?.map((m) => m.id),
+    ).toEqual([keeper.id]);
+    // Made over what is there now, it is taken.
+    expect((await give([], [keeper.id])).statusCode).toBe(200);
+  });
+});

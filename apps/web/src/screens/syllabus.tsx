@@ -5,7 +5,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Plus } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import { Notice, Problem, useAction } from '../action.tsx';
-import { apiJson } from '../api.ts';
+import { ApiError, apiJson } from '../api.ts';
 import { s } from '../messages-sessions.ts';
 import { t } from '../messages.ts';
 
@@ -83,9 +83,17 @@ function SyllabusForm({
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     void action.run(async () => {
-      await apiJson(`/api/academic/subjects/${subjectId}/syllabus`, 'PUT', {
-        dishIds: rows.map((r) => r.dishId),
-      });
+      try {
+        // The list as read: one changed meanwhile is refused, never undone unseen (audit A64).
+        await apiJson(`/api/academic/subjects/${subjectId}/syllabus`, 'PUT', {
+          dishIds: rows.map((r) => r.dishId),
+          was: chosen.map((d) => d.id),
+        });
+      } catch (failure) {
+        if (failure instanceof ApiError && failure.code === 'stale')
+          await queryClient.invalidateQueries({ queryKey: ['syllabus', subjectId] });
+        throw failure;
+      }
       await queryClient.invalidateQueries({ queryKey: ['syllabus', subjectId] });
       setNotice(s.form.saved);
     });

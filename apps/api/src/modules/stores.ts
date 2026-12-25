@@ -306,7 +306,11 @@ export function registerStores(router: Router, db: Db): void {
     url: '/api/stores/:id/managers',
     permission: 'settings.manage',
     params: IdParams,
-    body: z.object({ userIds: z.array(z.uuid()).max(40) }),
+    body: z.object({
+      userIds: z.array(z.uuid()).max(40),
+      /** The list as the principal read it (audit A64): one changed since is never undone unseen. */
+      was: z.array(z.uuid()).max(40).optional(),
+    }),
     response: z.object({ ok: z.literal(true) }),
     handler: async ({ user, params, body, req }) => {
       requireRecentCheck(user);
@@ -349,6 +353,13 @@ export function registerStores(router: Router, db: Db): void {
           .select('user_id')
           .where('store_id', '=', store.id)
           .execute();
+        const was = body.was && new Set(body.was);
+        if (was && (was.size !== before.length || before.some((b) => !was.has(b.user_id))))
+          throw new HttpError(
+            409,
+            'stale',
+            'Someone else changed who keeps this store while you had it open. Save again to put your list in its place, or close it and open it again to see theirs.',
+          );
         await trx.deleteFrom('store_managers').where('store_id', '=', store.id).execute();
         if (userIds.length > 0)
           await trx

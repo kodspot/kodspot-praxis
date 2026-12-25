@@ -5,7 +5,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowDown, ArrowUp, Pencil, Plus } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import { Problem, useAction, useRecheck } from '../action.tsx';
-import { apiJson, field } from '../api.ts';
+import { apiJson, changedOnly, field } from '../api.ts';
 import { ListStates } from '../list-states.tsx';
 import { c } from '../messages-catalogue.ts';
 
@@ -140,12 +140,12 @@ function CourseSheet({
     event.preventDefault();
     const form = new FormData(event.currentTarget);
     void action.run(async () => {
-      if (course)
-        await apiJson(`/api/catalogue/courses/${course.id}`, 'PATCH', {
-          name: field(form, 'name'),
-          isOffered: offered,
-        });
-      else
+      if (course) {
+        // Only what changed: a rename never switches back a course someone else switched (A64).
+        const change = changedOnly({ name: field(form, 'name'), isOffered: offered }, course);
+        if (Object.keys(change).length > 0)
+          await apiJson(`/api/catalogue/courses/${course.id}`, 'PATCH', change);
+      } else
         await apiJson('/api/catalogue/courses', 'POST', {
           name: field(form, 'name'),
           parentId: field(form, 'parentId') || null,

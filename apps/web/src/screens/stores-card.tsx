@@ -15,7 +15,7 @@ import {
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { Notice, Problem, useAction, useRecheck } from '../action.tsx';
-import { apiJson } from '../api.ts';
+import { ApiError, apiJson } from '../api.ts';
 import { st } from '../messages-stores.ts';
 import { t } from '../messages.ts';
 
@@ -166,7 +166,8 @@ export function StoresCard() {
       )}
       {open && stores.data ? (
         <StoreSheet
-          store={open}
+          // The latest copy: after a refused save, the next one is made over what is there now.
+          store={stores.data.stores.find((s) => s.id === open.id) ?? open}
           all={stores.data.stores}
           onClose={() => setOpen(undefined)}
           onSaved={async (text) => {
@@ -199,6 +200,7 @@ function StoreSheet({
   onClose: () => void;
   onSaved: (notice: string) => Promise<void>;
 }) {
+  const queryClient = useQueryClient();
   const recheck = useRecheck();
   const action = useAction(recheck);
   const [name, setName] = useState(store.name);
@@ -224,7 +226,17 @@ function StoreSheet({
         await apiJson(`/api/stores/${store.id}`, 'PATCH', { name: name.trim() });
       const before = new Set((store.managers ?? []).map((m) => m.id));
       if (before.size !== managers.size || [...managers].some((id) => !before.has(id)))
-        await apiJson(`/api/stores/${store.id}/managers`, 'PUT', { userIds: [...managers] });
+        try {
+          // The list as read: one changed meanwhile is refused, never undone unseen (audit A64).
+          await apiJson(`/api/stores/${store.id}/managers`, 'PUT', {
+            userIds: [...managers],
+            was: [...before],
+          });
+        } catch (failure) {
+          if (failure instanceof ApiError && failure.code === 'stale')
+            await queryClient.invalidateQueries({ queryKey: ['stores'] });
+          throw failure;
+        }
       const had = new Set(store.labs.map((l) => l.id));
       for (const id of labs)
         if (!had.has(id)) await apiJson(`/api/labs/${id}/store`, 'PUT', { storeId: store.id });

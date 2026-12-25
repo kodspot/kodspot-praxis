@@ -83,7 +83,7 @@ create policy tenant_isolation on work_records to praxis_app
 |---|---|---|
 | `programmes` | A degree programme. Its code is kept in capitals and compared so (audit A52; one kept before that in another case is left only where it would clash) | `name`, `code`, `duration_semesters` |
 | `batches` | A year-batch of a programme | `programme_id`, `name`, `start_year`, `course_ends_on`, `status` |
-| `terms` | One semester of one batch | `batch_id`, `semester_no`, `starts_on`, `ends_on` |
+| `terms` | One semester of one batch; two of a batch never share a day (checked by the API under the batch's row lock, audit A29) | `batch_id`, `semester_no`, `starts_on`, `ends_on` |
 | `subjects` | A syllabus subject. Its code is kept in capitals, as a programme's is (audit A52) | `programme_id`, `semester_no`, `code`, `name` |
 | `syllabus_items` | The dishes a subject covers, replaced as a whole. A session that allows another dish lets students pick from its subject's list. | `subject_id`, `dish_id`, `position` |
 | `batch_members` | Who belongs to a batch, students and faculty alike. A change of batch closes the old row and opens a new one, so the history stays. A student has at most one open row. Faculty membership is per batch: a teacher has at most one open row per batch, and `subject_id` names their main subject there (optional). | `batch_id`, `user_id`, `member_kind`, `subject_id`, `joined_on`, `left_on` |
