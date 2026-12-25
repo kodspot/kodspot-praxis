@@ -4,7 +4,7 @@
 // app writes the bytes to storage, and the browser never talks to S3 (ADR-0017 amendment).
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import { recordStatus, sql, writeAudit, type Db } from '@praxis/db';
-import { can, RECORD_STATUS, uuidv7, type RequestUser } from '@praxis/shared';
+import { can, RECORD_STATUS, SESSION_STATUS, uuidv7, type RequestUser } from '@praxis/shared';
 import { incomingKey, keyFor, mediaFileKeys, thumbKey, type Storage } from '@praxis/storage';
 import { z } from 'zod';
 import { PhotoBusy, preparePhotoFrom } from '../photo-prepare.ts';
@@ -131,11 +131,19 @@ async function lockedDraft(trx: Db, recordId: string, sessionId: string) {
     .executeTakeFirstOrThrow();
   if (locked.status !== RECORD_STATUS.draft)
     throw new HttpError(409, 'locked', 'This record is submitted and can no longer be changed.');
-  return trx
+  const session = await trx
     .selectFrom('activity_sessions as s')
-    .select(uploadClosesAt.as('closes'))
+    .select([uploadClosesAt.as('closes'), 's.status'])
     .where('s.id', '=', sessionId)
     .executeTakeFirstOrThrow();
+  // A cancelled practical's sheets stay as they were, photos too (audit A15).
+  if (session.status === SESSION_STATUS.archived)
+    throw new HttpError(
+      409,
+      'locked',
+      'This practical was cancelled: its sheets stay as they were and can no longer be changed.',
+    );
+  return session;
 }
 
 /** A signature for a disk upload address: which media row, until when. */

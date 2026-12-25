@@ -642,6 +642,23 @@ describe('Audit A4: a bunch, a sprig and a pinch are not one piece', () => {
 });
 
 describe('Admin stores:recount (review of the audit fixes)', () => {
+  // A practical under way since midnight, so the shelf count below comes after its start at any hour.
+  beforeAll(async () => {
+    sessionId = (
+      await ok(
+        call('POST', '/api/sessions', boss, {
+          kind: 'kitchen_lab',
+          batchId,
+          labId: lab,
+          scheduledOn: todayIn('Asia/Kolkata'),
+          startTime: '00:00',
+          items: [{ dishId: dish, teamSize: 40 }],
+          bookAnyway: true,
+        }),
+      )
+    ).json<{ id: string }>().id;
+  });
+
   it('lists, then gives back, what an over-limit sheet took before the limit, once', async () => {
     const before = (await stockOf(atta))?.quantity ?? '0';
     // As an older release left it: a sheet of 999 kg, its usage taken in full.
@@ -674,7 +691,12 @@ describe('Admin stores:recount (review of the audit fixes)', () => {
     const dry = await runWithTenant(a.id, () => recountStores(db));
     expect(dry.enabled).toBe(true);
     expect(dry.changes).toContainEqual(
-      expect.objectContaining({ ingredient: 'Atta', change: 999_000_000n, countedSince: false }),
+      expect.objectContaining({
+        ingredient: 'Atta',
+        change: 999_000_000n,
+        stock: 999_000_000n,
+        countedSince: false,
+      }),
     );
     expect(milli((await stockOf(atta))?.quantity ?? '0')).toBe(milli(before) - 999_000_000n);
     const done = await runWithTenant(a.id, () => recountStores(db, true));
@@ -684,8 +706,8 @@ describe('Admin stores:recount (review of the audit fixes)', () => {
     expect((await stockOf(atta))?.quantity).toBe(before);
     // A second run changes nothing.
     expect((await runWithTenant(a.id, () => recountStores(db, true))).changes).toEqual([]);
-    // A shelf counted after the practical is marked to be counted again: onion over the limit,
-    // taken by an older release, then its shelf counted (at what the register says).
+    // A shelf counted after the practical started already took it in, and is marked so: onion over
+    // the limit, taken by an older release, then its shelf counted (at what the register says).
     const sheet = await cook(await another(), 'alone', [
       { ingredientId: onion, name: 'Onion', quantity: 60, unit: 'kg' },
     ]);
@@ -729,5 +751,27 @@ describe('Admin stores:recount (review of the audit fixes)', () => {
     expect((await runWithTenant(a.id, () => recountStores(db))).changes).toContainEqual(
       expect.objectContaining({ ingredient: 'Onion', change: 1_000_000n, countedSince: true }),
     );
+    // Kept, the practicals' usage is put right and the stock stays as the shelf was counted, the
+    // count's share of the change beside it in the register (audit A7); and only once.
+    const counted = await runWithTenant(a.id, () => recountStores(db, true));
+    expect(counted.changes).toContainEqual(
+      expect.objectContaining({
+        ingredient: 'Onion',
+        change: 1_000_000n,
+        stock: 0n,
+        countedSince: true,
+      }),
+    );
+    expect(milli((await stockOf(onion))?.quantity ?? '0')).toBe(shelf);
+    const history = (await call('GET', `/api/stores/${bakery}/stock/${onion}`, keeper)).json<
+      { kind: string; quantity: string; practical: object | null; by: string | null }[]
+    >();
+    expect(history.slice(0, 2)).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ kind: 'used', quantity: '1000.000', by: null }),
+        expect.objectContaining({ kind: 'count', quantity: '-1000.000', by: null }),
+      ]),
+    );
+    expect((await runWithTenant(a.id, () => recountStores(db, true))).changes).toEqual([]);
   });
 });

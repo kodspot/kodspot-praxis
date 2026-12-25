@@ -27,6 +27,8 @@ const local = join(import.meta.dirname, '..', '..', '..', '.env.local');
 if (!process.env.APP_ENV && existsSync(local)) process.loadEnvFile(local);
 
 const [command, ...rest] = process.argv.slice(2);
+/** A quantity of the stores, whatever its sign, as people read it. */
+const amount = (q: bigint, dimension: string) => showQuantity(q < 0n ? -q : q, dimension);
 
 if (command === 'catalogue:import') {
   // A college's own data: the app role under row-level security, in that college's context.
@@ -123,14 +125,15 @@ if (command === 'stores:recount') {
           });
       }
     });
-    if (!report.enabled) console.log('Stores are off at this college: nothing to recount.');
+    if (!report.enabled)
+      console.log('The stores were never turned on at this college: nothing to recount.');
     else {
       console.log(
         `${apply ? 'Recounted' : 'Dry run, nothing kept'}: ${report.teams} teams of submitted sheets; ${report.changes.length} items change.`,
       );
       for (const c of report.changes)
         console.log(
-          `  ${c.store}: ${c.ingredient} ${c.change > 0n ? 'back to the store' : 'taken'} ${showQuantity(c.change > 0n ? c.change : -c.change, c.dimension)}${c.countedSince ? '  (shelf counted since: count it again after)' : ''}`,
+          `  ${c.store}: ${c.ingredient} ${c.stock === 0n ? 'stock unchanged' : `${c.stock > 0n ? 'back to the store' : 'taken'} ${amount(c.stock, c.dimension)}`}${c.countedSince ? `  (the practicals used ${amount(c.change, c.dimension)} ${c.change > 0n ? 'less' : 'more'}; a shelf count since already took part or all of it in)` : ''}`,
         );
       if (!apply && report.changes.length > 0) console.log('Run again with --apply to keep it.');
     }

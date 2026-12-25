@@ -417,7 +417,8 @@ function ItemSheet({
                       .filter(Boolean)
                       .join(' · ')}
                   </span>
-                  {mine && e.kind !== 'correction' && e.kind !== 'used' && !e.corrected && !form ? (
+                  {/* What a practical used, and a count's share of it, follow its sheets. */}
+                  {mine && e.kind !== 'correction' && !e.practical && !e.corrected && !form ? (
                     <span>
                       <Button
                         variant="ghost"

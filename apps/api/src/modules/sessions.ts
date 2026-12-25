@@ -15,6 +15,7 @@ import type { FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { HttpError, uniqueOr409, type Router } from '../routes.ts';
 import { setSettings, setting } from '../settings.ts';
+import { syncAfter, teamsOf } from '../stock-usage.ts';
 
 interface Members {
   facultyIds: string[];
@@ -1096,6 +1097,9 @@ export function registerSessions(router: Router, db: Db): void {
           requestId: req.id,
         });
       });
+      // It runs in another lab: every team of it draws from that lab's store, what was already
+      // taken going back to the store it came from (audit A18).
+      if (body.labId !== session.labId) await syncAfter(db, await teamsOf(db, session.id), true);
       return { ok: true as const };
     },
   });
@@ -1329,6 +1333,8 @@ export function registerSessions(router: Router, db: Db): void {
           requestId: req.id,
         });
       });
+      // A cancelled practical used nothing: what its sheets took goes back to the store (audit A15).
+      await syncAfter(db, await teamsOf(db, session.id));
       return { ok: true as const };
     },
   });

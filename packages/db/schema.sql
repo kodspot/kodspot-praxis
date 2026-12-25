@@ -1664,6 +1664,21 @@ ALTER TABLE ONLY public.invites FORCE ROW LEVEL SECURITY;
 
 
 --
+-- Name: kept_team_usage; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.kept_team_usage (
+    tenant_id uuid DEFAULT public.current_tenant_id() NOT NULL,
+    session_id uuid NOT NULL,
+    dish_id uuid NOT NULL,
+    team_no smallint NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+ALTER TABLE ONLY public.kept_team_usage FORCE ROW LEVEL SECURITY;
+
+
+--
 -- Name: lab_screens; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -2150,7 +2165,7 @@ CREATE TABLE public.stock_entries (
     team_no smallint,
     function_id uuid,
     client_id uuid,
-    CONSTRAINT stock_entries_by_check CHECK (((kind = 'used'::text) = (created_by IS NULL))),
+    CONSTRAINT stock_entries_by_check CHECK (((created_by IS NULL) = (session_id IS NOT NULL))),
     CONSTRAINT stock_entries_check CHECK (((kind <> 'received'::text) OR ((quantity > (0)::numeric) AND (price_paise IS NOT NULL) AND (bill_id IS NOT NULL)))),
     CONSTRAINT stock_entries_check1 CHECK (((kind <> 'wastage'::text) OR ((quantity < (0)::numeric) AND (reason IS NOT NULL)))),
     CONSTRAINT stock_entries_check2 CHECK (((kind <> 'correction'::text) OR ((corrects_id IS NOT NULL) AND (reason IS NOT NULL)))),
@@ -2158,9 +2173,10 @@ CREATE TABLE public.stock_entries (
     CONSTRAINT stock_entries_function_check CHECK (((kind = ANY (ARRAY['issued'::text, 'returned'::text])) = (function_id IS NOT NULL))),
     CONSTRAINT stock_entries_issue_check CHECK ((((kind <> 'issued'::text) OR (quantity < (0)::numeric)) AND ((kind <> 'returned'::text) OR (quantity > (0)::numeric)))),
     CONSTRAINT stock_entries_kind_check CHECK ((kind = ANY (ARRAY['received'::text, 'wastage'::text, 'count'::text, 'correction'::text, 'used'::text, 'issued'::text, 'returned'::text]))),
+    CONSTRAINT stock_entries_practical_check CHECK ((((session_id IS NULL) = (dish_id IS NULL)) AND ((session_id IS NULL) = (team_no IS NULL)))),
     CONSTRAINT stock_entries_price_paise_check CHECK (((price_paise >= 0) AND (price_paise <= 1000000000))),
     CONSTRAINT stock_entries_reason_check CHECK (((length(reason) >= 1) AND (length(reason) <= 300))),
-    CONSTRAINT stock_entries_used_check CHECK (((kind = 'used'::text) = ((session_id IS NOT NULL) AND (dish_id IS NOT NULL) AND (team_no IS NOT NULL))))
+    CONSTRAINT stock_entries_used_check CHECK ((((kind = 'used'::text) AND (session_id IS NOT NULL)) OR ((kind = 'count'::text) AND ((session_id IS NULL) OR (reason IS NOT NULL))) OR ((kind <> ALL (ARRAY['used'::text, 'count'::text])) AND (session_id IS NULL))))
 );
 
 ALTER TABLE ONLY public.stock_entries FORCE ROW LEVEL SECURITY;
@@ -3371,6 +3387,14 @@ ALTER TABLE ONLY public.invites
 
 ALTER TABLE ONLY public.invites
     ADD CONSTRAINT invites_token_hash_key UNIQUE (token_hash);
+
+
+--
+-- Name: kept_team_usage kept_team_usage_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.kept_team_usage
+    ADD CONSTRAINT kept_team_usage_pkey PRIMARY KEY (tenant_id, session_id, dish_id, team_no);
 
 
 --
@@ -5842,6 +5866,30 @@ ALTER TABLE ONLY public.invites
 
 
 --
+-- Name: kept_team_usage kept_team_usage_tenant_id_dish_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.kept_team_usage
+    ADD CONSTRAINT kept_team_usage_tenant_id_dish_id_fkey FOREIGN KEY (tenant_id, dish_id) REFERENCES public.dishes(tenant_id, id);
+
+
+--
+-- Name: kept_team_usage kept_team_usage_tenant_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.kept_team_usage
+    ADD CONSTRAINT kept_team_usage_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES public.tenants(id);
+
+
+--
+-- Name: kept_team_usage kept_team_usage_tenant_id_session_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.kept_team_usage
+    ADD CONSTRAINT kept_team_usage_tenant_id_session_id_fkey FOREIGN KEY (tenant_id, session_id) REFERENCES public.activity_sessions(tenant_id, id);
+
+
+--
 -- Name: lab_screens lab_screens_tenant_id_created_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -6918,6 +6966,12 @@ ALTER TABLE public.ingredients ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.invites ENABLE ROW LEVEL SECURITY;
 
 --
+-- Name: kept_team_usage; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.kept_team_usage ENABLE ROW LEVEL SECURITY;
+
+--
 -- Name: lab_screens; Type: ROW SECURITY; Schema: public; Owner: -
 --
 
@@ -7340,6 +7394,13 @@ CREATE POLICY tenant_isolation ON public.invites TO praxis_app USING ((tenant_id
 
 
 --
+-- Name: kept_team_usage tenant_isolation; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY tenant_isolation ON public.kept_team_usage TO praxis_app USING ((tenant_id = public.current_tenant_id())) WITH CHECK ((tenant_id = public.current_tenant_id()));
+
+
+--
 -- Name: lab_screens tenant_isolation; Type: POLICY; Schema: public; Owner: -
 --
 
@@ -7718,4 +7779,5 @@ INSERT INTO public.schema_migrations (version) VALUES
     ('20261225100000'),
     ('20261225110000'),
     ('20261225120000'),
-    ('20261225130000');
+    ('20261225130000'),
+    ('20261226010000');

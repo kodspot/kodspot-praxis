@@ -159,7 +159,7 @@ async function findRecord(
     .selectFrom('work_records as r')
     .innerJoin('activity_sessions as s', 's.id', 'r.session_id')
     .selectAll('r')
-    .select('s.batch_id')
+    .select(['s.batch_id', 's.status as session_status'])
     .where('r.id', '=', id)
     .executeTakeFirst();
   if (!record) throw notFound();
@@ -170,7 +170,9 @@ async function findRecord(
   if (!can(user, 'records.read', resource)) throw notFound();
   if (action === 'records.write' && !can(user, 'records.write', resource))
     throw new HttpError(403, 'forbidden', 'Only the student who owns a record changes it.');
-  return { record, canEdit: can(user, 'records.write', resource) };
+  // A cancelled practical's sheets stay as they were (audit A15).
+  const cancelled = record.session_status === SESSION_STATUS.archived;
+  return { record, canEdit: !cancelled && can(user, 'records.write', resource) };
 }
 
 async function linesOf(db: Db, recordId: string) {
@@ -534,6 +536,19 @@ async function lockDraft(trx: Db, id: string) {
     .executeTakeFirstOrThrow();
   if (row.status !== RECORD_STATUS.draft)
     throw new HttpError(409, 'locked', 'This record is submitted and can no longer be changed.');
+  // A cancelled practical's sheets are neither changed nor submitted: nothing of it is cooked or
+  // taken from the stores (audit A15). A cancel at the same moment is put right by its own count.
+  const session = await trx
+    .selectFrom('activity_sessions')
+    .select('status')
+    .where('id', '=', row.session_id)
+    .executeTakeFirstOrThrow();
+  if (session.status === SESSION_STATUS.archived)
+    throw new HttpError(
+      409,
+      'locked',
+      'This practical was cancelled: its sheets stay as they were and can no longer be changed.',
+    );
   return { ...row, portion_size: row.portion_size === null ? null : Number(row.portion_size) };
 }
 
@@ -601,18 +616,45 @@ async function teamFor(
   team: number | 'alone' | 'ask' | undefined,
   exceptRecordId?: string,
 ): Promise<number> {
-  const rows = await trx
-    .selectFrom('work_records')
-    .select(['team_no', sql<number>`count(*)::int`.as('students')])
-    .where('session_id', '=', sessionId)
-    .where('dish_id', '=', dishId)
-    .$if(exceptRecordId !== undefined, (q) => q.where('id', '!=', exceptRecordId ?? ''))
-    .groupBy('team_no')
-    .orderBy('team_no')
-    .execute();
+  const [all, drew, kept] = await Promise.all([
+    trx
+      .selectFrom('work_records')
+      .select(['team_no', sql<number>`count(*)::int`.as('students')])
+      .where('session_id', '=', sessionId)
+      .where('dish_id', '=', dishId)
+      .$if(exceptRecordId !== undefined, (q) => q.where('id', '!=', exceptRecordId ?? ''))
+      .groupBy('team_no')
+      .orderBy('team_no')
+      .execute(),
+    trx
+      .selectFrom('stock_entries')
+      .select('team_no')
+      .distinct()
+      .where('kind', '=', 'used')
+      .where('session_id', '=', sessionId)
+      .where('dish_id', '=', dishId)
+      .execute(),
+    trx
+      .selectFrom('kept_team_usage')
+      .select('team_no')
+      .where('session_id', '=', sessionId)
+      .where('dish_id', '=', dishId)
+      .execute(),
+  ]);
+  // A team whose usage the stores keep as recorded takes no one new (audit A17).
+  const closed = new Set(kept.map((k) => k.team_no));
+  const rows = all.filter((r) => !closed.has(r.team_no));
   const teams = rows.map((r) => r.team_no);
+  // A new team takes the lowest number no team has and none drew from the stores with: a team
+  // that emptied gives its number back only if it drew nothing, so no new team's usage nets
+  // against an older one's (audit A17).
+  const taken = new Set([...all.map((r) => r.team_no), ...drew.map((d) => d.team_no), ...closed]);
+  const fresh = () => {
+    for (let no = 1; no <= MAX_TEAMS; no++) if (!taken.has(no)) return no;
+    throw new HttpError(409, 'teams_full', 'This dish has as many teams as it can have.');
+  };
   if (team === 'ask') {
-    if (rows.length === 0) return 1;
+    if (rows.length === 0) return fresh();
     // The teams go with the refusal, a count each and no names: `team.<number>` is its students.
     throw new HttpError(
       409,
@@ -621,16 +663,12 @@ async function teamFor(
       rows.map((r) => ({ path: `team.${r.team_no}`, message: String(r.students) })),
     );
   }
-  if (team === 'alone') {
-    // The lowest free number: a team that emptied gives its number back.
-    for (let no = 1; no <= MAX_TEAMS; no++) if (!teams.includes(no)) return no;
-    throw new HttpError(409, 'teams_full', 'This dish has as many teams as it can have.');
-  }
+  if (team === 'alone') return fresh();
   if (team !== undefined) {
     if (!teams.includes(team)) throw invalid('team', 'That team is no longer there. Choose again.');
     return team;
   }
-  return teams.length > 0 ? Math.min(...teams) : 1;
+  return teams.length > 0 ? Math.min(...teams) : fresh();
 }
 
 /**
@@ -1042,6 +1080,21 @@ export function registerRecords(router: Router, db: Db): void {
           .where('id', '=', record.id)
           .forUpdate()
           .executeTakeFirstOrThrow();
+        // What a team the stores keep as recorded used is already in it with this sheet's share:
+        // counted again in another team, it would be taken twice (audit A17).
+        const kept = await trx
+          .selectFrom('kept_team_usage')
+          .select('team_no')
+          .where('session_id', '=', sessionId)
+          .where('dish_id', '=', dishId)
+          .where('team_no', '=', now.team_no)
+          .executeTakeFirst();
+        if (kept)
+          throw new HttpError(
+            409,
+            'kept',
+            'A student of this team was erased, so the stores keep what it used as recorded: its sheets stay in it.',
+          );
         const teamNo = await teamFor(trx, sessionId, dishId, body.team, record.id);
         if (teamNo !== now.team_no) {
           await trx

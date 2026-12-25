@@ -563,6 +563,14 @@ export interface Invites {
   user_id: string;
 }
 
+export interface KeptTeamUsage {
+  created_at: Generated<Timestamp>;
+  dish_id: string;
+  session_id: string;
+  team_no: number;
+  tenant_id: Generated<string>;
+}
+
 export interface Labs {
   created_at: Generated<Timestamp>;
   id: Generated<string>;
@@ -1090,6 +1098,7 @@ export interface DB {
   ingredient_requests: IngredientRequests;
   ingredients: Ingredients;
   invites: Invites;
+  kept_team_usage: KeptTeamUsage;
   lab_screens: LabScreens;
   labs: Labs;
   media: Media;

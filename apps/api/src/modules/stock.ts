@@ -845,6 +845,7 @@ export function registerStock(router: Router, db: Db): void {
             'e.id',
             'e.kind',
             'e.ingredient_id',
+            'e.session_id',
             sql<string>`e.quantity::text`.as('quantity'),
             sql<string>`e.value_paise::text`.as('value'),
             eb
@@ -860,7 +861,8 @@ export function registerStock(router: Router, db: Db): void {
           .where('e.store_id', '=', store.id)
           .executeTakeFirst();
         if (!entry) throw new HttpError(404, 'not_found', 'There is no such entry.');
-        if (entry.kind === 'used')
+        // What a practical used, and a count's share of it (audit A7), follow its sheets.
+        if (entry.kind === 'used' || entry.session_id !== null)
           throw invalid(
             'entryId',
             'What a practical used follows its sheets. Count the stock to put it right instead.',

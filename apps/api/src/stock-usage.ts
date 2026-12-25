@@ -1,12 +1,21 @@
 // What a practical used, in the stores (Phase 21d; Kishan, 21 Dec 2026). A team of a dish of a
-// practical is worked out again whenever one of its sheets is submitted or a student moves team:
-// for each ingredient, the middle value of the submitted sheets that list it, in the ingredient's
-// base unit; the difference from what is already recorded for the team is one new `used` entry.
-// So the register only grows, a resubmitted sheet replaces its earlier usage, and a team cooking
-// together counts once. Lines that cannot be counted (free text, or a unit of another kind with no
-// conversion yet) are left out until they can be; the Stores screen lists them.
+// practical is worked out again whenever one of its sheets is submitted or returned, a student
+// moves team, or the practical is cancelled or moved to another lab: for each ingredient, the
+// middle value of the submitted sheets that list it, in the ingredient's base unit; the difference
+// from what is already recorded for the team is one new `used` entry. So the register only grows,
+// a resubmitted sheet replaces its earlier usage, and a team cooking together counts once. Lines
+// that cannot be counted (free text, or a unit of another kind with no conversion yet) are left out
+// until they can be; the Stores screen lists them. What changes after the fact follows ADR-0033.
 import { log, sql, type Db } from '@praxis/db';
-import { fromMilli, median, milli, toBase, valueOut, type StockLevel } from '@praxis/shared';
+import {
+  fromMilli,
+  median,
+  milli,
+  SESSION_STATUS,
+  toBase,
+  valueOut,
+  type StockLevel,
+} from '@praxis/shared';
 import { setting } from './settings.ts';
 import { defaultStore } from './modules/stores.ts';
 
@@ -18,16 +27,71 @@ export interface Team {
 
 /** The store a practical draws from: its lab's store, else the college's main store. */
 export async function storeOfSession(trx: Db, sessionId: string): Promise<string> {
-  const row = await trx
-    .selectFrom('activity_sessions as s')
-    .leftJoin('labs as l', 'l.id', 's.lab_id')
-    .leftJoin('stores as st', (join) =>
-      join.onRef('st.id', '=', 'l.store_id').on('st.status', '=', 'active'),
-    )
-    .select('st.id')
-    .where('s.id', '=', sessionId)
-    .executeTakeFirst();
-  return row?.id ?? (await defaultStore(trx));
+  const row = await sql<{ id: string | null }>`
+    select coalesce(
+      (select st.id from activity_sessions s
+         join labs l on l.id = s.lab_id
+         join stores st on st.id = l.store_id and st.status = 'active'
+       where s.id = ${sessionId}),
+      (select id from stores where is_default)) as id`.execute(trx);
+  return row.rows[0]?.id ?? (await defaultStore(trx));
+}
+
+/**
+ * The store a new team of a practical draws from: the one its other teams drew from, so a practical
+ * draws from one store, and its lab's store now when it drew from that one too (a practical being
+ * moved to another lab); never a store archived meanwhile (audit A75). With none, its lab's store.
+ */
+async function practicalStore(trx: Db, sessionId: string): Promise<string> {
+  const now = await storeOfSession(trx, sessionId);
+  const drawn = (
+    await sql<{ store_id: string }>`
+      select e.store_id from stock_entries e join stores st on st.id = e.store_id
+      where e.kind = 'used' and e.session_id = ${sessionId} and st.status = 'active'
+      group by e.store_id having sum(e.quantity) <> 0
+      order by min(e.created_at), e.store_id`.execute(trx)
+  ).rows.map((r) => r.store_id);
+  return drawn.length === 0 || drawn.includes(now) ? now : (drawn[0] ?? now);
+}
+
+/**
+ * The first day whose practicals the stores count: the day they were first turned on, whether they
+ * are switched on now or not (audit A16); '' when they never were. A college that turned them on
+ * before this setting existed has none: the day its main store was made, while they are on.
+ */
+export async function countingFrom(trx: Db): Promise<string> {
+  const from = await setting(trx, 'stores.counted_from');
+  if (from) return from;
+  if (!(await setting(trx, 'stores.enabled'))) return '';
+  return (
+    (
+      await sql<{ on: string }>`
+        select (s.created_at at time zone t.timezone)::date::text as on
+        from stores s join tenants t on t.id = s.tenant_id
+        where s.is_default`.execute(trx)
+    ).rows[0]?.on ?? ''
+  );
+}
+
+/**
+ * The earliest count of the shelf of an ingredient in a store made since a practical started, and
+ * not undone: it already took in what the practical used (audit A7). Counts made by a person only.
+ */
+async function countSince(
+  trx: Db,
+  storeId: string,
+  ingredientId: string,
+  startsAt: Date,
+): Promise<string | null> {
+  const row = await sql<{ on: string }>`
+    select to_char(c.created_at at time zone t.timezone, 'FMDD Mon YYYY') as on
+    from stock_entries c join tenants t on t.id = c.tenant_id
+    where c.store_id = ${storeId} and c.ingredient_id = ${ingredientId}
+      and c.kind = 'count' and c.created_by is not null and c.created_at >= ${startsAt}
+      and not exists (select 1 from stock_entries u where u.corrects_id = c.id)
+    order by c.created_at, c.id
+    limit 1`.execute(trx);
+  return row.rows[0]?.on ?? null;
 }
 
 /**
@@ -193,33 +257,35 @@ async function levelOf(trx: Db, storeId: string, ingredientId: string): Promise<
 
 /**
  * Records a team's usage as it is now, inside the caller's transaction. Takes the lock of every
- * store involved, in one order, so it never waits on another change in a circle.
+ * store involved, in one order, so it never waits on another change in a circle. With `move`, the
+ * team's usage goes to the store of the practical's lab now: the practical was moved to another
+ * lab (audit A18).
  */
-export async function syncTeamUsage(trx: Db, team: Team): Promise<void> {
-  if (!(await setting(trx, 'stores.enabled'))) return;
+export async function syncTeamUsage(trx: Db, team: Team, move = false): Promise<void> {
+  // A practical cooked before the stores were first turned on is never counted.
+  const countedFrom = await countingFrom(trx);
+  if (countedFrom === '') return;
   // One sync of a team at a time, before anything is read: two at once cannot both post the same
   // difference (review, 21 Dec 2026). Only this takes team locks, always before store locks.
   await sql`select pg_advisory_xact_lock(hashtext(${`usage:${team.sessionId}:${team.dishId}:${team.teamNo}`}))`.execute(
     trx,
   );
-  // A practical cooked before the stores were turned on is never counted.
-  // A college that turned the stores on before this setting existed has none: the day its main
-  // store was made, when they were first turned on (review of 21d).
-  const countedFrom =
-    (await setting(trx, 'stores.counted_from')) ||
-    ((
-      await sql<{ on: string }>`
-        select (s.created_at at time zone t.timezone)::date::text as on
-        from stores s join tenants t on t.id = s.tenant_id
-        where s.is_default`.execute(trx)
-    ).rows[0]?.on ??
-      '');
-  const day = await trx
+  // A team that lost a counted sheet when its student was erased keeps what was recorded: its
+  // usage can no longer be worked out from its sheets (audit A17).
+  const kept = await trx
+    .selectFrom('kept_team_usage')
+    .select('team_no')
+    .where('session_id', '=', team.sessionId)
+    .where('dish_id', '=', team.dishId)
+    .where('team_no', '=', team.teamNo)
+    .executeTakeFirst();
+  if (kept) return;
+  const session = await trx
     .selectFrom('activity_sessions')
-    .select(sql<string>`scheduled_on::text`.as('on'))
+    .select([sql<string>`scheduled_on::text`.as('on'), 'starts_at', 'status'])
     .where('id', '=', team.sessionId)
     .executeTakeFirst();
-  if (!day || (countedFrom !== '' && day.on < countedFrom)) return;
+  if (!session || session.on < countedFrom) return;
   // What is recorded for this team so far, by store and ingredient (used entries are negative).
   const recorded = await trx
     .selectFrom('stock_entries')
@@ -231,31 +297,50 @@ export async function syncTeamUsage(trx: Db, team: Team): Promise<void> {
     .groupBy(['store_id', 'ingredient_id'])
     .execute();
   // A team keeps the store its food came from: a lab later given another store does not move
-  // what was already used (review).
-  // A practical draws from one store: a new team of it uses the store its other teams drew from.
-  const store =
-    recorded.find((r) => milli(r.quantity) !== 0n)?.store_id ??
-    (
-      await trx
-        .selectFrom('stock_entries')
-        .select('store_id')
-        .where('kind', '=', 'used')
-        .where('session_id', '=', team.sessionId)
-        .orderBy('created_at')
-        .orderBy('id')
-        .limit(1)
-        .executeTakeFirst()
-    )?.store_id ??
-    (await storeOfSession(trx, team.sessionId));
+  // what was already used (review), nor does archiving the store. A new team uses the store its
+  // practical draws from.
+  const store = move
+    ? await storeOfSession(trx, team.sessionId)
+    : (recorded.find((r) => milli(r.quantity) !== 0n)?.store_id ??
+      (await practicalStore(trx, team.sessionId)));
   const stores = [...new Set([store, ...recorded.map((r) => r.store_id)])].toSorted();
   for (const id of stores)
     await sql`select pg_advisory_xact_lock(hashtext(${`stock:${id}`}))`.execute(trx);
-  // Read under the locks: the sheets as they are, and the team's usage now.
+  // Each ingredient's unit kind is held before it is read: a change of it to another kind at the
+  // same moment waits for this, or this sees it (audit A76; as the register's own entries do).
+  const involved = await trx
+    .selectFrom('record_ingredient_lines as l')
+    .innerJoin('work_records as r', 'r.id', 'l.record_id')
+    .select('l.ingredient_id')
+    .distinct()
+    .where('r.session_id', '=', team.sessionId)
+    .where('r.dish_id', '=', team.dishId)
+    .where('r.team_no', '=', team.teamNo)
+    .where('r.submitted_at', 'is not', null)
+    .execute();
+  const ingredients = [
+    ...new Set([
+      ...involved.flatMap((l) => (l.ingredient_id ? [l.ingredient_id] : [])),
+      ...recorded.map((r) => r.ingredient_id),
+    ]),
+  ].toSorted();
+  if (ingredients.length > 0)
+    await trx
+      .selectFrom('ingredients')
+      .select('id')
+      .where('id', 'in', ingredients)
+      .orderBy('id')
+      .forKeyShare()
+      .execute();
+  // Read under the locks: the sheets as they are, and the team's usage now. A cancelled practical
+  // used nothing: what its sheets took goes back (audit A15).
   const target = new Map(
-    [...(await teamQuantities(trx, team))]
-      // Every sheet of the team over the limit for it: nothing is taken (audit A2).
-      .filter(([, values]) => values.length > 0)
-      .map(([ingredient, values]) => [ingredient, median(values)]),
+    session.status === SESSION_STATUS.archived
+      ? []
+      : [...(await teamQuantities(trx, team))]
+          // Every sheet of the team over the limit for it: nothing is taken (audit A2).
+          .filter(([, values]) => values.length > 0)
+          .map(([ingredient, values]) => [ingredient, median(values)]),
   );
   const now = await trx
     .selectFrom('stock_entries')
@@ -279,7 +364,9 @@ export async function syncTeamUsage(trx: Db, team: Team): Promise<void> {
     const [storeId = '', ingredientId = ''] = key.split('|');
     const level = await levelOf(trx, storeId, ingredientId);
     // Going out at the average; coming back (a smaller usage) at the same average.
-    const value = valueOut(level, change < 0n ? -change : change);
+    const out = valueOut(level, change < 0n ? -change : change);
+    const value = change < 0n ? -out : out;
+    const practical = { session_id: team.sessionId, dish_id: team.dishId, team_no: team.teamNo };
     await trx
       .insertInto('stock_entries')
       .values({
@@ -287,13 +374,29 @@ export async function syncTeamUsage(trx: Db, team: Team): Promise<void> {
         ingredient_id: ingredientId,
         kind: 'used',
         quantity: fromMilli(change),
-        value_paise: String(change < 0n ? -value : value),
-        session_id: team.sessionId,
-        dish_id: team.dishId,
-        team_no: team.teamNo,
+        value_paise: String(value),
+        ...practical,
         created_by: null,
       })
       .execute();
+    // A count of the shelf made since the practical started already took this in: the count's
+    // share of it puts the stock back as counted, at the same value, so nothing is taken twice
+    // (audit A7). What the practical used stays recorded.
+    const counted = await countSince(trx, storeId, ingredientId, session.starts_at);
+    if (counted)
+      await trx
+        .insertInto('stock_entries')
+        .values({
+          store_id: storeId,
+          ingredient_id: ingredientId,
+          kind: 'count',
+          quantity: fromMilli(-change),
+          value_paise: String(-value),
+          reason: `Already in the shelf count of ${counted}`,
+          ...practical,
+          created_by: null,
+        })
+        .execute();
   }
 }
 
@@ -301,13 +404,13 @@ export async function syncTeamUsage(trx: Db, team: Team): Promise<void> {
  * The same in its own transaction, after the change that called for it is saved: a problem with
  * the stores is logged (the health check counts errors) and never undoes a student's submission.
  */
-export async function syncAfter(db: Db, teams: readonly Team[]): Promise<void> {
+export async function syncAfter(db: Db, teams: readonly Team[], move = false): Promise<void> {
   for (const team of teams) {
     // A deadlock or a busy pool passes: tried again a little later, three times in all. The sync
     // is the same however often it runs.
     for (let attempt = 1; attempt <= 3; attempt++) {
       try {
-        await db.transaction().execute((trx) => syncTeamUsage(trx, team));
+        await db.transaction().execute((trx) => syncTeamUsage(trx, team, move));
         break;
       } catch (error) {
         if (attempt === 3)
@@ -320,49 +423,66 @@ export async function syncAfter(db: Db, teams: readonly Team[]): Promise<void> {
   }
 }
 
+/**
+ * Every team of a practical, those that drew from the stores first: a practical moved to another
+ * lab is seen to draw from the new store as soon as one team is moved. Teams of any sheet, and
+ * teams that only drew (their sheets returned or gone).
+ */
+export async function teamsOf(db: Db, sessionId: string): Promise<Team[]> {
+  const rows = await sql<{ dish_id: string; team_no: number }>`
+    select dish_id, team_no from (
+      select dish_id, team_no, false as drew from work_records where session_id = ${sessionId}
+      union all
+      select dish_id, team_no, true from stock_entries where kind = 'used' and session_id = ${sessionId}
+    ) t
+    group by dish_id, team_no
+    order by bool_or(drew) desc, dish_id, team_no`.execute(db);
+  return rows.rows.map((r) => ({ sessionId, dishId: r.dish_id, teamNo: r.team_no }));
+}
+
 /** One ingredient of one store whose stock a recount changes. */
 export interface Recounted {
   store: string;
   ingredient: string;
   dimension: string;
-  /** The change in thousandths of the base unit: positive is given back to the store. */
+  /** The change of what the practicals used, in thousandths of the base unit: positive is less. */
   change: bigint;
-  /** The shelf was counted after the earliest practical it changes: count it again afterwards. */
+  /** The change of the stock: the usage change, less what a count of the shelf already took in. */
+  stock: bigint;
+  /** A count of the shelf made since a practical it changes already took (some of) it in: the
+   * stock stays as counted for that part (audit A7). */
   countedSince: boolean;
 }
 
 /**
- * Every team of a submitted food sheet counted again under today's rules: what one wrote is
- * recorded, what it should not have taken is given back (admin stores:recount, after the audit of
- * 25 Dec 2026). Only the differences are written, so a second run writes nothing. Each team is one
- * short transaction, as a submission is, so no store is held for long; without `apply` each is
- * rolled back and the run only says what would change. A shelf counted on or after the earliest
- * practical a change touches already took it in, so that ingredient is marked to be counted again.
- * `done` is told how many teams were finished, also when the run stops part way.
+ * Every team of a submitted food sheet, and every team that drew from the stores, counted again
+ * under today's rules: what one wrote is recorded, what it should not have taken is given back
+ * (admin stores:recount, after the audit of 25 Dec 2026). Only the differences are written, so a
+ * second run writes nothing. Each team is one short transaction, as a submission is, so no store is
+ * held for long; without `apply` each is rolled back and the run only says what would change. A
+ * change a count of the shelf already took in leaves the stock as counted (ADR-0033). `done` is
+ * told how many teams were finished, also when the run stops part way.
  */
 export async function recountStores(
   db: Db,
   apply = false,
   done: (teams: number, of: number) => void = () => {},
 ): Promise<{ enabled: boolean; teams: number; changes: Recounted[] }> {
-  if (!(await setting(db, 'stores.enabled'))) return { enabled: false, teams: 0, changes: [] };
-  const teams = await db
-    .selectFrom('work_records')
-    .select(['session_id as sessionId', 'dish_id as dishId', 'team_no as teamNo'])
-    .where('kind', '=', 'food_production')
-    .where('submitted_at', 'is not', null)
-    .where('dish_id', 'is not', null)
-    .distinct()
-    .execute();
+  if ((await countingFrom(db)) === '') return { enabled: false, teams: 0, changes: [] };
+  const teams = (
+    await sql<{ sessionId: string; dishId: string; teamNo: number }>`
+      select session_id as "sessionId", dish_id as "dishId", team_no as "teamNo"
+      from work_records where kind = 'food_production' and submitted_at is not null
+      union
+      select session_id, dish_id, team_no from stock_entries where kind = 'used'`.execute(db)
+  ).rows;
   const totals = new Map<
     string,
-    { store: string; ingredient: string; change: bigint; firstDay: string }
+    { store: string; ingredient: string; change: bigint; stock: bigint; counted: boolean }
   >();
   const rollback = new Error('dry run');
   let finished = 0;
-  for (const t of teams) {
-    if (!t.dishId) continue;
-    const team = { sessionId: t.sessionId, dishId: t.dishId, teamNo: t.teamNo };
+  for (const team of teams) {
     try {
       await db.transaction().execute(async (trx) => {
         await syncTeamUsage(trx, team);
@@ -370,12 +490,12 @@ export async function recountStores(
         const wrote = await sql<{
           store_id: string;
           ingredient_id: string;
+          kind: string;
           quantity: string;
-          on: string;
         }>`
-          select e.store_id, e.ingredient_id, e.quantity::text as quantity, s.scheduled_on::text as on
-          from stock_entries e join activity_sessions s on s.id = e.session_id
-          where e.kind = 'used' and e.created_at = now()
+          select e.store_id, e.ingredient_id, e.kind, e.quantity::text as quantity
+          from stock_entries e
+          where e.created_at = now()
             and e.session_id = ${team.sessionId} and e.dish_id = ${team.dishId} and e.team_no = ${team.teamNo}`.execute(
           trx,
         );
@@ -385,10 +505,12 @@ export async function recountStores(
             store: w.store_id,
             ingredient: w.ingredient_id,
             change: 0n,
-            firstDay: w.on,
+            stock: 0n,
+            counted: false,
           };
-          one.change += milli(w.quantity);
-          if (w.on < one.firstDay) one.firstDay = w.on;
+          if (w.kind === 'used') one.change += milli(w.quantity);
+          else one.counted = true;
+          one.stock += milli(w.quantity);
           totals.set(key, one);
         }
         if (!apply) throw rollback;
@@ -399,22 +521,13 @@ export async function recountStores(
     finished += 1;
     done(finished, teams.length);
   }
-  const moved = [...totals.values()].filter((x) => x.change !== 0n);
+  const moved = [...totals.values()].filter((x) => x.change !== 0n || x.stock !== 0n);
   const changes: Recounted[] = [];
   for (const m of moved) {
-    const row = await sql<{
-      store: string;
-      ingredient: string;
-      dimension: string;
-      counted_since: boolean;
-    }>`
-      select st.name as store, i.name as ingredient, u.dimension,
-             exists (select 1 from stock_entries c
-                     where c.store_id = st.id and c.ingredient_id = i.id and c.kind = 'count'
-                       -- The practical's day at the college, not in the server's zone (UTC).
-                       and c.created_at >= (${m.firstDay}::date)::timestamp at time zone t.timezone) as counted_since
-      from stores st, tenants t, ingredients i join units u on u.id = i.default_unit_id
-      where t.id = st.tenant_id and st.id = ${m.store} and i.id = ${m.ingredient}`.execute(db);
+    const row = await sql<{ store: string; ingredient: string; dimension: string }>`
+      select st.name as store, i.name as ingredient, u.dimension
+      from stores st, ingredients i join units u on u.id = i.default_unit_id
+      where st.id = ${m.store} and i.id = ${m.ingredient}`.execute(db);
     const r = row.rows[0];
     if (r)
       changes.push({
@@ -422,7 +535,8 @@ export async function recountStores(
         ingredient: r.ingredient,
         dimension: r.dimension,
         change: m.change,
-        countedSince: r.counted_since,
+        stock: m.stock,
+        countedSince: m.counted,
       });
   }
   changes.sort(

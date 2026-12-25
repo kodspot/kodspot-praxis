@@ -162,6 +162,16 @@ export async function erasePerson(
     // What hangs off their records first (assessments do not cascade); the records take their
     // lines, revisions, export items, share events and showcase picks with them.
     if (recordIds.length) {
+      // A team whose usage the stores counted with one of these sheets keeps what was recorded:
+      // without the sheet it can no longer be worked out again (audit A17). No person in it.
+      await sql`
+        insert into kept_team_usage (session_id, dish_id, team_no)
+        select distinct r.session_id, r.dish_id, r.team_no from work_records r
+        where r.student_id = ${userId} and r.kind = 'food_production' and r.submitted_at is not null
+          and exists (select 1 from stock_entries e
+                      where e.kind = 'used' and e.session_id = r.session_id
+                        and e.dish_id = r.dish_id and e.team_no = r.team_no)
+        on conflict do nothing`.execute(trx);
       await trx.deleteFrom('assessments').where('record_id', 'in', recordIds).execute();
       await trx.deleteFrom('work_records').where('id', 'in', recordIds).execute();
     }

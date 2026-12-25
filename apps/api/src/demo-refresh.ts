@@ -108,6 +108,7 @@ export async function resetDemo(
       // of its own clears it, in a demo college only, before any of them goes (Phase 21c, 21d).
       const cleared = await sql<{ n: number }>`select clear_demo_stock() as n`.execute(trx);
       counts.stock_entries = cleared.rows[0]?.n ?? 0;
+      await drop('kept_team_usage', () => trx.deleteFrom('kept_team_usage').execute());
       await drop('showcase_picks', () => trx.deleteFrom('showcase_picks').execute());
       await drop('share_events', () => trx.deleteFrom('share_events').execute());
       await drop('pdf_export_items', () => trx.deleteFrom('pdf_export_items').execute());

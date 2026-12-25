@@ -160,8 +160,10 @@ export function registerStores(router: Router, db: Db): void {
         if (body.defaultRate !== undefined)
           await setSettings(trx, user.id, { 'costing.default_rate': body.defaultRate });
         if (body.enabled) await defaultStore(trx);
-        // Turned on now: practicals from today on are counted, none before (review, 21 Dec 2026).
-        if (body.enabled && !before.enabled) {
+        // Turned on for the first time: practicals from today on are counted, none before (review,
+        // 21 Dec 2026). That day stays when they are switched off and on again: what the practicals
+        // use is counted meanwhile too, so nothing is missed (audit A16).
+        if (body.enabled && !before.enabled && !(await setting(trx, 'stores.counted_from'))) {
           const zone = (
             await trx.selectFrom('tenants').select('timezone').executeTakeFirstOrThrow()
           ).timezone;
