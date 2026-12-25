@@ -559,6 +559,55 @@ describe('J12: block and delete', () => {
     ]);
   });
 
+  it('leaves another principal to the operator: no block, delete, sign-out, new password or email (audit A56)', async () => {
+    // A principal of their own, signed in now (a test above moved the clock on), and the other.
+    const head = await strongSession(app, a, await newPerson(a, 'principal'));
+    const other = await newPerson(a, 'principal');
+    const otherCookie = (await signIn(app, a, other)).cookie;
+    const refused = async (url: string, payload: object = {}, method: Method = 'POST') => {
+      const answer = await call(method, url, head, payload);
+      expect({
+        url,
+        status: answer.statusCode,
+        error: answer.json<{ error: string }>().error,
+      }).toEqual({
+        url,
+        status: 409,
+        error: 'principal',
+      });
+    };
+    await refused(`/api/people/${other.id}/block`, { reason: 'Testing' });
+    await refused(`/api/people/${other.id}/delete`, { reason: 'Testing' });
+    await refused(`/api/people/${other.id}/sessions/end`);
+    await refused(`/api/people/${other.id}/one-time-password`);
+    await refused(`/api/people/${other.id}`, { email: `taken-${tag()}@example.com` }, 'PATCH');
+    // In bulk, skipped.
+    expect(
+      (
+        await call('POST', '/api/people/bulk', head, {
+          action: 'delete',
+          ids: [other.id],
+          reason: 'Testing',
+        })
+      ).json(),
+    ).toEqual({ done: 0, skipped: 1 });
+    // Blocked by the operator: a principal does not undo it either.
+    await runWithTenant(a.id, () =>
+      db.updateTable('users').set({ status: 'blocked' }).where('id', '=', other.id).execute(),
+    );
+    await refused(`/api/people/${other.id}/unblock`);
+    await runWithTenant(a.id, () =>
+      db.updateTable('users').set({ status: 'active' }).where('id', '=', other.id).execute(),
+    );
+    expect(await statusOf(other.id)).toBe('active');
+    expect(await me(otherCookie)).toBe(200);
+    // Their name can still be put right.
+    expect(
+      (await call('PATCH', `/api/people/${other.id}`, head, { name: 'Dr Synthetic Head' }))
+        .statusCode,
+    ).toBe(200);
+  });
+
   it('deletes selfies past their date and journal files past their 30 days', async () => {
     const student = await newPerson(a, 'student');
     const id = uuidv7();

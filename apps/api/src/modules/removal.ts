@@ -24,6 +24,39 @@ const IdParams = z.object({ id: z.uuid() });
 const Reason = z.string().trim().min(3).max(500);
 const notFound = () => new HttpError(404, 'not_found', 'There is no such person.');
 
+/**
+ * Whether this person is a principal now. Another principal's account is the operator's to block,
+ * delete, sign out, give a new password or a new email (audit A56): a principal whose account was
+ * taken over cannot lock out the other, and the college always keeps one (self is refused too).
+ */
+export async function isPrincipal(db: Db, userId: string): Promise<boolean> {
+  const row = await db
+    .selectFrom('user_roles')
+    .innerJoin('roles', (j) =>
+      j
+        .onRef('roles.id', '=', 'user_roles.role_id')
+        .onRef('roles.tenant_id', '=', 'user_roles.tenant_id'),
+    )
+    .select('roles.key')
+    .where('user_roles.user_id', '=', userId)
+    .where('roles.key', '=', 'principal')
+    .where((eb) =>
+      eb.or([
+        eb('user_roles.valid_until', 'is', null),
+        eb('user_roles.valid_until', '>', new Date()),
+      ]),
+    )
+    .executeTakeFirst();
+  return row !== undefined;
+}
+
+export const principalRefused = () =>
+  new HttpError(
+    409,
+    'principal',
+    "Another principal's account is changed only by KodSpot support. Write to them if it needs blocking, signing out, a new password or a new email.",
+  );
+
 type Action = 'block' | 'delete';
 const TARGET: Record<Action, string> = {
   block: USER_STATUS.blocked,
@@ -84,7 +117,7 @@ async function apply(
   reason: string,
   requestId: string,
 ): Promise<boolean> {
-  if (userId === actor.id) return false;
+  if (userId === actor.id || (await isPrincipal(trx, userId))) return false;
   const person = await trx
     .selectFrom('users')
     .select(['id', 'status'])
@@ -148,6 +181,7 @@ export function registerRemoval(router: Router, db: Db, queue: Queue): void {
       handler: async ({ user, params, body, req }) => {
         if (params.id === user.id)
           throw new HttpError(409, 'self', 'You cannot do this to your own account.');
+        if (await isPrincipal(db, params.id)) throw principalRefused();
         const done = await db.transaction().execute(async (trx) => {
           await gate(trx, user, 1);
           return apply(trx, queue, user, params.id, action, body.reason, req.id);
@@ -180,8 +214,9 @@ export function registerRemoval(router: Router, db: Db, queue: Queue): void {
       permission: 'people.manage',
       params: IdParams,
       response: z.object({ ok: z.literal(true), status: z.string() }),
-      handler: async ({ user, params, req }) =>
-        db.transaction().execute(async (trx) => {
+      handler: async ({ user, params, req }) => {
+        if (await isPrincipal(db, params.id)) throw principalRefused();
+        return db.transaction().execute(async (trx) => {
           const person = await trx
             .selectFrom('users')
             .select(['id', 'status'])
@@ -218,7 +253,8 @@ export function registerRemoval(router: Router, db: Db, queue: Queue): void {
             requestId: req.id,
           });
           return { ok: true as const, status: back };
-        }),
+        });
+      },
     });
 
   // Several at once (J12.4): over 5 needs a check in the last 10 minutes and a typed confirmation.

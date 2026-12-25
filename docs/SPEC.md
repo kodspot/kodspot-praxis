@@ -218,6 +218,7 @@ Criteria are numbered `J<journey>.<n>` and referenced from tests.
 - J12.3 After the grace period the person cannot sign in and none of their personal data appears anywhere in the app. Physical erasure follows the retention policy in `docs/PRIVACY.md`: a year later (Kishan, 10 Dec 2026).
 - J12.4 Blocking or deleting more than 5 accounts in one action needs a passkey re-check and a typed confirmation.
 - J12.5 Every action in this journey writes an audit entry.
+- J12.6 A principal never blocks, deletes, signs out, makes a one-time password for, or changes the email of another principal: KodSpot support does that on request, so the college always keeps a principal (audit A56, decided by Kishan).
 
 ### J13. Functions
 

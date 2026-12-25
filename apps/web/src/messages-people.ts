@@ -82,6 +82,8 @@ export const p = {
     resend: 'Send a new invite link',
     resent: 'A new invite link is on its way. Earlier links stop working.',
     newPassword: 'Make a one-time password',
+    byOperator:
+      "Another principal's sign-in, email, blocking and deletion are changed only by KodSpot support. Write to them if this account needs it.",
     grantsTitle: 'Extra permissions',
     catalogue: 'Edit recipes, ingredients and college rates',
     catalogueHint: 'Professors can by default. Turn it off to take it away from this person only.',

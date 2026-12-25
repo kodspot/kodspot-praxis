@@ -78,3 +78,26 @@ test('the principal blocks at once, deletes with an undo, and confirms six at on
   await boss.keyboard.press('Escape');
   await expect(boss.getByText('Being deleted')).toHaveCount(6);
 });
+
+test('another principal’s sheet offers no sign-in, block or delete: KodSpot support does that (audit A56)', async ({
+  browser,
+  request,
+  baseURL,
+}) => {
+  const base = String(baseURL);
+  const t = tag();
+  const [principal, other] = await Promise.all([
+    makePerson(request, base, 'principal'),
+    makePerson(request, base, 'principal'),
+  ]);
+  const boss = await (await browser.newContext()).newPage();
+  await staff(boss, principal);
+  await api(boss, 'PATCH', `/api/people/${other.id}`, { name: `Head ${t}` });
+  await boss.goto('/people');
+  await boss.getByLabel('Search').fill(`Head ${t}`);
+  await boss.getByRole('button', { name: new RegExp(`Head ${t}`) }).click();
+  const sheet = boss.getByRole('dialog');
+  await expect(sheet.getByText(/changed only by KodSpot support/)).toBeVisible();
+  await expect(sheet.getByRole('button', { name: 'Block', exact: true })).toHaveCount(0);
+  await expect(sheet.getByRole('button', { name: 'Make a one-time password' })).toHaveCount(0);
+});

@@ -490,6 +490,8 @@ function PersonSheet({
   const [oneTime, setOneTime] = useState<string>();
   const student = person.roles.includes('student');
   const professor = person.roles.includes('professor');
+  // Another principal is KodSpot support's to sign out, block or delete (audit A56).
+  const principal = person.roles.includes('principal') && person.id !== me.id;
   const refresh = () => queryClient.invalidateQueries({ queryKey: ['people'] });
 
   function saveDetails(event: FormEvent<HTMLFormElement>) {
@@ -589,39 +591,48 @@ function PersonSheet({
             </form>
           ) : null}
 
-          <section className="flex flex-col gap-3">
-            <h3 className="font-display text-lg font-semibold">{p.person.access}</h3>
-            <Problem>{access.error}</Problem>
-            <Button
-              variant="secondary"
-              loading={access.busy}
-              onClick={() =>
-                void access.run(async () => {
-                  await apiJson(`/api/people/${person.id}/invite`, 'POST');
-                  await refresh();
-                  setNotice(p.person.resent);
-                })
-              }
-            >
-              {p.person.resend}
-            </Button>
-            <Button
-              variant="ghost"
-              onClick={() =>
-                void access.run(async () => {
-                  const made = await apiJson<{ oneTimePassword: string }>(
-                    `/api/people/${person.id}/one-time-password`,
-                    'POST',
-                  );
-                  setOneTime(made.oneTimePassword);
-                })
-              }
-            >
-              {p.person.newPassword}
-            </Button>
-          </section>
+          {principal ? (
+            <section className="flex flex-col gap-3">
+              <h3 className="font-display text-lg font-semibold">{p.person.access}</h3>
+              <p className="text-sm text-text-muted">{p.person.byOperator}</p>
+            </section>
+          ) : (
+            <>
+              <section className="flex flex-col gap-3">
+                <h3 className="font-display text-lg font-semibold">{p.person.access}</h3>
+                <Problem>{access.error}</Problem>
+                <Button
+                  variant="secondary"
+                  loading={access.busy}
+                  onClick={() =>
+                    void access.run(async () => {
+                      await apiJson(`/api/people/${person.id}/invite`, 'POST');
+                      await refresh();
+                      setNotice(p.person.resent);
+                    })
+                  }
+                >
+                  {p.person.resend}
+                </Button>
+                <Button
+                  variant="ghost"
+                  onClick={() =>
+                    void access.run(async () => {
+                      const made = await apiJson<{ oneTimePassword: string }>(
+                        `/api/people/${person.id}/one-time-password`,
+                        'POST',
+                      );
+                      setOneTime(made.oneTimePassword);
+                    })
+                  }
+                >
+                  {p.person.newPassword}
+                </Button>
+              </section>
 
-          <RemovalSection person={person} recheck={recheck} />
+              <RemovalSection person={person} recheck={recheck} />
+            </>
+          )}
 
           {professor && can(me, 'permissions.manage') ? (
             <Grants person={person} recheck={recheck} />
