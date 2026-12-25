@@ -1564,6 +1564,7 @@ CREATE TABLE public.ingredient_conversions (
     factor numeric(14,6) NOT NULL,
     set_by uuid NOT NULL,
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    pending_before date,
     CONSTRAINT ingredient_conversions_factor_check CHECK (((factor > (0)::numeric) AND (factor <= (100000)::numeric))),
     CONSTRAINT ingredient_conversions_from_dimension_check CHECK ((from_dimension = ANY (ARRAY['mass'::text, 'volume'::text, 'count'::text, 'bunch'::text, 'sprig'::text, 'pinch'::text])))
 );
@@ -7780,4 +7781,5 @@ INSERT INTO public.schema_migrations (version) VALUES
     ('20261225110000'),
     ('20261225120000'),
     ('20261225130000'),
-    ('20261226010000');
+    ('20261226010000'),
+    ('20261226010100');

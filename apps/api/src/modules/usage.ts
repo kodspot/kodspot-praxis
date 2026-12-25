@@ -16,12 +16,17 @@ import {
 import { z } from 'zod';
 import { HttpError, type Router } from '../routes.ts';
 import { setting } from '../settings.ts';
-import { PER_GUEST_LIMIT, RECIPE_TIMES, syncAfter, type Team } from '../stock-usage.ts';
+import { PER_GUEST_LIMIT, RECIPE_TIMES, syncAfter } from '../stock-usage.ts';
 import { todayIn } from './sessions.ts';
 
 const DIMENSIONS = ['mass', 'volume', 'count', 'bunch', 'sprig', 'pinch'] as const;
 /** How far back the list and a new conversion look: a term's practicals. */
 const LOOK_BACK_DAYS = 120;
+/**
+ * About how many teams one request counts for a new weight, whole practicals' days at a time: a
+ * request stays a few seconds however many sheets wait (audit A74).
+ */
+const ROUND_TEAMS = 200;
 
 const invalid = (path: string, message: string) =>
   new HttpError(400, 'invalid_request', message, [{ path, message }]);
@@ -41,6 +46,69 @@ async function countFrom(db: Db): Promise<string> {
   const ago = new Date(Date.now() - LOOK_BACK_DAYS * 86_400_000).toISOString().slice(0, 10);
   const from = await setting(db, 'stores.counted_from');
   return from > ago ? from : ago;
+}
+
+/**
+ * Counts the submitted sheets that wait for an ingredient's weight, one round at a time (audit
+ * A74): the newest practicals' days first, whole days, until the round has about `round` teams.
+ * Where it stopped stays on the weight (`pending_before`), so the next round, or the next press of
+ * "Count them", goes on from there; with nothing left the mark goes.
+ */
+export async function countWaiting(
+  db: Db,
+  ingredientId: string,
+  fromDimension: string,
+  round = ROUND_TEAMS,
+): Promise<{ counted: number; left: number }> {
+  const conversion = await db
+    .selectFrom('ingredient_conversions')
+    .select(sql<string | null>`pending_before::text`.as('before'))
+    .where('ingredient_id', '=', ingredientId)
+    .where('from_dimension', '=', fromDimension)
+    .executeTakeFirst();
+  const before = conversion?.before;
+  if (!before) return { counted: 0, left: 0 };
+  const since = await countFrom(db);
+  const waiting = (from: string) => sql`
+    from record_ingredient_lines l
+    join work_records r on r.id = l.record_id
+    join activity_sessions s on s.id = r.session_id
+    join units u on u.id = l.unit_id
+    where l.ingredient_id = ${ingredientId} and u.dimension = ${fromDimension}
+      and l.removed_at is null and r.kind = 'food_production' and r.submitted_at is not null
+      and s.scheduled_on >= ${from}::date and s.scheduled_on < ${before}::date`;
+  const days = (
+    await sql<{ on: string; teams: number }>`
+      select s.scheduled_on::text as on,
+             count(distinct (r.session_id, r.dish_id, r.team_no))::int as teams
+      ${waiting(since)}
+      group by 1 order by 1 desc`.execute(db)
+  ).rows;
+  let taken = 0;
+  let teams = 0;
+  while (taken < days.length && teams < round) teams += days[taken++]?.teams ?? 0;
+  const oldest = days[taken - 1]?.on;
+  const list =
+    oldest === undefined
+      ? []
+      : (
+          await sql<{ session_id: string; dish_id: string; team_no: number }>`
+            select distinct r.session_id, r.dish_id, r.team_no ${waiting(oldest)}`.execute(db)
+        ).rows;
+  await syncAfter(
+    db,
+    list.map((t) => ({ sessionId: t.session_id, dishId: t.dish_id, teamNo: t.team_no })),
+  );
+  const rest = days.slice(taken);
+  // Unless the weight was set again meanwhile: that one starts over.
+  await db
+    .updateTable('ingredient_conversions')
+    .set({ pending_before: rest.length > 0 ? (oldest ?? null) : null })
+    .where('ingredient_id', '=', ingredientId)
+    .where('from_dimension', '=', fromDimension)
+    .where(sql<boolean>`pending_before = ${before}::date`)
+    .execute();
+  return { counted: list.length, left: rest.reduce((n, d) => n + d.teams, 0) };
 }
 
 export function registerUsage(router: Router, db: Db): void {
@@ -63,6 +131,9 @@ export function registerUsage(router: Router, db: Db): void {
         suggestion: z.number().nullable(),
         /** More than a sheet could have used (audit A2): count the shelf instead. */
         tooMuch: z.boolean(),
+        /** Its weight is set and the sheets are still being counted, a round at a time (audit
+         * A74): `suggestion` is the weight set, and saving it again goes on. */
+        counting: z.boolean(),
       }),
     ),
     handler: async ({ user, params }) => {
@@ -148,6 +219,35 @@ export function registerUsage(router: Router, db: Db): void {
         group by 1, 2
         order by 3 desc, 2
         limit 200`.execute(db);
+      // A weight set whose sheets are still being counted, a round at a time (audit A74): the
+      // sheets of the practicals before where the last round stopped.
+      const counting = await sql<{
+        ingredient_id: string;
+        name: string;
+        from_dimension: string;
+        own_dimension: string;
+        factor: string;
+        sheets: number;
+      }>`
+        select c.ingredient_id, i.name, c.from_dimension, own.dimension as own_dimension,
+               c.factor::text as factor, count(distinct r.id)::int as sheets
+        from ingredient_conversions c
+        join ingredients i on i.id = c.ingredient_id
+        join units own on own.id = i.default_unit_id
+        join record_ingredient_lines l on l.ingredient_id = c.ingredient_id
+        join units u on u.id = l.unit_id and u.dimension = c.from_dimension
+        join work_records r on r.id = l.record_id
+        join activity_sessions s on s.id = r.session_id
+        where c.pending_before is not null
+          and r.kind = 'food_production'
+          and r.submitted_at is not null
+          and l.removed_at is null
+          and s.scheduled_on >= ${since}
+          and s.scheduled_on < c.pending_before
+          and ${drawsFrom(store.id, store.is_default)}
+        group by 1, 2, 3, 4, 5
+        order by 6 desc, 2
+        limit 200`.execute(db);
       return [
         ...over.rows.map((r) => ({
           ingredientId: r.ingredient_id,
@@ -157,6 +257,7 @@ export function registerUsage(router: Router, db: Db): void {
           sheets: r.sheets,
           suggestion: null,
           tooMuch: true,
+          counting: false,
         })),
         ...rows.rows.map((r) => ({
           ingredientId: r.ingredient_id,
@@ -169,6 +270,17 @@ export function registerUsage(router: Router, db: Db): void {
               ? suggestConversion(r.name, r.from_dimension, r.own_dimension)
               : null,
           tooMuch: false,
+          counting: false,
+        })),
+        ...counting.rows.map((r) => ({
+          ingredientId: r.ingredient_id,
+          name: r.name,
+          fromDimension: r.from_dimension,
+          ownDimension: r.own_dimension,
+          sheets: r.sheets,
+          suggestion: Number(r.factor),
+          tooMuch: false,
+          counting: true,
         })),
       ];
     },
@@ -192,17 +304,20 @@ export function registerUsage(router: Router, db: Db): void {
   });
 
   // "1 piece of onion is 100 g": for the whole college, by anyone who keeps a store. The lines
-  // waiting for it are counted at once.
+  // waiting for it are counted at once, a round at a time when there are many (audit A74): the
+  // answer says how many teams were counted and how many still wait for the next press.
   router.guarded({
     method: 'PUT',
     url: '/api/ingredients/:id/conversions',
     permission: 'stores.manage',
+    // Each press counts up to a round of teams: enough for a keeper, never a flood (audit A74).
+    rateLimit: { max: 60, timeWindow: '1 hour', per: 'session' },
     params: z.object({ id: z.uuid() }),
     body: z.object({
       fromDimension: z.enum(DIMENSIONS),
       factor: z.number().positive().max(100_000).multipleOf(0.000001),
     }),
-    response: z.object({ counted: z.number() }),
+    response: z.object({ counted: z.number(), left: z.number() }),
     handler: async ({ user, params, body, req }) => {
       const ingredient = await db
         .selectFrom('ingredients as i')
@@ -218,10 +333,18 @@ export function registerUsage(router: Router, db: Db): void {
       await db.transaction().execute(async (trx) => {
         const before = await trx
           .selectFrom('ingredient_conversions')
-          .select(sql<string>`factor::text`.as('factor'))
+          .select([
+            sql<string>`factor::text`.as('factor'),
+            sql<string | null>`pending_before::text`.as('pending'),
+          ])
           .where('ingredient_id', '=', ingredient.id)
           .where('from_dimension', '=', body.fromDimension)
+          .forUpdate()
           .executeTakeFirst();
+        // The same weight while sheets still wait goes on where the last round stopped; a new one,
+        // or the same once all are counted, counts every waiting sheet again, newest first.
+        const pending =
+          before?.factor === factor && before.pending !== null ? before.pending : 'infinity';
         await trx
           .insertInto('ingredient_conversions')
           .values({
@@ -229,11 +352,13 @@ export function registerUsage(router: Router, db: Db): void {
             from_dimension: body.fromDimension,
             factor,
             set_by: user.id,
+            pending_before: pending,
           })
           .onConflict((oc) =>
             oc.columns(['tenant_id', 'ingredient_id', 'from_dimension']).doUpdateSet({
               factor,
               set_by: user.id,
+              pending_before: pending,
             }),
           )
           .execute();
@@ -249,29 +374,9 @@ export function registerUsage(router: Router, db: Db): void {
           requestId: req.id,
         });
       });
-      // Every team whose submitted sheets use it in that kind, since the stores were on: counted again.
-      const since = await countFrom(db);
-      const teams = await db
-        .selectFrom('record_ingredient_lines as l')
-        .innerJoin('work_records as r', 'r.id', 'l.record_id')
-        .innerJoin('activity_sessions as s', 's.id', 'r.session_id')
-        .innerJoin('units as u', 'u.id', 'l.unit_id')
-        .select(['r.session_id', 'r.dish_id', 'r.team_no'])
-        .distinct()
-        .where('l.ingredient_id', '=', ingredient.id)
-        .where('u.dimension', '=', body.fromDimension)
-        .where('l.removed_at', 'is', null)
-        .where('r.kind', '=', 'food_production')
-        .where('r.submitted_at', 'is not', null)
-        .where('s.scheduled_on', '>=', since)
-        .execute();
-      const list: Team[] = teams.map((t) => ({
-        sessionId: t.session_id,
-        dishId: t.dish_id,
-        teamNo: t.team_no,
-      }));
-      await syncAfter(db, list);
-      return { counted: list.length };
+      // Every team whose submitted sheets use it in that kind, since the stores were on: counted
+      // again, a round at a time.
+      return countWaiting(db, ingredient.id, body.fromDimension);
     },
   });
 

@@ -1,13 +1,15 @@
 // What the practicals used, when something changes after the fact (audit of 24 Dec 2026, group
 // G1), through the API: a sheet that comes after a count of the shelf (A7), a cancelled practical
 // (A15), the stores switched off and on (A16), an erased student's team (A17), a practical moved
-// to another lab (A18), a sheet returned for correction (A54), a store archived under a practical
-// (A75), and a change of an ingredient's unit kind at the same moment as a sheet (A76).
+// to another lab (A18), a sheet returned for correction (A54), a weight that counts many sheets
+// (A74), a store archived under a practical (A75), and a change of an ingredient's unit kind at the
+// same moment as a sheet (A76).
 import { runWithTenant, sql } from '@praxis/db';
 import { milli } from '@praxis/shared';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { erasePerson } from '../../worker/src/erasure.ts';
 import { todayIn } from '../src/modules/sessions.ts';
+import * as usage from '../src/modules/usage.ts';
 import {
   closeDbs,
   db,
@@ -436,6 +438,55 @@ describe('Audit G1: what the practicals used, when something changes after the f
     expect((await stockOf(main, cocoa)).quantity).toBe(9_800_000n);
     // The archived store is the principal's to look back at: only the first team is in it.
     expect((await stockOf(cake.store, cocoa, boss)).quantity).toBe(9_900_000n);
+  });
+
+  it('counts a new weight’s waiting sheets in rounds, newest practicals first, and says how many wait (A74)', async () => {
+    const garlic = await ingredient('Garlic pods');
+    const [p1, p2] = [await practical({ on: day(1) }), await practical({ on: day(2) })];
+    await sheet(await student(), p1, 'alone', [{ ingredientId: garlic, quantity: 4, unit: 'pc' }]);
+    await sheet(await student(), p2, 'alone', [{ ingredientId: garlic, quantity: 6, unit: 'pc' }]);
+    // Everything fits in one round: counted at once, as before.
+    expect(
+      (
+        await ok(
+          call('PUT', `/api/ingredients/${garlic}/conversions`, keeper, {
+            fromDimension: 'count',
+            factor: 5,
+          }),
+        )
+      ).json(),
+    ).toEqual({ counted: 2, left: 0 });
+    expect((await stockOf(bakery, garlic)).quantity).toBe(9_950_000n);
+    // A new weight, counted one practical's day at a time: the newest first, the rest said and kept.
+    await runWithTenant(a.id, () =>
+      db
+        .updateTable('ingredient_conversions')
+        .set({ factor: '10.000000', pending_before: 'infinity' })
+        .where('ingredient_id', '=', garlic)
+        .execute(),
+    );
+    expect(await runWithTenant(a.id, () => usage.countWaiting(db, garlic, 'count', 1))).toEqual({
+      counted: 1,
+      left: 1,
+    });
+    // 6 pieces of 10 g on the newest day, 4 of 5 g still on the older one.
+    expect((await stockOf(bakery, garlic)).quantity).toBe(9_920_000n);
+    const listed = (await ok(call('GET', `/api/stores/${bakery}/uncounted`, keeper))).json<
+      { ingredientId: string | null; counting: boolean; sheets: number }[]
+    >();
+    expect(listed).toContainEqual(
+      expect.objectContaining({ ingredientId: garlic, counting: true, sheets: 1 }),
+    );
+    expect(await runWithTenant(a.id, () => usage.countWaiting(db, garlic, 'count', 1))).toEqual({
+      counted: 1,
+      left: 0,
+    });
+    expect((await stockOf(bakery, garlic)).quantity).toBe(9_900_000n);
+    expect(
+      (await ok(call('GET', `/api/stores/${bakery}/uncounted`, keeper)))
+        .json<{ ingredientId: string | null }[]>()
+        .filter((w) => w.ingredientId === garlic),
+    ).toEqual([]);
   });
 
   it('reads an ingredient’s unit kind only once it is held, so a change of kind at the same moment is never mixed in (A76)', async () => {

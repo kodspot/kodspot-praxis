@@ -169,6 +169,7 @@ A whole class shares the college's one public IP, so per-IP limits stay high and
 | Journal export | 10 per hour per student (the college's setting `journal.per_hour`), new or made again, counted by request under a lock per person, however many times they sign in; and 10 per hour per session |
 | Share cards | 120 cards and 60 logged shares per hour per session (built in Phase 10) |
 | Announcements | 20 published per hour per session; 20 push subscriptions per hour per session (built in Phase 9) |
+| A weight for an ingredient (the Stores) | 60 per hour per session; each counts about 200 teams of waiting sheets, the rest on the next save (audit A74) |
 | Any API call | 300 per minute per session. Signed out, 1,200 per minute per IP: a whole class shares the college's one IP on its first day, each phone loading the app and signing in (signing in keeps its own limits above) |
 | The app itself: the page and its build files (`/`, `/sw.js`, `/precache.json`, `/theme.js`, `/assets/*`) | None. They come from the build folder without the database (the college is known from a one-minute cache), and each phone's service worker fetches all of them as it installs: one refused fails the install. `/readyz`, the college's manifest (`/manifest.webmanifest`, made from its branding) and everything under `/api/` keep their limits (found 5 Dec 2026, proved by an integration test: 60 phones on one address open and install the app) |
 
@@ -446,7 +447,7 @@ Field-level rules for the three default roles, as the API applies them (ASVS V8.
 | not counted yet: ingredient, kind of unit, number of sheets | reads | reads | — | Counts only, no names |
 | an ingredient's minimum in a store, and whether it is low (Phase 21e) | reads, writes | reads; writes in the stores given them | — | |
 | coming practicals drawing from a store: day, time, lab, batch name, dishes; the estimated need per ingredient (Phase 21e) | reads | reads | — | No student, no sheet |
-| an ingredient's conversion ("1 piece is 100 g") | reads, writes | reads; writes with `stores.manage` | — | Audited (`ingredient.conversion_set`); counts the waiting lines at once |
+| an ingredient's conversion ("1 piece is 100 g") | reads, writes | reads; writes with `stores.manage` | — | Audited (`ingredient.conversion_set`); counts the waiting lines at once, about 200 teams a save, and says how many wait; 60 saves an hour (audit A74) |
 
 A professor given `stores.read` or `stores.manage` by the principal's grant is treated as a Stores Manager for these rows.
 

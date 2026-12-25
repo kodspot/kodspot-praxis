@@ -508,6 +508,7 @@ export interface IngredientConversions {
   from_dimension: string;
   id: Generated<string>;
   ingredient_id: string;
+  pending_before: string | null;
   set_by: string;
   tenant_id: Generated<string>;
   updated_at: Generated<Timestamp>;

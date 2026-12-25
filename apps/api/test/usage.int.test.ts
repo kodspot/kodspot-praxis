@@ -252,7 +252,8 @@ describe('Phase 21d: what the practicals used', () => {
         factor: 100,
       });
     expect((await set(pupils[0]?.cookie ?? '')).statusCode).toBe(403);
-    expect((await set(keeper)).json()).toEqual({ counted: 1 });
+    // Counted at once, and none left for another round (audit A74).
+    expect((await set(keeper)).json()).toEqual({ counted: 1, left: 0 });
     expect(await stockOf(onion)).toMatchObject({ quantity: '4800.000', valuePaise: 19_200 });
     expect((await call('GET', `/api/stores/${bakery}/uncounted`, keeper)).json()).toEqual([]);
   });
@@ -636,7 +637,7 @@ describe('Audit A4: a bunch, a sprig and a pinch are not one piece', () => {
           factor: 0.1,
         })
       ).json(),
-    ).toEqual({ counted: 1 });
+    ).toEqual({ counted: 1, left: 0 });
     expect((await stockOf(leaves))?.quantity).toBe('9.800');
   });
 });

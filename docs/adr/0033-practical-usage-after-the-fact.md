@@ -14,6 +14,7 @@ Phase 21d records a team's usage when one of its sheets is submitted: the middle
 - A store archived under a running practical kept receiving its new teams, unseen (A75).
 - The count read an ingredient's unit kind before holding it, unlike the register's own entries (A76).
 - A sheet returned for correction stayed counted until resubmitted, so a slip stayed if it never was (A54).
+- Setting a weight ("1 piece is 100 g") counted up to 120 days of teams inside one request (A74).
 
 ## Decision
 
@@ -27,6 +28,7 @@ The register stays append-only and "the stock is the sum of the entries" stays t
 6. **No new team draws from an archived store (A75).** A team that drew from a store archived since keeps it (the food came from there); a new team of the practical takes its lab's store now, else the main store.
 7. **The unit kinds are held before they are read (A76).** A count takes a key-share lock on every ingredient involved after the store locks, as the register's entries do.
 8. **A returned sheet counts again only when submitted again (A54).** Returning it counts its team without it.
+9. **A weight counts the waiting sheets in rounds (A74).** Each save counts about 200 teams, whole practicals' days, the newest first, and says how many wait; where it stopped is kept on the weight (`ingredient_conversions.pending_before`), so the next save of the same weight goes on, and "Not counted yet" lists it until done. 60 saves an hour per sign-in.
 
 `stores:recount` follows the same rules: it counts every team of a submitted sheet and every team that drew, writes only differences (and their counts' shares), and says per ingredient how the usage and the stock change.
 
@@ -37,6 +39,7 @@ The register stays append-only and "the stock is the sum of the entries" stays t
 - Resyncing every team when the Stores are turned back on (A16): an unbounded catch-up in a request. Counting while off needs none.
 - Counting an erased student's team again inside the erasure (A17): it would give their share back to the stock, though the food was used. The worker also cannot run the API's count.
 - Refusing a lab change once a practical has drawn (A18): a practical moved on the day could not be corrected.
+- A job for the weight's count (A74): the worker cannot run the API's count, and running jobs in the API was ruled out in ADR-0014.
 
 ## Consequences
 

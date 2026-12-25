@@ -784,6 +784,9 @@ interface WaitingLine {
   suggestion: number | null;
   /** More than a sheet could have used: not taken; the keeper counts the shelf. */
   tooMuch: boolean;
+  /** Its weight is set and its sheets are still being counted, a round at a time: `suggestion` is
+   * the weight set, and saving it again goes on. */
+  counting: boolean;
 }
 
 /**
@@ -830,13 +833,15 @@ function Waiting({
                 <span className="block text-sm text-text-muted">
                   {w.tooMuch
                     ? s.waitingTooMuch(w.sheets)
-                    : w.ingredientId && w.fromDimension && w.ownDimension
-                      ? s.waitingUsed(
-                          s.kindWord[w.fromDimension] ?? w.fromDimension,
-                          s.kindWord[w.ownDimension] ?? w.ownDimension,
-                          w.sheets,
-                        )
-                      : s.waitingFree(w.sheets)}
+                    : w.counting
+                      ? s.waitingCounting(w.sheets)
+                      : w.ingredientId && w.fromDimension && w.ownDimension
+                        ? s.waitingUsed(
+                            s.kindWord[w.fromDimension] ?? w.fromDimension,
+                            s.kindWord[w.ownDimension] ?? w.ownDimension,
+                            w.sheets,
+                          )
+                        : s.waitingFree(w.sheets)}
                 </span>
               </span>
               {mine && w.ingredientId && w.fromDimension && w.ownDimension ? (
@@ -846,12 +851,12 @@ function Waiting({
                     e.preventDefault();
                     const from = w.fromDimension ?? '';
                     void action.run(async () => {
-                      const done = await apiJson<{ counted: number }>(
+                      const done = await apiJson<{ counted: number; left: number }>(
                         `/api/ingredients/${w.ingredientId}/conversions`,
                         'PUT',
                         { fromDimension: from, factor: Number(value) },
                       );
-                      setNotice(s.countedFor(done.counted));
+                      setNotice(s.countedFor(done.counted, done.left));
                       await queryClient.invalidateQueries({
                         queryKey: ['stores', store.id, 'uncounted'],
                       });
@@ -871,7 +876,7 @@ function Waiting({
                   />
                   {w.suggestion === null ? null : (
                     <span className="pb-3 text-sm text-text-muted">
-                      {s.suggested(w.suggestion)}
+                      {w.counting ? s.setAt(w.suggestion) : s.suggested(w.suggestion)}
                     </span>
                   )}
                   <Button
