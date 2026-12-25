@@ -42,6 +42,7 @@ const MAX_LINES = 200;
 /** Conflict revisions kept per record and section. */
 const KEPT_REVISIONS = 20;
 const MAX_OPEN_REQUESTS = 20;
+const MAX_REQUESTS_A_DAY = 60;
 const QUEUE = 200;
 const IdParams = z.object({ id: z.uuid() });
 /** Which team of a dish a sheet joins (Phase 21a): a team's number, or one of their own. */
@@ -393,7 +394,26 @@ async function resolveName(trx: Db, user: RequestUser, name: string, requestIt: 
       .executeTakeFirstOrThrow();
     // Over the limit the line still saves, as plain text, and the editor says why.
     if (Number(waiting) >= MAX_OPEN_REQUESTS)
-      return { ingredientId: null, ingredientName: name, requestId: null, capped: true };
+      return {
+        ingredientId: null,
+        ingredientName: name,
+        requestId: null,
+        capped: 'waiting' as const,
+      };
+    // And every request made in a day counts, used or not: removing lines does not reset it (audit A89).
+    const { today } = await trx
+      .selectFrom('ingredient_requests')
+      .select((eb) => eb.fn.countAll<string>().as('today'))
+      .where('requested_by', '=', user.id)
+      .where('created_at', '>', sql<Date>`now() - interval '1 day'`)
+      .executeTakeFirstOrThrow();
+    if (Number(today) >= MAX_REQUESTS_A_DAY)
+      return {
+        ingredientId: null,
+        ingredientName: name,
+        requestId: null,
+        capped: 'today' as const,
+      };
     await trx
       .insertInto('ingredient_requests')
       .values({ requested_by: user.id, name, normalized_name: normalized })
@@ -1497,7 +1517,7 @@ export function registerRecords(router: Router, db: Db): void {
     response: RecordView,
     handler: async ({ user, params, body }) => {
       const { record } = await findRecord(db, user, params.id, 'records.write');
-      let capped = false;
+      let capped: 'waiting' | 'today' | undefined;
       await db.transaction().execute(async (trx) => {
         const current = await lockDraft(trx, record.id);
         const existing = new Map((await linesOf(trx, record.id)).map((l) => [l.id, l]));
@@ -1582,7 +1602,7 @@ export function registerRecords(router: Router, db: Db): void {
             : old && sameWord(old, l.ingredientName)
               ? await keptLink(trx, user, old, l.ingredientName, l.requestIt)
               : await resolveName(trx, user, l.ingredientName, l.requestIt);
-          if ('capped' in named && named.capped) capped = true;
+          if ('capped' in named && named.capped) capped = named.capped;
           const follows = old !== undefined && l.followPax && old.base_quantity !== null;
           // Left out (an app from before costing, a replay of a table kept on a phone): the stored
           // rate stays as it is, checked when it was written. A rate sent as "college" stays so
@@ -1713,7 +1733,10 @@ export function registerRecords(router: Router, db: Db): void {
       return capped
         ? {
             ...saved,
-            notice: `You have ${MAX_OPEN_REQUESTS} ingredient requests waiting, so a new name was kept as plain text. It can be requested once the catalogue catches up.`,
+            notice:
+              capped === 'today'
+                ? `You asked for ${MAX_REQUESTS_A_DAY} new ingredients today, so a new name was kept as plain text. It can be requested tomorrow.`
+                : `You have ${MAX_OPEN_REQUESTS} ingredient requests waiting, so a new name was kept as plain text. It can be requested once the catalogue catches up.`,
           }
         : saved;
     },

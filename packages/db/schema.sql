@@ -4431,6 +4431,13 @@ CREATE INDEX ingredient_rates_newest ON public.ingredient_rates USING btree (ten
 
 
 --
+-- Name: ingredient_requests_by_student; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ingredient_requests_by_student ON public.ingredient_requests USING btree (tenant_id, requested_by, created_at);
+
+
+--
 -- Name: ingredient_requests_one_open; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -7783,4 +7790,5 @@ INSERT INTO public.schema_migrations (version) VALUES
     ('20261225130000'),
     ('20261226010000'),
     ('20261226010100'),
-    ('20261226020000');
+    ('20261226020000'),
+    ('20261226030000');
