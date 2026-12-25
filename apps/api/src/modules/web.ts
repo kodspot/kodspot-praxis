@@ -26,10 +26,14 @@ export async function registerWeb(
   const dist = resolve(distPath);
   if (!existsSync(join(dist, 'index.html'))) return;
   const template = readFileSync(join(dist, 'index.html'), 'utf8');
+  // Functions, not strings, as replacements: a "$" in the name would be read as a pattern.
   const pageFor = (tenant: Tenant) =>
     template
-      .replace('<title>Praxis</title>', `<title>${escapeHtml(tenant.appName)}</title>`)
-      .replace('content="#f6f1e7"', `content="${escapeHtml(tenant.accentColor ?? '#f6f1e7')}"`);
+      .replace('<title>Praxis</title>', () => `<title>${escapeHtml(tenant.appName)}</title>`)
+      .replace(
+        'content="#f6f1e7"',
+        () => `content="${escapeHtml(tenant.accentColor ?? '#f6f1e7')}"`,
+      );
 
   // Its own cache header is off: the route below decides it per file. A build file goes as its
   // brotli or gzip copy (scripts/precompress.ts) when the browser takes it: a third of the bytes.

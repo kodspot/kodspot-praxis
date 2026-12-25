@@ -394,6 +394,29 @@ describe('web app', () => {
     }
   });
 
+  it('puts a "$" in the app name into the page as typed, not as a replacement pattern', async () => {
+    const c = await newCollege();
+    await platformDb
+      .updateTable('tenant_branding')
+      .set({ app_name: "Chef$'s $& Kitchen", accent_color: '#123456' })
+      .where('tenant_id', '=', c.id)
+      .executeTakeFirstOrThrow();
+    const dist = join(mkdtempSync(join(tmpdir(), 'praxis-web-')), 'dist');
+    mkdirSync(join(dist, 'assets'), { recursive: true });
+    writeFileSync(
+      join(dist, 'index.html'),
+      '<html><head><meta name="theme-color" content="#f6f1e7" /><title>Praxis</title></head></html>',
+    );
+    const web = await startApp({ webDist: dist });
+    try {
+      const page = await web.inject(c.host, { method: 'GET', url: '/' });
+      expect(page.body).toContain('<title>Chef$&#39;s $&amp; Kitchen</title>');
+      expect(page.body).toContain('content="#123456"');
+    } finally {
+      await web.close();
+    }
+  });
+
   it('sends build files compressed, as the browser takes them (Phase 13 performance)', async () => {
     const dist = join(mkdtempSync(join(tmpdir(), 'praxis-web-')), 'dist');
     mkdirSync(join(dist, 'assets'), { recursive: true });
