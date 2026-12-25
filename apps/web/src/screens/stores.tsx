@@ -809,10 +809,12 @@ function Waiting({
   const [notice, setNotice] = useState<string>();
   const waiting = useQuery({
     queryKey: ['stores', store.id, 'uncounted'],
-    queryFn: () => apiJson<WaitingLine[]>(`/api/stores/${store.id}/uncounted`),
+    queryFn: () =>
+      apiJson<{ items: WaitingLine[]; capped: boolean }>(`/api/stores/${store.id}/uncounted`),
   });
   // Quiet when it cannot load: the stock below still shows; the list returns with a refresh.
-  if (!waiting.data || waiting.data.length === 0) return notice ? <Notice>{notice}</Notice> : null;
+  if (!waiting.data || waiting.data.items.length === 0)
+    return notice ? <Notice>{notice}</Notice> : null;
   return (
     <section
       aria-label={s.waitingTitle}
@@ -820,10 +822,11 @@ function Waiting({
     >
       <h2 className="font-semibold">{s.waitingTitle}</h2>
       <p className="text-sm text-text-muted">{s.waitingLead}</p>
+      {waiting.data.capped ? <p className="text-sm text-text-muted">{s.waitingCapped}</p> : null}
       <Notice>{notice}</Notice>
       <Problem>{action.error}</Problem>
       <ul className="flex flex-col divide-y divide-border">
-        {waiting.data.map((w) => {
+        {waiting.data.items.map((w) => {
           const key = `${w.ingredientId ?? w.name}|${w.fromDimension ?? ''}|${w.tooMuch ? 'much' : ''}`;
           const value = factor[key] ?? (w.suggestion === null ? '' : String(w.suggestion));
           return (

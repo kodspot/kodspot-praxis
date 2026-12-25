@@ -107,6 +107,8 @@ export const st = {
     waitingTitle: 'Not counted yet',
     waitingLead:
       'Submitted sheets use these in a way the store cannot count by itself. Set how much one piece or spoon weighs, and they are counted at once.',
+    waitingCapped:
+      'More are waiting than this list shows: those that need a weight come first, then the most used. Set the weights, and the rest come up.',
     waitingTooMuch: (sheets: number) =>
       `More than ${sheets === 1 ? 'a sheet' : `${sheets} sheets`} could have used for its guests (perhaps kg written for g): not taken from the store. Ask the professor to return the sheet for correction; once it is submitted again, what it used is taken.`,
     waitingFree: (sheets: number) =>

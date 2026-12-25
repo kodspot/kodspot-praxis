@@ -227,15 +227,15 @@ describe('Phase 21d: what the practicals used', () => {
   it('waits for a conversion when a sheet uses pieces of something kept by weight', async () => {
     await cook(3, 'alone', [{ ingredientId: onion, name: 'Onion', quantity: 2, unit: 'pc' }]);
     expect((await stockOf(onion))?.quantity).toBe('5000.000');
-    const waiting = (await call('GET', `/api/stores/${bakery}/uncounted`, keeper)).json<
-      {
+    const waiting = (await call('GET', `/api/stores/${bakery}/uncounted`, keeper)).json<{
+      items: {
         name: string;
         fromDimension: string;
         ownDimension: string;
         sheets: number;
         suggestion: number;
-      }[]
-    >();
+      }[];
+    }>().items;
     expect(waiting).toEqual([
       expect.objectContaining({
         name: 'Onion',
@@ -255,7 +255,10 @@ describe('Phase 21d: what the practicals used', () => {
     // Counted at once, and none left for another round (audit A74).
     expect((await set(keeper)).json()).toEqual({ counted: 1, left: 0 });
     expect(await stockOf(onion)).toMatchObject({ quantity: '4800.000', valuePaise: 19_200 });
-    expect((await call('GET', `/api/stores/${bakery}/uncounted`, keeper)).json()).toEqual([]);
+    expect((await call('GET', `/api/stores/${bakery}/uncounted`, keeper)).json()).toEqual({
+      items: [],
+      capped: false,
+    });
   });
 
   it('names the practical, the dish and the team in the stores, never a student; usage is not undone by hand', async () => {
@@ -511,9 +514,9 @@ describe('Audit A2 and A3: what a sheet may take from the stores', () => {
       { ingredientId: atta, name: 'Atta', quantity: 999, unit: 'kg' },
     ]);
     expect((await stockOf(atta))?.quantity).toBe(before);
-    const waiting = (await call('GET', `/api/stores/${bakery}/uncounted`, keeper)).json<
-      { ingredientId: string | null; name: string; tooMuch: boolean; sheets: number }[]
-    >();
+    const waiting = (await call('GET', `/api/stores/${bakery}/uncounted`, keeper)).json<{
+      items: { ingredientId: string | null; name: string; tooMuch: boolean; sheets: number }[];
+    }>().items;
     expect(waiting).toContainEqual(
       expect.objectContaining({ ingredientId: atta, name: 'Atta', tooMuch: true, sheets: 1 }),
     );
@@ -526,9 +529,9 @@ describe('Audit A2 and A3: what a sheet may take from the stores', () => {
     expect((await stockOf(atta))?.quantity).toBe(mid);
     // And the keeper sees it in the list, with the first (review).
     expect(
-      (await call('GET', `/api/stores/${bakery}/uncounted`, keeper)).json<
-        { ingredientId: string | null; tooMuch: boolean; sheets: number }[]
-      >(),
+      (await call('GET', `/api/stores/${bakery}/uncounted`, keeper)).json<{
+        items: { ingredientId: string | null; tooMuch: boolean; sheets: number }[];
+      }>().items,
     ).toContainEqual(expect.objectContaining({ ingredientId: atta, tooMuch: true, sheets: 2 }));
     // Something not on the dish's recipe has only the limit a guest: 50 kg of onion for 4 guests
     // (12.5 kg a guest) is not taken and is listed; 30 kg (7.5 kg a guest) is taken.
@@ -538,9 +541,9 @@ describe('Audit A2 and A3: what a sheet may take from the stores', () => {
     ]);
     expect(milli((await stockOf(onion))?.quantity ?? '0')).toBe(onionBefore);
     expect(
-      (await call('GET', `/api/stores/${bakery}/uncounted`, keeper)).json<
-        { ingredientId: string | null; tooMuch: boolean }[]
-      >(),
+      (await call('GET', `/api/stores/${bakery}/uncounted`, keeper)).json<{
+        items: { ingredientId: string | null; tooMuch: boolean }[];
+      }>().items,
     ).toContainEqual(expect.objectContaining({ ingredientId: onion, tooMuch: true }));
     await cook(await another(), 'alone', [
       { ingredientId: onion, name: 'Onion', quantity: 30, unit: 'kg' },
@@ -619,9 +622,13 @@ describe('Audit A4: a bunch, a sprig and a pinch are not one piece', () => {
       { ingredientId: leaves, name: 'Curry leaves', quantity: 2, unit: 'sprig' },
     ]);
     expect((await stockOf(leaves))?.quantity).toBe('10.000');
-    const waiting = (await call('GET', `/api/stores/${bakery}/uncounted`, keeper)).json<
-      { ingredientId: string | null; fromDimension: string | null; ownDimension: string | null }[]
-    >();
+    const waiting = (await call('GET', `/api/stores/${bakery}/uncounted`, keeper)).json<{
+      items: {
+        ingredientId: string | null;
+        fromDimension: string | null;
+        ownDimension: string | null;
+      }[];
+    }>().items;
     expect(waiting).toContainEqual(
       expect.objectContaining({
         ingredientId: leaves,
@@ -1037,5 +1044,42 @@ describe('Audit A62: an ingredient whose unit changes to another kind', () => {
     );
     expect(entry.before).toMatchObject({ defaultUnitId: units.kg, category: null });
     expect(entry.after).toMatchObject({ defaultUnitId: units.pc, category: 'Citrus' });
+  });
+});
+
+describe('Audit A73: "Not counted yet" past 200 lines', () => {
+  it('lists a line a weight would count before typed names, and says when the list is cut', async () => {
+    const guava = await fresh('Guava');
+    // A sheet with 200 names the Catalogue does not hold, each before "Guava" in the alphabet.
+    const who = await another();
+    const cookie = pupils[who]?.cookie ?? '';
+    const id = (
+      await ok(call('POST', '/api/records', cookie, { sessionId, dishId: dish, team: 'alone' }))
+    ).json<{ id: string }>().id;
+    await ok(
+      call('PUT', `/api/records/${id}/lines`, cookie, {
+        lines: Array.from({ length: 200 }, (_, i) => ({
+          ingredientId: null,
+          ingredientName: `Aaa typed ${String(i).padStart(3, '0')}`,
+          quantity: 1,
+          unitId: units.g,
+          miseEnPlace: null,
+        })),
+      }),
+    );
+    await ok(call('PATCH', `/api/records/${id}`, cookie, { method: 'Taste and adjust.' }));
+    await ok(call('POST', `/api/records/${id}/submit`, cookie));
+    // Two guavas, kept by weight with no weight for one yet: the keeper can count it.
+    await cook(await another(), 'alone', [
+      { ingredientId: guava, name: 'Guava', quantity: 2, unit: 'pc' },
+    ]);
+    const listed = (await call('GET', `/api/stores/${bakery}/uncounted`, keeper)).json<{
+      items: { ingredientId: string | null; fromDimension: string | null }[];
+      capped: boolean;
+    }>();
+    expect(listed.items).toContainEqual(
+      expect.objectContaining({ ingredientId: guava, fromDimension: 'count' }),
+    );
+    expect(listed.capped).toBe(true);
   });
 });

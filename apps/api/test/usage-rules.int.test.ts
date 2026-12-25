@@ -474,9 +474,9 @@ describe('Audit G1: what the practicals used, when something changes after the f
     });
     // 6 pieces of 10 g on the newest day, 4 of 5 g still on the older one.
     expect((await stockOf(bakery, garlic)).quantity).toBe(9_920_000n);
-    const listed = (await ok(call('GET', `/api/stores/${bakery}/uncounted`, keeper))).json<
-      { ingredientId: string | null; counting: boolean; sheets: number }[]
-    >();
+    const listed = (await ok(call('GET', `/api/stores/${bakery}/uncounted`, keeper))).json<{
+      items: { ingredientId: string | null; counting: boolean; sheets: number }[];
+    }>().items;
     expect(listed).toContainEqual(
       expect.objectContaining({ ingredientId: garlic, counting: true, sheets: 1 }),
     );
@@ -487,8 +487,8 @@ describe('Audit G1: what the practicals used, when something changes after the f
     expect((await stockOf(bakery, garlic)).quantity).toBe(9_900_000n);
     expect(
       (await ok(call('GET', `/api/stores/${bakery}/uncounted`, keeper)))
-        .json<{ ingredientId: string | null }[]>()
-        .filter((w) => w.ingredientId === garlic),
+        .json<{ items: { ingredientId: string | null }[] }>()
+        .items.filter((w) => w.ingredientId === garlic),
     ).toEqual([]);
   });
 

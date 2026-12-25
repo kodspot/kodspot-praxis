@@ -27,6 +27,8 @@ const LOOK_BACK_DAYS = 120;
  * request stays a few seconds however many sheets wait (audit A74).
  */
 const ROUND_TEAMS = 200;
+/** Rows of each kind the "Not counted yet" list holds; past it the answer says so (audit A73). */
+const LIST_CAP = 200;
 
 const invalid = (path: string, message: string) =>
   new HttpError(400, 'invalid_request', message, [{ path, message }]);
@@ -117,27 +119,31 @@ export function registerUsage(router: Router, db: Db): void {
     url: '/api/stores/:id/uncounted',
     permission: 'stores.read',
     params: z.object({ id: z.uuid() }),
-    response: z.array(
-      z.object({
-        /** null: written by a student, not in the catalogue yet. */
-        ingredientId: z.string().nullable(),
-        name: z.string(),
-        /** The kind it is used in, and the kind it is kept in; null for free text. */
-        fromDimension: z.string().nullable(),
-        ownDimension: z.string().nullable(),
-        /** How many submitted sheets have such a line. */
-        sheets: z.number(),
-        /** A usual weight, offered, never applied alone. */
-        suggestion: z.number().nullable(),
-        /** More than a sheet could have used (audit A2): count the shelf instead. */
-        tooMuch: z.boolean(),
-        /** Its weight is set and the sheets are still being counted, a round at a time (audit
-         * A74): `suggestion` is the weight set, and saving it again goes on. */
-        counting: z.boolean(),
-      }),
-    ),
+    response: z.object({
+      items: z.array(
+        z.object({
+          /** null: written by a student, not in the catalogue yet. */
+          ingredientId: z.string().nullable(),
+          name: z.string(),
+          /** The kind it is used in, and the kind it is kept in; null for free text. */
+          fromDimension: z.string().nullable(),
+          ownDimension: z.string().nullable(),
+          /** How many submitted sheets have such a line. */
+          sheets: z.number(),
+          /** A usual weight, offered, never applied alone. */
+          suggestion: z.number().nullable(),
+          /** More than a sheet could have used (audit A2): count the shelf instead. */
+          tooMuch: z.boolean(),
+          /** Its weight is set and the sheets are still being counted, a round at a time (audit
+           * A74): `suggestion` is the weight set, and saving it again goes on. */
+          counting: z.boolean(),
+        }),
+      ),
+      /** A list was longer than it holds (audit A73): the screen says so. */
+      capped: z.boolean(),
+    }),
     handler: async ({ user, params }) => {
-      if (!(await setting(db, 'stores.enabled'))) return [];
+      if (!(await setting(db, 'stores.enabled'))) return { items: [], capped: false };
       const store = await db
         .selectFrom('stores')
         .select(['id', 'is_default', 'status'])
@@ -175,8 +181,9 @@ export function registerUsage(router: Router, db: Db): void {
           and ${drawsFrom(store.id, store.is_default)}
           and (i.id is null or (u.dimension <> own.dimension and c.id is null))
         group by 1, 2, 3, 4
-        order by 5 desc, 2
-        limit 200`.execute(db);
+        -- What a weight would count first: typed names, however many, never push it out (audit A73).
+        order by (l.ingredient_id is null), 5 desc, 2
+        limit ${LIST_CAP + 1}`.execute(db);
       // Sheets that put more of an ingredient than the limit per guest (stock-usage.ts): not taken.
       const over = await sql<{ ingredient_id: string; name: string; sheets: number }>`
         select x.ingredient_id, x.name, count(*)::int as sheets
@@ -218,7 +225,7 @@ export function registerUsage(router: Router, db: Db): void {
         ) x
         group by 1, 2
         order by 3 desc, 2
-        limit 200`.execute(db);
+        limit ${LIST_CAP + 1}`.execute(db);
       // A weight set whose sheets are still being counted, a round at a time (audit A74): the
       // sheets of the practicals before where the last round stopped.
       const counting = await sql<{
@@ -247,8 +254,11 @@ export function registerUsage(router: Router, db: Db): void {
           and ${drawsFrom(store.id, store.is_default)}
         group by 1, 2, 3, 4, 5
         order by 6 desc, 2
-        limit 200`.execute(db);
-      return [
+        limit ${LIST_CAP + 1}`.execute(db);
+      const lists = [over.rows, rows.rows, counting.rows];
+      const capped = lists.some((list) => list.length > LIST_CAP);
+      for (const list of lists) list.splice(LIST_CAP);
+      const items = [
         ...over.rows.map((r) => ({
           ingredientId: r.ingredient_id,
           name: r.name,
@@ -283,6 +293,7 @@ export function registerUsage(router: Router, db: Db): void {
           counting: true,
         })),
       ];
+      return { items, capped };
     },
   });
 
