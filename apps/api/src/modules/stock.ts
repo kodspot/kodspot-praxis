@@ -16,11 +16,11 @@ import {
   toBase,
   valueOut,
   type RequestUser,
-  type StockLevel,
 } from '@praxis/shared';
 import { z } from 'zod';
 import { HttpError, type Router } from '../routes.ts';
 import { setting } from '../settings.ts';
+import { levelOf } from '../stock-usage.ts';
 import { todayIn } from './sessions.ts';
 import { managesStore } from './stores.ts';
 
@@ -133,49 +133,6 @@ async function inBase(
       `${item.name} is kept by ${DIMENSION_WORD[item.dimension] ?? item.dimension}: use one of those units.`,
     );
   return toBase(milli(quantity), unit.to_base_factor);
-}
-
-/** The stock of one ingredient in one store, read under the store's lock. */
-async function levelOf(trx: Db, storeId: string, ingredientId: string): Promise<StockLevel> {
-  const [sums, last] = await Promise.all([
-    trx
-      .selectFrom('stock_entries')
-      .select([
-        sql<string>`coalesce(sum(quantity), 0)::text`.as('quantity'),
-        sql<string>`coalesce(sum(value_paise), 0)::text`.as('value'),
-      ])
-      .where('store_id', '=', storeId)
-      .where('ingredient_id', '=', ingredientId)
-      .executeTakeFirstOrThrow(),
-    // The newest delivery not undone: its cost is the average when the store is empty.
-    trx
-      .selectFrom('stock_entries as e')
-      .select([sql<string>`e.quantity::text`.as('quantity'), 'e.price_paise'])
-      .where('e.store_id', '=', storeId)
-      .where('e.ingredient_id', '=', ingredientId)
-      .where('e.kind', '=', 'received')
-      .where((eb) =>
-        eb.not(
-          eb.exists(
-            eb
-              .selectFrom('stock_entries as c')
-              .select('c.id')
-              .whereRef('c.corrects_id', '=', 'e.id'),
-          ),
-        ),
-      )
-      .orderBy('e.created_at', 'desc')
-      .orderBy('e.id', 'desc')
-      .limit(1)
-      .executeTakeFirst(),
-  ]);
-  return {
-    quantity: milli(sums.quantity),
-    valuePaise: BigInt(sums.value),
-    ...(last && last.price_paise !== null
-      ? { lastReceipt: { quantity: milli(last.quantity), pricePaise: BigInt(last.price_paise) } }
-      : {}),
-  };
 }
 
 /**

@@ -776,3 +776,77 @@ describe('Admin stores:recount (review of the audit fixes)', () => {
     expect((await runWithTenant(a.id, () => recountStores(db, true))).changes).toEqual([]);
   });
 });
+
+describe('Audit A19: the newest delivery is the bill of the latest date', () => {
+  it('starts a sheet at the latest bill’s price, and values stock below nothing at it, whenever each was entered', async () => {
+    const jaggery = (
+      await ok(
+        call('POST', '/api/catalogue/ingredients', boss, {
+          name: `Jaggery ${Date.now() % 100000}`,
+          defaultUnitId: units.kg,
+        }),
+      )
+    ).json<{ id: string }>().id;
+    const chikki = (
+      await ok(
+        call('POST', '/api/catalogue/dishes', boss, {
+          code: `CK-${Date.now() % 100000}`,
+          name: 'Chikki',
+          basePax: 4,
+          lines: [{ ingredientId: jaggery, quantity: 200, unitId: units.g }],
+        }),
+      )
+    ).json<{ id: string }>().id;
+    const receive = (on: string, pricePaise: number) =>
+      ok(
+        call('POST', `/api/stores/${bakery}/receipts`, keeper, {
+          receivedOn: on,
+          lines: [{ ingredientId: jaggery, quantity: 1, unitId: units.kg, pricePaise }],
+        }),
+      );
+    // Today's bill at ₹60 a kilo; then a bill of 20 days ago at ₹40, entered after it.
+    await receive(todayIn('Asia/Kolkata'), 6000);
+    await receive(todayIn('Asia/Kolkata', new Date(Date.now() - 20 * 86_400_000)), 4000);
+    await ok(call('PUT', '/api/settings/stores', boss, { enabled: true, defaultRate: 'store' }));
+    try {
+      const practical = (
+        await ok(
+          call('POST', '/api/sessions', boss, {
+            kind: 'kitchen_lab',
+            batchId,
+            labId: lab,
+            scheduledOn: todayIn('Asia/Kolkata', new Date(Date.now() + 20 * 86_400_000)),
+            startTime: '10:00',
+            items: [{ dishId: chikki, teamSize: 4 }],
+          }),
+        )
+      ).json<{ id: string }>().id;
+      const cookie = pupils[0]?.cookie ?? '';
+      const sheet = (
+        await ok(call('POST', '/api/records', cookie, { sessionId: practical, dishId: chikki }))
+      ).json<{ id: string }>().id;
+      const line = (await call('GET', `/api/records/${sheet}`, cookie)).json<{
+        lines: { rate: { pricePaise: number; quantity: number } | null }[];
+      }>().lines[0];
+      expect(line?.rate).toMatchObject({ pricePaise: 6000, quantity: 1000 });
+    } finally {
+      await ok(
+        call('PUT', '/api/settings/stores', boss, { enabled: true, defaultRate: 'catalogue' }),
+      );
+    }
+    // Both kilos go, then one more: the kilo below nothing is valued at the latest bill's ₹60.
+    const waste = (quantity: number) =>
+      ok(
+        call('POST', `/api/stores/${bakery}/adjustments`, keeper, {
+          kind: 'wastage',
+          ingredientId: jaggery,
+          quantity,
+          unitId: units.kg,
+          reason: 'Damp',
+        }),
+      );
+    await waste(2);
+    await waste(1);
+    expect(await stockOf(jaggery)).toMatchObject({ quantity: '-1000.000', valuePaise: -6000 });
+  });
+});

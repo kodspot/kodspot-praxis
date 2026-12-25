@@ -809,12 +809,14 @@ async function startSheet(
                        / e.quantity)::bigint as price_paise,
                  own.dimension
           from stock_entries e
+          join stock_bills sb on sb.id = e.bill_id
           join units own on own.id = i.default_unit_id
           where e.store_id = ${rateStore}::uuid
             and e.ingredient_id = di.ingredient_id
             and e.kind = 'received'
             and not exists (select 1 from stock_entries c where c.corrects_id = e.id)
-          order by e.created_at desc, e.id desc
+          -- The latest bill by its date: one entered late is not the newest (audit A19).
+          order by sb.received_on desc, e.created_at desc, e.id desc
           limit 1
         ) x
         join lateral (

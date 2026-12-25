@@ -214,7 +214,8 @@ async function teamQuantities(trx: Db, team: Team): Promise<Map<string, bigint[]
   );
 }
 
-async function levelOf(trx: Db, storeId: string, ingredientId: string): Promise<StockLevel> {
+/** The stock of one ingredient in one store, read under the store's lock. */
+export async function levelOf(trx: Db, storeId: string, ingredientId: string): Promise<StockLevel> {
   const [sums, last] = await Promise.all([
     trx
       .selectFrom('stock_entries')
@@ -225,8 +226,11 @@ async function levelOf(trx: Db, storeId: string, ingredientId: string): Promise<
       .where('store_id', '=', storeId)
       .where('ingredient_id', '=', ingredientId)
       .executeTakeFirstOrThrow(),
+    // The newest delivery not undone, by its bill's date (a bill entered late is not the newest,
+    // audit A19): its cost is the average when the store is empty.
     trx
       .selectFrom('stock_entries as e')
+      .innerJoin('stock_bills as b', 'b.id', 'e.bill_id')
       .select([sql<string>`e.quantity::text`.as('quantity'), 'e.price_paise'])
       .where('e.store_id', '=', storeId)
       .where('e.ingredient_id', '=', ingredientId)
@@ -241,6 +245,7 @@ async function levelOf(trx: Db, storeId: string, ingredientId: string): Promise<
           ),
         ),
       )
+      .orderBy('b.received_on', 'desc')
       .orderBy('e.created_at', 'desc')
       .orderBy('e.id', 'desc')
       .limit(1)
