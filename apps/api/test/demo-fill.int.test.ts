@@ -419,6 +419,52 @@ describe('refreshing a demo college', () => {
           set_by: principal.id,
         })
         .execute();
+      // A function in one of its labs, with a catalogue dish on the menu, a fictional person on
+      // its team, a note and an issued version: the reset clears them before the labs and dishes (audit A49).
+      const lab = await db.selectFrom('labs').select('id').executeTakeFirstOrThrow();
+      const fn = await db
+        .insertInto('functions')
+        .values({
+          number_year: 2026,
+          number_seq: 1,
+          nature: 'Lunch',
+          lab_id: lab.id,
+          in_charge_id: principal.id,
+          created_by: principal.id,
+        })
+        .returning('id')
+        .executeTakeFirstOrThrow();
+      await db
+        .insertInto('function_items')
+        .values({ function_id: fn.id, position: 0, name: 'A dish', dish_id: line.dish_id })
+        .execute();
+      const duty = await db
+        .insertInto('function_duties')
+        .values({ name: 'Service' })
+        .returning('id')
+        .executeTakeFirstOrThrow();
+      const someone = await db
+        .selectFrom('users')
+        .select('id')
+        .where('email', 'like', '%@example.com')
+        .executeTakeFirstOrThrow();
+      await db
+        .insertInto('function_assignments')
+        .values({
+          function_id: fn.id,
+          user_id: someone.id,
+          duty_id: duty.id,
+          added_by: principal.id,
+        })
+        .execute();
+      await db
+        .insertInto('function_updates')
+        .values({ function_id: fn.id, kind: 'note', body: 'A demo note', author_id: principal.id })
+        .execute();
+      await db
+        .insertInto('function_versions')
+        .values({ function_id: fn.id, version_no: 1, snapshot: '{}', issued_by: principal.id })
+        .execute();
     });
     const photoKey = await runWithTenant(id, () =>
       db
@@ -469,6 +515,18 @@ describe('refreshing a demo college', () => {
     expect(await storage.get(photoKey)).toBeNull();
     // The register went with them, through its own function: every entry, the fill's and the two above.
     expect(done.counts.stock_entries).toBe(stockBefore);
+    // The demo's functions and their duties went too, with their menus, teams and notes.
+    expect(done.counts).toMatchObject({ functions: 1, function_duties: 1 });
+    expect(
+      await runWithTenant(id, () =>
+        Promise.all([
+          db.selectFrom('functions').select('id').execute(),
+          db.selectFrom('function_updates').select('id').execute(),
+          db.selectFrom('function_assignments').select('id').execute(),
+          db.selectFrom('function_versions').select('id').execute(),
+        ]),
+      ),
+    ).toEqual([[], [], [], []]);
     // Removed records no longer count on the dashboard.
     const view = await runWithTenant(id, () => dashboard(db, new Date()));
     expect(view.records.weeks.reduce((sum, w) => sum + w.submitted, 0)).toBe(0);
