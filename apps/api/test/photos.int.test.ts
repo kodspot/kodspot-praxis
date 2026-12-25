@@ -1,6 +1,7 @@
 // Dish photos on a record (J5.3, J5.4): upload, checking, no EXIF or GPS kept, the limit per dish,
 // the upload window, who sees and changes them.
 import { randomBytes } from 'node:crypto';
+import { PassThrough } from 'node:stream';
 import { runWithTenant } from '@praxis/db';
 import { uuidv7 } from '@praxis/shared';
 import { incomingKey } from '@praxis/storage';
@@ -248,6 +249,34 @@ describe('J5.3: photos', () => {
       });
       expect(sent.statusCode).toBe(403);
     }
+  });
+
+  it('refuses a forged address before reading a byte, so it holds none of the upload budget (audit A37)', async () => {
+    const id = await recordFor(classmate, openSession);
+    const asked = await call('POST', `/api/records/${id}/photos`, classmate, { byteSize: 100 });
+    const { upload } = asked.json<{ upload: { url: string } }>();
+    // A body that never ends, as a script sending slowly: answered at once all the same.
+    const endless = new PassThrough();
+    endless.write(Buffer.alloc(1024, 0xff));
+    const sent = await Promise.race([
+      app.inject(a.host, {
+        method: 'PUT',
+        url: upload.url.replace(/token=[^&]+/, 'token=AAAA'),
+        payload: endless,
+        headers: { 'content-type': 'image/jpeg' },
+      }),
+      new Promise<'still reading'>((done) => setTimeout(() => done('still reading'), 3_000)),
+    ]);
+    endless.destroy();
+    expect(sent === 'still reading' ? sent : sent.statusCode).toBe(403);
+    // Declared too large: refused before reading too.
+    const big = await app.inject(a.host, {
+      method: 'PUT',
+      url: upload.url,
+      payload: Buffer.alloc(16),
+      headers: { 'content-type': 'image/jpeg', 'content-length': String(MAX_UPLOAD_BYTES + 1) },
+    });
+    expect(big.statusCode).toBe(413);
   });
 
   it('refuses a photo over the upload limit (25 MB), asked for or sent (ASVS V5.2.1)', async () => {

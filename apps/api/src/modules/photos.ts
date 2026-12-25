@@ -152,6 +152,26 @@ function sign(secret: string, mediaId: string, expires: number): string {
 }
 
 /**
+ * Whether an upload address is ours and not expired. Checked before any byte of the body is read
+ * (app.ts), so a forged one holds none of the upload budget (audit A37), and again by the route.
+ */
+export function uploadAddressValid(
+  secret: string,
+  mediaId: string,
+  expires: number,
+  token: string,
+): boolean {
+  const expected = Buffer.from(sign(secret, mediaId, expires));
+  const given = Buffer.from(token);
+  return (
+    Number.isFinite(expires) &&
+    expires >= Date.now() &&
+    given.length === expected.length &&
+    timingSafeEqual(given, expected)
+  );
+}
+
+/**
  * Refuses a photo past the college's limit for one dish. A pending photo counts while its upload
  * address lives (from when it was last asked for); one never finished stops counting after that.
  */
@@ -315,13 +335,7 @@ export function registerPhotos(
     query: z.object({ expires: z.coerce.number().int(), token: z.string().max(100) }),
     handler: async ({ params, query, req, reply }) => {
       if (!storage) throw unavailable();
-      const expected = Buffer.from(sign(secret, params.id, query.expires));
-      const given = Buffer.from(query.token);
-      if (
-        query.expires < Date.now() ||
-        given.length !== expected.length ||
-        !timingSafeEqual(given, expected)
-      )
+      if (!uploadAddressValid(secret, params.id, query.expires, query.token))
         return reply
           .code(403)
           .send({ error: 'bad_upload', message: 'This upload address is not valid.' });

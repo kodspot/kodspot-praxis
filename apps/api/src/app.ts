@@ -22,7 +22,12 @@ import { registerPeople } from './modules/people.ts';
 import { registerDashboard } from './modules/dashboard.ts';
 import { registerPictures } from './modules/pictures.ts';
 import { registerProfiles } from './modules/profiles.ts';
-import { MAX_UPLOAD_BYTES, registerPhotos, UPLOAD_ROUTE } from './modules/photos.ts';
+import {
+  MAX_UPLOAD_BYTES,
+  registerPhotos,
+  UPLOAD_ROUTE,
+  uploadAddressValid,
+} from './modules/photos.ts';
 import { registerPrivacy } from './modules/privacy.ts';
 import { registerWriting } from './modules/writing.ts';
 import { registerRecords } from './modules/records.ts';
@@ -93,6 +98,9 @@ const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
 const PERMISSIONS_POLICY =
   'camera=(self), geolocation=(self), microphone=(), payment=(), usb=(), serial=(), bluetooth=(), browsing-topics=()';
 
+/** A route parameter or query value, before the route's own schema reads them. */
+const param = (from: unknown, key: string): unknown => Reflect.get(Object(from), key);
+
 function firstHeader(value: string | string[] | undefined): string | undefined {
   return Array.isArray(value) ? value[0] : value;
 }
@@ -128,6 +136,11 @@ export async function buildApp(
     },
     genReqId: () => randomUUID(),
     bodyLimit: 1024 * 1024,
+    // A request still arriving after 5 minutes, or silent for 2, is dropped: a stalled body holds
+    // a connection and, for a photo, its share of the upload budget (audit A37). Five minutes
+    // carry a 25 MB original at about 700 kbit/s; the live roster writes every 2 seconds.
+    requestTimeout: 300_000,
+    connectionTimeout: 120_000,
   });
 
   const originOf = (req: FastifyRequest) => `${secure ? 'https' : 'http'}://${req.host}`;
@@ -211,6 +224,25 @@ export async function buildApp(
   app.addContentTypeParser('image/jpeg', (req, payload, done) => {
     if (req.routeOptions.url !== UPLOAD_ROUTE) {
       done(Object.assign(new Error('Unsupported media type'), { statusCode: 415 }), undefined);
+      return;
+    }
+    // The address and the declared size first: nothing is read for a forged, expired or
+    // oversized upload (audit A37).
+    const [id, expires, token] = [
+      param(req.params, 'id'),
+      Number(param(req.query, 'expires')),
+      param(req.query, 'token'),
+    ];
+    if (
+      typeof id !== 'string' ||
+      typeof token !== 'string' ||
+      !uploadAddressValid(o.env.AUTH_SECRET, id, expires, token)
+    ) {
+      done(new HttpError(403, 'bad_upload', 'This upload address is not valid.'), undefined);
+      return;
+    }
+    if (Number(req.headers['content-length'] ?? 0) > MAX_UPLOAD_BYTES) {
+      done(Object.assign(new Error('Photo too large'), { statusCode: 413 }), undefined);
       return;
     }
     const chunks: Buffer[] = [];
