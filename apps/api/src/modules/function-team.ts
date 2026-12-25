@@ -92,7 +92,8 @@ export async function teamOf(db: Db, functionId: string, changedAt: Date) {
       'u.name',
       'u.urn',
       'a.duty_id',
-      'd.name as duty',
+      // The name kept when the work was confirmed, else today's (audit A65).
+      sql<string>`coalesce(a.duty_name, d.name)`.as('duty'),
       'd.is_kitchen',
       'a.seen_at',
       'a.outcome',
@@ -372,7 +373,7 @@ export async function membership(db: Db, userId: string, functionId: string) {
     .selectFrom('function_assignments as a')
     .innerJoin('function_duties as d', 'd.id', 'a.duty_id')
     .select([
-      'd.name as duty',
+      sql<string>`coalesce(a.duty_name, d.name)`.as('duty'),
       'd.is_kitchen',
       'a.seen_at',
       sql<boolean>`exists (select 1 from user_roles ur join roles r on r.id = ur.role_id
@@ -684,6 +685,8 @@ export function registerFunctionTeam(router: Router, db: Db, queue: Queue, deps:
                     hours: did.outcome === 'worked' ? String(did.hours ?? fn.length) : null,
                     confirmed_by: user.id,
                     confirmed_at: new Date(),
+                    // Kept as named today, as at completion (audit A65).
+                    duty_name: duty.name,
                   }
                 : {}),
             })

@@ -217,7 +217,8 @@ export async function journalData(db: Db, exportId: string) {
           pax: r.pax,
           time: r.cooking_time_min,
           temperature: r.temperature_c,
-          menu: menus.filter((m) => m.record_id === id).map((m) => m.name),
+          // As it was at submission; a sheet submitted before that was kept prints today's (A65).
+          menu: r.menu_names ?? menus.filter((m) => m.record_id === id).map((m) => m.name),
           lines: lines
             .filter((l) => l.record_id === id)
             .map((l, n) => ({

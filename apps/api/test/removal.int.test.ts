@@ -805,6 +805,70 @@ describe('J12: block and delete', () => {
     expect(await traces([name, prof.email], prof.id)).toEqual([]);
   });
 
+  it('takes a staff member’s name off the prospectus versions that name them when they are erased (audit A65)', async () => {
+    const prof = await newPerson(a, 'professor');
+    const name = `Planner ${tag()}`;
+    await runWithTenant(a.id, async () => {
+      await db.updateTable('users').set({ name }).where('id', '=', prof.id).execute();
+      const fn = await db
+        .insertInto('functions')
+        .values({
+          number_year: 2018,
+          number_seq: (functionSeq += 1),
+          nature: 'Dinner',
+          in_charge_id: prof.id,
+          created_by: prof.id,
+        })
+        .returning('id')
+        .executeTakeFirstOrThrow();
+      // In charge of one, permitted and issued another's: each frozen with the name of the day.
+      await db
+        .insertInto('function_versions')
+        .values([
+          {
+            function_id: fn.id,
+            version_no: 1,
+            issued_by: prof.id,
+            snapshot: JSON.stringify({
+              inChargeId: prof.id,
+              inChargeName: name,
+              permittedBy: prof.id,
+              permittedByName: name,
+              issuedByName: name,
+            }),
+          },
+          {
+            function_id: fn.id,
+            version_no: 2,
+            issued_by: bossId,
+            snapshot: JSON.stringify({
+              inChargeId: bossId,
+              inChargeName: 'Synthetic Principal',
+              permittedBy: bossId,
+              permittedByName: 'Synthetic Principal',
+              issuedByName: 'Synthetic Principal',
+            }),
+          },
+        ])
+        .execute();
+    });
+    await call('POST', `/api/people/${prof.id}/delete`, boss, { reason: 'Left the college' });
+    await runWithTenant(a.id, () =>
+      runRetention({ db, storage: app.storage }, new Date(Date.now() + 16 * DAY)),
+    );
+    expect(await traces([name, prof.email], prof.id)).toEqual([]);
+    // Someone else's names stay as they were issued.
+    const kept = await platformDb
+      .selectFrom('function_versions')
+      .select('snapshot')
+      .where('issued_by', '=', bossId)
+      .where('version_no', '=', 2)
+      .execute();
+    expect(
+      kept.some((v) => Reflect.get(Object(v.snapshot), 'inChargeName') === 'Synthetic Principal'),
+    ).toBe(true);
+  });
+
   it('asks for a fresh check from the sixth block or deletion in 10 minutes, one at a time too', async () => {
     const principal = await newPerson(a, 'principal');
     const cookie = await strongSession(app, a, principal);

@@ -35,7 +35,7 @@ let foreignBoss: string;
 let fid: string;
 const duty: Record<string, string> = {};
 
-type Method = 'GET' | 'POST' | 'PUT' | 'DELETE';
+type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
 const call = (method: Method, url: string, cookie: string, payload?: object, college = a) =>
   app.inject(college.host, { method, url, cookie, ...(payload ? { payload } : {}) });
 const day = (plus = 0) =>
@@ -590,6 +590,44 @@ describe('Phase 23d and 23e: what a function leaves behind', () => {
     for (const secret of ['Synthetic Traders', '9876543210', 'pricePaise', '35000'])
       expect(seen.body).not.toContain(secret);
     expect((await coming(first)).statusCode).toBe(403);
+  });
+
+  it('keeps the duty a person worked under when the duty is renamed afterwards (audit A65)', async () => {
+    const steward = (
+      await call('POST', '/api/functions/duties', boss, { name: `Steward ${Date.now()}` })
+    ).json<{ id: string }>().id;
+    const [worker, forgotten] = await Promise.all([
+      newPerson(a, 'student'),
+      newPerson(a, 'student'),
+    ]);
+    const past = await make({ heldOn: day(-5) });
+    await call('PUT', `/api/functions/${past}/team/${worker.id}`, boss, { dutyId: steward });
+    await permit(past);
+    expect(
+      (await close([{ userId: worker.id, outcome: 'worked' }], 12, boss, past)).statusCode,
+    ).toBe(200);
+    // Put on afterwards as a correction: kept the same way.
+    await call('PUT', `/api/functions/${past}/team/${forgotten.id}`, boss, {
+      dutyId: steward,
+      outcome: 'worked',
+    });
+    const was = (await call('GET', `/api/functions/${past}`, boss))
+      .json<{ team: { duty: string }[] }>()
+      .team.map((m) => m.duty);
+    await call('PATCH', `/api/functions/duties/${steward}`, boss, {
+      name: `Bar captain ${Date.now()}`,
+    });
+
+    for (const person of [worker, forgotten])
+      expect((await log(boss, person.id)).json<Log>().entries.map((e) => e.duty)).toEqual([was[0]]);
+    const team = (await call('GET', `/api/functions/${past}`, boss)).json<{
+      team: { duty: string }[];
+    }>().team;
+    expect(team.map((m) => m.duty)).toEqual(was);
+    const report = (
+      await call('GET', `/api/functions/contributions?from=${day(-5)}&to=${day(-5)}`, boss)
+    ).json<{ people: { userId: string; duties: { duty: string }[] }[] }>().people;
+    expect(report.find((p) => p.userId === worker.id)?.duties.map((d) => d.duty)).toEqual([was[0]]);
   });
 
   it('answers with nothing while the college does not use Functions', async () => {

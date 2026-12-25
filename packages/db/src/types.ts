@@ -392,6 +392,7 @@ export interface FunctionAssignments {
   confirmed_by: string | null;
   created_at: Generated<Timestamp>;
   duty_id: string;
+  duty_name: string | null;
   function_id: string;
   hours: Numeric | null;
   id: Generated<string>;
@@ -1037,6 +1038,7 @@ export interface WorkRecords {
   is_late: Generated<boolean>;
   kind: Generated<string>;
   lines_version: Generated<number>;
+  menu_names: string[] | null;
   method: Generated<string>;
   method_version: Generated<number>;
   notes: Generated<string>;

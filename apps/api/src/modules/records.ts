@@ -1688,6 +1688,15 @@ export function registerRecords(router: Router, db: Db): void {
         // Lateness is about the first submission (ADR-0004): a correction the professor asked for
         // keeps the flag the work had.
         const late = current.returned_at ? current.is_late : afterWindow;
+        // The practical's menu as it is now, for the printed sheet: a dish put on it later is not
+        // on this sheet (audit A65).
+        const menu = await trx
+          .selectFrom('session_items as i')
+          .innerJoin('dishes as d', 'd.id', 'i.dish_id')
+          .select('d.name')
+          .where('i.session_id', '=', current.session_id)
+          .orderBy('i.position')
+          .execute();
         await trx
           .updateTable('work_records')
           .set({
@@ -1695,6 +1704,7 @@ export function registerRecords(router: Router, db: Db): void {
             submitted_at: new Date(),
             signoff_name: user.name.slice(0, 120),
             is_late: late,
+            menu_names: menu.map((m) => m.name),
           })
           .where('id', '=', record.id)
           .execute();

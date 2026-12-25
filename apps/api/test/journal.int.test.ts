@@ -287,6 +287,46 @@ describe('J8: the printed journal', () => {
     expect(inbox.find((n) => n.type === 'export_ready')?.link).toBe('/journal');
   });
 
+  it('prints the practical’s menu as it was when the sheet was submitted (audit A65)', async () => {
+    // A student of their own: the pupil's journals an hour are counted by the tests below.
+    const student = await newPerson(a, 'student');
+    await runWithTenant(a.id, () =>
+      db
+        .insertInto('batch_members')
+        .values({ batch_id: batchId, user_id: student.id, member_kind: 'student' })
+        .execute(),
+    );
+    const cookie = (await signIn(app, a, student)).cookie;
+    const id = await written(cookie, 'Simmer the milk.');
+    const later = `Kheer ${tag()}`;
+    const laterId = (
+      await call('POST', '/api/catalogue/dishes', boss, {
+        code: `K-${tag()}`,
+        name: later,
+        basePax: 4,
+        lines: [{ ingredientId: riceId, quantity: 100, unitId: grams }],
+      })
+    ).json<{ id: string }>().id;
+    const { dishName } = (await call('GET', `/api/records/${id}`, cookie)).json<{
+      dishName: string;
+    }>();
+    // A dish put on the practical's menu after the sheet went in.
+    await runWithTenant(a.id, async () => {
+      const { session_id } = await db
+        .selectFrom('work_records')
+        .select('session_id')
+        .where('id', '=', id)
+        .executeTakeFirstOrThrow();
+      await db
+        .insertInto('session_items')
+        .values({ session_id, dish_id: laterId, position: 9 })
+        .execute();
+    });
+    const { text } = await exported([id], 'mise', cookie);
+    expect(text.toLowerCase()).toContain(`menu ${dishName.toLowerCase()}`);
+    expect(text).not.toContain(later);
+  });
+
   it('prints a student’s text as written, never as Typst markup (ASVS V1.3.7)', async () => {
     const record = await written(
       pupil,

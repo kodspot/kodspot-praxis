@@ -336,4 +336,57 @@ describe('Phase 23c: a function’s prospectus', () => {
     expect(legacy.statusCode).toBe(200);
     expect(pages(legacy.rawPayload)).toBe(1);
   });
+
+  it('prints an issued version with the names it was issued under, and the working plan with today’s (audit A65)', async () => {
+    const text = async (url: string) =>
+      (
+        await extractText(
+          await getDocumentProxy(new Uint8Array((await call('GET', url, boss)).rawPayload)),
+          { mergePages: true },
+        )
+      ).text.replaceAll(/\s+/g, ' ');
+    const { inChargeId } = (await call('GET', `/api/functions/${fid}`, boss)).json<{
+      inChargeId: string;
+    }>();
+    const { name } = await platformDb
+      .selectFrom('users')
+      .select('name')
+      .where('id', '=', inChargeId)
+      .executeTakeFirstOrThrow();
+    // In charge, permitted and issued by the principal, whose name is corrected afterwards.
+    await platformDb
+      .updateTable('users')
+      .set({ name: 'Corrected Principal' })
+      .where('id', '=', inChargeId)
+      .execute();
+    const issued = await text(`/api/functions/${fid}/prospectus?version=4`);
+    expect(issued).toContain(`In charge ${name}`);
+    expect(issued).toContain(`Permitted in Praxis by ${name}`);
+    expect(issued).toContain(`by ${name}.`);
+    expect(issued).not.toContain('Corrected Principal');
+    expect(await text(`/api/functions/${fid}/prospectus`)).toContain('Corrected Principal');
+    // A version issued before names were kept prints with the names of today.
+    const four = await platformDb
+      .selectFrom('function_versions')
+      .select(['snapshot', 'issued_by'])
+      .where('function_id', '=', fid)
+      .where('version_no', '=', 4)
+      .executeTakeFirstOrThrow();
+    const nameless: unknown = JSON.parse(JSON.stringify(four.snapshot), (key, value: unknown) =>
+      ['inChargeName', 'permittedByName', 'issuedByName'].includes(key) ? undefined : value,
+    );
+    await platformDb
+      .insertInto('function_versions')
+      .values({
+        tenant_id: a.id,
+        function_id: fid,
+        version_no: 98,
+        snapshot: JSON.stringify(nameless),
+        issued_by: four.issued_by,
+      })
+      .execute();
+    const old = await text(`/api/functions/${fid}/prospectus?version=98`);
+    expect(old).toContain('In charge Corrected Principal');
+    expect(old).toContain('by Corrected Principal.');
+  });
 });

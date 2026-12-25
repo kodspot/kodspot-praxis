@@ -450,6 +450,38 @@ end $$;
 
 
 --
+-- Name: erase_function_version_names(uuid); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.erase_function_version_names(person uuid) RETURNS integer
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public', 'pg_temp'
+    AS $$
+declare
+  renamed integer;
+begin
+  perform 1 from users
+  where id = person and tenant_id = current_tenant_id() and status = 'deletion_pending';
+  if not found then
+    raise exception 'erase_function_version_names: not a person being deleted in this college';
+  end if;
+  update function_versions v set snapshot = v.snapshot
+    || case when v.snapshot ->> 'inChargeId' = person::text
+         then '{"inChargeName": "Erased person"}'::jsonb else '{}'::jsonb end
+    || case when v.snapshot ->> 'permittedBy' = person::text
+         then '{"permittedByName": "Erased person"}'::jsonb else '{}'::jsonb end
+    || case when v.issued_by = person
+         then '{"issuedByName": "Erased person"}'::jsonb else '{}'::jsonb end
+  where v.tenant_id = current_tenant_id()
+    and (v.issued_by = person
+      or v.snapshot ->> 'inChargeId' = person::text
+      or v.snapshot ->> 'permittedBy' = person::text);
+  get diagnostics renamed = row_count;
+  return renamed;
+end $$;
+
+
+--
 -- Name: refuse_change(); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -1395,7 +1427,9 @@ CREATE TABLE public.function_assignments (
     confirmed_at timestamp with time zone,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    duty_name text,
     CONSTRAINT function_assignments_check CHECK (((outcome IS NULL) = (confirmed_at IS NULL))),
+    CONSTRAINT function_assignments_duty_name_check CHECK (((length(duty_name) >= 1) AND (length(duty_name) <= 60))),
     CONSTRAINT function_assignments_hours_check CHECK (((hours >= (0)::numeric) AND (hours <= (24)::numeric))),
     CONSTRAINT function_assignments_outcome_check CHECK ((outcome = ANY (ARRAY['worked'::text, 'absent'::text])))
 );
@@ -2587,6 +2621,7 @@ CREATE TABLE public.work_records (
     costing_version smallint DEFAULT 1 NOT NULL,
     reference_method text DEFAULT ''::text NOT NULL,
     team_no smallint DEFAULT 1 NOT NULL,
+    menu_names text[],
     CONSTRAINT work_records_base_pax_check CHECK (((base_pax >= 1) AND (base_pax <= 500))),
     CONSTRAINT work_records_check CHECK (((portion_size IS NULL) = (portion_unit_id IS NULL))),
     CONSTRAINT work_records_cooking_time_min_check CHECK (((cooking_time_min >= 0) AND (cooking_time_min <= 1440))),
@@ -7830,4 +7865,5 @@ INSERT INTO public.schema_migrations (version) VALUES
     ('20261226030100'),
     ('20261226050000'),
     ('20261226050100'),
-    ('20261226060000');
+    ('20261226060000'),
+    ('20261226070000');

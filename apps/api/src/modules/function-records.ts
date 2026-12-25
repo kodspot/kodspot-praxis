@@ -84,7 +84,7 @@ async function logOf(db: Db, zone: string, userId: string) {
     .innerJoin('function_duties as d', 'd.id', 'a.duty_id')
     .leftJoin('users as cb', 'cb.id', 'a.confirmed_by')
     .select([
-      'd.name as duty',
+      sql<string>`coalesce(a.duty_name, d.name)`.as('duty'),
       sql<string | null>`a.hours::text`.as('hours'),
       'cb.name as confirmed_by_name',
     ])
@@ -203,6 +203,9 @@ export function registerFunctionRecords(
               hours: p.outcome === 'worked' ? String(p.hours ?? length) : null,
               confirmed_by: user.id,
               confirmed_at: now,
+              // The duty as it is named today, kept: a later rename leaves the record (audit A65).
+              duty_name: sql<string>`coalesce(duty_name, (select d.name from function_duties d
+                where d.id = function_assignments.duty_id))`,
             })
             .where('function_id', '=', row.id)
             .where('user_id', '=', p.userId)
@@ -559,7 +562,7 @@ export function registerFunctionRecords(
           'u.id',
           'u.name',
           'u.urn',
-          'd.name as duty',
+          sql<string>`coalesce(a.duty_name, d.name)`.as('duty'),
           'a.outcome',
           sql<string | null>`a.hours::text`.as('hours'),
           sql<

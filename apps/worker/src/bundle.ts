@@ -5,7 +5,7 @@
 // college does not show its students (J7.3), and other people's data. Made when the principal asks;
 // kept 7 days, then the nightly job removes the file (expireBundles).
 import { createHash } from 'node:crypto';
-import { setting, type Db } from '@praxis/db';
+import { setting, sql, type Db } from '@praxis/db';
 import { USER_STATUS, uuidv7 } from '@praxis/shared';
 import { keyFor, type Storage } from '@praxis/storage';
 import { strToU8, zipSync, type Zippable } from 'fflate';
@@ -246,7 +246,14 @@ export async function collect(db: Db, personId: string, now: Date) {
       .selectFrom('function_assignments as a')
       .innerJoin('functions as f', 'f.id', 'a.function_id')
       .innerJoin('function_duties as d', 'd.id', 'a.duty_id')
-      .select(['f.nature', 'f.held_on', 'f.status', 'd.name as duty', 'a.outcome', 'a.hours'])
+      .select([
+        'f.nature',
+        'f.held_on',
+        'f.status',
+        sql<string>`coalesce(a.duty_name, d.name)`.as('duty'),
+        'a.outcome',
+        'a.hours',
+      ])
       .where('a.user_id', '=', personId)
       .execute(),
     // That a browser takes their notifications: never its push address or keys.

@@ -52,7 +52,8 @@ export const momentInWords = (at: Date | string, zone: string): string =>
     timeZone: zone,
   });
 
-/** What is frozen when a version is issued: the paper's fields in words, and staff as ids. */
+/** What is frozen when a version is issued: the paper's fields in words, and staff as ids with
+ * their names of that day (audit A65; erasure rewrites a name, never the paper's date). */
 const Snapshot = z.object({
   page: z.object({
     partyName: z.string(),
@@ -84,6 +85,10 @@ const Snapshot = z.object({
   inChargeId: z.string(),
   permittedBy: z.string().nullable(),
   permittedAt: z.string().nullable(),
+  /** The names as they were when it was issued; absent on versions issued before (audit A65). */
+  inChargeName: z.string().optional(),
+  permittedByName: z.string().nullable().optional(),
+  issuedByName: z.string().optional(),
   /** The notes at its foot when it was issued (audit A40); absent on versions issued before. */
   notes: z.array(z.string()).optional(),
 });
@@ -136,8 +141,10 @@ async function snapshotOf(db: Db, r: Row): Promise<Snapshot> {
       note: r.note ?? '',
     },
     inChargeId: r.in_charge_id,
+    inChargeName: r.in_charge_name,
     notes: await notesNow(db),
     permittedBy: r.permitted !== null ? r.permitted_by : null,
+    permittedByName: r.permitted !== null ? r.permitted_by_name : null,
     permittedAt:
       r.permitted !== null && r.permitted_at ? new Date(r.permitted_at).toISOString() : null,
   };
@@ -257,18 +264,18 @@ const pageOf = (
         }
       : null,
   ),
-  inCharge: names.get(snapshot.inChargeId) ?? '',
+  inCharge: snapshot.inChargeName ?? names.get(snapshot.inChargeId) ?? '',
   permitted:
     // The working plan while a change waits: the permission covers the earlier terms, not these.
     !version && r.status === S.awaiting && r.permitted !== null
       ? 'A change to what was permitted waits for the principal in Praxis.'
       : snapshot.permittedAt && inForce(r)
-        ? `Permitted in Praxis by ${names.get(snapshot.permittedBy ?? '') ?? 'the principal'} on ${momentInWords(snapshot.permittedAt, zone)}.`
+        ? `Permitted in Praxis by ${snapshot.permittedByName ?? names.get(snapshot.permittedBy ?? '') ?? 'the principal'} on ${momentInWords(snapshot.permittedAt, zone)}.`
         : r.status === S.withdrawn
           ? 'The permission given in Praxis has been withdrawn.'
           : 'Not permitted in Praxis.',
   version: version
-    ? `Version ${version.version_no}, issued ${momentInWords(version.issued_at, zone)} by ${version.issued_by_name}.${version.signed_at ? ' A signed copy of this version is on file.' : ''}`
+    ? `Version ${version.version_no}, issued ${momentInWords(version.issued_at, zone)} by ${snapshot.issuedByName ?? version.issued_by_name}.${version.signed_at ? ' A signed copy of this version is on file.' : ''}`
     : 'Printed from the working plan: not an issued version.',
 });
 
@@ -391,7 +398,7 @@ export function registerFunctionPapers(
           .values({
             function_id: row.id,
             version_no: no,
-            snapshot: JSON.stringify(snapshot),
+            snapshot: JSON.stringify({ ...snapshot, issuedByName: user.name }),
             issued_by: user.id,
           })
           .execute();

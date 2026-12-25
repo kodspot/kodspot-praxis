@@ -31,7 +31,7 @@ const functionLog = (db: Db, userId: string) =>
       'f.nature',
       'f.held_on',
       'f.status',
-      'd.name as duty',
+      sql<string>`coalesce(a.duty_name, d.name)`.as('duty'),
       'a.outcome',
       'a.hours',
       'a.confirmed_at',
@@ -208,6 +208,9 @@ export async function erasePerson(
     // A planner's note naming them, by name or URN, is blanked through its one narrow function: the
     // updates are append-only for the app (audit A48). Before the tombstone takes their name.
     await sql`select erase_function_notes(${userId})`.execute(trx);
+    // A staff member's name leaves the prospectus versions issued with it (audit A65), through its
+    // one narrow function: versions are written once by the app. The paper keeps its date.
+    await sql`select erase_function_version_names(${userId})`.execute(trx);
     await trx.deleteFrom('pdf_exports').where('user_id', '=', userId).execute();
     // The ledger is append-only for the app; erasure goes through its one narrow function. Before
     // the media: an entry may point at a parent-letter scan.
