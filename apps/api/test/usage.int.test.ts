@@ -676,6 +676,7 @@ describe('Admin stores:recount (review of the audit fixes)', () => {
     expect(dry.changes).toContainEqual(
       expect.objectContaining({ ingredient: 'Atta', change: 999_000_000n, countedSince: false }),
     );
+    expect(milli((await stockOf(atta))?.quantity ?? '0')).toBe(milli(before) - 999_000_000n);
     const done = await runWithTenant(a.id, () => recountStores(db, true));
     expect(done.changes).toContainEqual(
       expect.objectContaining({ ingredient: 'Atta', change: 999_000_000n }),
