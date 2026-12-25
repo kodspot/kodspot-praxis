@@ -19,6 +19,7 @@ import { useState } from 'react';
 import { Problem, useAction } from '../action.tsx';
 import { apiJson } from '../api.ts';
 import { dateLabel } from '../dates.ts';
+import { fr } from '../messages-function-records.ts';
 import { fn } from '../messages-functions.ts';
 import { MenuList, type MenuLine } from './function-menu.tsx';
 import { t } from '../messages.ts';
@@ -117,16 +118,20 @@ export function TeamCard({
   id,
   team,
   readOnly,
+  correcting = false,
 }: {
   id: string;
   team: Member[];
   readOnly: boolean;
+  /** A completed function: put on with what they did, or taken off; duties stay (audit A43). */
+  correcting?: boolean;
 }) {
   const queryClient = useQueryClient();
   const action = useAction();
   const duties = useDuties();
   const [q, setQ] = useState('');
   const [dutyId, setDutyId] = useState('');
+  const [outcome, setOutcome] = useState('');
   const found = useQuery({
     queryKey: ['functions', 'people', q.trim()],
     queryFn: () => apiJson<Found[]>(`/api/functions/people?q=${encodeURIComponent(q.trim())}`),
@@ -139,13 +144,18 @@ export function TeamCard({
   const change = (userId: string, to: string | null) =>
     void action.run(async () => {
       await (to
-        ? apiJson(`/api/functions/${id}/team/${userId}`, 'PUT', { dutyId: to })
+        ? apiJson(`/api/functions/${id}/team/${userId}`, 'PUT', {
+            dutyId: to,
+            ...(correcting ? { outcome } : {}),
+          })
         : apiJson(`/api/functions/${id}/team/${userId}`, 'DELETE'));
       await queryClient.invalidateQueries({ queryKey: ['functions'] });
     });
   return (
     <Card className="flex flex-col gap-4 p-5">
-      <p className="text-sm text-text-muted">{readOnly ? m.leadOver : m.lead}</p>
+      <p className="text-sm text-text-muted">
+        {readOnly ? m.leadOver : correcting ? m.leadCorrect : m.lead}
+      </p>
       <Problem>{action.error}</Problem>
       {duties.error ? (
         <ErrorState
@@ -169,19 +179,23 @@ export function TeamCard({
                 <span>{p.duty}</span>
               ) : (
                 <>
-                  <SelectField
-                    label={m.dutyOf(p.name)}
-                    className="w-44"
-                    value={p.dutyId}
-                    onChange={(e) => change(p.userId, e.target.value)}
-                    options={[
-                      ...active.map((d) => ({ value: d.id, label: d.name })),
-                      // A duty since archived stays with whoever holds it.
-                      ...(active.some((d) => d.id === p.dutyId)
-                        ? []
-                        : [{ value: p.dutyId, label: p.duty }]),
-                    ]}
-                  />
+                  {correcting ? (
+                    <span>{p.duty}</span>
+                  ) : (
+                    <SelectField
+                      label={m.dutyOf(p.name)}
+                      className="w-44"
+                      value={p.dutyId}
+                      onChange={(e) => change(p.userId, e.target.value)}
+                      options={[
+                        ...active.map((d) => ({ value: d.id, label: d.name })),
+                        // A duty since archived stays with whoever holds it.
+                        ...(active.some((d) => d.id === p.dutyId)
+                          ? []
+                          : [{ value: p.dutyId, label: p.duty }]),
+                      ]}
+                    />
+                  )}
                   <Button
                     variant="ghost"
                     size="sm"
@@ -216,6 +230,18 @@ export function TeamCard({
                 ...active.map((d) => ({ value: d.id, label: d.name })),
               ]}
             />
+            {correcting ? (
+              <SelectField
+                label={m.did}
+                value={outcome}
+                onChange={(e) => setOutcome(e.target.value)}
+                options={[
+                  { value: '', label: m.chooseDid },
+                  { value: 'worked', label: fr.close.worked },
+                  { value: 'absent', label: fr.close.absent },
+                ]}
+              />
+            ) : null}
           </div>
           {q.trim().length < 2 ? null : found.error ? (
             <ErrorState
@@ -240,7 +266,7 @@ export function TeamCard({
                     <Button
                       variant="secondary"
                       size="sm"
-                      disabled={action.busy || !chosen}
+                      disabled={action.busy || !chosen || (correcting && !outcome)}
                       onClick={() => change(p.id, chosen)}
                     >
                       {m.add}

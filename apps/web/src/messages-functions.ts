@@ -51,6 +51,10 @@ export const fn = {
   team: {
     lead: 'Staff and students of any batch, each with a duty. Each person is told as soon as you put them on, take them off or change their duty.',
     leadOver: 'Who was on this function.',
+    leadCorrect:
+      'The function is completed. Put on someone who was left off, with what they did, or take off someone put on by mistake. It is kept as a correction and they are told.',
+    did: 'What they did',
+    chooseDid: 'Choose',
     none: 'No one is on this function yet.',
     student: 'Student',
     staff: 'Staff',

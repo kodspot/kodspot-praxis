@@ -21,7 +21,7 @@ import { HttpError, type Router } from '../routes.ts';
 import { setting } from '../settings.ts';
 import { collegeFor, dayInWords, makePaper, momentInWords } from './function-papers.ts';
 import { addUpdate, needsOf, notify, TEAM_CAP } from './function-team.ts';
-import { menuOf, named as label, rows, sees, zoneOf, type Row } from './functions.ts';
+import { lengthOf, menuOf, named as label, rows, sees, zoneOf } from './functions.ts';
 import { todayIn } from './sessions.ts';
 
 const S = FUNCTION_STATUS;
@@ -48,16 +48,6 @@ const STATUS_WORDS: Record<string, string> = {
   completed: 'Completed',
   cancelled: 'Cancelled',
 };
-/** A function's length in hours, to the half hour: what a person worked unless said otherwise. */
-const lengthOf = (r: Row): number =>
-  r.starts_at && r.ends_at
-    ? Math.min(
-        24,
-        Math.round(
-          ((new Date(r.ends_at).getTime() - new Date(r.starts_at).getTime()) / 3_600_000) * 2,
-        ) / 2,
-      )
-    : 0;
 const shortDay = (day: string | null) =>
   day
     ? new Date(`${day}T12:00:00Z`).toLocaleDateString('en-GB', {

@@ -277,6 +277,8 @@ const View = Summary.extend({
     decide: z.boolean(),
     withdraw: z.boolean(),
     cancel: z.boolean(),
+    /** Completed: someone left off can be put on with what they did, or taken off (audit A43). */
+    correct: z.boolean(),
   }),
 });
 
@@ -497,6 +499,17 @@ const dayShort = (day: string): string => {
   return `${d}-${MONTHS[Number(m) - 1]}-${y}`;
 };
 
+/** A function's length in hours, to the half hour: what a person worked unless said otherwise. */
+export const lengthOf = (r: Row): number =>
+  r.starts_at && r.ends_at
+    ? Math.min(
+        24,
+        Math.round(
+          ((new Date(r.ends_at).getTime() - new Date(r.starts_at).getTime()) / 3_600_000) * 2,
+        ) / 2,
+      )
+    : 0;
+
 /** "Lunch on 23-May-2031 (KLE/2026/004)": what an inbox entry says of a function. */
 export const named = (r: Row) =>
   `${r.nature}${r.held_on ? ` on ${dayShort(r.held_on)}` : ''} (${functionNumber(r.number_prefix, r.number_year, r.number_seq)})`;
@@ -665,6 +678,7 @@ const view = async (trx: Db, user: RequestUser, r: Row, prefix: string) => {
       decide: permit && r.status === S.awaiting,
       withdraw: permit && (r.status === S.permitted || (r.status === S.awaiting && !!permitted)),
       cancel: manage && open,
+      correct: manage && r.status === S.completed,
     },
   };
 };
@@ -835,6 +849,7 @@ export function registerFunctions(router: Router, db: Db, queue: Queue): void {
         status: row.status,
         label: named(row),
         standing: standingOf(row),
+        length: lengthOf(row),
       };
     },
   });

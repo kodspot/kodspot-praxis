@@ -105,7 +105,14 @@ interface Detail extends Summary {
     reason: string | null;
     at: string;
   }[];
-  may: { edit: boolean; send: boolean; decide: boolean; withdraw: boolean; cancel: boolean };
+  may: {
+    edit: boolean;
+    send: boolean;
+    decide: boolean;
+    withdraw: boolean;
+    cancel: boolean;
+    correct: boolean;
+  };
 }
 
 const when = (iso: string) =>
@@ -559,7 +566,14 @@ function One({ id, me }: { id: string; me: Me }) {
           {
             value: 'team',
             label: fn.tabs.teamCount(f.team.length),
-            content: <TeamCard id={f.id} team={f.team} readOnly={!f.may.edit} />,
+            content: (
+              <TeamCard
+                id={f.id}
+                team={f.team}
+                readOnly={!f.may.edit && !f.may.correct}
+                correcting={f.may.correct}
+              />
+            ),
           },
           {
             value: 'needs',

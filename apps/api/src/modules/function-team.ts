@@ -392,7 +392,7 @@ export interface TeamDeps {
     trx: Db,
     user: RequestUser,
     id: string,
-  ) => Promise<{ id: string; status: string; label: string; standing: string }>;
+  ) => Promise<{ id: string; status: string; label: string; standing: string; length: number }>;
 }
 
 const IdParams = z.object({ id: z.uuid() });
@@ -400,7 +400,12 @@ const DutyName = z.string().trim().min(1).max(60);
 const DUTY_TAKEN = 'Another duty has this name.';
 /** Who can be put on a function: students, professors, chefs and the principal. */
 const TEAM_ROLES = ['student', 'professor', 'chef', 'principal'];
-const OVER = new Set(['completed', 'cancelled']);
+/** What a person put on a completed function did (audit A43): said with them, as at closing. */
+const Outcome = z.object({
+  outcome: z.enum(['worked', 'absent']),
+  /** Left out: the function's own length. */
+  hours: z.number().min(0).max(24).multipleOf(0.5).optional(),
+});
 /** The most people on one function: what one closing can say of them (function-records.ts). */
 export const TEAM_CAP = 150;
 
@@ -565,21 +570,26 @@ export function registerFunctionTeam(router: Router, db: Db, queue: Queue, deps:
 
   // --- The team, one person at a time: put on with a duty (or given another), or taken off.
   // One change a request, so two planners at work on one team never undo each other (review,
-  // 24 Dec 2026). The person is told at once.
+  // 24 Dec 2026). The person is told at once. A completed function is corrected the same way
+  // (audit A43): someone left off is put on with what they did, someone put on by mistake taken off.
   const changeTeam = async (
     user: RequestUser,
     requestId: string,
     functionId: string,
     personId: string,
     dutyId: string | null,
+    did?: z.infer<typeof Outcome>,
   ) => {
     // The college's duties exist before the transaction: making them needs one of its own.
     await deps.requireOn();
     await dutiesOf(db);
     return db.transaction().execute(async (trx) => {
       const fn = await deps.held(trx, user, functionId);
-      if (OVER.has(fn.status))
+      const completed = fn.status === 'completed';
+      if (fn.status === 'cancelled')
         throw new HttpError(409, 'conflict', 'This function is over: its team stays as it is.');
+      if (did && !completed)
+        throw invalid('outcome', 'What someone did is said when the function is completed.');
       const had = await trx
         .selectFrom('function_assignments')
         .select('duty_id')
@@ -588,7 +598,7 @@ export function registerFunctionTeam(router: Router, db: Db, queue: Queue, deps:
         .forUpdate()
         .executeTakeFirst();
       const link = `/functions/${fn.id}`;
-      let did: 'added' | 'moved' | 'removed';
+      let change: 'added' | 'moved' | 'removed';
       let notice: { title: string; body: string; link: string };
       if (dutyId === null) {
         if (!had) return { ok: true as const };
@@ -597,10 +607,21 @@ export function registerFunctionTeam(router: Router, db: Db, queue: Queue, deps:
           .where('function_id', '=', fn.id)
           .where('user_id', '=', personId)
           .execute();
-        did = 'removed';
-        notice = { title: 'You are taken off a function', body: fn.label, link: '/functions' };
+        change = 'removed';
+        notice = {
+          title: 'You are taken off a function',
+          body: completed ? `${fn.label}. It is not in your record of functions.` : fn.label,
+          link: '/functions',
+        };
       } else {
         if (had?.duty_id === dutyId) return { ok: true as const };
+        if (completed && had)
+          throw new HttpError(
+            409,
+            'conflict',
+            'This function is over: its duties stay as they are.',
+          );
+        if (completed && !did) throw invalid('outcome', 'Say whether they worked or did not come.');
         // A new place needs a duty in use.
         const duty = await trx
           .selectFrom('function_duties')
@@ -616,7 +637,7 @@ export function registerFunctionTeam(router: Router, db: Db, queue: Queue, deps:
             .where('function_id', '=', fn.id)
             .where('user_id', '=', personId)
             .execute();
-          did = 'moved';
+          change = 'moved';
           notice = {
             title: 'Your duty at a function has changed',
             body: `${fn.label}: you are now on ${duty.name}.`,
@@ -657,16 +678,44 @@ export function registerFunctionTeam(router: Router, db: Db, queue: Queue, deps:
               added_by: user.id,
               // Whoever puts themselves on has read it.
               seen_at: personId === user.id ? new Date() : null,
+              ...(did
+                ? {
+                    outcome: did.outcome,
+                    hours: did.outcome === 'worked' ? String(did.hours ?? fn.length) : null,
+                    confirmed_by: user.id,
+                    confirmed_at: new Date(),
+                  }
+                : {}),
             })
             .execute();
-          did = 'added';
-          notice = {
-            title: 'You are put on a function',
-            body: `${fn.label}, as ${duty.name}. ${fn.standing}`,
-            link,
-          };
+          change = 'added';
+          notice =
+            did?.outcome === 'worked'
+              ? {
+                  title: 'Your work at a function is confirmed',
+                  body: `${fn.label}, as ${duty.name}. It is in your record of functions.`,
+                  link: '/functions',
+                }
+              : did
+                ? {
+                    title: 'You are put on a function',
+                    body: `${fn.label}, as ${duty.name}. It is completed, and you are marked as not having come.`,
+                    link,
+                  }
+                : {
+                    title: 'You are put on a function',
+                    body: `${fn.label}, as ${duty.name}. ${fn.standing}`,
+                    link,
+                  };
         }
       }
+      // A correction moves the function on: a completion from a page read before it is refused.
+      if (completed)
+        await trx
+          .updateTable('functions')
+          .set({ updated_at: new Date() })
+          .where('id', '=', fn.id)
+          .execute();
       if (personId !== user.id)
         await notify(trx, queue, user.tenantId, [personId], {
           type: 'function_assigned',
@@ -678,22 +727,27 @@ export function registerFunctionTeam(router: Router, db: Db, queue: Queue, deps:
         fn.id,
         {
           kind: 'team',
-          body:
-            did === 'added'
-              ? 'Team: 1 put on.'
-              : did === 'removed'
-                ? 'Team: 1 taken off.'
-                : 'Team: 1 given another duty.',
+          body: `${completed ? 'Corrected' : 'Team'}: ${
+            change === 'added'
+              ? '1 put on.'
+              : change === 'removed'
+                ? '1 taken off.'
+                : '1 given another duty.'
+          }`,
           audience: 'planners',
         },
         user.id,
       );
       await writeAudit(trx, {
         actorId: user.id,
-        action: 'function.team_changed',
+        action: completed ? 'function.team_corrected' : 'function.team_changed',
         entityType: 'function',
         entityId: fn.id,
-        after: { [did]: personId, ...(dutyId ? { dutyId } : {}) },
+        after: {
+          [change]: personId,
+          ...(dutyId ? { dutyId } : {}),
+          ...(did ? { outcome: did.outcome } : {}),
+        },
         requestId,
       });
       return { ok: true as const };
@@ -706,10 +760,24 @@ export function registerFunctionTeam(router: Router, db: Db, queue: Queue, deps:
     url: '/api/functions/:id/team/:userId',
     permission: 'functions.manage',
     params: MemberParams,
-    body: z.object({ dutyId: z.uuid().toLowerCase() }),
+    body: z.object({
+      dutyId: z.uuid().toLowerCase(),
+      /** Only for a completed function, and then needed: what the person did. */
+      outcome: Outcome.shape.outcome.optional(),
+      hours: Outcome.shape.hours,
+    }),
     response: z.object({ ok: z.literal(true) }),
     handler: ({ user, params, body, req }) =>
-      changeTeam(user, req.id, params.id, params.userId, body.dutyId),
+      changeTeam(
+        user,
+        req.id,
+        params.id,
+        params.userId,
+        body.dutyId,
+        body.outcome
+          ? { outcome: body.outcome, ...(body.hours === undefined ? {} : { hours: body.hours }) }
+          : undefined,
+      ),
   });
   router.guarded({
     method: 'DELETE',

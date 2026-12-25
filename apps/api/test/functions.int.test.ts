@@ -493,6 +493,7 @@ describe('Phase 23a: functions', () => {
       decide: false,
       withdraw: false,
       cancel: false,
+      correct: false,
     });
     expect((await save(id, { note: 'Too late' })).statusCode).toBe(409);
     expect((await inbox(principal, 'function_decided')).at(-1)?.title).toBe(

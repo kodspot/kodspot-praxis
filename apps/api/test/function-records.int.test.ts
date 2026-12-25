@@ -35,7 +35,7 @@ let foreignBoss: string;
 let fid: string;
 const duty: Record<string, string> = {};
 
-type Method = 'GET' | 'POST' | 'PUT';
+type Method = 'GET' | 'POST' | 'PUT' | 'DELETE';
 const call = (method: Method, url: string, cookie: string, payload?: object, college = a) =>
   app.inject(college.host, { method, url, cookie, ...(payload ? { payload } : {}) });
 const day = (plus = 0) =>
@@ -260,6 +260,95 @@ describe('Phase 23d and 23e: what a function leaves behind', () => {
     ).toEqual({ status: 'completed' });
     expect(await inbox(one)).toHaveLength(1);
     expect(await inbox(two)).toHaveLength(1);
+  });
+
+  it('corrects a completed function’s team: someone left off is added with what they did, someone put on by mistake taken off (audit A43)', async () => {
+    const past = await make({ heldOn: day(-2) });
+    const [worker, forgotten, mistaken] = await Promise.all([
+      newPerson(a, 'student'),
+      newPerson(a, 'student'),
+      newPerson(a, 'student'),
+    ]);
+    const put = (id: string, body: object, cookie = boss) =>
+      call('PUT', `/api/functions/${past}/team/${id}`, cookie, body);
+    await put(worker.id, { dutyId: duty.Kitchen });
+    await put(mistaken.id, { dutyId: duty.Service });
+    // What someone did is said at completion, not when they are put on.
+    expect((await put(one.id, { dutyId: duty.Service, outcome: 'worked' })).statusCode).toBe(400);
+    await permit(past);
+    await close(
+      [
+        { userId: worker.id, outcome: 'worked' },
+        { userId: mistaken.id, outcome: 'absent' },
+      ],
+      12,
+      boss,
+      past,
+    );
+    const seen = await updatedAt(past);
+
+    // Added to a completed function only with what they did, and only by someone who plans.
+    expect((await put(forgotten.id, { dutyId: duty.Service })).statusCode).toBe(400);
+    expect(
+      (await put(forgotten.id, { dutyId: duty.Service, outcome: 'worked' }, chef)).statusCode,
+    ).toBe(403);
+    expect(
+      (await put(forgotten.id, { dutyId: duty.Service, outcome: 'worked', hours: 2 })).statusCode,
+    ).toBe(200);
+    expect(
+      (await call('DELETE', `/api/functions/${past}/team/${mistaken.id}`, boss)).statusCode,
+    ).toBe(200);
+    const page = (await call('GET', `/api/functions/${past}`, boss)).json<{
+      status: string;
+      team: { userId: string; outcome: string; hours: number | null }[];
+      updates: { body: string }[];
+    }>();
+    expect(page.status).toBe('completed');
+    expect(Object.fromEntries(page.team.map((m) => [m.userId, [m.outcome, m.hours]]))).toEqual({
+      [worker.id]: ['worked', 1.5],
+      [forgotten.id]: ['worked', 2],
+    });
+    expect(page.updates.slice(-2).map((u) => u.body)).toEqual([
+      'Corrected: 1 put on.',
+      'Corrected: 1 taken off.',
+    ]);
+    // Each is told, and the record of the one added has it.
+    expect(await inbox(forgotten)).toHaveLength(1);
+    const off = await runWithTenant(a.id, () =>
+      db
+        .selectFrom('notifications')
+        .select('title')
+        .where('user_id', '=', mistaken.id)
+        .orderBy('id', 'desc')
+        .executeTakeFirst(),
+    );
+    expect(off?.title).toBe('You are taken off a function');
+    expect((await log(boss, forgotten.id)).json<Log>().entries).toHaveLength(1);
+    // Audited as a correction.
+    const audited = await runWithTenant(a.id, () =>
+      db
+        .selectFrom('audit_log')
+        .select('action')
+        .where('entity_id', '=', past)
+        .where('action', '=', 'function.team_corrected')
+        .execute(),
+    );
+    expect(audited).toHaveLength(2);
+    // A completion from a page read before the correction is refused (audit A44).
+    expect(
+      (await close([{ userId: worker.id, outcome: 'worked' }], 12, boss, past, seen)).statusCode,
+    ).toBe(409);
+    // A cancelled function's team still stays as it is.
+    const off2 = await make({ heldOn: day(-2) });
+    await call('POST', `/api/functions/${off2}/cancel`, boss, { reason: 'Only for this test' });
+    expect(
+      (
+        await call('PUT', `/api/functions/${off2}/team/${forgotten.id}`, boss, {
+          dutyId: duty.Service,
+          outcome: 'worked',
+        })
+      ).statusCode,
+    ).toBe(409);
   });
 
   it('never touches attendance', async () => {
