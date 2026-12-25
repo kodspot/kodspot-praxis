@@ -19,7 +19,7 @@ The professor shows a QR code and the whole class scans it. The design must resi
 | Option | Default | Note |
 |---|---|---|
 | Fingerprint or face check at scan | On | A passkey sign-in with user verification in the last 10 minutes; registering a passkey does not count (audit A31). Makes shared logins harder, but a passkey the borrower registered on the account passes it too: the roster mark and the passkey-added email are the other controls. A student without it is marked and flagged. |
-| Location check | Off | Stores only inside, outside or unknown. Never coordinates. Needs consent. |
+| Location check | Off | Stores only inside, outside or unknown. Never coordinates. Needs consent. A hint, not proof: the phone reports its own position (audit A90). |
 | Selfie | Off | Needs consent, and a parent letter for a minor. Deleted after 7 days. No face matching. |
 
 **Flags, not silent blocks.** The professor sees a live roster and count, with flags for: scanned after close, location outside or unknown, device re-bound in the last 7 days, no fingerprint or face check.
@@ -38,7 +38,7 @@ The professor shows a QR code and the whole class scans it. The design must resi
 ## Consequences
 
 - **Typed digits:** for a phone whose camera cannot read the code, the six digits under it are accepted too, for a window open for one of the student's classes. Six digits are easy to pass on by message within their 10 seconds, so a typed entry is marked `typed_code` on the roster, like the other flags, for the professor to weigh (review, 6 Dec 2026). The device signature still has to match, so the forwarded digits only work on the absent student's own phone.
-- **Known limit:** a live video relay of the professor's screen to a student at home passes every check unless the location check is on. The professor's headcount against the live count is the last control.
+- **Known limit:** a live video relay of the professor's screen to a student at home passes every check. The location check is a hint only: the coordinates come from the phone, and a script can send the college's (audit A90, 25 Dec 2026). The professor's headcount against the live count is the last control.
 - Scanning needs network. The offline fallback is manual marking.
 - Clearing browser storage or reinstalling loses the device key, so re-binding must be quick for the professor to approve.
 - A passkey may sync across a person's own devices. That is why binding uses a separate key and the passkey is only the user check.

@@ -23,5 +23,5 @@ Attendance was taken by a code that changes every 5 seconds (ADR-0012), shown on
 
 ## Consequences
 
-- A photograph of the poster works from anywhere: the code does not prove presence (accepted by Kishan, 14 Dec 2026). The safeguards are the one registered phone per student, the professor in the room with the live count, and, if a college wants it, the existing "inside the college" location check (off by default).
+- A photograph of the poster works from anywhere: the code does not prove presence (accepted by Kishan, 14 Dec 2026). The safeguards are the one registered phone per student, the professor in the room with the live count, and, if a college wants it, the existing "inside the college" location check (off by default), which is a hint only: the phone reports its own position, so a script can report the college's and a photographed poster then passes with no flag (audit A90, 25 Dec 2026).
 - Replacing a poster is how a misused one is stopped; it is audited (`lab.poster_replaced`).
