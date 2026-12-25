@@ -1,5 +1,6 @@
 // Phase 21c, a store's register (Kishan, 21 Dec 2026), through the API: deliveries with what was
 // paid, wastage and counts at the weighted average, corrections, and who may do what.
+import { randomUUID } from 'node:crypto';
 import { runWithTenant, sql } from '@praxis/db';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
@@ -314,5 +315,128 @@ describe('Phase 21c: a store’s register', () => {
     // The same kind is fine: grams instead of kilograms.
     expect((await change({ defaultUnitId: units.g })).statusCode).toBe(200);
     expect((await itemOf(main, atta))?.dimension).toBe('mass');
+  });
+});
+
+/** A new ingredient kept by the kilogram. */
+const fresh = async (name: string) =>
+  (
+    await call('POST', '/api/catalogue/ingredients', boss, {
+      name: `${name} ${Date.now() % 1_000_000}`,
+      defaultUnitId: units.kg,
+    })
+  ).json<{ id: string }>().id;
+
+describe('Audit A5: what stock is worth', () => {
+  it('asks what stock found by a first count is worth, instead of valuing it at nothing', async () => {
+    const rice = await fresh('Sona masuri');
+    const count = (body: object) =>
+      adjust(main, { kind: 'count', ingredientId: rice, quantity: 20, unitId: units.kg, ...body });
+    const asked = await count({});
+    expect(asked.statusCode).toBe(400);
+    expect(asked.json<{ issues: { path: string }[] }>().issues[0]?.path).toBe('worthPaise');
+    expect((await count({ worthPaise: 80_000 })).statusCode).toBe(200);
+    expect(await itemOf(main, rice)).toMatchObject({ quantity: '20000.000', valuePaise: 80_000 });
+    // 20 kg more at ₹40 a kg: ₹1,600 for 40 kg, not ₹800.
+    await receive(main, [
+      { ingredientId: rice, quantity: 20, unitId: units.kg, pricePaise: 80_000 },
+    ]);
+    expect(await itemOf(main, rice)).toMatchObject({ quantity: '40000.000', valuePaise: 160_000 });
+    // A count may set the worth again, at the keeper's word.
+    expect((await count({ quantity: 40, worthPaise: 150_000 })).statusCode).toBe(200);
+    expect(await itemOf(main, rice)).toMatchObject({ quantity: '40000.000', valuePaise: 150_000 });
+  });
+
+  it('values a delivery that comes after the stock went below nothing at its own price', async () => {
+    const dal = await fresh('Toor dal');
+    // 1 kg at ₹60, then 3 kg wasted: 2 kg below nothing, worth −₹120.
+    await receive(main, [{ ingredientId: dal, quantity: 1, unitId: units.kg, pricePaise: 6000 }]);
+    await adjust(main, {
+      kind: 'wastage',
+      ingredientId: dal,
+      quantity: 3,
+      unitId: units.kg,
+      reason: 'Spilt',
+    });
+    expect(await itemOf(main, dal)).toMatchObject({ quantity: '-2000.000', valuePaise: -12_000 });
+    // 2.5 kg arrive at ₹40 a kg: 0.5 kg left, worth ₹20, never less than nothing.
+    await receive(main, [
+      { ingredientId: dal, quantity: 2.5, unitId: units.kg, pricePaise: 10_000 },
+    ]);
+    expect(await itemOf(main, dal)).toMatchObject({ quantity: '500.000', valuePaise: 2000 });
+  });
+});
+
+describe('Audit A6: Save pressed again after a lost answer', () => {
+  it('records a delivery and wastage once for one sheet, however often it is sent', async () => {
+    const ghee = await fresh('Ghee');
+    const sheet = randomUUID();
+    const bill = [{ ingredientId: ghee, quantity: 2, unitId: units.kg, pricePaise: 120_000 }];
+    const first = await receive(main, bill, keeperCookie, { clientId: sheet });
+    const again = await receive(main, bill, keeperCookie, { clientId: sheet });
+    expect(first.statusCode).toBe(200);
+    expect(again.json()).toEqual(first.json());
+    expect(await itemOf(main, ghee)).toMatchObject({ quantity: '2000.000', valuePaise: 120_000 });
+    // Another sheet is another delivery.
+    await receive(main, bill, keeperCookie, { clientId: randomUUID() });
+    expect((await itemOf(main, ghee))?.quantity).toBe('4000.000');
+    const waste = {
+      kind: 'wastage',
+      ingredientId: ghee,
+      quantity: 500,
+      unitId: units.g,
+      reason: 'Burnt',
+      clientId: randomUUID(),
+    };
+    await adjust(main, waste);
+    await adjust(main, waste);
+    expect((await itemOf(main, ghee))?.quantity).toBe('3500.000');
+    // The same sheet sent again with other values: refused, and the first stands (review).
+    const changed = await receive(
+      main,
+      [{ ingredientId: ghee, quantity: 3, unitId: units.kg, pricePaise: 120_000 }],
+      keeperCookie,
+      { clientId: sheet },
+    );
+    expect(changed.statusCode).toBe(409);
+    expect(changed.json<{ error: string }>().error).toBe('already_saved');
+    expect((await adjust(main, { ...waste, quantity: 600 })).statusCode).toBe(409);
+    expect((await itemOf(main, ghee))?.quantity).toBe('3500.000');
+    // A quantity typed with more than three decimals is sent again as it was: still one entry.
+    const fine = {
+      kind: 'wastage',
+      ingredientId: ghee,
+      quantity: 0.0625,
+      unitId: units.kg,
+      reason: 'Sampled',
+      clientId: randomUUID(),
+    };
+    expect((await adjust(main, fine)).statusCode).toBe(200);
+    expect((await adjust(main, fine)).statusCode).toBe(200);
+    // Kept to three decimals of the unit typed, as every entry is: 0.063 kg.
+    expect((await itemOf(main, ghee))?.quantity).toBe('3437.000');
+    // A bill sent again with another date or supplier: refused too.
+    expect(
+      (
+        await receive(
+          main,
+          [{ ingredientId: ghee, quantity: 2, unitId: units.kg, pricePaise: 120_000 }],
+          keeperCookie,
+          {
+            clientId: sheet,
+            supplier: 'Another shop',
+          },
+        )
+      ).statusCode,
+    ).toBe(409);
+    // Nothing on the shelf is worth nothing.
+    const empty = await adjust(main, {
+      kind: 'count',
+      ingredientId: ghee,
+      quantity: 0,
+      unitId: units.kg,
+      worthPaise: 500,
+    });
+    expect(empty.statusCode).toBe(400);
   });
 });

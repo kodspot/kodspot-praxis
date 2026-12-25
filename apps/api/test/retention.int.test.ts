@@ -177,6 +177,60 @@ describe('retention at course end', () => {
     ).toEqual({ retention_stage: 0, retention_warned_at: null });
   });
 
+  it('tells the principal, once, how many students of the college were warned (audit A1)', async () => {
+    const principals = await runWithTenant(a.id, () =>
+      db
+        .selectFrom('user_roles as r')
+        .innerJoin('roles as k', 'k.id', 'r.role_id')
+        .select('r.user_id')
+        .where('k.key', '=', 'principal')
+        .execute(),
+    );
+    const staffNotes = () =>
+      runWithTenant(
+        a.id,
+        async () =>
+          await db
+            .selectFrom('notifications')
+            .select(['title', 'body', 'link'])
+            .where(
+              'user_id',
+              'in',
+              principals.map((p) => p.user_id),
+            )
+            .where('type', '=', 'retention_warning')
+            .orderBy('id')
+            .execute(),
+      );
+    const before = (await staffNotes()).length;
+    const { student } = await studentOfBatch('2025-01-31');
+    const now = Date.now();
+    await night(new Date(now));
+    expect((await told(student.id)).inbox).toHaveLength(1);
+    const notes = await staffNotes();
+    expect(notes).toHaveLength(before + principals.length);
+    expect(notes.at(-1)).toMatchObject({
+      link: '/academic',
+      body: expect.stringMatching(/^1 student was told tonight/),
+    });
+    // Never a student's name, and once: the next night tells no one again.
+    const name = await runWithTenant(
+      a.id,
+      async () =>
+        (
+          await db
+            .selectFrom('users')
+            .select('name')
+            .where('id', '=', student.id)
+            .executeTakeFirstOrThrow()
+        ).name,
+    );
+    expect(notes.at(-1)?.body).not.toContain(name);
+    expect(notes.at(-1)?.body).not.toContain(student.email);
+    await night(new Date(now + DAY));
+    expect(await staffNotes()).toHaveLength(before + principals.length);
+  });
+
   it('gives 30 days of notice however late it starts, with both warnings (review, 6 Dec 2026)', async () => {
     // Already past its date when retention first sees it (a mistyped course end, say).
     const { student } = await studentOfBatch('2025-01-31');

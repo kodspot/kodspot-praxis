@@ -20,7 +20,7 @@ export function fromMilli(value: bigint): string {
 }
 
 /** a / b rounded half away from zero, for integers of either sign. */
-function divRound(a: bigint, b: bigint): bigint {
+export function divRound(a: bigint, b: bigint): bigint {
   if (b === 0n) throw new Error('Division by zero');
   const negative = a < 0n !== b < 0n;
   const x = a < 0n ? -a : a;
@@ -92,7 +92,14 @@ export function showQuantity(quantityMilli: bigint, dimension: string): string {
   const abs = quantityMilli < 0n ? -quantityMilli : quantityMilli;
   const sign = quantityMilli < 0n ? '−' : '';
   if (big && abs >= 1_000_000n) return `${sign}${decimal(divRound(abs, 1000n))} ${big[1]}`;
-  return `${sign}${decimal(abs)} ${big ? big[0] : 'pcs'}`;
+  const one = abs === 1000n;
+  const word =
+    {
+      bunch: one ? 'bunch' : 'bunches',
+      sprig: one ? 'sprig' : 'sprigs',
+      pinch: one ? 'pinch' : 'pinches',
+    }[dimension] ?? 'pcs';
+  return `${sign}${decimal(abs)} ${big ? big[0] : word}`;
 }
 
 /**

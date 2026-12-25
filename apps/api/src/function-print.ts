@@ -58,10 +58,12 @@ export interface ProspectusPage {
   note: string;
   inCharge: string;
   permitted: string;
+  /** The lines at its foot: the version's own, or the college's today on the working plan. */
+  notes: string[];
 }
 
 export type Paper =
-  | { kind: 'prospectus'; footer: string; notes: string[]; items: ProspectusPage[] }
+  | { kind: 'prospectus'; footer: string; items: ProspectusPage[] }
   | {
       kind: 'report';
       footer: string;

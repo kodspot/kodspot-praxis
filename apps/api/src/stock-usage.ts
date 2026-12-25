@@ -30,6 +30,29 @@ export async function storeOfSession(trx: Db, sessionId: string): Promise<string
   return row?.id ?? (await defaultStore(trx));
 }
 
+/**
+ * The most of one ingredient a sheet is taken at, per guest it cooks for, in thousandths of the
+ * base unit: ten kilograms or litres, or a hundred pieces (audit A2); and for an ingredient on the
+ * dish's recipe, also no more than RECIPE_TIMES the recipe for the sheet's guests. More is a slip
+ * (kg for g is a thousand times) or worse: such a line is not taken from the store and waits in
+ * "Not counted yet" until the sheet is returned and corrected. Kept in step with the uncounted
+ * list in modules/usage.ts.
+ */
+/**
+ * Fifty leaves room for what a recipe leaves out, such as oil for deep frying when the recipe lists
+ * the oil absorbed, or salt for pasta water (review).
+ */
+export const RECIPE_TIMES = 50n;
+
+export const PER_GUEST_LIMIT: Record<string, bigint> = {
+  mass: 10_000_000n,
+  volume: 10_000_000n,
+  count: 100_000n,
+  bunch: 100_000n,
+  sprig: 100_000n,
+  pinch: 100_000n,
+};
+
 /** Each counted sheet's quantity of each ingredient it can be counted for, in base units. */
 async function teamQuantities(trx: Db, team: Team): Promise<Map<string, bigint[]>> {
   const lines = await trx
@@ -43,6 +66,7 @@ async function teamQuantities(trx: Db, team: Team): Promise<Map<string, bigint[]
     )
     .select([
       'r.id as record',
+      'r.pax',
       'i.id as ingredient',
       sql<string>`l.quantity::text`.as('quantity'),
       sql<string>`u.to_base_factor::text`.as('unit_factor'),
@@ -60,7 +84,43 @@ async function teamQuantities(trx: Db, team: Team): Promise<Map<string, bigint[]
     .where('l.quantity', 'is not', null)
     .where('i.kind', '=', 'ingredient')
     .execute();
+  // What the dish's own recipe uses of each ingredient, in its base unit, and for how many.
+  const recipe = await trx
+    .selectFrom('dish_ingredients as di')
+    .innerJoin('dishes as d', 'd.id', 'di.dish_id')
+    .innerJoin('ingredients as i', 'i.id', 'di.ingredient_id')
+    .innerJoin('units as own', 'own.id', 'i.default_unit_id')
+    .innerJoin('units as u', 'u.id', 'di.unit_id')
+    .leftJoin('ingredient_conversions as c', (join) =>
+      join.onRef('c.ingredient_id', '=', 'i.id').onRef('c.from_dimension', '=', 'u.dimension'),
+    )
+    .select([
+      'i.id as ingredient',
+      'd.base_pax',
+      sql<string>`di.quantity::text`.as('quantity'),
+      sql<string>`u.to_base_factor::text`.as('unit_factor'),
+      'u.dimension as unit_dimension',
+      'own.dimension as own_dimension',
+      sql<string | null>`c.factor::text`.as('conversion'),
+    ])
+    .where('di.dish_id', '=', team.dishId)
+    .execute();
+  const recipeOf = new Map<string, { base: bigint; pax: number }>();
+  for (const r of recipe) {
+    const inUnit = toBase(milli(r.quantity), r.unit_factor);
+    const base =
+      r.unit_dimension === r.own_dimension
+        ? inUnit
+        : r.conversion === null
+          ? null
+          : toBase(inUnit, r.conversion);
+    if (base === null || base <= 0n) continue;
+    const one = recipeOf.get(r.ingredient) ?? { base: 0n, pax: r.base_pax };
+    one.base += base;
+    recipeOf.set(r.ingredient, one);
+  }
   const perSheet = new Map<string, Map<string, bigint>>();
+  const limits = new Map<string, bigint>();
   for (const l of lines) {
     if (l.quantity === null) continue;
     const inUnitBase = toBase(milli(l.quantity), l.unit_factor);
@@ -71,8 +131,23 @@ async function teamQuantities(trx: Db, team: Team): Promise<Map<string, bigint[]
     const sheet = perSheet.get(l.ingredient) ?? new Map<string, bigint>();
     sheet.set(l.record, (sheet.get(l.record) ?? 0n) + base);
     perSheet.set(l.ingredient, sheet);
+    // The least of: so much a guest, and so many times the recipe for this sheet's guests.
+    const ceiling = (PER_GUEST_LIMIT[l.own_dimension] ?? 0n) * BigInt(l.pax);
+    const own = recipeOf.get(l.ingredient);
+    const fromRecipe = own ? (own.base * RECIPE_TIMES * BigInt(l.pax)) / BigInt(own.pax) : null;
+    limits.set(
+      `${l.record}|${l.ingredient}`,
+      fromRecipe !== null && fromRecipe < ceiling ? fromRecipe : ceiling,
+    );
   }
-  return new Map([...perSheet].map(([ingredient, sheets]) => [ingredient, [...sheets.values()]]));
+  return new Map(
+    [...perSheet].map(([ingredient, sheets]) => [
+      ingredient,
+      [...sheets]
+        .filter(([record, quantity]) => quantity <= (limits.get(`${record}|${ingredient}`) ?? 0n))
+        .map(([, quantity]) => quantity),
+    ]),
+  );
 }
 
 async function levelOf(trx: Db, storeId: string, ingredientId: string): Promise<StockLevel> {
@@ -177,10 +252,10 @@ export async function syncTeamUsage(trx: Db, team: Team): Promise<void> {
     await sql`select pg_advisory_xact_lock(hashtext(${`stock:${id}`}))`.execute(trx);
   // Read under the locks: the sheets as they are, and the team's usage now.
   const target = new Map(
-    [...(await teamQuantities(trx, team))].map(([ingredient, values]) => [
-      ingredient,
-      median(values),
-    ]),
+    [...(await teamQuantities(trx, team))]
+      // Every sheet of the team over the limit for it: nothing is taken (audit A2).
+      .filter(([, values]) => values.length > 0)
+      .map(([ingredient, values]) => [ingredient, median(values)]),
   );
   const now = await trx
     .selectFrom('stock_entries')
@@ -243,4 +318,115 @@ export async function syncAfter(db: Db, teams: readonly Team[]): Promise<void> {
       }
     }
   }
+}
+
+/** One ingredient of one store whose stock a recount changes. */
+export interface Recounted {
+  store: string;
+  ingredient: string;
+  dimension: string;
+  /** The change in thousandths of the base unit: positive is given back to the store. */
+  change: bigint;
+  /** The shelf was counted after the earliest practical it changes: count it again afterwards. */
+  countedSince: boolean;
+}
+
+/**
+ * Every team of a submitted food sheet counted again under today's rules: what one wrote is
+ * recorded, what it should not have taken is given back (admin stores:recount, after the audit of
+ * 25 Dec 2026). Only the differences are written, so a second run writes nothing. Each team is one
+ * short transaction, as a submission is, so no store is held for long; without `apply` each is
+ * rolled back and the run only says what would change. A shelf counted on or after the earliest
+ * practical a change touches already took it in, so that ingredient is marked to be counted again.
+ * `done` is told how many teams were finished, also when the run stops part way.
+ */
+export async function recountStores(
+  db: Db,
+  apply = false,
+  done: (teams: number, of: number) => void = () => {},
+): Promise<{ enabled: boolean; teams: number; changes: Recounted[] }> {
+  if (!(await setting(db, 'stores.enabled'))) return { enabled: false, teams: 0, changes: [] };
+  const teams = await db
+    .selectFrom('work_records')
+    .select(['session_id as sessionId', 'dish_id as dishId', 'team_no as teamNo'])
+    .where('kind', '=', 'food_production')
+    .where('submitted_at', 'is not', null)
+    .where('dish_id', 'is not', null)
+    .distinct()
+    .execute();
+  const totals = new Map<
+    string,
+    { store: string; ingredient: string; change: bigint; firstDay: string }
+  >();
+  const rollback = new Error('dry run');
+  let finished = 0;
+  for (const t of teams) {
+    if (!t.dishId) continue;
+    const team = { sessionId: t.sessionId, dishId: t.dishId, teamNo: t.teamNo };
+    try {
+      await db.transaction().execute(async (trx) => {
+        await syncTeamUsage(trx, team);
+        // What this transaction wrote for this team: its rows carry the transaction's now().
+        const wrote = await sql<{
+          store_id: string;
+          ingredient_id: string;
+          quantity: string;
+          on: string;
+        }>`
+          select e.store_id, e.ingredient_id, e.quantity::text as quantity, s.scheduled_on::text as on
+          from stock_entries e join activity_sessions s on s.id = e.session_id
+          where e.kind = 'used' and e.created_at = now()
+            and e.session_id = ${team.sessionId} and e.dish_id = ${team.dishId} and e.team_no = ${team.teamNo}`.execute(
+          trx,
+        );
+        for (const w of wrote.rows) {
+          const key = `${w.store_id}|${w.ingredient_id}`;
+          const one = totals.get(key) ?? {
+            store: w.store_id,
+            ingredient: w.ingredient_id,
+            change: 0n,
+            firstDay: w.on,
+          };
+          one.change += milli(w.quantity);
+          if (w.on < one.firstDay) one.firstDay = w.on;
+          totals.set(key, one);
+        }
+        if (!apply) throw rollback;
+      });
+    } catch (error) {
+      if (error !== rollback) throw error;
+    }
+    finished += 1;
+    done(finished, teams.length);
+  }
+  const moved = [...totals.values()].filter((x) => x.change !== 0n);
+  const changes: Recounted[] = [];
+  for (const m of moved) {
+    const row = await sql<{
+      store: string;
+      ingredient: string;
+      dimension: string;
+      counted_since: boolean;
+    }>`
+      select st.name as store, i.name as ingredient, u.dimension,
+             exists (select 1 from stock_entries c
+                     where c.store_id = st.id and c.ingredient_id = i.id and c.kind = 'count'
+                       -- The practical's day at the college, not in the server's zone (UTC).
+                       and c.created_at >= (${m.firstDay}::date)::timestamp at time zone t.timezone) as counted_since
+      from stores st, tenants t, ingredients i join units u on u.id = i.default_unit_id
+      where t.id = st.tenant_id and st.id = ${m.store} and i.id = ${m.ingredient}`.execute(db);
+    const r = row.rows[0];
+    if (r)
+      changes.push({
+        store: r.store,
+        ingredient: r.ingredient,
+        dimension: r.dimension,
+        change: m.change,
+        countedSince: r.counted_since,
+      });
+  }
+  changes.sort(
+    (x, y) => x.store.localeCompare(y.store) || x.ingredient.localeCompare(y.ingredient),
+  );
+  return { enabled: true, teams: finished, changes };
 }

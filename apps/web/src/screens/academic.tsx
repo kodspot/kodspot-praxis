@@ -14,7 +14,7 @@ import {
 } from '@praxis/ui';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Pencil, Plus } from 'lucide-react';
-import { useState, type FormEvent } from 'react';
+import { useRef, useState, type FormEvent } from 'react';
 import { Problem, useAction, useRecheck } from '../action.tsx';
 import { ApiError, apiJson, can, field, type Bootstrap, type Me } from '../api.ts';
 import { p } from '../messages-people.ts';
@@ -344,7 +344,10 @@ function FormSheet({ form, onClose }: { form: Form; onClose: () => void }) {
   const recheck = useRecheck();
   const action = useAction(recheck);
   const [confirming, setConfirming] = useState(false);
-  const [retention, setRetention] = useState<() => void>();
+  // Asked to confirm a course end: the confirmation sends the form as it is now, never the date the
+  // warning was about (audit A14). Any change to the form asks to save again first.
+  const [retention, setRetention] = useState(false);
+  const formRef = useRef<HTMLFormElement>(null);
   // Only those who can teach: a whole college would pass the list's cap.
   const people = useQuery({
     ...peopleQuery({ role: 'professor,principal' }),
@@ -358,27 +361,23 @@ function FormSheet({ form, onClose }: { form: Form; onClose: () => void }) {
     onClose();
   };
 
-  function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const [url, method, body] = request(form, new FormData(event.currentTarget));
-    setRetention(undefined);
+  function send(element: HTMLFormElement, confirmRetention: boolean) {
+    const [url, method, body] = request(form, new FormData(element));
+    setRetention(false);
     void action.run(async () => {
       try {
-        await apiJson(url, method, body);
+        await apiJson(url, method, confirmRetention ? { ...body, confirmRetention: true } : body);
       } catch (failure) {
         // A course end that brings students' records near their erasure: asked once more.
-        if (failure instanceof ApiError && failure.code === 'confirm_retention')
-          setRetention(
-            () => () =>
-              void action.run(async () => {
-                await apiJson(url, method, { ...body, confirmRetention: true });
-                await done();
-              }),
-          );
+        if (failure instanceof ApiError && failure.code === 'confirm_retention') setRetention(true);
         throw failure;
       }
       await done();
     });
+  }
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    send(event.currentTarget, false);
   }
 
   const freeSemesters =
@@ -391,7 +390,13 @@ function FormSheet({ form, onClose }: { form: Form; onClose: () => void }) {
 
   return (
     <Sheet open onOpenChange={(open) => (open ? undefined : onClose())} title={title(form)}>
-      <form onSubmit={submit} className="flex flex-col gap-4" noValidate>
+      <form
+        ref={formRef}
+        onSubmit={submit}
+        onChange={() => setRetention(false)}
+        className="flex flex-col gap-4"
+        noValidate
+      >
         {form.kind === 'programme' ? (
           <>
             <TextField
@@ -533,7 +538,11 @@ function FormSheet({ form, onClose }: { form: Form; onClose: () => void }) {
         ) : null}
         <Problem>{action.error}</Problem>
         {retention && action.error ? (
-          <Button variant="danger" loading={action.busy} onClick={retention}>
+          <Button
+            variant="danger"
+            loading={action.busy}
+            onClick={() => (formRef.current ? send(formRef.current, true) : undefined)}
+          >
             {a.confirmCourseEnd}
           </Button>
         ) : null}

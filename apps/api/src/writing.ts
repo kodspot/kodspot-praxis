@@ -62,9 +62,16 @@ export function stripPersonal(text: string, known: readonly string[] = []): Stri
   let out = text.replaceAll(EMAIL, placeholder).replaceAll(PHONE, placeholder);
   // Longest first, so a full name goes before its parts. Short words ("al", "of") stay.
   // A word shaped like a placeholder ("P12") would match inside one, so it is left alone.
+  // Only words the text holds, by a plain case-insensitive look first: a college's names are a few
+  // thousand words, and a pattern for each would hold the server for a second (review).
+  const lower = out.toLowerCase();
   const words = [
     ...new Set(known.map((w) => w.trim()).filter((w) => w.length >= 3 && !/^P\d+$/i.test(w))),
-  ].toSorted((a, b) => b.length - a.length);
+  ]
+    // A word with letters beyond plain ASCII keeps its pattern: its case may fold in ways a plain
+    // look misses.
+    .filter((w) => lower.includes(w.toLowerCase()) || /[^\x20-\x7E]/.test(w))
+    .toSorted((a, b) => b.length - a.length);
   for (const word of words)
     out = out.replaceAll(
       // Not a ReDoS risk: every special character in the word is escaped, so the pattern is a

@@ -327,7 +327,7 @@ function missingOf(r: Row): string[] {
 const summary = (r: Row, prefix: string, myDuty: string | null = null) => ({
   myDuty,
   id: r.id,
-  number: functionNumber(prefix, r.number_year, r.number_seq),
+  number: functionNumber(r.number_prefix, r.number_year, r.number_seq),
   status: r.status,
   nature: r.nature,
   partyName: r.party_name,
@@ -488,8 +488,8 @@ const dayShort = (day: string): string => {
 };
 
 /** "Lunch on 23-May-2031 (KLE/2026/004)": what an inbox entry says of a function. */
-export const named = (r: Row, prefix: string) =>
-  `${r.nature}${r.held_on ? ` on ${dayShort(r.held_on)}` : ''} (${functionNumber(prefix, r.number_year, r.number_seq)})`;
+export const named = (r: Row) =>
+  `${r.nature}${r.held_on ? ` on ${dayShort(r.held_on)}` : ''} (${functionNumber(r.number_prefix, r.number_year, r.number_seq)})`;
 
 /** Where a person put on it stands: provisional until the principal has permitted it. */
 const standingOf = (r: Row): string =>
@@ -546,7 +546,7 @@ const memberView = async (
   return {
     as: 'member' as const,
     id: r.id,
-    number: functionNumber(prefix, r.number_year, r.number_seq),
+    number: functionNumber(r.number_prefix, r.number_year, r.number_seq),
     status: r.status,
     changeWaiting: r.status === S.awaiting && r.permitted !== null,
     nature: r.nature,
@@ -819,7 +819,7 @@ export function registerFunctions(router: Router, db: Db, queue: Queue): void {
       return {
         id: row.id,
         status: row.status,
-        label: named(row, await setting(db, 'functions.number_prefix')),
+        label: named(row),
         standing: standingOf(row),
       };
     },
@@ -1075,6 +1075,8 @@ export function registerFunctions(router: Router, db: Db, queue: Queue): void {
             ...columns(body, zone),
             number_year: year,
             number_seq: next,
+            // The number is kept as given: a later prefix never renumbers its papers (audit A40).
+            number_prefix: await setting(trx, 'functions.number_prefix'),
             lab_clash_accepted: clashes.length > 0,
             in_charge_id: inChargeId,
             created_by: user.id,
@@ -1114,7 +1116,6 @@ export function registerFunctions(router: Router, db: Db, queue: Queue): void {
     response: z.object({ status: z.string() }),
     handler: async ({ user, params, body, req }) => {
       const zone = await zoneOf(db);
-      const prefix = await setting(db, 'functions.number_prefix');
       return db.transaction().execute(async (trx) => {
         const before = await held(trx, user, zone, params.id);
         if (OVER.includes(before.status))
@@ -1182,7 +1183,7 @@ export function registerFunctions(router: Router, db: Db, queue: Queue): void {
               {
                 type: 'function_awaiting',
                 title: 'A permitted function has changed',
-                body: `${named(after, prefix)}: ${changed.join(', ')}. It waits for your permission again.`,
+                body: `${named(after)}: ${changed.join(', ')}. It waits for your permission again.`,
                 link: `/functions/${after.id}`,
               },
             );
@@ -1222,7 +1223,7 @@ export function registerFunctions(router: Router, db: Db, queue: Queue): void {
               title: termsMoved
                 ? 'The date, time or venue of your function has changed'
                 : 'The menu of your function has changed',
-              body: `${named(after, prefix)}. Now: ${whenWhere(after)}.`,
+              body: `${named(after)}. Now: ${whenWhere(after)}.`,
               link: `/functions/${after.id}`,
             },
           );
@@ -1237,7 +1238,7 @@ export function registerFunctions(router: Router, db: Db, queue: Queue): void {
             {
               type: 'function_changed',
               title: 'What a function needs from the stores has changed',
-              body: `${named(after, prefix)}: ${menuMoved ? 'its menu' : 'its guests'} changed.`,
+              body: `${named(after)}: ${menuMoved ? 'its menu' : 'its guests'} changed.`,
               link: '/stores',
             },
           );
@@ -1264,7 +1265,6 @@ export function registerFunctions(router: Router, db: Db, queue: Queue): void {
     move: (row: Row, trx: Db, zone: string) => Step | Promise<Step>,
   ) => {
     const zone = await zoneOf(db);
-    const prefix = await setting(db, 'functions.number_prefix');
     return db.transaction().execute(async (trx) => {
       const row = await held(trx, user, zone, id);
       const next = await move(row, trx, zone);
@@ -1294,7 +1294,7 @@ export function registerFunctions(router: Router, db: Db, queue: Queue): void {
             title,
             // The reason is free text and may name the customer: it stays in the function's
             // history, which only planners and the principal read (review, 24 Dec 2026).
-            body: `${named(row, prefix)}${next.reason ? '. The reason is on the function.' : ''}`,
+            body: `${named(row)}${next.reason ? '. The reason is on the function.' : ''}`,
             link: `/functions/${row.id}`,
           },
         );
@@ -1316,7 +1316,7 @@ export function registerFunctions(router: Router, db: Db, queue: Queue): void {
           {
             type: 'function_changed',
             title: teamTitle,
-            body: named(row, prefix),
+            body: named(row),
             link: `/functions/${row.id}`,
           },
         );
@@ -1335,7 +1335,7 @@ export function registerFunctions(router: Router, db: Db, queue: Queue): void {
           {
             type: 'function_changed',
             title: storesTitle,
-            body: named(row, prefix),
+            body: named(row),
             link: '/stores',
           },
         );
@@ -1526,6 +1526,8 @@ export function registerFunctions(router: Router, db: Db, queue: Queue): void {
           .values({
             number_year: year,
             number_seq: next,
+            // The number is kept as given: a later prefix never renumbers its papers (audit A40).
+            number_prefix: await setting(trx, 'functions.number_prefix'),
             nature: from.nature,
             party_name: from.party_name,
             bill_to: from.bill_to,

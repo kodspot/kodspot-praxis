@@ -8,8 +8,10 @@
 // starts the warnings over. Staff, and students in no batch, are not touched here.
 import {
   inTransaction,
+  log,
   QUEUES,
   recordStatus,
+  rightsManagers,
   setting,
   writeAudit,
   type Db,
@@ -158,56 +160,90 @@ export async function courseEndNightly(
   const { db, queue } = deps;
   const at = now.getTime();
   let warned = 0;
+  let warnedFirst = 0;
   let due = 0;
-  for (const person of await students(db)) {
-    if (at < person.end - 30 * DAY) {
-      // Not near its date (any more: the course end may have moved): no warning stands.
-      if (person.stage > 0)
-        await db
-          .updateTable('users')
-          .set({ retention_stage: 0, retention_warned_at: null })
-          .where('id', '=', person.id)
-          .execute();
-      continue;
-    }
-    if (person.stage === 0) {
-      await warn(db, queue, tenantId, person, 1, erasureDay(person, at + NOTICE), now);
-      warned += 1;
-    } else if (person.stage === 1) {
-      // The second 48 hours before the erasure, which is never sooner than 30 days after the first.
-      const erasure = Math.max(person.end, (person.warnedAt ?? at) + NOTICE);
-      if (at >= erasure - 2 * DAY) {
-        await warn(db, queue, tenantId, person, 2, erasureDay(person, at + 2 * DAY), now);
-        warned += 1;
+  try {
+    for (const person of await students(db)) {
+      if (at < person.end - 30 * DAY) {
+        // Not near its date (any more: the course end may have moved): no warning stands.
+        if (person.stage > 0)
+          await db
+            .updateTable('users')
+            .set({ retention_stage: 0, retention_warned_at: null })
+            .where('id', '=', person.id)
+            .execute();
+        continue;
       }
-    } else if (
-      at >= Math.max(person.end, (person.warnedAt ?? at) + 2 * DAY) &&
-      !(await asking(db, person.id, now))
-    ) {
-      // Due: handed to the erasure, which runs later the same night.
-      await db.transaction().execute(async (trx) => {
-        await trx
-          .updateTable('users')
-          .set({ status: USER_STATUS.deletionPending, deletion_scheduled_for: now })
-          .where('id', '=', person.id)
-          .execute();
-        await trx.deleteFrom('auth_sessions').where('user_id', '=', person.id).execute();
-        await recordStatus(trx, {
-          entityType: 'user',
-          entityId: person.id,
-          from: person.status,
-          to: USER_STATUS.deletionPending,
-          reason: 'a year after the course ended',
+      if (person.stage === 0) {
+        await warn(db, queue, tenantId, person, 1, erasureDay(person, at + NOTICE), now);
+        warned += 1;
+        warnedFirst += 1;
+      } else if (person.stage === 1) {
+        // The second 48 hours before the erasure, which is never sooner than 30 days after the first.
+        const erasure = Math.max(person.end, (person.warnedAt ?? at) + NOTICE);
+        if (at >= erasure - 2 * DAY) {
+          await warn(db, queue, tenantId, person, 2, erasureDay(person, at + 2 * DAY), now);
+          warned += 1;
+        }
+      } else if (
+        at >= Math.max(person.end, (person.warnedAt ?? at) + 2 * DAY) &&
+        !(await asking(db, person.id, now))
+      ) {
+        // Due: handed to the erasure, which runs later the same night.
+        await db.transaction().execute(async (trx) => {
+          await trx
+            .updateTable('users')
+            .set({ status: USER_STATUS.deletionPending, deletion_scheduled_for: now })
+            .where('id', '=', person.id)
+            .execute();
+          await trx.deleteFrom('auth_sessions').where('user_id', '=', person.id).execute();
+          await recordStatus(trx, {
+            entityType: 'user',
+            entityId: person.id,
+            from: person.status,
+            to: USER_STATUS.deletionPending,
+            reason: 'a year after the course ended',
+          });
+          await writeAudit(trx, {
+            actorKind: 'system',
+            action: 'person.retention_due',
+            entityType: 'user',
+            entityId: person.id,
+          });
         });
-        await writeAudit(trx, {
-          actorKind: 'system',
-          action: 'person.retention_due',
-          entityType: 'user',
-          entityId: person.id,
-        });
-      });
-      due += 1;
+        due += 1;
+      }
     }
+  } finally {
+    // The principal hears of it too, once a night and as a count, never names (audit A1): a course
+    // end typed wrong would otherwise erase a batch with only its students told. Also when the night
+    // stops part way: those already warned are not counted again (review).
+    const firstWarned = warnedFirst;
+    // A failure here is logged, never thrown: it must not hide why the night stopped (review).
+    if (firstWarned > 0)
+      await tellPrincipals(db, firstWarned).catch((error: unknown) =>
+        log.error(
+          `Retention: the principal was not told of ${firstWarned} warnings: ${error instanceof Error ? error.message : 'error'}`,
+        ),
+      );
   }
   return { warned, due };
+}
+
+/** The principal's notice of a night's first warnings: a count, never a name. */
+async function tellPrincipals(db: Db, firstWarned: number): Promise<void> {
+  const principals = await rightsManagers(db);
+  if (principals.length === 0) return;
+  await db
+    .insertInto('notifications')
+    .values(
+      principals.map((userId) => ({
+        user_id: userId,
+        type: 'retention_warning',
+        title: 'Students were told their records will be erased',
+        body: `${firstWarned} ${firstWarned === 1 ? 'student was' : 'students were'} told tonight that a year after their course ended, their records go in 30 days. If a course end is wrong, correct it under Academic now.`,
+        link: '/academic',
+      })),
+    )
+    .execute();
 }

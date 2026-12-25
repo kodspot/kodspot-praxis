@@ -108,7 +108,8 @@
     align(right)[#v(11mm) #lab("Signature of Registrar")],
   )
   v(2mm)
-  for note in data.notes {
+  // The notes the version was issued with (audit A40), or today's on the working plan.
+  for note in f.notes {
     text(8.5pt, note)
     linebreak()
   }

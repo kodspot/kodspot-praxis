@@ -200,6 +200,8 @@ export const r = {
   },
   ai: {
     improve: 'Improve my method',
+    noNames:
+      "Write no one's name in the method: it is sent to the AI without the names Praxis knows, but not without others.",
     title: 'A clearer version',
     lead: 'Compare the two. Your method changes only if you choose to use the new version.',
     yours: 'Yours',

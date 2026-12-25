@@ -46,6 +46,21 @@ if [[ "$env" == prod ]]; then
 fi
 compose() { docker compose --project-directory "$dir" -f "$dir/compose.yaml" "${profiles[@]}" "$@"; }
 
+# Replacing a container deletes its logs: each one's is kept first, compressed and root-only, for
+# 400 days (SECURITY.md section 13; audit A12). Between deploys Docker keeps up to 100 MB a service.
+keep_logs() {
+  (
+    umask 077
+    mkdir -p "$dir/logs"
+    for s in api worker; do
+      c="praxis-$env-$s-1"
+      docker inspect "$c" >/dev/null 2>&1 || continue
+      docker logs --timestamps "$c" 2>&1 | gzip >"$dir/logs/$s-$(date -u +%Y%m%dT%H%M%SZ).log.gz" || true
+    done
+    find "$dir/logs" -name '*.log.gz' -mtime +400 -delete || true
+  )
+}
+
 # The database image with pgBackRest, tagged by its Dockerfile's content and built here when new.
 export PRAXIS_DB_IMAGE="praxis-db:$(sha256sum "$here/db/Dockerfile" | cut -c1-12)"
 docker image inspect "$PRAXIS_DB_IMAGE" >/dev/null 2>&1   || docker build -q -t "$PRAXIS_DB_IMAGE" "$here/db" >/dev/null
@@ -61,7 +76,14 @@ if [[ "$env" == prod ]]; then
 fi
 # What runs now, to return to if the new version does not start.
 previous="$(docker inspect "praxis-$env-api-1" --format '{{.Config.Image}}' 2>/dev/null || true)"
-compose run --rm --no-deps -T migrate
+# Its output stays on the VM, root-only: a failed migration names the row it failed on, and what
+# this script prints ends in the Actions log of a public repository (audit A13).
+if ! (umask 077; compose run --rm --no-deps -T migrate >"$dir/migrate.log" 2>&1); then
+  echo "The migration failed; the release stops before the new version starts. Its output: $dir/migrate.log" >&2
+  exit 1
+fi
+grep -E '^(Applied|No new migration|Migrations and syncs are done)' "$dir/migrate.log" || true
+keep_logs
 # --no-deps: the database is up and migrated; the one-shot migrate service is not started again.
 # Three minutes to become healthy: a version that keeps restarting must not hold the deploy open.
 if ! compose up -d --wait --wait-timeout 180 --no-deps --remove-orphans "${services[@]}"; then
@@ -73,6 +95,7 @@ if ! compose up -d --wait --wait-timeout 180 --no-deps --remove-orphans "${servi
     # Migrations are backward compatible for one release (ADR-0016), so the version before runs
     # on the schema as it is now. The deploy still fails: this commit is not recorded as released.
     echo "Returning $env to $previous." >&2
+    keep_logs
     if PRAXIS_IMAGE="$previous" compose up -d --wait --wait-timeout 180 --no-deps "${services[@]}"; then
       echo "$env is back on $previous." >&2
     else

@@ -425,11 +425,45 @@ describe('Phase 24: a function and the stores', () => {
         ])
       ).statusCode,
     ).toBe(400);
-    const out = await issue('issued', [
-      { ingredientId: rice, quantity: 1.2, unitId: units.kg },
-      { ingredientId: salt, quantity: 50, unitId: units.g },
-    ]);
+    // One sheet sent twice (a lost answer, Save again) gives out once (audit A6).
+    const sheet = '01a2a7f0-0000-7000-8000-000000000a06';
+    const out = await call('POST', `/api/stores/${main}/issues`, keeper, {
+      functionId: fid,
+      kind: 'issued',
+      clientId: sheet,
+      lines: [
+        { ingredientId: rice, quantity: 1.2, unitId: units.kg },
+        { ingredientId: salt, quantity: 50, unitId: units.g },
+      ],
+    });
     expect(out.json()).toEqual({ entries: 2 });
+    expect(
+      (
+        await call('POST', `/api/stores/${main}/issues`, keeper, {
+          functionId: fid,
+          kind: 'issued',
+          clientId: sheet,
+          lines: [
+            { ingredientId: rice, quantity: 1.2, unitId: units.kg },
+            { ingredientId: salt, quantity: 50, unitId: units.g },
+          ],
+        })
+      ).json(),
+    ).toEqual({ entries: 2 });
+    // The same sheet with another quantity: refused, and the first stands (review).
+    expect(
+      (
+        await call('POST', `/api/stores/${main}/issues`, keeper, {
+          functionId: fid,
+          kind: 'issued',
+          clientId: sheet,
+          lines: [
+            { ingredientId: rice, quantity: 2, unitId: units.kg },
+            { ingredientId: salt, quantity: 50, unitId: units.g },
+          ],
+        })
+      ).statusCode,
+    ).toBe(409);
     // 1.2 kg at ₹100 a kg is ₹120; 50 g of salt at ₹20 a kg is ₹1.
     expect(await stock(rice)).toMatchObject({ quantity: '3800.000', valuePaise: 38_000 });
     expect((await page()).issuedPaise).toBe(12_100);

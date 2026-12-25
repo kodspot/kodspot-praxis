@@ -1498,6 +1498,7 @@ CREATE TABLE public.functions (
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
     changed_at timestamp with time zone DEFAULT now() NOT NULL,
     actual_pax integer,
+    number_prefix text DEFAULT ''::text NOT NULL,
     CONSTRAINT functions_actual_pax_check CHECK (((actual_pax >= 0) AND (actual_pax <= 10000))),
     CONSTRAINT functions_bill_to_check CHECK ((length(bill_to) <= 500)),
     CONSTRAINT functions_booked_by_check CHECK ((length(booked_by) <= 120)),
@@ -1507,6 +1508,7 @@ CREATE TABLE public.functions (
     CONSTRAINT functions_flowers_check CHECK ((length(flowers) <= 500)),
     CONSTRAINT functions_nature_check CHECK (((length(nature) >= 1) AND (length(nature) <= 80))),
     CONSTRAINT functions_note_check CHECK ((length(note) <= 2000)),
+    CONSTRAINT functions_number_prefix_check CHECK ((length(number_prefix) <= 40)),
     CONSTRAINT functions_number_seq_check CHECK ((number_seq > 0)),
     CONSTRAINT functions_number_year_check CHECK (((number_year >= 2000) AND (number_year <= 2999))),
     CONSTRAINT functions_other_arrangements_check CHECK ((length(other_arrangements) <= 1000)),
@@ -1563,7 +1565,7 @@ CREATE TABLE public.ingredient_conversions (
     set_by uuid NOT NULL,
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
     CONSTRAINT ingredient_conversions_factor_check CHECK (((factor > (0)::numeric) AND (factor <= (100000)::numeric))),
-    CONSTRAINT ingredient_conversions_from_dimension_check CHECK ((from_dimension = ANY (ARRAY['mass'::text, 'volume'::text, 'count'::text])))
+    CONSTRAINT ingredient_conversions_from_dimension_check CHECK ((from_dimension = ANY (ARRAY['mass'::text, 'volume'::text, 'count'::text, 'bunch'::text, 'sprig'::text, 'pinch'::text])))
 );
 
 ALTER TABLE ONLY public.ingredient_conversions FORCE ROW LEVEL SECURITY;
@@ -2115,6 +2117,7 @@ CREATE TABLE public.stock_bills (
     bill_no text,
     created_by uuid NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
+    client_id uuid,
     CONSTRAINT stock_bills_bill_no_check CHECK (((length(bill_no) >= 1) AND (length(bill_no) <= 60))),
     CONSTRAINT stock_bills_supplier_check CHECK (((length(supplier) >= 1) AND (length(supplier) <= 120)))
 );
@@ -2146,6 +2149,7 @@ CREATE TABLE public.stock_entries (
     dish_id uuid,
     team_no smallint,
     function_id uuid,
+    client_id uuid,
     CONSTRAINT stock_entries_by_check CHECK (((kind = 'used'::text) = (created_by IS NULL))),
     CONSTRAINT stock_entries_check CHECK (((kind <> 'received'::text) OR ((quantity > (0)::numeric) AND (price_paise IS NOT NULL) AND (bill_id IS NOT NULL)))),
     CONSTRAINT stock_entries_check1 CHECK (((kind <> 'wastage'::text) OR ((quantity < (0)::numeric) AND (reason IS NOT NULL)))),
@@ -2362,7 +2366,7 @@ CREATE TABLE public.units (
     to_base_factor numeric(14,6) NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     CONSTRAINT units_code_check CHECK ((code ~ '^[a-z][a-z0-9_]{0,15}$'::text)),
-    CONSTRAINT units_dimension_check CHECK ((dimension = ANY (ARRAY['mass'::text, 'volume'::text, 'count'::text]))),
+    CONSTRAINT units_dimension_check CHECK ((dimension = ANY (ARRAY['mass'::text, 'volume'::text, 'count'::text, 'bunch'::text, 'sprig'::text, 'pinch'::text]))),
     CONSTRAINT units_name_check CHECK (((length(name) >= 1) AND (length(name) <= 40))),
     CONSTRAINT units_to_base_factor_check CHECK ((to_base_factor > (0)::numeric))
 );
@@ -4539,6 +4543,20 @@ CREATE INDEX showcase_picks_dish ON public.showcase_picks USING btree (tenant_id
 --
 
 CREATE INDEX status_events_entity ON public.status_events USING btree (tenant_id, entity_type, entity_id, at);
+
+
+--
+-- Name: stock_bills_client; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX stock_bills_client ON public.stock_bills USING btree (tenant_id, client_id) WHERE (client_id IS NOT NULL);
+
+
+--
+-- Name: stock_entries_client; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX stock_entries_client ON public.stock_entries USING btree (tenant_id, client_id, ingredient_id) WHERE (client_id IS NOT NULL);
 
 
 --
@@ -7696,4 +7714,8 @@ INSERT INTO public.schema_migrations (version) VALUES
     ('20261224090000'),
     ('20261224120000'),
     ('20261224150000'),
-    ('20261225090000');
+    ('20261225090000'),
+    ('20261225100000'),
+    ('20261225110000'),
+    ('20261225120000'),
+    ('20261225130000');

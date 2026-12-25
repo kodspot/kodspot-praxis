@@ -25,6 +25,8 @@ let boss: string;
 let pupil: string;
 let classmate: string;
 let student: Person;
+let peerId = '';
+let principalId = '';
 let recordId = '';
 const sent: string[] = [];
 let failNext = false;
@@ -86,6 +88,8 @@ beforeAll(async () => {
     newPerson(a, 'student'),
   ]);
   student = mine;
+  peerId = peer.id;
+  principalId = principal.id;
   boss = await strongSession(app, a, principal);
   [pupil, classmate] = await Promise.all([
     signIn(app, a, mine).then((s) => s.cookie),
@@ -278,6 +282,28 @@ describe('J5.2: improve my method', () => {
     } finally {
       await plain.close();
     }
+  });
+
+  it('never sends a classmate’s or a teacher’s name either (audit A11)', async () => {
+    const t = tag();
+    const classmateName = `Meera Kulkarni${t}`;
+    const chefName = `Suresh Naik${t}`;
+    await runWithTenant(a.id, async () => {
+      await db.updateTable('users').set({ name: classmateName }).where('id', '=', peerId).execute();
+      await db.updateTable('users').set({ name: chefName }).where('id', '=', principalId).execute();
+    });
+    // Its own tap: the later tests count the day's taps as they were.
+    await setSetting('ai.daily_limit', (await usedToday()) + 1);
+    const answer = await improve(
+      `Chef ${chefName} showed us the roux; ${classmateName} and I plated 12 portions. Later Meera helped and Naik${t} tasted. Notes ${t}`,
+    ).finally(() => clearSetting('ai.daily_limit'));
+    expect(answer.statusCode).toBe(200);
+    const out = sent.at(-1) ?? '';
+    expect(out).toContain('plated 12 portions');
+    for (const word of [chefName, classmateName, `Kulkarni${t}`, `Naik${t}`, 'Meera', 'Suresh'])
+      expect(out).not.toContain(word);
+    // The student gets their own words back.
+    expect(answer.json<{ improved: string }>().improved).toContain(classmateName);
   });
 
   it('is only for the student’s own draft', async () => {

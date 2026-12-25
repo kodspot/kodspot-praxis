@@ -443,6 +443,7 @@ export interface Functions {
   lab_id: string | null;
   nature: string;
   note: string | null;
+  number_prefix: Generated<string>;
   number_seq: number;
   number_year: number;
   other_arrangements: string | null;
@@ -804,6 +805,7 @@ export interface StatusEvents {
 
 export interface StockBills {
   bill_no: string | null;
+  client_id: string | null;
   created_at: Generated<Timestamp>;
   created_by: string;
   id: Generated<string>;
@@ -815,6 +817,7 @@ export interface StockBills {
 
 export interface StockEntries {
   bill_id: string | null;
+  client_id: string | null;
   corrects_id: string | null;
   created_at: Generated<Timestamp>;
   created_by: string | null;

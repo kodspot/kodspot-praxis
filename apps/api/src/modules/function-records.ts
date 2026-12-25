@@ -70,7 +70,7 @@ const wrapping = (number: string) => number.replaceAll('/', '/\u200B');
 const hoursInWords = (hours: number) => String(Math.round(hours * 10) / 10);
 
 /** One person's confirmed work at the college's functions, newest first. */
-async function logOf(db: Db, zone: string, userId: string, prefix: string) {
+async function logOf(db: Db, zone: string, userId: string) {
   const found = await rows(db, zone)
     .innerJoin('function_assignments as a', (join) =>
       join.onRef('a.function_id', '=', 'f.id').on('a.user_id', '=', userId),
@@ -88,7 +88,7 @@ async function logOf(db: Db, zone: string, userId: string, prefix: string) {
     .limit(500)
     .execute();
   return found.map((r) => ({
-    number: functionNumber(prefix, r.number_year, r.number_seq),
+    number: functionNumber(r.number_prefix, r.number_year, r.number_seq),
     nature: r.nature,
     heldOn: r.held_on,
     duty: r.duty,
@@ -141,7 +141,6 @@ export function registerFunctionRecords(
     handler: async ({ user, params, body, req }) => {
       await requireSeer(user);
       const zone = await zoneOf(db);
-      const prefix = await setting(db, 'functions.number_prefix');
       return db.transaction().execute(async (trx) => {
         const row = await rows(trx, zone)
           .where('f.id', '=', params.id)
@@ -224,7 +223,7 @@ export function registerFunctionRecords(
           {
             type: 'function_changed',
             title: 'Your work at a function is confirmed',
-            body: `${label(row, prefix)}. It is in your record of functions.`,
+            body: `${label(row)}. It is in your record of functions.`,
             link: '/functions',
           },
         );
@@ -280,12 +279,7 @@ export function registerFunctionRecords(
       // Asked for by every student's records page: off, it is simply empty.
       if (!(await on())) return { enabled: false, hours: 0, entries: [] };
       const id = await whose(user, query.userId);
-      const entries = await logOf(
-        db,
-        await zoneOf(db),
-        id,
-        await setting(db, 'functions.number_prefix'),
-      );
+      const entries = await logOf(db, await zoneOf(db), id);
       return { enabled: true, hours: entries.reduce((sum, e) => sum + e.hours, 0), entries };
     },
   });
@@ -304,7 +298,7 @@ export function registerFunctionRecords(
         .select(['name', 'urn'])
         .where('id', '=', id)
         .executeTakeFirstOrThrow();
-      const entries = await logOf(db, zone, id, await setting(db, 'functions.number_prefix'));
+      const entries = await logOf(db, zone, id);
       const college = await collegeFor(db, storage, req.tenant);
       const hours = entries.reduce((sum, e) => sum + e.hours, 0);
       const file = await makePaper(typst, college, {
@@ -333,7 +327,6 @@ export function registerFunctionRecords(
   // --- The register: every function of a period, whatever became of it, a line each.
   const registerRows = async (period: z.infer<typeof Period>) => {
     const zone = await zoneOf(db);
-    const prefix = await setting(db, 'functions.number_prefix');
     const found = await rows(db, zone)
       .where('f.held_on', '>=', period.from)
       .where('f.held_on', '<=', period.to)
@@ -400,7 +393,7 @@ export function registerFunctionRecords(
         const t = team.find((x) => x.function_id === r.id);
         return {
           id: r.id,
-          number: functionNumber(prefix, r.number_year, r.number_seq),
+          number: functionNumber(r.number_prefix, r.number_year, r.number_seq),
           heldOn: r.held_on,
           startTime: r.start_time,
           endTime: r.end_time,

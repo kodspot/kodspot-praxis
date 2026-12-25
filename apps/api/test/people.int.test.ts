@@ -187,6 +187,43 @@ describe('J1.1 and J1.2: adding people', () => {
     ]);
   });
 
+  it('takes a URN in one form: its case, spaces and look-alike characters do not make a second student (audit A10)', async () => {
+    const base = `KLE${Date.now() % 1_000_000}BHM`;
+    const made = await call(
+      'POST',
+      '/api/people',
+      boss,
+      student({ urn: ` ${base.toLowerCase().slice(0, 5)} ${base.toLowerCase().slice(5)} ` }),
+    );
+    expect(made.statusCode).toBe(200);
+    const stored = await runWithTenant(a.id, () =>
+      db
+        .selectFrom('users')
+        .select('urn')
+        .where('id', '=', made.json<{ id: string }>().id)
+        .executeTakeFirstOrThrow(),
+    );
+    expect(stored.urn).toBe(base);
+    // Full-width letters, a zero-width space, lower case: the same URN.
+    for (const urn of [
+      base.toLowerCase(),
+      `${base.slice(0, 3)}\u200b${base.slice(3)}`,
+      base.replace('K', 'Ｋ'),
+    ]) {
+      const again = await call('POST', '/api/people', boss, student({ urn }));
+      expect(again.statusCode).toBe(409);
+      expect(again.json<{ issues: { path: string }[] }>().issues.map((i) => i.path)).toContain(
+        'urn',
+      );
+    }
+    const csv = [
+      'name,email,urn,date_of_birth',
+      `Synthetic Twin,twin-${Date.now()}@example.com,${base.toLowerCase()},2000-01-01`,
+    ].join('\n');
+    const check = await call('POST', '/api/people/import/check', boss, { csv });
+    expect(check.json<{ rows: { status: string }[] }>().rows[0]?.status).not.toBe('new');
+  });
+
   it('lets an invite link set the first password once; no forced change afterwards', async () => {
     const details = student();
     const { id } = (await call('POST', '/api/people', boss, details)).json<{ id: string }>();
@@ -323,7 +360,8 @@ describe('people in Excel (Kishan, 9 Dec 2026)', () => {
     expect(people.find((x) => x.email === learner.email)).toEqual({
       name: learner.name,
       email: learner.email,
-      urn: learner.urn,
+      // Kept in one form, in capitals (audit A10).
+      urn: learner.urn.toUpperCase(),
       programme: 'BHM',
       batch: '2026 A',
       role: 'student',

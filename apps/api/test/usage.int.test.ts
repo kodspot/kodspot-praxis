@@ -3,9 +3,13 @@
 // replacing its usage, a moved student recounting both teams, pieces waiting for a conversion,
 // and never a student's name in the stores.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { milli } from '@praxis/shared';
 import { todayIn } from '../src/modules/sessions.ts';
+import { recountStores } from '../src/stock-usage.ts';
+import { runWithTenant } from '@praxis/db';
 import {
   closeDbs,
+  db,
   newCollege,
   newPerson,
   signIn,
@@ -469,6 +473,261 @@ describe('Phase 21e: minimums, the coming practicals, and the price a sheet star
     ).toBe(403);
     await ok(
       call('PUT', '/api/settings/stores', boss, { enabled: true, defaultRate: 'catalogue' }),
+    );
+  });
+});
+
+/** A new student of the batch, at the end of `pupils`; returns their index. */
+const another = async () => {
+  const person = await newPerson(a, 'student');
+  await ok(call('POST', `/api/people/${person.id}/batch`, boss, { batchId }));
+  pupils.push({ person, cookie: (await signIn(app, a, person)).cookie });
+  return pupils.length - 1;
+};
+
+describe('Audit A2 and A3: what a sheet may take from the stores', () => {
+  // A practical of its own: the first one's places are all taken.
+  beforeAll(async () => {
+    sessionId = (
+      await ok(
+        call('POST', '/api/sessions', boss, {
+          kind: 'kitchen_lab',
+          batchId,
+          labId: lab,
+          scheduledOn: todayIn('Asia/Kolkata'),
+          startTime: '14:00',
+          items: [{ dishId: dish, teamSize: 40 }],
+        }),
+      )
+    ).json<{ id: string }>().id;
+    await ok(call('POST', `/api/sessions/${sessionId}/upload-window`, boss, { minutes: 240 }));
+  });
+
+  it('does not take from the store more than a sheet could have used, and lists it for the keeper (A2)', async () => {
+    const before = (await stockOf(atta))?.quantity;
+    // 999 kg of atta for a dish of 4: a slip of kg for g, or worse.
+    await cook(await another(), 'alone', [
+      { ingredientId: atta, name: 'Atta', quantity: 999, unit: 'kg' },
+    ]);
+    expect((await stockOf(atta))?.quantity).toBe(before);
+    const waiting = (await call('GET', `/api/stores/${bakery}/uncounted`, keeper)).json<
+      { ingredientId: string | null; name: string; tooMuch: boolean; sheets: number }[]
+    >();
+    expect(waiting).toContainEqual(
+      expect.objectContaining({ ingredientId: atta, name: 'Atta', tooMuch: true, sheets: 1 }),
+    );
+    // A smaller slip is caught too: 30 kg where the recipe has 500 g for the same 4 guests, under
+    // the per-guest limit (40 kg) and above 50 times the recipe (25 kg).
+    const mid = (await stockOf(atta))?.quantity;
+    await cook(await another(), 'alone', [
+      { ingredientId: atta, name: 'Atta', quantity: 30, unit: 'kg' },
+    ]);
+    expect((await stockOf(atta))?.quantity).toBe(mid);
+    // And the keeper sees it in the list, with the first (review).
+    expect(
+      (await call('GET', `/api/stores/${bakery}/uncounted`, keeper)).json<
+        { ingredientId: string | null; tooMuch: boolean; sheets: number }[]
+      >(),
+    ).toContainEqual(expect.objectContaining({ ingredientId: atta, tooMuch: true, sheets: 2 }));
+    // Something not on the dish's recipe has only the limit a guest: 50 kg of onion for 4 guests
+    // (12.5 kg a guest) is not taken and is listed; 30 kg (7.5 kg a guest) is taken.
+    const onionBefore = milli((await stockOf(onion))?.quantity ?? '0');
+    await cook(await another(), 'alone', [
+      { ingredientId: onion, name: 'Onion', quantity: 50, unit: 'kg' },
+    ]);
+    expect(milli((await stockOf(onion))?.quantity ?? '0')).toBe(onionBefore);
+    expect(
+      (await call('GET', `/api/stores/${bakery}/uncounted`, keeper)).json<
+        { ingredientId: string | null; tooMuch: boolean }[]
+      >(),
+    ).toContainEqual(expect.objectContaining({ ingredientId: onion, tooMuch: true }));
+    await cook(await another(), 'alone', [
+      { ingredientId: onion, name: 'Onion', quantity: 30, unit: 'kg' },
+    ]);
+    expect(milli((await stockOf(onion))?.quantity ?? '0')).toBe(onionBefore - 30_000_000n);
+    // A real quantity on the next sheet is counted as before.
+    await cook(await another(), 'alone', attaLine(300));
+    expect(milli((await stockOf(atta))?.quantity ?? '0')).toBe(milli(before ?? '0') - 300_000n);
+  });
+
+  it('counts a typed line once its request is resolved to a Catalogue item (A3)', async () => {
+    const who = await another();
+    const cookie = pupils[who]?.cookie ?? '';
+    const id = (
+      await ok(call('POST', '/api/records', cookie, { sessionId, dishId: dish, team: 'alone' }))
+    ).json<{ id: string }>().id;
+    const name = `Kasuri methi ${Date.now() % 100000}`;
+    await ok(
+      call('PUT', `/api/records/${id}/lines`, cookie, {
+        lines: [
+          {
+            ingredientId: null,
+            ingredientName: name,
+            quantity: 50,
+            unitId: units.g,
+            miseEnPlace: null,
+            requestIt: true,
+          },
+        ],
+      }),
+    );
+    await ok(call('PATCH', `/api/records/${id}`, cookie, { method: 'Dry roast and crush.' }));
+    await ok(call('POST', `/api/records/${id}/submit`, cookie));
+    const before = milli((await stockOf(onion))?.quantity ?? '0');
+    const request = (await call('GET', '/api/ingredient-requests', boss))
+      .json<{ requests: { id: string; name: string }[] }>()
+      .requests.find((r) => r.name === name);
+    expect(request).toBeDefined();
+    await ok(
+      call('POST', `/api/ingredient-requests/${request?.id}/resolve`, boss, {
+        action: 'merge',
+        ingredientId: onion,
+      }),
+    );
+    // Linked to the onion kept by weight: 50 g is taken now, not at some later resync.
+    expect(milli((await stockOf(onion))?.quantity ?? '0')).toBe(before - 50_000n);
+  });
+});
+
+describe('Audit A4: a bunch, a sprig and a pinch are not one piece', () => {
+  it('waits for a conversion when a sheet uses sprigs of something kept by the bunch', async () => {
+    const leaves = (
+      await ok(
+        call('POST', '/api/catalogue/ingredients', boss, {
+          name: `Curry leaves ${Date.now() % 100000}`,
+          defaultUnitId: units.bunch,
+        }),
+      )
+    ).json<{ id: string }>().id;
+    await ok(
+      call('POST', `/api/stores/${bakery}/receipts`, keeper, {
+        receivedOn: todayIn('Asia/Kolkata'),
+        lines: [{ ingredientId: leaves, quantity: 10, unitId: units.bunch, pricePaise: 10_000 }],
+      }),
+    );
+    // A sprig is not a bunch: the stock cannot be entered in sprigs either.
+    const wrong = await call('POST', `/api/stores/${bakery}/adjustments`, keeper, {
+      kind: 'wastage',
+      ingredientId: leaves,
+      quantity: 2,
+      unitId: units.sprig,
+      reason: 'Wilted',
+    });
+    expect(wrong.statusCode).toBe(400);
+    await cook(await another(), 'alone', [
+      { ingredientId: leaves, name: 'Curry leaves', quantity: 2, unit: 'sprig' },
+    ]);
+    expect((await stockOf(leaves))?.quantity).toBe('10.000');
+    const waiting = (await call('GET', `/api/stores/${bakery}/uncounted`, keeper)).json<
+      { ingredientId: string | null; fromDimension: string | null; ownDimension: string | null }[]
+    >();
+    expect(waiting).toContainEqual(
+      expect.objectContaining({
+        ingredientId: leaves,
+        fromDimension: 'sprig',
+        ownDimension: 'bunch',
+      }),
+    );
+    // Ten sprigs to the bunch: the two sprigs are a fifth of a bunch.
+    expect(
+      (
+        await call('PUT', `/api/ingredients/${leaves}/conversions`, keeper, {
+          fromDimension: 'sprig',
+          factor: 0.1,
+        })
+      ).json(),
+    ).toEqual({ counted: 1 });
+    expect((await stockOf(leaves))?.quantity).toBe('9.800');
+  });
+});
+
+describe('Admin stores:recount (review of the audit fixes)', () => {
+  it('lists, then gives back, what an over-limit sheet took before the limit, once', async () => {
+    const before = (await stockOf(atta))?.quantity ?? '0';
+    // As an older release left it: a sheet of 999 kg, its usage taken in full.
+    const big = await cook(await another(), 'alone', [
+      { ingredientId: atta, name: 'Atta', quantity: 999, unit: 'kg' },
+    ]);
+    await runWithTenant(a.id, async () => {
+      const r = await db
+        .selectFrom('work_records')
+        .select(['session_id', 'dish_id', 'team_no'])
+        .where('id', '=', big)
+        .executeTakeFirstOrThrow();
+      await db
+        .insertInto('stock_entries')
+        .values({
+          store_id: bakery,
+          ingredient_id: atta,
+          kind: 'used',
+          quantity: '-999000',
+          value_paise: '-4995000',
+          session_id: r.session_id,
+          dish_id: r.dish_id ?? '',
+          team_no: r.team_no,
+          created_by: null,
+        })
+        .execute();
+    });
+    expect(milli((await stockOf(atta))?.quantity ?? '0')).toBe(milli(before) - 999_000_000n);
+    // A dry run says what would change and keeps nothing.
+    const dry = await runWithTenant(a.id, () => recountStores(db));
+    expect(dry.enabled).toBe(true);
+    expect(dry.changes).toContainEqual(
+      expect.objectContaining({ ingredient: 'Atta', change: 999_000_000n, countedSince: false }),
+    );
+    expect(milli((await stockOf(atta))?.quantity ?? '0')).toBe(milli(before) - 999_000_000n);
+    const done = await runWithTenant(a.id, () => recountStores(db, true));
+    expect(done.changes).toContainEqual(
+      expect.objectContaining({ ingredient: 'Atta', change: 999_000_000n }),
+    );
+    expect((await stockOf(atta))?.quantity).toBe(before);
+    // A second run changes nothing.
+    expect((await runWithTenant(a.id, () => recountStores(db, true))).changes).toEqual([]);
+    // A shelf counted after the practical is marked to be counted again: onion over the limit,
+    // taken by an older release, then its shelf counted (at what the register says).
+    const sheet = await cook(await another(), 'alone', [
+      { ingredientId: onion, name: 'Onion', quantity: 60, unit: 'kg' },
+    ]);
+    await runWithTenant(a.id, async () => {
+      const r = await db
+        .selectFrom('work_records')
+        .select(['session_id', 'dish_id', 'team_no'])
+        .where('id', '=', sheet)
+        .executeTakeFirstOrThrow();
+      await db
+        .insertInto('stock_entries')
+        .values({
+          store_id: bakery,
+          ingredient_id: onion,
+          kind: 'used',
+          quantity: '-1000',
+          value_paise: '-4000',
+          session_id: r.session_id,
+          dish_id: r.dish_id ?? '',
+          team_no: r.team_no,
+          created_by: null,
+        })
+        .execute();
+    });
+    await ok(
+      call('POST', `/api/stores/${bakery}/receipts`, keeper, {
+        receivedOn: todayIn('Asia/Kolkata'),
+        lines: [{ ingredientId: onion, quantity: 100, unitId: units.kg, pricePaise: 400_000 }],
+      }),
+    );
+    const shelf = milli((await stockOf(onion))?.quantity ?? '0');
+    expect(shelf > 0n).toBe(true);
+    await ok(
+      call('POST', `/api/stores/${bakery}/adjustments`, keeper, {
+        kind: 'count',
+        ingredientId: onion,
+        quantity: Number(shelf) / 1_000_000,
+        unitId: units.kg,
+      }),
+    );
+    expect((await runWithTenant(a.id, () => recountStores(db))).changes).toContainEqual(
+      expect.objectContaining({ ingredient: 'Onion', change: 1_000_000n, countedSince: true }),
     );
   });
 });

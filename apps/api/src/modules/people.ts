@@ -1,13 +1,16 @@
 // People and permissions (J1): list, add, edit, batch changes, invites, grants and CSV import.
 import { endResetLinks, setPassword } from '@praxis/auth';
 import { inTransaction, QUEUES, sql, writeAudit, type Db, type Queue } from '@praxis/db';
-import { AVATAR_KEYS, can, GRANTABLE, type RequestUser } from '@praxis/shared';
+import { AVATAR_KEYS, can, GRANTABLE, normalizeUrn, type RequestUser } from '@praxis/shared';
 import type { Storage } from '@praxis/storage';
 import { z } from 'zod';
 import { parseCsv } from '../csv.ts';
 import {
   conflicts,
   endInvites,
+  Urn,
+  erasureNear,
+  requireOpenBatch,
   isMinor,
   NewPersonInput,
   onboard,
@@ -257,7 +260,7 @@ export function registerPeople(
           .email()
           .max(254)
           .transform((e) => e.toLowerCase()),
-        urn: z.string().trim().min(1).max(40).nullable(),
+        urn: Urn.nullable(),
         dateOfBirth: z.iso.date().nullable(),
       })
       .partial(),
@@ -345,6 +348,16 @@ export function registerPeople(
           .forUpdate()
           .executeTakeFirst();
         if (current?.batch_id === body.batchId) return;
+        // Back into a batch they were in: its course end already counts for their records, so
+        // putting a mistaken move right is never refused (review).
+        const before = await trx
+          .selectFrom('batch_members')
+          .select('id')
+          .where('user_id', '=', params.id)
+          .where('batch_id', '=', body.batchId)
+          .where('member_kind', '=', 'student')
+          .executeTakeFirst();
+        if (!before) await requireOpenBatch(trx, body.batchId);
         // History is kept: the old membership is closed, not changed (J1.4).
         if (current) {
           await trx
@@ -692,9 +705,20 @@ async function checkImport(db: Db, csv: string) {
   const batches = await db
     .selectFrom('batches')
     .innerJoin('programmes', 'programmes.id', 'batches.programme_id')
-    .select(['batches.id', 'batches.name', 'programmes.code'])
+    .select([
+      'batches.id',
+      'batches.name',
+      'programmes.code',
+      sql<string>`batches.course_ends_on::text`.as('ends'),
+    ])
     .where('batches.status', '=', 'active')
     .execute();
+  // A batch near its students' erasure takes no new student (audit A1).
+  const ending = new Map<string, string>();
+  for (const b of batches) {
+    const day = await erasureNear(db, b.ends);
+    if (day) ending.set(b.id, day);
+  }
   // Everyone the file names who is already here, in one query.
   const named = [
     ...new Set(records.map((r) => cell(r.cells, 'email').toLowerCase()).filter(Boolean)),
@@ -746,6 +770,14 @@ async function checkImport(db: Db, csv: string) {
         );
       }
     }
+    const closing =
+      parsed.success && parsed.data.role === 'student' && parsed.data.batchId
+        ? ending.get(parsed.data.batchId)
+        : undefined;
+    if (closing)
+      problems.push(
+        `Batch: its course end means this student would be erased on ${closing}. Check its course end under Academic first.`,
+      );
     const warnings: string[] = [];
     if (parsed.success && parsed.data.role === 'student') {
       if (!parsed.data.urn) warnings.push('URN is empty: add it later on the person’s sheet.');
@@ -754,7 +786,7 @@ async function checkImport(db: Db, csv: string) {
     }
     const email = cell(line, 'email').toLowerCase();
     const key = (parsed.success ? parsed.data.email : email) || `#${n}`;
-    const urn = cell(line, 'urn');
+    const urn = normalizeUrn(cell(line, 'urn'));
     const repeated = seen.has(key) || (urn !== '' && seen.has(`urn:${urn}`));
     seen.add(key);
     if (urn) seen.add(`urn:${urn}`);

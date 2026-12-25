@@ -10,6 +10,7 @@ import {
   tag,
   choose,
   expectOptions,
+  pageApi as api,
 } from './support.ts';
 
 test.skip(({ browserName }) => browserName !== 'chromium', 'Staff sign in with a virtual passkey');
@@ -70,4 +71,40 @@ test('a principal sets up a programme, corrects it, dates a semester and removes
   await sheet.getByRole('button', { name: 'Yes, remove it' }).click();
   await expect(sheet).toBeHidden();
   await expect(renamed.getByRole('button', { name: /^Semester 2:/ })).toHaveCount(0);
+});
+
+// Audit A14: after a warning about a course end, the confirmation saves the date now in the field,
+// never the one warned about; and a changed field asks to save again first.
+test('confirming a course end saves the corrected date, not the mistyped one', async ({
+  page,
+  request,
+  baseURL,
+}) => {
+  // The shared local college holds many programmes: the page is long.
+  test.slow();
+  await staffWithPasskey(page, await makePerson(request, String(baseURL), 'principal'));
+  const code = `C${tag()}`;
+  const name = `Diploma ${code}`;
+  await api(page, 'POST', '/api/academic/programmes', { name, code, durationSemesters: 4 });
+  await page.goto('/academic');
+  const sheet = page.getByRole('dialog');
+  const card = page.getByRole('region', { name });
+  await card.getByRole('button', { name: 'Add a batch' }).click();
+  await sheet.getByLabel('Batch name').fill('Batch L');
+  await sheet.getByLabel('Start year').fill('2015');
+  // A slip of one digit: 2016 for 2026.
+  await sheet.getByLabel('Course ends on').fill('2016-05-31');
+  await sheet.getByRole('button', { name: 'Save' }).click();
+  const confirm = sheet.getByRole('button', { name: 'The date is right: change it' });
+  await expect(confirm).toBeVisible();
+  await sheet.getByLabel('Course ends on').fill('2025-12-31');
+  // The field changed: the warning's button goes, and Save checks the new date.
+  await expect(confirm).toBeHidden();
+  await sheet.getByRole('button', { name: 'Save' }).click();
+  await expect(confirm).toBeVisible();
+  await sheet.getByLabel('Course ends on').fill('2028-05-31');
+  await sheet.getByRole('button', { name: 'Save' }).click();
+  await expect(sheet).toBeHidden();
+  await card.getByRole('button', { name: 'Edit Batch L' }).click();
+  await expect(sheet.getByLabel('Course ends on')).toHaveValue('2028-05-31');
 });

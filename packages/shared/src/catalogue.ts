@@ -1,6 +1,9 @@
 // Catalogue rules shared by the API, the import and the web app (SPEC J2, DATA_MODEL catalogue).
 
-/** Every college starts with these units. Factors convert to the dimension's base: g, ml, piece. */
+/**
+ * Every college starts with these units. Factors convert to the dimension's base: g, ml, piece. A
+ * bunch, a sprig and a pinch are each a kind of their own (audit A4): none is a number of pieces.
+ */
 export const DEFAULT_UNITS = [
   { code: 'g', name: 'gram', dimension: 'mass', toBase: 1 },
   { code: 'kg', name: 'kilogram', dimension: 'mass', toBase: 1000 },
@@ -11,9 +14,9 @@ export const DEFAULT_UNITS = [
   { code: 'cup', name: 'cup', dimension: 'volume', toBase: 240 },
   { code: 'pc', name: 'piece', dimension: 'count', toBase: 1 },
   { code: 'dozen', name: 'dozen', dimension: 'count', toBase: 12 },
-  { code: 'bunch', name: 'bunch', dimension: 'count', toBase: 1 },
-  { code: 'sprig', name: 'sprig', dimension: 'count', toBase: 1 },
-  { code: 'pinch', name: 'pinch', dimension: 'count', toBase: 1 },
+  { code: 'bunch', name: 'bunch', dimension: 'bunch', toBase: 1 },
+  { code: 'sprig', name: 'sprig', dimension: 'sprig', toBase: 1 },
+  { code: 'pinch', name: 'pinch', dimension: 'pinch', toBase: 1 },
 ] as const;
 
 /**

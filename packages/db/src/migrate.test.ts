@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { upPart } from './migrate.ts';
+import { failureReport, upPart } from './migrate.ts';
 
 describe('upPart', () => {
   it('takes only the up part, inside a transaction unless the file says otherwise', () => {
@@ -29,5 +29,23 @@ describe('upPart', () => {
       expect(sql.trim()).not.toBe('');
       expect(sql).not.toMatch(/^-- migrate:/m);
     }
+  });
+});
+
+describe('what a failed migration prints (audit A13)', () => {
+  it('names the migration and the error, never the row it failed on', () => {
+    const pg = Object.assign(
+      new Error('duplicate key value violates unique constraint "users_urn_per_tenant"'),
+      {
+        code: '23505',
+        detail: 'Key (tenant_id, urn)=(01a2, KLE21BHM001) already exists.',
+      },
+    );
+    const failed = new Error('Migration 20990101_x.sql failed: duplicate key value', { cause: pg });
+    const printed = failureReport(failed);
+    expect(printed).toContain('20990101_x.sql');
+    expect(printed).toContain('23505');
+    expect(printed).not.toContain('KLE21BHM001');
+    expect(printed).not.toContain('Key (');
   });
 });

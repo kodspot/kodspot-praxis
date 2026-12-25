@@ -961,7 +961,8 @@ export const masked = (email: string) =>
   `${email.slice(0, 3)}…@${email.split('@')[1] ?? ''} (${createHash('sha256').update(email).digest('hex').slice(0, 6)})`;
 
 /** A delivery's pack: a kilo or a litre, or a dozen pieces. */
-const pack = (dimension: string) => (dimension === 'count' ? milli(12) : milli(1000));
+const pack = (dimension: string) =>
+  dimension === 'mass' || dimension === 'volume' ? milli(1000) : milli(12);
 
 /** The demo's main store, filled after its practicals (Phase 21). */
 async function stockTheStore(
@@ -1072,11 +1073,13 @@ async function stockTheStore(
     ).map((r) => [r.id, r.dimension]),
   );
   const baseUnit = new Map(
-    ['mass', 'volume', 'count'].map((d) => [
+    ['mass', 'volume', 'count', 'bunch', 'sprig', 'pinch'].map((d) => [
       d,
       [...o.units.values()].find(
         (u) =>
-          u.dimension === d && Number(u.to_base_factor) === 1 && ['g', 'ml', 'pc'].includes(u.code),
+          u.dimension === d &&
+          Number(u.to_base_factor) === 1 &&
+          ['g', 'ml', 'pc', 'bunch', 'sprig', 'pinch'].includes(u.code),
       )?.id ?? '',
     ]),
   );

@@ -458,6 +458,10 @@ function Adjust({
   const [quantity, setQuantity] = useState('');
   const [unitId, setUnitId] = useState(units[0]?.id ?? '');
   const [reason, setReason] = useState('');
+  // What the counted stock is worth: optional, asked by the server when it cannot tell (audit A5).
+  const [worth, setWorth] = useState('');
+  // Made when the form opens: Save pressed again after a lost answer records nothing more (A6).
+  const [clientId] = useState(() => crypto.randomUUID());
   return (
     <form
       className="flex flex-col gap-3 rounded-md border border-border p-4"
@@ -470,6 +474,10 @@ function Adjust({
             quantity: Number(quantity),
             unitId,
             ...(reason.trim() ? { reason: reason.trim() } : {}),
+            clientId,
+            ...(kind === 'count' && rupeesToPaise(worth) !== null
+              ? { worthPaise: rupeesToPaise(worth) }
+              : {}),
           });
           await onSaved();
         });
@@ -498,6 +506,21 @@ function Adjust({
           error={action.issues.unitId}
         />
       </div>
+      {kind === 'count' ? (
+        <TextField
+          className="w-48"
+          label={s.worthLabel}
+          description={s.worthHint}
+          inputMode="decimal"
+          value={worth}
+          onChange={(e) => setWorth(e.target.value)}
+          error={
+            worth.trim() !== '' && rupeesToPaise(worth) === null
+              ? s.worthInvalid
+              : action.issues.worthPaise
+          }
+        />
+      ) : null}
       <TextField
         label={kind === 'count' ? `${s.reason} (optional)` : s.reason}
         value={reason}
@@ -508,7 +531,11 @@ function Adjust({
         <Button
           type="submit"
           loading={action.busy}
-          disabled={quantity.trim() === '' || Number.isNaN(Number(quantity))}
+          disabled={
+            quantity.trim() === '' ||
+            Number.isNaN(Number(quantity)) ||
+            (worth.trim() !== '' && rupeesToPaise(worth) === null)
+          }
         >
           {s.save}
         </Button>
@@ -589,6 +616,8 @@ function ReceiveSheet({
 }) {
   const action = useAction();
   const [receivedOn, setReceivedOn] = useState(today);
+  // Made when the sheet opens: Save pressed again after a lost answer records nothing more (A6).
+  const [clientId] = useState(() => crypto.randomUUID());
   const [supplier, setSupplier] = useState('');
   const [billNo, setBillNo] = useState('');
   const [next, setNext] = useState(2);
@@ -616,6 +645,7 @@ function ReceiveSheet({
           e.preventDefault();
           void action.run(async () => {
             await apiJson(`/api/stores/${store.id}/receipts`, 'POST', {
+              clientId,
               receivedOn,
               ...(supplier.trim() ? { supplier: supplier.trim() } : {}),
               ...(billNo.trim() ? { billNo: billNo.trim() } : {}),
@@ -751,6 +781,8 @@ interface WaitingLine {
   ownDimension: string | null;
   sheets: number;
   suggestion: number | null;
+  /** More than a sheet could have used: not taken; the keeper counts the shelf. */
+  tooMuch: boolean;
 }
 
 /**
@@ -788,20 +820,22 @@ function Waiting({
       <Problem>{action.error}</Problem>
       <ul className="flex flex-col divide-y divide-border">
         {waiting.data.map((w) => {
-          const key = `${w.ingredientId ?? w.name}|${w.fromDimension ?? ''}`;
+          const key = `${w.ingredientId ?? w.name}|${w.fromDimension ?? ''}|${w.tooMuch ? 'much' : ''}`;
           const value = factor[key] ?? (w.suggestion === null ? '' : String(w.suggestion));
           return (
             <li key={key} className="flex flex-col gap-2 py-2">
               <span>
                 <span className="font-semibold">{w.name}</span>
                 <span className="block text-sm text-text-muted">
-                  {w.ingredientId && w.fromDimension && w.ownDimension
-                    ? s.waitingUsed(
-                        s.kindWord[w.fromDimension] ?? w.fromDimension,
-                        s.kindWord[w.ownDimension] ?? w.ownDimension,
-                        w.sheets,
-                      )
-                    : s.waitingFree(w.sheets)}
+                  {w.tooMuch
+                    ? s.waitingTooMuch(w.sheets)
+                    : w.ingredientId && w.fromDimension && w.ownDimension
+                      ? s.waitingUsed(
+                          s.kindWord[w.fromDimension] ?? w.fromDimension,
+                          s.kindWord[w.ownDimension] ?? w.ownDimension,
+                          w.sheets,
+                        )
+                      : s.waitingFree(w.sheets)}
                 </span>
               </span>
               {mine && w.ingredientId && w.fromDimension && w.ownDimension ? (

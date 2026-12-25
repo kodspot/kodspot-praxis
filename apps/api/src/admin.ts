@@ -5,6 +5,7 @@
 //                               [--dishes dishes.csv] [--dry-run] [--update]
 //   pnpm admin demo:reset --host praxis-demo.kodspot.app [--confirm]
 //   pnpm admin demo:fill --host praxis-demo.kodspot.app [--professor-email …] [--student-email …]
+//   pnpm admin stores:recount --host praxis.kodspot.app [--apply]
 //   pnpm admin account:lock --host praxis.kodspot.app --email … --reason "…"
 //   pnpm admin account:reopen --host praxis.kodspot.app --email … --reason "…"
 import { randomBytes } from 'node:crypto';
@@ -13,8 +14,10 @@ import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { createPerson } from '@praxis/auth';
 import { createDb, createQueue, runWithTenant, sql, writeAudit } from '@praxis/db';
+import { showQuantity } from '@praxis/shared';
 import { storageFor } from '@praxis/storage';
 import { importCatalogue } from './catalogue-import.ts';
+import { recountStores } from './stock-usage.ts';
 import { fillAcademy, masked, resetDemo } from './demo-refresh.ts';
 import { lockAccount, reopenAccount } from './incident.ts';
 import { invitePrincipal, PrincipalInput } from './people.ts';
@@ -64,6 +67,73 @@ if (command === 'catalogue:import') {
     );
     for (const p of report.problems) console.log(`  ${p.file} row ${p.line}: ${p.message}`);
     process.exitCode = report.problems.length > 0 ? 1 : 0;
+  } finally {
+    await appDb.destroy();
+  }
+  process.exit();
+}
+
+if (command === 'stores:recount') {
+  // Every submitted sheet's usage counted again under today's rules (audit of 25 Dec 2026): a sheet
+  // above the limit gives back what it took, and a line resolved from a request before that
+  // release is taken at last. Without --apply nothing is kept: it lists what would change. Only
+  // differences are written, so running it again changes nothing. The app role, in that college's
+  // context, audited.
+  const appUrl = process.env.DATABASE_URL_APP;
+  if (!appUrl) throw new Error('DATABASE_URL_APP is not set');
+  const { values } = parseArgs({
+    args: rest,
+    options: { host: { type: 'string' }, apply: { type: 'boolean', default: false } },
+  });
+  if (!values.host) throw new Error('--host is required');
+  const appDb = createDb(appUrl, { max: 2 });
+  try {
+    const { rows } = await sql<{
+      id: string | null;
+    }>`select resolve_tenant(${values.host.toLowerCase()}) as id`.execute(appDb);
+    const tenantId = rows[0]?.id;
+    if (!tenantId) throw new Error(`There is no college at ${values.host}.`);
+    const apply = values.apply;
+    const report = await runWithTenant(tenantId, async () => {
+      // Audited also when it stops part way, saying so: what was finished stays (each team
+      // commits alone), and running it again finishes the rest. A failure to write the entry is
+      // printed and never hides why the run stopped (review).
+      let finished = 0;
+      let of = 0;
+      let changes: number | null = null;
+      try {
+        const done = await recountStores(appDb, apply, (n, total) => {
+          finished = n;
+          of = total;
+        });
+        changes = done.changes.length;
+        return done;
+      } finally {
+        if (apply)
+          await writeAudit(appDb, {
+            actorKind: 'platform',
+            action: 'stores.recounted',
+            entityType: 'tenant',
+            entityId: tenantId,
+            after: { teams: finished, of, stopped: changes === null, changes },
+          }).catch((error: unknown) => {
+            console.error(
+              `The recount's audit entry was not written: ${error instanceof Error ? error.message : 'error'}`,
+            );
+          });
+      }
+    });
+    if (!report.enabled) console.log('Stores are off at this college: nothing to recount.');
+    else {
+      console.log(
+        `${apply ? 'Recounted' : 'Dry run, nothing kept'}: ${report.teams} teams of submitted sheets; ${report.changes.length} items change.`,
+      );
+      for (const c of report.changes)
+        console.log(
+          `  ${c.store}: ${c.ingredient} ${c.change > 0n ? 'back to the store' : 'taken'} ${showQuantity(c.change > 0n ? c.change : -c.change, c.dimension)}${c.countedSince ? '  (shelf counted since: count it again after)' : ''}`,
+        );
+      if (!apply && report.changes.length > 0) console.log('Run again with --apply to keep it.');
+    }
   } finally {
     await appDb.destroy();
   }
@@ -218,7 +288,7 @@ if (!url) throw new Error('DATABASE_URL_PLATFORM is not set');
 
 if (command !== 'tenant:create') {
   console.error(
-    'Usage: pnpm admin tenant:create … [--invite-principal] | principal:invite --host … --email … [--name …] [--another] | catalogue:import --host … [--ingredients …] [--dishes …] [--dry-run] [--update] | demo:reset --host … [--confirm] | demo:fill --host … [--professor-email …] [--student-email …] | account:lock|account:reopen --host … --email … --reason …',
+    'Usage: pnpm admin tenant:create … [--invite-principal] | principal:invite --host … --email … [--name …] [--another] | catalogue:import --host … [--ingredients …] [--dishes …] [--dry-run] [--update] | demo:reset --host … [--confirm] | demo:fill --host … [--professor-email …] [--student-email …] | account:lock|account:reopen --host … --email … --reason … | stores:recount --host … [--apply]',
   );
   process.exit(1);
 }

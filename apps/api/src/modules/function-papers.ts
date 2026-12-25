@@ -84,8 +84,14 @@ const Snapshot = z.object({
   inChargeId: z.string(),
   permittedBy: z.string().nullable(),
   permittedAt: z.string().nullable(),
+  /** The notes at its foot when it was issued (audit A40); absent on versions issued before. */
+  notes: z.array(z.string()).optional(),
 });
 type Snapshot = z.infer<typeof Snapshot>;
+
+/** The college's notes for the foot of a prospectus, as they are today. */
+const notesNow = async (db: Db) =>
+  (await setting(db, 'functions.print_notes')).split('\n').filter((l) => l.trim());
 
 async function snapshotOf(db: Db, r: Row): Promise<Snapshot> {
   const menu = await menuOf(db, r.id);
@@ -130,6 +136,7 @@ async function snapshotOf(db: Db, r: Row): Promise<Snapshot> {
       note: r.note ?? '',
     },
     inChargeId: r.in_charge_id,
+    notes: await notesNow(db),
     permittedBy: r.permitted !== null ? r.permitted_by : null,
     permittedAt:
       r.permitted !== null && r.permitted_at ? new Date(r.permitted_at).toISOString() : null,
@@ -225,15 +232,16 @@ const versionsOf = (db: Db, functionIds: string[]) =>
 /** The page as it prints: a frozen version, or the working plan. */
 const pageOf = (
   r: Row,
-  prefix: string,
   zone: string,
   snapshot: Snapshot,
   names: Map<string, string>,
   version: (VersionRow & { issued_by_name: string }) | null,
   latest: number,
+  liveNotes: string[],
 ): ProspectusPage => ({
   ...snapshot.page,
-  number: functionNumber(prefix, r.number_year, r.number_seq),
+  number: functionNumber(r.number_prefix, r.number_year, r.number_seq),
+  notes: snapshot.notes ?? liveNotes,
   stamp: prospectusStamp(
     r.status,
     inForce(r),
@@ -287,7 +295,6 @@ export function registerFunctionPapers(
     makePaper(typst, college, {
       kind: 'prospectus',
       footer: `${college.name} · printed ${momentInWords(new Date(), zone)} · Praxis`,
-      notes: (await setting(db, 'functions.print_notes')).split('\n').filter((l) => l.trim()),
       items,
     });
 
@@ -467,17 +474,16 @@ export function registerFunctionPapers(
         : undefined;
       if (query.version && !version) throw notFound();
       const snapshot = version ? readSnapshot(version.snapshot) : await snapshotOf(db, row);
-      const prefix = await setting(db, 'functions.number_prefix');
       const names = await namesOf([snapshot.inChargeId, snapshot.permittedBy]);
       const pdf = await paper(await collegeFor(db, storage, req.tenant), zone, [
         pageOf(
           row,
-          prefix,
           zone,
           snapshot,
           names,
           version ?? null,
           versions.at(-1)?.version_no ?? 0,
+          await notesNow(db),
         ),
       ]);
       await writeAudit(db, {
@@ -536,7 +542,7 @@ export function registerFunctionPapers(
         db,
         found.map((r) => r.id),
       );
-      const prefix = await setting(db, 'functions.number_prefix');
+      const liveNotes = await notesNow(db);
       const pages: { row: Row; snapshot: Snapshot; version: (typeof versions)[number] | null }[] =
         [];
       for (const row of found) {
@@ -554,7 +560,7 @@ export function registerFunctionPapers(
         await collegeFor(db, storage, req.tenant),
         zone,
         pages.map((p) =>
-          pageOf(p.row, prefix, zone, p.snapshot, names, p.version, p.version?.version_no ?? 0),
+          pageOf(p.row, zone, p.snapshot, names, p.version, p.version?.version_no ?? 0, liveNotes),
         ),
       );
       await writeAudit(db, {

@@ -1,10 +1,10 @@
 // The college's academic structure (J1): programmes, batches, terms, subjects, and who teaches
 // which batch. Everyone with academic.read sees it; academic.manage changes it.
-import { setting, sql, writeAudit, type Db, type JsonObject } from '@praxis/db';
+import { sql, writeAudit, type Db, type JsonObject } from '@praxis/db';
 import { can, ITEM_STATUS, setResourceRule, type RequestUser } from '@praxis/shared';
 import { z } from 'zod';
 import { HttpError, requireRecentCheck, type Router } from '../routes.ts';
-import { collegeToday } from '../people.ts';
+import { collegeToday, erasureNear } from '../people.ts';
 
 // A professor sees the batches they teach; academic.manage (the principal) sees every batch.
 setResourceRule(
@@ -203,6 +203,8 @@ export function registerAcademic(router: Router, db: Db): void {
       name: z.string().trim().min(1).max(80),
       startYear: z.number().int().min(2000).max(2100),
       courseEndsOn: Day,
+      /** Yes to a course end whose erasure is already near: a finished course entered late. */
+      confirmRetention: z.literal(true).optional(),
     }),
     response: Created,
     handler: async ({ user, body, req }) =>
@@ -215,6 +217,15 @@ export function registerAcademic(router: Router, db: Db): void {
           .executeTakeFirst();
         if (!programme) throw new HttpError(404, 'not_found', 'There is no such programme.');
         if (body.courseEndsOn < `${body.startYear}-01-01`) throw endsTooEarly();
+        // A typo here would erase every student later added (audit A1): asked once more.
+        const erasedOn = body.confirmRetention ? null : await erasureNear(trx, body.courseEndsOn);
+        if (erasedOn)
+          throw new HttpError(
+            409,
+            'confirm_retention',
+            `With this course end, the records of students in this batch are erased on ${erasedOn}, and no student can be added to it. Check the date; if it is right, confirm it.`,
+            [{ path: 'courseEndsOn', message: `Records would be erased on ${erasedOn}.` }],
+          );
         const row = await unique(
           trx
             .insertInto('batches')
@@ -547,18 +558,13 @@ async function refile(db: Db, termId: string, batchId: string, startsOn: string,
       and s.scheduled_on between t.starts_on and t.ends_on`.execute(db);
 }
 
-/** Warnings go out this many days before the erasure (worker/retention.ts). */
-const WARNING_DAYS = 30;
-
 /**
  * A new course end that puts the batch's students within the erasure warning, or past their
  * erasure, is refused unless the principal says yes knowing it: a typo there would erase records.
  */
 async function checkRetention(db: Db, batchId: string, courseEndsOn: string, confirmed: boolean) {
-  const after = await setting(db, 'retention.after_course_days');
-  const erasedOn = new Date(Date.parse(`${courseEndsOn}T00:00:00Z`) + after * 86_400_000);
-  const warnFrom = new Date(erasedOn.getTime() - WARNING_DAYS * 86_400_000);
-  if (warnFrom.toISOString().slice(0, 10) > (await collegeToday(db)) || confirmed) return;
+  const day = await erasureNear(db, courseEndsOn);
+  if (!day || confirmed) return;
   const students = await db
     .selectFrom('batch_members')
     .select((eb) => eb.fn.count<string>('user_id').distinct().as('n'))
@@ -567,7 +573,6 @@ async function checkRetention(db: Db, batchId: string, courseEndsOn: string, con
     .executeTakeFirst();
   const n = Number(students?.n ?? 0);
   if (n === 0) return;
-  const day = erasedOn.toISOString().slice(0, 10);
   throw new HttpError(
     409,
     'confirm_retention',

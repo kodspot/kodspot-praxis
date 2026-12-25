@@ -66,3 +66,17 @@ export async function migrateUp(url: string, dir: string): Promise<string[]> {
     await client.end();
   }
 }
+
+/**
+ * What a failed migration prints: its message and the database's error code, never the error's
+ * detail, which names the row it failed on (a student's URN, email or phone). The message itself
+ * can still quote a value ('invalid input syntax for type date: "…"'), so the deploy keeps all of
+ * this output in a root-only file on the VM and prints none of it to the Actions log of the
+ * public repository (audit A13).
+ */
+export function failureReport(error: unknown): string {
+  if (!(error instanceof Error)) return 'The migration failed.';
+  const cause: unknown = error.cause;
+  const code = cause instanceof Error ? Reflect.get(cause, 'code') : undefined;
+  return `${error.message}${typeof code === 'string' ? ` (code ${code})` : ''}`;
+}

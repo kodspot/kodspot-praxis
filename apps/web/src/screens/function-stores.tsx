@@ -101,6 +101,8 @@ function IssueSheet({
       }),
   );
   const [next, setNext] = useState(1000);
+  // Made when the sheet opens: Save pressed again after a lost answer records nothing more (A6).
+  const [clientId] = useState(() => crypto.randomUUID());
   const change = (key: number, patch: Partial<Row>) =>
     setRows((all) => all.map((r) => (r.key === key ? { ...r, ...patch } : r)));
   const itemOf = (id: string) =>
@@ -123,6 +125,7 @@ function IssueSheet({
             await apiJson(`/api/stores/${storeId}/issues`, 'POST', {
               functionId: fn.id,
               kind,
+              clientId,
               lines: sent.map((r) => ({
                 ingredientId: r.ingredientId,
                 quantity: Number(r.quantity),

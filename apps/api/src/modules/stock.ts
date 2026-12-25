@@ -7,6 +7,7 @@ import { sql, type Db } from '@praxis/db';
 import {
   can,
   countChange,
+  divRound,
   fromMilli,
   FUNCTION_STATUS,
   ITEM_STATUS,
@@ -26,6 +27,44 @@ import { managesStore } from './stores.ts';
 const StoreParams = z.object({ id: z.uuid() });
 const Quantity = z.number().min(0.001).max(999_999);
 const Reason = z.string().trim().min(1).max(300);
+/** The id a sheet makes when it opens: the same sheet sent again records nothing more (audit A6). */
+const ClientId = z.uuid().optional();
+/** The same sheet sent again with other values: what it first recorded stands (review). */
+const savedOtherwise = () =>
+  new HttpError(
+    409,
+    'already_saved',
+    'This sheet was already saved, with other values. Close it, check the register, and record any difference as a new entry.',
+  );
+/** One line as a sheet sent it and as it was recorded, for comparing the two. */
+const lineKey = (
+  ingredientId: string,
+  quantity: string | number,
+  unitId: string | null,
+  price?: string | number | null,
+  // A number is rounded to thousandths as the entry was (milli), never refused for its decimals.
+) => `${ingredientId}|${fromMilli(milli(quantity))}|${unitId ?? ''}|${price ?? ''}`;
+/** What was recorded under a sheet's id, as keys, sorted. */
+const recordedUnder = async (trx: Db, clientId: string) =>
+  (
+    await trx
+      .selectFrom('stock_entries')
+      .select([
+        'id',
+        'store_id',
+        'kind',
+        'ingredient_id',
+        'function_id',
+        'entered_unit_id',
+        'price_paise',
+        sql<string>`entered_quantity::text`.as('entered'),
+      ])
+      .where('client_id', '=', clientId)
+      .execute()
+  ).map((r) => ({
+    ...r,
+    key: lineKey(r.ingredient_id, r.entered ?? '0', r.entered_unit_id, r.price_paise),
+  }));
 const invalid = (path: string, message: string) =>
   new HttpError(400, 'invalid_request', message, [{ path, message }]);
 const notFound = () => new HttpError(404, 'not_found', 'There is no such store.');
@@ -33,6 +72,9 @@ const DIMENSION_WORD: Record<string, string> = {
   mass: 'weight (g or kg)',
   volume: 'volume (ml or l)',
   count: 'pieces',
+  bunch: 'the bunch',
+  sprig: 'the sprig',
+  pinch: 'the pinch',
 };
 
 /** The store, when the stores are on, it is in use, and this person may see it. */
@@ -386,6 +428,7 @@ export function registerStock(router: Router, db: Db): void {
       receivedOn: z.iso.date(),
       supplier: z.string().trim().min(1).max(120).optional(),
       billNo: z.string().trim().min(1).max(60).optional(),
+      clientId: ClientId,
       lines: z
         .array(
           z.object({
@@ -422,6 +465,51 @@ export function registerStock(router: Router, db: Db): void {
       }
       return db.transaction().execute(async (trx) => {
         await lockStore(trx, user, store.id);
+        if (body.clientId) {
+          const sent = await trx
+            .selectFrom('stock_bills')
+            .select([
+              'id',
+              'store_id',
+              sql<string>`received_on::text`.as('on'),
+              'supplier',
+              'bill_no',
+            ])
+            .where('client_id', '=', body.clientId)
+            .executeTakeFirst();
+          if (sent) {
+            // A bill may list an item twice: its lines are read by the bill, not the sheet's id.
+            const before = (
+              await trx
+                .selectFrom('stock_entries')
+                .select([
+                  'ingredient_id',
+                  'entered_unit_id',
+                  'price_paise',
+                  sql<string>`entered_quantity::text`.as('entered'),
+                ])
+                .where('bill_id', '=', sent.id)
+                .where('kind', '=', 'received')
+                .execute()
+            )
+              .map((r) =>
+                lineKey(r.ingredient_id, r.entered ?? '0', r.entered_unit_id, r.price_paise),
+              )
+              .toSorted();
+            const now = body.lines
+              .map((l) => lineKey(l.ingredientId, l.quantity, l.unitId, l.pricePaise))
+              .toSorted();
+            if (
+              sent.store_id !== store.id ||
+              sent.on !== body.receivedOn ||
+              (sent.supplier ?? '') !== (body.supplier ?? '') ||
+              (sent.bill_no ?? '') !== (body.billNo ?? '') ||
+              before.join() !== now.join()
+            )
+              throw savedOtherwise();
+            return { billId: sent.id };
+          }
+        }
         // In one order, so two deliveries of the same items never wait on each other in a circle.
         for (const [i, line] of [...lines.entries()].toSorted(([, x], [, y]) =>
           x.ingredientId.localeCompare(y.ingredientId),
@@ -434,19 +522,37 @@ export function registerStock(router: Router, db: Db): void {
             received_on: body.receivedOn,
             supplier: body.supplier ?? null,
             bill_no: body.billNo ?? null,
+            client_id: body.clientId ?? null,
             created_by: user.id,
           })
           .returning('id')
           .executeTakeFirstOrThrow();
+        // Stock at or below nothing has no average left to keep: what comes in sets it, at its own
+        // price, so the value never stays below nothing or wrong (audit A5).
+        const values = new Map<number, bigint>();
+        // A bill may list an item twice: each line sees the stock as the line before left it.
+        const running = new Map<string, { quantity: bigint; valuePaise: bigint }>();
+        for (const [i, line] of lines.entries()) {
+          const level =
+            running.get(line.ingredientId) ?? (await levelOf(trx, store.id, line.ingredientId));
+          const after = level.quantity + line.base;
+          const value =
+            level.quantity > 0n
+              ? BigInt(line.pricePaise)
+              : (after > 0n ? divRound(BigInt(line.pricePaise) * after, line.base) : 0n) -
+                level.valuePaise;
+          values.set(i, value);
+          running.set(line.ingredientId, { quantity: after, valuePaise: level.valuePaise + value });
+        }
         await trx
           .insertInto('stock_entries')
           .values(
-            lines.map((line) => ({
+            lines.map((line, i) => ({
               store_id: store.id,
               ingredient_id: line.ingredientId,
               kind: 'received',
               quantity: fromMilli(line.base),
-              value_paise: String(line.pricePaise),
+              value_paise: String(values.get(i) ?? BigInt(line.pricePaise)),
               entered_quantity: fromMilli(milli(line.quantity)),
               entered_unit_id: line.unitId,
               price_paise: String(line.pricePaise),
@@ -473,14 +579,19 @@ export function registerStock(router: Router, db: Db): void {
         quantity: Quantity,
         unitId: z.uuid(),
         reason: Reason,
+        clientId: ClientId,
       }),
       z.object({
         kind: z.literal('count'),
+        clientId: ClientId,
         ingredientId: z.uuid(),
         /** What is on the shelf now; 0 for none. */
         quantity: z.number().min(0).max(999_999),
         unitId: z.uuid(),
         reason: Reason.optional(),
+        /** What all of it is worth, in paise: the keeper's word. Asked when the store cannot value
+         * stock it finds (nothing ever delivered), and may set the worth again (audit A5). */
+        worthPaise: z.number().int().min(0).max(1_000_000_000).optional(),
       }),
     ]),
     response: z.object({ entryId: z.string(), quantity: z.string(), valuePaise: z.number() }),
@@ -492,12 +603,58 @@ export function registerStock(router: Router, db: Db): void {
         await lockStore(trx, user, store.id);
         await sameKind(trx, item.id, item.dimension, 'ingredientId');
         const level = await levelOf(trx, store.id, item.id);
+        if (body.clientId) {
+          const [sent] = await recordedUnder(trx, body.clientId);
+          if (sent) {
+            if (
+              sent.store_id !== store.id ||
+              sent.kind !== body.kind ||
+              sent.key !== lineKey(item.id, body.quantity, body.unitId, null)
+            )
+              throw savedOtherwise();
+            return {
+              entryId: sent.id,
+              quantity: fromMilli(level.quantity),
+              valuePaise: Number(level.valuePaise),
+            };
+          }
+        }
         if (body.kind === 'wastage' && typed === 0n)
           throw invalid('quantity', 'Too small to record.');
+        const counted = body.kind === 'count' ? countChange(level, typed) : null;
+        if (
+          body.kind === 'count' &&
+          body.worthPaise !== undefined &&
+          typed === 0n &&
+          body.worthPaise > 0
+        )
+          throw invalid(
+            'worthPaise',
+            'Nothing on the shelf is worth nothing: leave the worth empty.',
+          );
+        // Stock found with nothing to value it by would come in at ₹0 and halve every later
+        // average (audit A5): its worth is asked.
+        if (
+          body.kind === 'count' &&
+          body.worthPaise === undefined &&
+          counted !== null &&
+          counted.quantity > 0n &&
+          level.quantity <= 0n &&
+          !level.lastReceipt
+        )
+          throw invalid(
+            'worthPaise',
+            'Nothing of it was ever received here, so the store cannot tell what it is worth. Say what all of it is worth.',
+          );
         const change =
           body.kind === 'wastage'
             ? { quantity: -typed, valuePaise: -valueOut(level, typed) }
-            : countChange(level, typed);
+            : body.worthPaise !== undefined
+              ? {
+                  quantity: typed - level.quantity,
+                  valuePaise: BigInt(body.worthPaise) - level.valuePaise,
+                }
+              : (counted ?? { quantity: 0n, valuePaise: 0n });
         const entry = await trx
           .insertInto('stock_entries')
           .values({
@@ -509,6 +666,7 @@ export function registerStock(router: Router, db: Db): void {
             entered_quantity: fromMilli(milli(body.quantity)),
             entered_unit_id: body.unitId,
             reason: body.reason ?? null,
+            client_id: body.clientId ?? null,
             created_by: user.id,
           })
           .returning('id')
@@ -534,6 +692,7 @@ export function registerStock(router: Router, db: Db): void {
     body: z.object({
       functionId: z.uuid(),
       kind: z.enum(['issued', 'returned']),
+      clientId: ClientId,
       lines: z
         .array(z.object({ ingredientId: z.uuid(), quantity: Quantity, unitId: z.uuid() }))
         .min(1)
@@ -559,6 +718,26 @@ export function registerStock(router: Router, db: Db): void {
       }
       return db.transaction().execute(async (trx) => {
         await lockStore(trx, user, store.id);
+        if (body.clientId) {
+          const sent = await recordedUnder(trx, body.clientId);
+          if (sent.length > 0) {
+            const before = sent.map((r) => r.key).toSorted();
+            const now = lines
+              .map((l) => lineKey(l.ingredientId, l.quantity, l.unitId, null))
+              .toSorted();
+            if (
+              sent.some(
+                (r) =>
+                  r.store_id !== store.id ||
+                  r.kind !== body.kind ||
+                  r.function_id !== body.functionId,
+              ) ||
+              before.join() !== now.join()
+            )
+              throw savedOtherwise();
+            return { entries: lines.length };
+          }
+        }
         // Held, so a withdrawal or a cancellation at the same moment waits or is seen.
         const fn = await trx
           .selectFrom('functions')
@@ -638,6 +817,7 @@ export function registerStock(router: Router, db: Db): void {
               entered_quantity: fromMilli(milli(line.quantity)),
               entered_unit_id: line.unitId,
               function_id: fn.id,
+              client_id: body.clientId ?? null,
               created_by: user.id,
             })
             .execute();

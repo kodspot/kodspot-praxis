@@ -62,6 +62,7 @@ export {
   type UserStatus,
 } from './status.ts';
 export { DEFAULT_COURSES, DEFAULT_UNITS, normalizeName } from './catalogue.ts';
+export { normalizeUrn } from './urn.ts';
 export { formatQuantity, QUANTITY_MAX, QUANTITY_STEP, scaleQuantity } from './scaling.ts';
 export { uuidv7 } from './uuid.ts';
 export {
@@ -81,6 +82,7 @@ export * from './costing.ts';
 export * from './word.ts';
 export {
   countChange,
+  divRound,
   fromMilli,
   median,
   milli,
