@@ -351,3 +351,38 @@ test('a recipe saved from a copy someone changed meanwhile is refused, and opene
     page.getByRole('dialog').getByRole('button', { name: `Black salt ${t}` }),
   ).toContainText('8 g');
 });
+
+test('an ingredient saved from the list as it was read keeps what a colleague changed since (audit A63)', async ({
+  page,
+  request,
+  baseURL,
+}) => {
+  const t = tag();
+  await staff(page, request, String(baseURL), 'professor');
+  const listed = await api(page, 'GET', '/api/catalogue/units');
+  const g =
+    (Array.isArray(listed) ? listed : [])
+      .map((u: unknown) => ({ id: idOf(u), code: String(Reflect.get(Object(u), 'code') ?? '') }))
+      .find((u) => u.code === 'g')?.id ?? '';
+  const name = `Cumin ${t}`;
+  const id = idOf(
+    await api(page, 'POST', '/api/catalogue/ingredients', { name, defaultUnitId: g }),
+  );
+  await page.goto('/catalogue');
+  await page.getByRole('tab', { name: 'Ingredients' }).click();
+  const row = page.getByRole('button', { name: new RegExp(name) });
+  await expect(row).toBeVisible();
+  // Meanwhile a colleague gives it another name.
+  await api(page, 'PATCH', `/api/catalogue/ingredients/${id}`, { aliases: [`jeera ${t}`] });
+  // From the list as it was read, its category is set: only that changes.
+  await row.click();
+  const sheet = page.getByRole('dialog');
+  await sheet.getByLabel('Category').fill('Spice');
+  await sheet.getByRole('button', { name: 'Save' }).click();
+  await expect(sheet).toBeHidden();
+  const now = await api(page, 'GET', `/api/catalogue/ingredients?q=${encodeURIComponent(name)}`);
+  expect((Array.isArray(now) ? now : []).find((i) => idOf(i) === id)).toMatchObject({
+    aliases: [`jeera ${t}`],
+    category: 'Spice',
+  });
+});

@@ -535,10 +535,20 @@ function IngredientSheet({
       category: field(form, 'category').trim() || null,
       kind: field(form, 'kind') || 'ingredient',
     };
+    // Only what was changed here is sent: the list may be older than a colleague's change to
+    // the rest, which a whole copy would undo (audit A63).
+    const was: Record<string, unknown> = ingredient
+      ? { ...ingredient, kind: ingredient.kind ?? 'ingredient' }
+      : {};
+    const changed = Object.fromEntries(
+      Object.entries(body).filter(
+        ([key, value]) => JSON.stringify(value) !== JSON.stringify(was[key]),
+      ),
+    );
     void action.run(async () => {
-      await (ingredient
-        ? apiJson(`/api/catalogue/ingredients/${ingredient.id}`, 'PATCH', body)
-        : apiJson('/api/catalogue/ingredients', 'POST', body));
+      if (ingredient && Object.keys(changed).length > 0)
+        await apiJson(`/api/catalogue/ingredients/${ingredient.id}`, 'PATCH', changed);
+      else if (!ingredient) await apiJson('/api/catalogue/ingredients', 'POST', body);
       await refresh();
       onClose();
     });

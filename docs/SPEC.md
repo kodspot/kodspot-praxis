@@ -92,7 +92,7 @@ Criteria are numbered `J<journey>.<n>` and referenced from tests.
 
 ### J2. Catalogue
 
-- J2.1 A permitted user adds an ingredient with a name, default unit and aliases. A duplicate name or alias (ignoring case) is refused with the existing item suggested.
+- J2.1 A permitted user adds an ingredient with a name, default unit and aliases. A duplicate name or alias (ignoring case) is refused with the existing item suggested. Editing one changes only what was changed in the form, so what a colleague changed meanwhile stands (audit A63).
 - J2.2 A permitted user adds a dish with base pax, default ingredients (quantity, unit, mise en place), cooking time, temperature and portion size.
 - J2.3 Only the principal, or a professor with the grant, can edit the catalogue. Everyone else is refused by screen and by API.
 - J2.4 Editing a dish changes no existing student record.
