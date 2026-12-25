@@ -795,7 +795,11 @@ async function startSheet(
       left join lateral (
         select x.price_paise, x.pack_quantity, x.pack_unit_id
         from ingredient_rates x
-        where x.ingredient_id = di.ingredient_id
+        join units pu on pu.id = x.pack_unit_id
+        join units du on du.id = i.default_unit_id
+        -- Of the kind of unit it is kept in: a rate per kg for what is now counted in pieces is
+        -- no rate (audit A62).
+        where x.ingredient_id = di.ingredient_id and pu.dimension = du.dimension
         order by x.created_at desc, x.id desc
         limit 1
       ) r on ${dish.kind !== 'activity' && rateMode !== 'none'}

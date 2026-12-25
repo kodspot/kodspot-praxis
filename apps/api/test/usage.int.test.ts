@@ -929,3 +929,113 @@ describe('Audit A53: a price the sheet started with from the store', () => {
     }
   });
 });
+
+/** A new ingredient kept by the kilogram, and its unit changed to pieces (audit A62). */
+const fresh = async (name: string) =>
+  (
+    await ok(
+      call('POST', '/api/catalogue/ingredients', boss, {
+        name: `${name} ${Date.now() % 100000}`,
+        defaultUnitId: units.kg,
+      }),
+    )
+  ).json<{ id: string }>().id;
+const toPieces = (id: string, extra: object = {}) =>
+  call('PATCH', `/api/catalogue/ingredients/${id}`, boss, {
+    defaultUnitId: units.pc,
+    ...extra,
+  });
+
+describe('Audit A62: an ingredient whose unit changes to another kind', () => {
+  it('is refused while a store keeps a minimum or a weight of its pieces in the old kind', async () => {
+    const lemon = await fresh('Lemon');
+    // A minimum of 2 kg: by the piece it would read as 2000 pieces.
+    await ok(
+      call('PUT', `/api/stores/${bakery}/stock/${lemon}/minimum`, keeper, {
+        quantity: 2,
+        unitId: units.kg,
+      }),
+    );
+    const kept = await toPieces(lemon);
+    expect(kept.statusCode).toBe(409);
+    expect(kept.json<{ issues: { path: string }[] }>().issues[0]?.path).toBe('defaultUnitId');
+    await ok(
+      call('PUT', `/api/stores/${bakery}/stock/${lemon}/minimum`, keeper, {
+        quantity: null,
+        unitId: null,
+      }),
+    );
+    // What one piece weighs: kept by the piece, it would turn pieces into grams of pieces.
+    await ok(
+      call('PUT', `/api/ingredients/${lemon}/conversions`, keeper, {
+        fromDimension: 'count',
+        factor: 60,
+      }),
+    );
+    expect((await toPieces(lemon)).statusCode).toBe(409);
+  });
+
+  it('leaves a college rate of the old kind out, and audits the unit and the category', async () => {
+    const lime = await fresh('Lime');
+    // ₹120 a kilo, then the college decides to count limes by the piece.
+    await ok(
+      call('POST', `/api/catalogue/ingredients/${lime}/rates`, boss, {
+        pricePaise: 12_000,
+        quantity: 1,
+        unitId: units.kg,
+      }),
+    );
+    const soda = (
+      await ok(
+        call('POST', '/api/catalogue/dishes', boss, {
+          code: `LS-${Date.now() % 100000}`,
+          name: 'Lime soda',
+          basePax: 4,
+          lines: [{ ingredientId: lime, quantity: 2, unitId: units.pc }],
+        }),
+      )
+    ).json<{ id: string }>().id;
+    expect((await toPieces(lime, { category: 'Citrus' })).statusCode).toBe(200);
+    const listed = (await call('GET', '/api/catalogue/ingredients', boss))
+      .json<{ id: string; rate: object | null }[]>()
+      .find((i) => i.id === lime);
+    expect(listed?.rate).toBeNull();
+    const dishes = (await call('GET', '/api/catalogue/dishes', boss))
+      .json<{ id: string; unrated: number }[]>()
+      .find((d) => d.id === soda);
+    expect(dishes?.unrated).toBe(1);
+    // A new sheet starts with no price for it, not a price per kilo for pieces.
+    const practical = (
+      await ok(
+        call('POST', '/api/sessions', boss, {
+          kind: 'kitchen_lab',
+          batchId,
+          labId: lab,
+          scheduledOn: todayIn('Asia/Kolkata', new Date(Date.now() + 22 * 86_400_000)),
+          startTime: '10:00',
+          items: [{ dishId: soda, teamSize: 4 }],
+        }),
+      )
+    ).json<{ id: string }>().id;
+    const cookie = pupils[0]?.cookie ?? '';
+    const sheet = (
+      await ok(call('POST', '/api/records', cookie, { sessionId: practical, dishId: soda }))
+    ).json<{ id: string }>().id;
+    expect(
+      (await call('GET', `/api/records/${sheet}`, cookie)).json<{
+        lines: { rate: object | null }[];
+      }>().lines[0]?.rate,
+    ).toBeNull();
+    // The change says what the unit and the category were and became.
+    const entry = await runWithTenant(a.id, () =>
+      db
+        .selectFrom('audit_log')
+        .select(['before', 'after'])
+        .where('entity_id', '=', lime)
+        .where('action', '=', 'ingredient.updated')
+        .executeTakeFirstOrThrow(),
+    );
+    expect(entry.before).toMatchObject({ defaultUnitId: units.kg, category: null });
+    expect(entry.after).toMatchObject({ defaultUnitId: units.pc, category: 'Citrus' });
+  });
+});

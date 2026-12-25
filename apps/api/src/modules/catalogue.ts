@@ -167,12 +167,22 @@ const CatalogueExport = z.object({
 const invalid = (path: string, message: string) =>
   new HttpError(400, 'invalid_request', message, [{ path, message }]);
 
-/** Each ingredient's current college rate: the newest one set. */
+/**
+ * The college's rates in the kind of unit each ingredient is kept in: one set before its unit
+ * changed to another kind (per kg, now counted in pieces) is no rate (audit A62).
+ */
+const sameKindRate = sql<boolean>`exists (
+  select 1 from units pu, ingredients ri join units du on du.id = ri.default_unit_id
+  where pu.id = ingredient_rates.pack_unit_id and ri.id = ingredient_rates.ingredient_id
+    and pu.dimension = du.dimension)`;
+
+/** Each ingredient's current college rate: the newest one set, of its kind of unit. */
 export async function currentRates(db: Db): Promise<Map<string, z.infer<typeof RateView>>> {
   const rows = await db
     .selectFrom('ingredient_rates')
     .distinctOn('ingredient_id')
     .select(['ingredient_id', 'price_paise', 'pack_quantity', 'pack_unit_id', 'created_at'])
+    .where(sameKindRate)
     .orderBy('ingredient_id')
     .orderBy('created_at', 'desc')
     .orderBy('id', 'desc')
@@ -407,11 +417,8 @@ export function registerCatalogue(router: Router, db: Db): void {
                 e
                   .selectFrom('ingredient_rates')
                   .select('ingredient_rates.id')
-                  .whereRef(
-                    'ingredient_rates.ingredient_id',
-                    '=',
-                    'dish_ingredients.ingredient_id',
-                  ),
+                  .whereRef('ingredient_rates.ingredient_id', '=', 'dish_ingredients.ingredient_id')
+                  .where(sameKindRate),
               ),
             ),
           )

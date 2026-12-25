@@ -185,34 +185,64 @@ export async function updateIngredient(
       // Held, so a store's first delivery of it at the same moment sees the change, or this sees
       // the delivery (review, 21 Dec 2026).
       await trx.selectFrom('ingredients').select('id').where('id', '=', id).forUpdate().execute();
-      const stocked = await trx
-        .selectFrom('stock_entries')
-        .select('id')
-        .where('ingredient_id', '=', id)
-        .executeTakeFirst();
-      if (stocked)
+      // A store's minimum and what one of its pieces or spoons weighs are kept in the present
+      // kind too: 2 kg would read as 2000 pieces (audit A62).
+      const [stocked, minimum, weight] = await Promise.all([
+        trx
+          .selectFrom('stock_entries')
+          .select('id')
+          .where('ingredient_id', '=', id)
+          .executeTakeFirst(),
+        trx
+          .selectFrom('store_items')
+          .select('id')
+          .where('ingredient_id', '=', id)
+          .executeTakeFirst(),
+        trx
+          .selectFrom('ingredient_conversions')
+          .select('id')
+          .where('ingredient_id', '=', id)
+          .executeTakeFirst(),
+      ]);
+      const kept = stocked
+        ? 'A store has recorded stock of it'
+        : minimum
+          ? 'A store keeps a minimum of it'
+          : weight
+            ? 'A store has set what one of its pieces or spoons weighs'
+            : null;
+      if (kept)
         throw new HttpError(
           409,
           'in_stock',
-          'A store has recorded stock of it by its present unit: its unit cannot change to another kind.',
+          `${kept} by its present unit: its unit cannot change to another kind.`,
           [
             {
               path: kindChange ? 'kind' : 'defaultUnitId',
-              message: 'Use a unit of the same kind (g and kg, ml and l), or a new ingredient.',
+              message: minimum
+                ? 'Clear its minimum in Stores first, or use a unit of the same kind (g and kg, ml and l).'
+                : 'Use a unit of the same kind (g and kg, ml and l), or a new ingredient.',
             },
           ],
         );
     }
   }
+  const after = {
+    name,
+    aliases: names.slice(1),
+    kind: input.kind ?? current.kind,
+    defaultUnitId: input.defaultUnitId ?? current.default_unit_id,
+    category: input.category === undefined ? current.category : input.category,
+  };
   await trx
     .updateTable('ingredients')
     .set({
       name,
       normalized_name: names[0] ?? '',
-      aliases: names.slice(1),
-      default_unit_id: input.defaultUnitId ?? current.default_unit_id,
-      category: input.category === undefined ? current.category : input.category,
-      kind: input.kind ?? current.kind,
+      aliases: after.aliases,
+      default_unit_id: after.defaultUnitId,
+      category: after.category,
+      kind: after.kind,
     })
     .where('id', '=', id)
     .execute();
@@ -220,8 +250,15 @@ export async function updateIngredient(
     action: 'ingredient.updated',
     entityType: 'ingredient',
     entityId: id,
-    before: { name: current.name, aliases: current.aliases, kind: current.kind },
-    after: { name, aliases: names.slice(1), kind: input.kind ?? current.kind },
+    // The unit and the category too: a change of either is a change of the catalogue (audit A62).
+    before: {
+      name: current.name,
+      aliases: current.aliases,
+      kind: current.kind,
+      defaultUnitId: current.default_unit_id,
+      category: current.category,
+    },
+    after,
   });
 }
 

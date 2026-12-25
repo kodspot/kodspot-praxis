@@ -331,6 +331,20 @@ export function registerUsage(router: Router, db: Db): void {
         throw invalid('fromDimension', 'It is already kept in that kind of unit.');
       const factor = body.factor.toFixed(6);
       await db.transaction().execute(async (trx) => {
+        // Held, as a store's entries hold it: a change of its unit to another kind at the same
+        // moment waits for this, or this sees it (audit A62).
+        const now = await trx
+          .selectFrom('ingredients as i')
+          .innerJoin('units as u', 'u.id', 'i.default_unit_id')
+          .select('u.dimension')
+          .where('i.id', '=', ingredient.id)
+          .forKeyShare('i')
+          .executeTakeFirst();
+        if (now?.dimension !== ingredient.dimension)
+          throw invalid(
+            'fromDimension',
+            'This ingredient has just changed in the catalogue. Check it and try again.',
+          );
         const before = await trx
           .selectFrom('ingredient_conversions')
           .select([

@@ -885,6 +885,9 @@ export function registerStock(router: Router, db: Db): void {
       if (base !== null && base <= 0n) throw invalid('quantity', 'Too small to keep.');
       await db.transaction().execute(async (trx) => {
         await lockStore(trx, user, store.id);
+        // A minimum is kept in the ingredient's kind: a change of it at the same moment waits for
+        // this, or this sees it (audit A62).
+        if (base !== null) await sameKind(trx, item.id, item.dimension, 'unitId');
         if (base === null)
           await trx
             .deleteFrom('store_items')
