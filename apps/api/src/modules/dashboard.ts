@@ -139,7 +139,8 @@ export async function dashboard(db: Db, now = new Date()): Promise<z.input<typeo
         and rv.entity_id in (select id from work_records)
         and rv.at >= ${new Date(now.getTime() - 30 * DAY)} and sb.at is not null`.execute(c);
     // Sessions whose attendance is taken: a closed window, or entries marked by hand; never one
-    // whose window is still open (those not yet scanned are not absent yet).
+    // whose window is still open, nor one its lab's poster still marks (until its end, unless
+    // closed by hand, as posterTarget decides): those not yet scanned are not absent yet.
     const held = sql`
       select s.id, s.batch_id, s.scheduled_on from activity_sessions s
       where s.scheduled_on between ${monthAgo}::date and ${today}::date
@@ -147,6 +148,15 @@ export async function dashboard(db: Db, now = new Date()): Promise<z.input<typeo
         and not exists (select 1 from attendance_windows w
                         where w.session_id = s.id and w.tenant_id = s.tenant_id
                           and w.closed_at is null and w.closes_at > ${now})
+        and not (
+          ${now} < coalesce(s.ends_at,
+                            s.starts_at + make_interval(mins => s.upload_window_minutes::int))
+          and exists (select 1 from labs l
+                      where l.id = s.lab_id and l.tenant_id = s.tenant_id
+                        and l.status = 'active' and l.poster_code is not null)
+          and not coalesce((select w.closed_at < w.closes_at from attendance_windows w
+                            where w.session_id = s.id and w.tenant_id = s.tenant_id
+                            order by w.opened_at desc limit 1), false))
         and (exists (select 1 from attendance_windows w
                      where w.session_id = s.id and w.tenant_id = s.tenant_id)
              or exists (select 1 from attendance_entries e
