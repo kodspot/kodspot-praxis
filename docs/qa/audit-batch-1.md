@@ -45,10 +45,22 @@ Four reviewers, one per group of fixes, each followed by a verifier: 18 findings
 - Tests that proved less than they said (the principal's notice, name parts, an old prospectus without notes): strengthened.
 - Wording that promised more than the code does (a failed migration, logs kept, logs deleted only at a release): corrected, and old log copies are now deleted by the 15-minute health check.
 
-Round 3 (one reviewer): FAIL, one medium and two low, all fixed: the dry run held every store's lock for its whole length, which in lab hours would have stalled deliveries and submissions (now one short transaction per team in both modes); a recount stopped part way left no audit entry (now audited in any case, with how far it got); the not-counted list's copy of the recipe limit had no test (added). Also from it: 20 times the recipe would have refused real sheets with deep-frying oil when the recipe lists the oil absorbed, so the multiple is 50 (a slip of kg for g is a thousand).
+Round 2 (one reviewer): FAIL, six findings, all fixed: a sheet sent again with a quantity of more than three decimals failed with a server error; the recount had no dry run, no audit entry, and could correct a shelf already counted (now a dry run first, audited, such shelves marked); the per-guest limit missed a slip on small lines such as salt (now also 20 times the recipe); a bill sent again with another date or supplier was not refused; the principal's notice could hide the night's own error (now logged); tests and wording that claimed more than they checked.
 
-Round 5 (one reviewer): FAIL on one finding, fixed: an assertion that a dry run keeps nothing had been removed by mistake when the recount test was rearranged; it is back.
+Round 3 (one reviewer): FAIL, one medium and two low, all fixed: the dry run held every store's lock for its whole length, which in lab hours would have stalled deliveries and submissions (now one short transaction per team in both modes); a recount stopped part way left no audit entry (now audited in any case, with how far it got); the not-counted list's copy of the recipe limit had no test (added). Also from it: 20 times the recipe would have refused real sheets with deep-frying oil when the recipe lists the oil absorbed, so the multiple is 50 (a slip of kg for g is a thousand).
 
 Round 4 (one reviewer): FAIL, three low, all fixed: the recount's audit entry now says how many of how many teams were done and whether it stopped, and a failure to write it never hides the run's own error; tests added for the limit a guest on an ingredient not on the recipe (onion: 50 kg refused and listed, 30 kg taken) and for a shelf counted since being marked. Writing that test found that "counted since" compared with midnight in the server's zone (UTC), not the college's, so a count made between midnight and 05:30 in India was missed: fixed.
 
-Round 2 (one reviewer): FAIL, six findings, all fixed: a sheet sent again with a quantity of more than three decimals failed with a server error; the recount had no dry run, no audit entry, and could correct a shelf already counted (now a dry run first, audited, such shelves marked); the per-guest limit missed a slip on small lines such as salt (now also 20 times the recipe); a bill sent again with another date or supplier was not refused; the principal's notice could hide the night's own error (now logged); tests and wording that claimed more than they checked.
+Round 5 (one reviewer): FAIL on one finding, fixed: an assertion that a dry run keeps nothing had been removed by mistake when the recount test was rearranged; it is back.
+
+Round 6 (one reviewer): PASS. No assertion on the branch was removed or loosened compared with main; the one change of behaviour asserted the other way is A40's (a number keeps its prefix).
+
+## Final results (25 Dec 2026, head before merge)
+
+| Layer | Result |
+|---|---|
+| Type-check, lint, format | clean |
+| Unit | 231 passed |
+| Integration | 49 files, 579 passed |
+| Browser, phone and laptop | academic, stores, functions: 20 of 20 after the review rounds; with people, records and catalogue: 44 of 44 before them |
+| Known advisories | none (`pnpm audit`) |
