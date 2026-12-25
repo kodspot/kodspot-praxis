@@ -71,6 +71,7 @@ export interface MemberDetail {
   inCharge: string;
   myDuty: string;
   seen: boolean;
+  changedAt: string;
   arrangements: {
     special: string | null;
     entranceExit: string | null;
@@ -485,7 +486,7 @@ export function MemberPage({ f }: { f: MemberDetail }) {
               loading={action.busy}
               onClick={() =>
                 void action.run(async () => {
-                  await apiJson(`/api/functions/${f.id}/seen`, 'POST');
+                  await apiJson(`/api/functions/${f.id}/seen`, 'POST', { changedAt: f.changedAt });
                   await queryClient.invalidateQueries({ queryKey: ['functions'] });
                 })
               }

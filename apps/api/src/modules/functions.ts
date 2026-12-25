@@ -196,6 +196,8 @@ const MemberView = z.object({
   inCharge: z.string(),
   myDuty: z.string(),
   seen: z.boolean(),
+  /** When the date, time, venue or menu last changed: what "I have read it" answers to. */
+  changedAt: z.string(),
   arrangements: z
     .object({
       special: z.string().nullable(),
@@ -222,6 +224,8 @@ const View = Summary.extend({
   team: z.array(TeamMember),
   /** The reader is on the team themselves: whether they have read it as it is now. */
   mySeen: z.boolean().nullable(),
+  /** When the date, time, venue or menu last changed: what "I have read it" answers to. */
+  changedAt: z.string(),
   updates: z.array(Update),
   /** Older updates were left out: only the newest are shown (audit A47). */
   updatesCapped: z.boolean(),
@@ -569,6 +573,7 @@ const memberView = async (
     inCharge: r.in_charge_name,
     myDuty: me.duty,
     seen: me.seen_at !== null && new Date(me.seen_at) >= new Date(r.changed_at),
+    changedAt: new Date(r.changed_at).toISOString(),
     // Free text that may name a guest: for staff, not for students.
     arrangements: me.is_student
       ? null
@@ -615,6 +620,7 @@ const view = async (trx: Db, user: RequestUser, r: Row, prefix: string) => {
     issuedPaise,
     team: team.map(({ kitchen: _kitchen, ...m }) => m),
     mySeen: team.find((m) => m.userId === user.id)?.seen ?? null,
+    changedAt: new Date(r.changed_at).toISOString(),
     updates,
     updatesCapped: capped,
     needs,

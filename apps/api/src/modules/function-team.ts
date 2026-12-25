@@ -755,24 +755,41 @@ export function registerFunctionTeam(router: Router, db: Db, queue: Queue, deps:
   });
 
   // --- "I have read it": a person on the team says so, and the planner sees it until the date,
-  // time, venue or menu changes again.
+  // time, venue or menu changes again. `changedAt` is the change the person was shown: a later
+  // one is never marked read unseen (audit A68).
   router.guarded({
     method: 'POST',
     url: '/api/functions/:id/seen',
     permission: 'functions.read',
     params: IdParams,
+    body: z.object({ changedAt: z.iso.datetime() }),
     response: z.object({ ok: z.literal(true) }),
-    handler: async ({ user, params }) => {
+    handler: async ({ user, params, body }) => {
       await deps.requireOn();
-      const done = await db
-        .updateTable('function_assignments')
-        .set({ seen_at: new Date() })
-        .where('function_id', '=', params.id)
-        .where('user_id', '=', user.id)
-        .returning('id')
-        .executeTakeFirst();
-      if (!done) throw new HttpError(404, 'not_found', 'There is no such function.');
-      return { ok: true as const };
+      return db.transaction().execute(async (trx) => {
+        // Shared with a save's lock: a change being saved now is either seen here or waited for.
+        const fn = await trx
+          .selectFrom('functions')
+          .select('changed_at')
+          .where('id', '=', params.id)
+          .forShare()
+          .executeTakeFirst();
+        const done = await trx
+          .updateTable('function_assignments')
+          .set({ seen_at: new Date() })
+          .where('function_id', '=', params.id)
+          .where('user_id', '=', user.id)
+          .returning('id')
+          .executeTakeFirst();
+        if (!fn || !done) throw new HttpError(404, 'not_found', 'There is no such function.');
+        if (new Date(fn.changed_at).toISOString() !== body.changedAt)
+          throw new HttpError(
+            409,
+            'stale',
+            'This function has changed since you opened it. Read it again, then say so.',
+          );
+        return { ok: true as const };
+      });
     },
   });
 }

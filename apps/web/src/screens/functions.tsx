@@ -67,6 +67,7 @@ interface Detail extends Summary {
   issuedPaise: number | null;
   team: Member[];
   mySeen: boolean | null;
+  changedAt: string;
   updates: Update[];
   updatesCapped: boolean;
   needs: Needs | null;
@@ -475,7 +476,7 @@ function One({ id, me }: { id: string; me: Me }) {
             variant="secondary"
             className="self-start"
             loading={action.busy}
-            onClick={() => step('seen')}
+            onClick={() => step('seen', { changedAt: f.changedAt })}
           >
             {fn.member.markSeen}
           </Button>

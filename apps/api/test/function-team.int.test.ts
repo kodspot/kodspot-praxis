@@ -351,9 +351,13 @@ describe('Phase 23b: a function’s team', () => {
   });
 
   it('tells the team of a new date, the kitchen of a new menu, and asks them to read it again', async () => {
-    await call('POST', `/api/functions/${fid}/seen`, chef);
+    const shown = (await call('GET', `/api/functions/${fid}`, chef)).json<{ changedAt: string }>()
+      .changedAt;
+    await call('POST', `/api/functions/${fid}/seen`, chef, { changedAt: shown });
     expect((await plan()).team.find((m) => m.userId === cook.id)?.seen).toBe(true);
-    expect((await call('POST', `/api/functions/${fid}/seen`, stranger)).statusCode).toBe(404);
+    expect(
+      (await call('POST', `/api/functions/${fid}/seen`, stranger, { changedAt: shown })).statusCode,
+    ).toBe(404);
 
     const before = {
       cook: (await inbox(cook, 'function_changed')).length,
@@ -378,6 +382,15 @@ describe('Phase 23b: a function’s team', () => {
     }>();
     expect(page.updates.map((u) => u.kind)).toEqual(['menu', 'terms']);
     expect(page.updates.at(-1)?.body).toContain('24-May-2031');
+
+    // "I have read it" from a page shown before the change reads nothing (audit A68).
+    const old = await call('POST', `/api/functions/${fid}/seen`, chef, { changedAt: shown });
+    expect(old.statusCode).toBe(409);
+    expect(old.json<{ error: string }>().error).toBe('stale');
+    expect((await plan()).team.find((m) => m.userId === cook.id)?.seen).toBe(false);
+    const now = (await call('GET', `/api/functions/${fid}`, chef)).json<{ changedAt: string }>();
+    await call('POST', `/api/functions/${fid}/seen`, chef, { changedAt: now.changedAt });
+    expect((await plan()).team.find((m) => m.userId === cook.id)?.seen).toBe(true);
   });
 
   it('keeps a note to the planners, the kitchen or the whole team, as it is addressed', async () => {
