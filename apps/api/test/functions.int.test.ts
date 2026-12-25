@@ -511,6 +511,18 @@ describe('Phase 23a: functions', () => {
       permitted: null,
     });
     expect(copy.number).not.toBe(cancelled.number);
+
+    // A copy of a function in a lab since archived is in no lab: the planner chooses again (audit A67).
+    const labId = (await call('POST', '/api/labs', boss, { name: 'Lab archived later' })).json<{
+      id: string;
+    }>().id;
+    const inLab = await make({ ...lunch, venue: null, labId, heldOn: '2031-08-01' });
+    const kept = await read((await step(inLab, 'copy', professor)).json<{ id: string }>().id);
+    expect(kept).toMatchObject({ labId });
+    await call('PATCH', `/api/labs/${labId}`, boss, { status: 'archived' });
+    const moved = await read((await step(inLab, 'copy', professor)).json<{ id: string }>().id);
+    expect(moved).toMatchObject({ labId: null, venue: null });
+    expect(moved.missing).toContain('the venue');
   });
 
   it('permits only the copy the principal read, and only a complete one (review)', async () => {

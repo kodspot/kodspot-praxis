@@ -1547,6 +1547,15 @@ export function registerFunctions(router: Router, db: Db, queue: Queue): void {
           .select(sql<number>`coalesce(max(number_seq), 0) + 1`.as('next'))
           .where('number_year', '=', year)
           .executeTakeFirstOrThrow();
+        // A lab since archived is not offered again: the planner chooses the venue (audit A67).
+        const labInUse =
+          from.lab_id !== null &&
+          (await trx
+            .selectFrom('labs')
+            .select('id')
+            .where('id', '=', from.lab_id)
+            .where('status', '=', 'active')
+            .executeTakeFirst()) !== undefined;
         const { id } = await trx
           .insertInto('functions')
           .values({
@@ -1561,7 +1570,7 @@ export function registerFunctions(router: Router, db: Db, queue: Queue): void {
             party_mobile: from.party_mobile,
             payment_mode: from.payment_mode,
             price_paise: from.price_paise,
-            lab_id: from.lab_id,
+            lab_id: labInUse ? from.lab_id : null,
             venue: from.venue,
             seating: from.seating,
             pax_min: from.pax_min,
