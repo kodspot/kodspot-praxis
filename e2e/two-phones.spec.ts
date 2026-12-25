@@ -1,6 +1,7 @@
 // Journey J5.6 with two phones on one record (ADR-0004 rule 5, PLAN.md Phase 5 QA step "edit the
 // same record in two browsers"): a line removed on one stays removed when the other, which still
-// shows it, saves; edits to other lines survive; a line added on one appears on the other.
+// shows it, saves; edits to other lines survive; a line added on one appears on the other. Text saved
+// on both (rule 4): the newest is kept and the other can be read and put back.
 import { type Page } from '@playwright/test';
 import {
   expect,
@@ -131,4 +132,23 @@ test('two phones edit one record and neither loses the other’s work', async ({
   // Saving again from either phone changes nothing that the other did.
   await editLine(b, 3, { quantity: '12' });
   await expect.poll(() => onServer(b)).toEqual([`${rice} 250`, `${salt} 7`, `${ghee} 12`]);
+
+  // The method written in full on phone B, then a short one on phone A, which never saw it: A's
+  // text is kept, and B's can be read and put back on A (audit A22).
+  const method = async (page: Page) =>
+    String(Reflect.get(Object(await api(page, 'GET', `/api/records/${recordId}`)), 'method'));
+  const full = `Soak the rice and dal, cook together, temper with ghee ${t}.`;
+  await b.getByLabel('Method').fill(full);
+  await expect.poll(() => method(b)).toBe(full);
+  await a.getByLabel('Method').fill('Short.');
+  await expect(a.getByText('This record was also changed on another device.')).toBeVisible();
+  await expect.poll(() => method(a)).toBe('Short.');
+  await expect(a.getByRole('heading', { name: 'Earlier versions' })).toBeVisible();
+  await a.getByText('Replaced when another device saved').click();
+  await expect(a.getByText(full)).toBeVisible();
+  await a.getByRole('button', { name: 'Put this text back' }).click();
+  await expect(a.getByLabel('Method')).toHaveValue(full);
+  await expect.poll(() => method(a)).toBe(full);
+  // The short one is kept in its turn.
+  await expect(a.getByText('Replaced when you put back an earlier version')).toBeVisible();
 });

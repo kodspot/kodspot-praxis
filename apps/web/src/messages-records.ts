@@ -72,7 +72,7 @@ export const r = {
     waiting: 'Not saved yet',
     offline: 'No connection: saved on this phone, and sent when you are back online.',
     conflict:
-      'This record was also changed on another device. Your latest text is kept; the other is saved as an earlier version.',
+      'This record was also changed on another device. Your latest text is kept; the other is under Earlier versions, below.',
     failed: 'Not saved.',
     retry: 'Try again',
     check: 'Fix the highlighted ingredient to save the ingredient table.',
@@ -213,6 +213,18 @@ export const r = {
     offline: 'AI help needs a connection. Spelling and grammar still work on this phone.',
     tooLong: (max: number) =>
       `"Improve my method" takes up to ${max.toLocaleString('en-IN')} characters. Shorten the method to use it.`,
+  },
+  // Text replaced on the sheet, to read and put back (ADR-0004 rule 4, audit A22).
+  revisions: {
+    title: 'Earlier versions',
+    lead: 'Text replaced on this sheet is kept here. Put one back and the text it replaces is kept here too.',
+    reason: {
+      conflict: 'Replaced when another device saved',
+      returned: 'As it was when your professor sent the sheet back',
+      restored: 'Replaced when you put back an earlier version',
+    } as Record<string, string>,
+    use: 'Put this text back',
+    unsaved: 'Some changes are not saved yet. Wait until the page says Saved, then try again.',
   },
   refused: {
     title: 'Changes not applied',

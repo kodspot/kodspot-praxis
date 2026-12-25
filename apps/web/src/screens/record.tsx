@@ -700,7 +700,10 @@ function Editor({
         void keep(`/api/records/${record.id}`, saved);
         textVersions.current = { method: saved.methodVersion, notes: saved.notesVersion };
         unanswered.current = undefined;
-        if (saved.conflicts?.length) setNotice(r.save.conflict);
+        if (saved.conflicts?.length) {
+          setNotice(r.save.conflict);
+          void queryClient.invalidateQueries({ queryKey: ['revisions', record.id] });
+        }
         setFieldErrors((errors) => withoutKeys(errors, Object.keys(patch)));
         // The server rescaled the lines with this pax; a newer pax still waits for its own save.
         if ('pax' in patch && dirtyHeader.current.pax === undefined) setPaxWaiting(false);
@@ -853,6 +856,27 @@ function Editor({
     enableBeforeUnload: () => heldBackNow.current || editorDirty.current,
     withResolver: true,
   });
+
+  // The method and notes as their fields start: put back from an earlier version, they start again.
+  const [texts, setTexts] = useState(() => ({
+    key: 0,
+    method: waitingPatch.method ?? record.method,
+    notes: waitingPatch.notes ?? record.notes,
+  }));
+  /** Puts an earlier text back (audit A22), once everything typed is on the server. */
+  async function restore(revision: Revision): Promise<void> {
+    if (!(await flush()) || Object.keys(dirtyHeader.current).length > 0)
+      throw new ApiError(0, 'unsaved', r.revisions.unsaved);
+    const saved = await oneAtATime(record.id, () =>
+      apiJson<RecordData>(`/api/records/${record.id}/revisions/${revision.id}/restore`, 'POST', {
+        baseVersion: textVersions.current[revision.section],
+      }),
+    );
+    void keep(`/api/records/${record.id}`, saved);
+    textVersions.current = { method: saved.methodVersion, notes: saved.notesVersion };
+    setTexts((now) => ({ key: now.key + 1, method: saved.method, notes: saved.notes }));
+    await queryClient.invalidateQueries({ queryKey: ['revisions', record.id] });
+  }
 
   /** Signs the record off (J5.5). Offline, it waits on the device and goes when online. */
   async function submitNow(): Promise<void> {
@@ -1128,8 +1152,9 @@ function Editor({
         activity={record.kind === 'activity'}
         recordId={record.id}
         reference={record.referenceMethod ?? ''}
-        method={waitingPatch.method ?? record.method}
-        notes={waitingPatch.notes ?? record.notes}
+        textKey={texts.key}
+        method={texts.method}
+        notes={texts.notes}
         yieldPortions={header.yieldPortions}
         portionSize={header.portionSize}
         portionUnitId={header.portionUnitId}
@@ -1137,6 +1162,7 @@ function Editor({
         units={units}
         actions={fieldActions}
       />
+      <EarlierVersions recordId={record.id} onRestore={restore} />
       <Photos recordId={record.id} initial={record.photos} />
       <Button size="lg" wide onClick={() => setConfirming(true)}>
         <Send aria-hidden className="size-4" />
@@ -1329,6 +1355,7 @@ const DishCard = memo(function DishCard({
   activity,
   recordId,
   reference,
+  textKey,
   method,
   notes,
   yieldPortions,
@@ -1341,6 +1368,8 @@ const DishCard = memo(function DishCard({
   activity: boolean;
   recordId: string;
   reference: string;
+  /** Changes when an earlier text is put back, so the fields start again from it. */
+  textKey: number;
   method: string;
   notes: string;
   yieldPortions: number | null;
@@ -1353,6 +1382,7 @@ const DishCard = memo(function DishCard({
   return (
     <Card className="flex flex-col gap-4 p-5">
       <MethodField
+        textKey={textKey}
         activity={activity}
         recordId={recordId}
         initial={method}
@@ -1395,6 +1425,7 @@ const DishCard = memo(function DishCard({
         </div>
       )}
       <OwnText
+        textKey={textKey}
         label={activity ? r.activity.notes : r.notes}
         initial={notes}
         maxLength={4000}
@@ -1412,18 +1443,26 @@ const DishCard = memo(function DishCard({
 function MethodField({
   activity,
   recordId,
+  textKey,
   initial,
   reference,
   onType,
 }: {
   activity: boolean;
   recordId: string;
+  /** Changes when an earlier text is put back: the field takes `initial` again. */
+  textKey: number;
   initial: string;
   /** The college's standard method, as it was when the sheet was made (Phase 15c). */
   reference: string;
   onType: (value: string) => void;
 }) {
   const [value, setValue] = useState(initial);
+  const [shown, setShown] = useState(textKey);
+  if (shown !== textKey) {
+    setShown(textKey);
+    setValue(initial);
+  }
   // Asking before the reference replaces text the student has written.
   const [replacing, setReplacing] = useState(false);
   // Open at first while nothing is written; then as the student leaves it (typing never shuts it).
@@ -1641,13 +1680,70 @@ function MethodField({
 }
 
 /** A long text that keeps its own value while typed, so typing redraws only this field. */
+/** One text replaced on the sheet (audit A22). */
+interface Revision {
+  id: string;
+  section: 'method' | 'notes';
+  reason: string;
+  content: string;
+  createdAt: string;
+}
+
+/**
+ * Earlier versions of the method and notes, newest first: kept when two devices saved at once, when
+ * the sheet was returned, or when one was put back (ADR-0004 rule 4). Shown only when there are any,
+ * and only online; the student puts one back.
+ */
+function EarlierVersions({
+  recordId,
+  onRestore,
+}: {
+  recordId: string;
+  onRestore: (revision: Revision) => Promise<void>;
+}) {
+  const revisions = useQuery({
+    queryKey: ['revisions', recordId],
+    queryFn: () => apiJson<Revision[]>(`/api/records/${recordId}/revisions`),
+    retry: false,
+  });
+  const action = useAction();
+  if (!revisions.data?.length) return null;
+  return (
+    <Card className="flex flex-col gap-3 p-5">
+      <h2 className="font-display text-lg font-semibold">{r.revisions.title}</h2>
+      <p className="text-sm text-text-muted">{r.revisions.lead}</p>
+      <Problem>{action.error}</Problem>
+      {revisions.data.map((v) => (
+        <details key={v.id} className="rounded-md border border-border p-3 text-sm">
+          <summary className="cursor-pointer">
+            {v.section === 'notes' ? r.notes : r.method} · {r.revisions.reason[v.reason] ?? ''} ·{' '}
+            {dateTime(v.createdAt)}
+          </summary>
+          <p className="mt-2 whitespace-pre-wrap">{v.content}</p>
+          <Button
+            className="mt-2"
+            variant="secondary"
+            loading={action.busy}
+            onClick={() => void action.run(() => onRestore(v))}
+          >
+            {r.revisions.use}
+          </Button>
+        </details>
+      ))}
+    </Card>
+  );
+}
+
 function OwnText({
+  textKey,
   label,
   description,
   initial,
   maxLength,
   onType,
 }: {
+  /** Changes when an earlier text is put back: the field takes `initial` again. */
+  textKey: number;
   label: string;
   description?: string;
   initial: string;
@@ -1655,6 +1751,11 @@ function OwnText({
   onType: (value: string) => void;
 }) {
   const [value, setValue] = useState(initial);
+  const [shown, setShown] = useState(textKey);
+  if (shown !== textKey) {
+    setShown(textKey);
+    setValue(initial);
+  }
   return (
     <TextAreaField
       mono={false}

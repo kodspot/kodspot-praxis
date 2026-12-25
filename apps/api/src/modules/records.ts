@@ -532,6 +532,42 @@ async function keptLink(
   return resolveName(trx, user, sent, requestIt);
 }
 
+/**
+ * Keeps text that another replaced, to read and put back (ADR-0004 rule 4, audit A22). The newest
+ * few are enough to recover from; a client that always sends an old version must not grow the table
+ * without end (review, 6 Dec 2026). Text as it was returned is kept apart, one per return.
+ */
+async function keepRevision(
+  trx: Db,
+  recordId: string,
+  section: 'method' | 'notes',
+  content: string,
+  reason: 'conflict' | 'restored',
+) {
+  await trx
+    .insertInto('record_revisions')
+    .values({ record_id: recordId, section, content, reason })
+    .execute();
+  await trx
+    .deleteFrom('record_revisions')
+    .where('record_id', '=', recordId)
+    .where('section', '=', section)
+    .where('reason', 'in', ['conflict', 'restored'])
+    .where(
+      'id',
+      'not in',
+      trx
+        .selectFrom('record_revisions')
+        .select('id')
+        .where('record_id', '=', recordId)
+        .where('section', '=', section)
+        .where('reason', 'in', ['conflict', 'restored'])
+        .orderBy('id', 'desc')
+        .limit(KEPT_REVISIONS),
+    )
+    .execute();
+}
+
 /** Locks the record for the change. Only a draft changes; submitting (Phase 5) locks it. */
 async function lockDraft(trx: Db, id: string) {
   const row = await trx
@@ -1327,30 +1363,7 @@ export function registerRecords(router: Router, db: Db): void {
             stored.trim() !== '' &&
             !(own && createHash('sha256').update(stored).digest('hex') === own)
           ) {
-            await trx
-              .insertInto('record_revisions')
-              .values({ record_id: record.id, section, content: stored, reason: 'conflict' })
-              .execute();
-            // The newest few are enough to recover from; a client that always sends an old
-            // version must not grow the table without end (review, 6 Dec 2026).
-            await trx
-              .deleteFrom('record_revisions')
-              .where('record_id', '=', record.id)
-              .where('section', '=', section)
-              .where('reason', '=', 'conflict')
-              .where(
-                'id',
-                'not in',
-                trx
-                  .selectFrom('record_revisions')
-                  .select('id')
-                  .where('record_id', '=', record.id)
-                  .where('section', '=', section)
-                  .where('reason', '=', 'conflict')
-                  .orderBy('id', 'desc')
-                  .limit(KEPT_REVISIONS),
-              )
-              .execute();
+            await keepRevision(trx, record.id, section, stored, 'conflict');
             conflicts.push(section);
           }
         }
@@ -1418,6 +1431,90 @@ export function registerRecords(router: Router, db: Db): void {
       });
       const saved = await view(db, user, record.id);
       return conflicts.length > 0 ? { ...saved, conflicts } : saved;
+    },
+  });
+
+  // Text replaced on the sheet (ADR-0004 rule 4, audit A22): kept when two devices saved at once,
+  // when the sheet was returned, or when an earlier one was put back. For whoever reads the sheet:
+  // the student and the professors of the batch. Newest first; a section keeps at most
+  // KEPT_REVISIONS besides one per return, so the list is never cut.
+  router.guarded({
+    method: 'GET',
+    url: '/api/records/:id/revisions',
+    permission: 'records.read',
+    params: IdParams,
+    response: z.array(
+      z.object({
+        id: z.string(),
+        /** method or notes */
+        section: z.string(),
+        /** conflict, returned or restored */
+        reason: z.string(),
+        content: z.string(),
+        createdAt: z.string(),
+      }),
+    ),
+    handler: async ({ user, params }) => {
+      const { record } = await findRecord(db, user, params.id, 'records.read');
+      const rows = await db
+        .selectFrom('record_revisions')
+        .select(['id', 'section', 'reason', 'content', 'created_at'])
+        .where('record_id', '=', record.id)
+        .orderBy('created_at', 'desc')
+        .orderBy('id', 'desc')
+        .execute();
+      return rows.map((r) => ({
+        id: r.id,
+        section: r.section,
+        reason: r.reason,
+        content: r.content,
+        createdAt: r.created_at.toISOString(),
+      }));
+    },
+  });
+
+  // The student puts an earlier text back (audit A22), from the text they see now: the one it
+  // replaces is kept in its turn, so nothing is lost either way.
+  router.guarded({
+    method: 'POST',
+    url: '/api/records/:id/revisions/:revisionId/restore',
+    permission: 'records.write',
+    params: z.object({ id: z.uuid(), revisionId: z.uuid() }),
+    body: z.object({ baseVersion: z.number().int().min(1) }),
+    response: RecordView,
+    handler: async ({ user, params, body }) => {
+      const { record } = await findRecord(db, user, params.id, 'records.write');
+      await db.transaction().execute(async (trx) => {
+        const current = await lockDraft(trx, record.id);
+        const revision = await trx
+          .selectFrom('record_revisions')
+          .select(['section', 'content'])
+          .where('id', '=', params.revisionId)
+          .where('record_id', '=', record.id)
+          .executeTakeFirst();
+        if (!revision) throw new HttpError(404, 'not_found', 'There is no such earlier version.');
+        const section = revision.section === 'notes' ? 'notes' : 'method';
+        const version = section === 'method' ? current.method_version : current.notes_version;
+        if (body.baseVersion !== version)
+          throw new HttpError(
+            409,
+            'stale',
+            'The text changed since you opened it. Look at it again, then put the earlier one back.',
+          );
+        if (current[section] === revision.content) return;
+        if (current[section].trim() !== '')
+          await keepRevision(trx, record.id, section, current[section], 'restored');
+        await trx
+          .updateTable('work_records')
+          .set((eb) =>
+            section === 'method'
+              ? { method: revision.content, method_version: eb('method_version', '+', 1) }
+              : { notes: revision.content, notes_version: eb('notes_version', '+', 1) },
+          )
+          .where('id', '=', record.id)
+          .execute();
+      });
+      return view(db, user, record.id);
     },
   });
 
