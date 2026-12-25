@@ -224,3 +224,28 @@ describe('a new attendance phone', () => {
     expect(none.json<{ error: string }>().error).toBe('not_bound');
   });
 });
+
+const askNewPhone = (c: string) =>
+  call('POST', '/api/attendance/device/change-request', c, { publicKey: phoneKey() });
+
+describe('phone requests over and over (audit A88)', () => {
+  it('counts a student’s requests however often they sign in, and answers the notices of replaced ones', async () => {
+    const { student, cookie } = await studentWithPhone();
+    for (let i = 0; i < 5; i++) expect((await askNewPhone(cookie)).statusCode).toBe(200);
+    const again = (await signIn(app, a, student)).cookie;
+    expect((await askNewPhone(again)).statusCode).toBe(429);
+    // Only the newest request is still waiting in the professor's inbox.
+    const ids = await runWithTenant(a.id, () =>
+      db
+        .selectFrom('device_change_requests')
+        .select('id')
+        .where('user_id', '=', student.id)
+        .execute(),
+    );
+    const links = new Set(ids.map((r) => `/phone-requests/${r.id}`));
+    const unread = (await inbox(teacher, 'device_change_requested')).filter(
+      (n) => n.link !== null && links.has(n.link) && n.read_at === null,
+    );
+    expect(unread).toHaveLength(1);
+  });
+});

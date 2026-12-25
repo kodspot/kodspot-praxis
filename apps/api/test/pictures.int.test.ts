@@ -427,3 +427,31 @@ describe('pictures, review fixes', () => {
     expect((await statusTrail(id)).at(-1)).toEqual({ from_status: 'ready', to_status: 'deleted' });
   });
 });
+
+describe('consent switches (audit A88)', () => {
+  it('keeps one entry per change: the same switch again adds nothing', async () => {
+    const { person, cookie } = await studentIn(null);
+    const count = async () =>
+      Number(
+        (
+          await runWithTenant(a.id, () =>
+            db
+              .selectFrom('consent_entries')
+              .select((eb) => eb.fn.countAll<string>().as('n'))
+              .where('user_id', '=', person.id)
+              .where('purpose_key', '=', 'social_sharing')
+              .executeTakeFirstOrThrow(),
+          )
+        ).n,
+      );
+    const flip = (on: boolean) =>
+      call('POST', '/api/me/privacy/consents', cookie, { purpose: 'social_sharing', on });
+    for (const on of [true, true, true, false, false, true])
+      expect((await flip(on)).statusCode).toBe(200);
+    expect(await count()).toBe(3);
+    const state = (await call('GET', '/api/me/privacy', cookie)).json<{
+      purposes: { key: string; on: boolean }[];
+    }>();
+    expect(state.purposes.find((p) => p.key === 'social_sharing')?.on).toBe(true);
+  });
+});

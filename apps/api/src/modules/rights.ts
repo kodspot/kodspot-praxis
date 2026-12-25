@@ -6,6 +6,7 @@ import {
   inTransaction,
   QUEUES,
   recordStatus,
+  sql,
   tellRightsManagers,
   writeAudit,
   type Db,
@@ -21,6 +22,11 @@ const BUNDLE_STUCK_MS = 30 * 60_000;
 
 /** Rule 14(3): a request is answered within 90 days. */
 export const ANSWER_DAYS = 90;
+/**
+ * Requests one person may raise in a day, however often they sign in (audit A88): each starts a
+ * 90-day clock and tells the principal. Not for the principal recording requests made on paper.
+ */
+const RAISED_PER_DAY = 10;
 /** The principal's list: open requests first; at most this many, and it says when there are more. */
 const LIST_CAP = 200;
 
@@ -182,6 +188,23 @@ export function registerRights(
       }
       const dueAt = new Date(Date.now() + ANSWER_DAYS * 86_400_000);
       const id = await db.transaction().execute(async (trx) => {
+        if (!user.permissions.has('rights.manage')) {
+          await sql`select pg_advisory_xact_lock(hashtextextended(${`rights:${user.id}`}, 0))`.execute(
+            trx,
+          );
+          const { recent } = await trx
+            .selectFrom('rights_requests')
+            .select((eb) => eb.fn.countAll<string>().as('recent'))
+            .where('raised_by', '=', user.id)
+            .where('created_at', '>', sql<Date>`now() - interval '1 day'`)
+            .executeTakeFirstOrThrow();
+          if (Number(recent) >= RAISED_PER_DAY)
+            throw new HttpError(
+              429,
+              'rate_limited',
+              'You have raised several requests today. Your college will answer them; try again tomorrow.',
+            );
+        }
         const made = await trx
           .insertInto('rights_requests')
           .values({

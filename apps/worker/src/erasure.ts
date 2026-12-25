@@ -401,13 +401,17 @@ export async function runRetention(deps: RetentionDeps, now: Date): Promise<Rete
     const owners = [
       ...new Set(shownPhotos.flatMap((p) => (p.owner_user_id ? [p.owner_user_id] : []))),
     ];
+    // Each owner's newest entry from themselves and from a parent: all purposeState reads.
     const entries = await db
       .selectFrom('consent_entries')
+      .distinctOn(['user_id', 'given_by'])
       .select(['user_id', 'action', 'given_by'])
       .where('purpose_key', '=', 'profile_photo')
       .where('user_id', 'in', owners)
-      .orderBy('created_at')
-      .orderBy('id')
+      .orderBy('user_id')
+      .orderBy('given_by')
+      .orderBy('created_at', 'desc')
+      .orderBy('id', 'desc')
       .execute();
     const today = now.toISOString().slice(0, 10);
     const letterNeeded = await setting(db, 'privacy.minor_parent_letter');

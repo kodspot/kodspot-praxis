@@ -36,13 +36,17 @@ export interface Picture {
 async function photoConsents(db: Db, userIds: readonly string[]): Promise<Set<string>> {
   if (userIds.length === 0) return new Set();
   const [entries, people, day] = await Promise.all([
+    // Each person's newest entry from themselves and from a parent: all purposeState reads.
     db
       .selectFrom('consent_entries')
+      .distinctOn(['user_id', 'given_by'])
       .select(['user_id', 'action', 'given_by'])
       .where('purpose_key', '=', 'profile_photo')
       .where('user_id', 'in', userIds)
-      .orderBy('created_at')
-      .orderBy('id')
+      .orderBy('user_id')
+      .orderBy('given_by')
+      .orderBy('created_at', 'desc')
+      .orderBy('id', 'desc')
       .execute(),
     db.selectFrom('users').select(['id', 'minor_until']).where('id', 'in', userIds).execute(),
     collegeToday(db),

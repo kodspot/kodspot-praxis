@@ -3,11 +3,11 @@
 // batches hear of it in their inbox, by push too, and any one of them approves it: the old phone
 // is released and the one that asked is set up, in one step. Or declines it. All audited.
 import { createPublicKey } from 'node:crypto';
-import { inTransaction, QUEUES, writeAudit, type Db, type Queue } from '@praxis/db';
+import { inTransaction, QUEUES, sql, writeAudit, type Db, type Queue } from '@praxis/db';
 import type { RequestUser } from '@praxis/shared';
 import { z } from 'zod';
 import { HttpError, uniqueOr409, type Router } from '../routes.ts';
-import { mayManagePhone, PublicKey, thumbprint } from './attendance.ts';
+import { closePhoneRequest, mayManagePhone, PublicKey, thumbprint } from './attendance.ts';
 
 const LINK = '/phone-requests';
 const Ok = z.object({ ok: z.literal(true) });
@@ -69,6 +69,9 @@ async function approvers(db: Db, studentId: string): Promise<string[]> {
   return [...new Set([...principals, ...teachers].map((x) => x.id))];
 }
 
+/** Requests a student may send in an hour, however often they sign in (audit A88). */
+const REQUESTS_PER_HOUR = 5;
+
 const RequestView = z.object({
   id: z.string(),
   student: z.object({
@@ -97,6 +100,22 @@ export function registerPhones(router: Router, db: Db, queue: Queue): void {
       }
       const print = thumbprint(body.publicKey);
       await db.transaction().execute(async (trx) => {
+        // Counted per person under a lock: the route's own limit is per session only.
+        await sql`select pg_advisory_xact_lock(hashtextextended(${`phone-request:${user.id}`}, 0))`.execute(
+          trx,
+        );
+        const { recent } = await trx
+          .selectFrom('device_change_requests')
+          .select((eb) => eb.fn.countAll<string>().as('recent'))
+          .where('user_id', '=', user.id)
+          .where('requested_at', '>', sql<Date>`now() - interval '1 hour'`)
+          .executeTakeFirstOrThrow();
+        if (Number(recent) >= REQUESTS_PER_HOUR)
+          throw new HttpError(
+            429,
+            'rate_limited',
+            'You have asked several times this hour. Wait for an answer, or try again later.',
+          );
         const devices = await trx
           .selectFrom('user_devices')
           .select(['user_id', 'key_thumbprint'])
@@ -117,12 +136,8 @@ export function registerPhones(router: Router, db: Db, queue: Queue): void {
               ? 'This phone is already the one set up.'
               : 'This phone is set up for another student.',
           );
-        await trx
-          .updateTable('device_change_requests')
-          .set({ status: 'replaced', decided_at: new Date() })
-          .where('user_id', '=', user.id)
-          .where('status', '=', 'pending')
-          .execute();
+        // An open request is replaced, and the notices about it are answered (audit A88).
+        await closePhoneRequest(trx, user.id);
         const row = await uniqueOr409(
           trx
             .insertInto('device_change_requests')
