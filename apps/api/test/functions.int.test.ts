@@ -29,7 +29,7 @@ let chef: string;
 let pupil: string;
 let foreignBoss: string;
 
-type Method = 'GET' | 'POST' | 'PUT';
+type Method = 'GET' | 'POST' | 'PUT' | 'PATCH';
 const call = (method: Method, url: string, cookie: string, payload?: object, college = a) =>
   app.inject(college.host, { method, url, cookie, ...(payload ? { payload } : {}) });
 
