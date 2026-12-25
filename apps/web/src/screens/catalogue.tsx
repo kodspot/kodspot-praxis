@@ -119,6 +119,8 @@ interface Dish {
   courseId: string | null;
   method: string;
   prepTimeMin: number | null;
+  /** The version a save is made from (audit A23). */
+  updatedAt: string;
 }
 
 const unitsQuery = {
@@ -923,6 +925,9 @@ export function DishSheet({
     queryKey: ['catalogue', 'dish', id],
     queryFn: () => apiJson<Dish>(`/api/catalogue/dishes/${id}`),
     enabled: !!id,
+    // Read afresh each time it opens: the form starts from the recipe as it is now, never a copy
+    // kept from earlier (audit A23).
+    refetchOnMount: 'always',
   });
   const units = useQuery(unitsQuery);
   // The form waits for the courses too: opened before them, it would save a dish with none.
@@ -931,7 +936,11 @@ export function DishSheet({
     queryKey: ['catalogue', 'ingredients', '', false],
     queryFn: () => apiJson<Ingredient[]>(listUrl('ingredients', '', false)),
   });
-  const ready = (!id || dish.data) && units.data && ingredients.data && courses.data;
+  const ready =
+    (!id || (dish.data && dish.isFetchedAfterMount)) &&
+    units.data &&
+    ingredients.data &&
+    courses.data;
   const failed = dish.error ?? units.error ?? ingredients.error ?? courses.error;
   // Escape or the close button with changes not saved asks first (16f acceptance).
   const [dirty, setDirty] = useState(false);
@@ -1031,6 +1040,9 @@ function DishForm({
     (i) => (i.kind ?? 'ingredient') === (activity ? 'material' : 'ingredient'),
   );
   const [notice, setNotice] = useState<string>();
+  // The version this form started from, then the one its own save made: a change by someone
+  // else in between is refused, never overwritten unseen (audit A23).
+  const [version, setVersion] = useState(dish?.updatedAt);
   const [lines, setLines] = useState<(DishLine & { key: number })[]>(() =>
     (dish?.lines ?? []).map((line, key) => ({ ...line, key })),
   );
@@ -1123,9 +1135,16 @@ function DishForm({
         body.code = await freeCode(
           courseName(courses.data, body.courseId) ?? (activity ? 'Activity' : 'Dish'),
         );
-      await (dish
-        ? apiJson(`/api/catalogue/dishes/${dish.id}`, 'PATCH', body)
-        : apiJson('/api/catalogue/dishes', 'POST', body));
+      if (dish)
+        setVersion(
+          (
+            await apiJson<{ updatedAt: string }>(`/api/catalogue/dishes/${dish.id}`, 'PATCH', {
+              ...body,
+              updatedAt: version,
+            })
+          ).updatedAt,
+        );
+      else await apiJson('/api/catalogue/dishes', 'POST', body);
       await refresh();
       onDirty(false);
       if (dish) setNotice(c.saved);

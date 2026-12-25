@@ -297,3 +297,57 @@ test('a recipe’s lines are compact rows: one opens at a time, a refused one op
   await expect(read.getByRole('textbox')).toHaveCount(0);
   await expectAccessible(pupil);
 });
+
+test('a recipe saved from a copy someone changed meanwhile is refused, and opened again it is theirs (audit A23)', async ({
+  page,
+  request,
+  baseURL,
+}) => {
+  const t = tag();
+  await staff(page, request, String(baseURL), 'professor');
+  const listed = await api(page, 'GET', '/api/catalogue/units');
+  const g =
+    (Array.isArray(listed) ? listed : [])
+      .map((u: unknown) => ({ id: idOf(u), code: String(Reflect.get(Object(u), 'code') ?? '') }))
+      .find((u) => u.code === 'g')?.id ?? '';
+  const salt = idOf(
+    await api(page, 'POST', '/api/catalogue/ingredients', {
+      name: `Black salt ${t}`,
+      defaultUnitId: g,
+    }),
+  );
+  const dish = `Masala chaas ${t}`;
+  const body = {
+    code: `MC-${t}`,
+    name: dish,
+    basePax: 4,
+    lines: [{ ingredientId: salt, quantity: 5, unitId: g }],
+  };
+  const id = idOf(await api(page, 'POST', '/api/catalogue/dishes', body));
+  await page.goto('/catalogue');
+  await page.getByRole('tab', { name: 'Dishes' }).click();
+  await page.getByRole('button', { name: new RegExp(dish) }).click();
+  const sheet = page.getByRole('dialog');
+  await expect(sheet.getByRole('button', { name: `Black salt ${t}` })).toContainText('5 g');
+  // Meanwhile a colleague saves the recipe with 8 g.
+  const read = await api(page, 'GET', `/api/catalogue/dishes/${id}`);
+  await api(page, 'PATCH', `/api/catalogue/dishes/${id}`, {
+    ...body,
+    lines: [{ ingredientId: salt, quantity: 8, unitId: g }],
+    updatedAt: Reflect.get(Object(read), 'updatedAt'),
+  });
+  // This copy is older: its save is refused in words, and the colleague's recipe stands.
+  await sheet.getByLabel('Name', { exact: true }).fill(`${dish}.`);
+  await sheet.getByRole('button', { name: 'Save' }).click();
+  await expect(
+    sheet.getByText(/Someone else changed this recipe while you had it open/),
+  ).toBeVisible();
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Leave them' }).click();
+  await expect(sheet).toBeHidden();
+  // Opened again, the form shows the recipe as it is now.
+  await page.getByRole('button', { name: new RegExp(dish) }).click();
+  await expect(
+    page.getByRole('dialog').getByRole('button', { name: `Black salt ${t}` }),
+  ).toContainText('8 g');
+});

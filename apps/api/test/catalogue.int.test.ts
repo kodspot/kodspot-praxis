@@ -29,6 +29,9 @@ const call = (method: 'GET' | 'POST' | 'PATCH', url: string, cookie: string, pay
   app.inject(a.host, { method, url, cookie, ...(payload ? { payload } : {}) });
 
 const tag = () => randomBytes(4).toString('hex');
+/** The version of a dish a save is made from (audit A23). */
+const versionOf = async (id: string) =>
+  (await call('GET', `/api/catalogue/dishes/${id}`, boss)).json<{ updatedAt: string }>().updatedAt;
 
 const auditActions = (entityId: string) =>
   runWithTenant(a.id, () =>
@@ -155,6 +158,7 @@ describe('J2.2 to J2.5: dishes', () => {
     const edited = await call('PATCH', `/api/catalogue/dishes/${id}`, boss, {
       ...dish,
       basePax: 6,
+      updatedAt: await versionOf(id),
     });
     expect(edited.statusCode).toBe(200);
     const fresh = await call('POST', '/api/catalogue/dishes', boss, {
@@ -778,7 +782,14 @@ describe('Phase 15c: recipes', () => {
     const { id } = created.json<{ id: string }>();
     expect(await summary(id)).toMatchObject({ recipe: 'no_lines', courseId: soup?.id });
     const base = { code: `CT-${tag()}`, name: `Cream of tomato ${tag()}`, basePax: 10, lines };
-    expect((await call('PATCH', `/api/catalogue/dishes/${id}`, boss, base)).statusCode).toBe(200);
+    expect(
+      (
+        await call('PATCH', `/api/catalogue/dishes/${id}`, boss, {
+          ...base,
+          updatedAt: await versionOf(id),
+        })
+      ).statusCode,
+    ).toBe(200);
     // Saved without a course or method (as the Excel import does): what the dish had stays.
     expect(await summary(id)).toMatchObject({
       recipe: 'no_method',
@@ -787,7 +798,13 @@ describe('Phase 15c: recipes', () => {
     });
     const method = 'Roast the tomatoes. Blend, strain, finish with cream.';
     expect(
-      (await call('PATCH', `/api/catalogue/dishes/${id}`, boss, { ...base, method })).statusCode,
+      (
+        await call('PATCH', `/api/catalogue/dishes/${id}`, boss, {
+          ...base,
+          method,
+          updatedAt: await versionOf(id),
+        })
+      ).statusCode,
     ).toBe(200);
     await call('POST', `/api/catalogue/ingredients/${tomato.id}/rates`, boss, {
       pricePaise: 4000,
@@ -813,6 +830,7 @@ describe('Phase 15c: recipes', () => {
     const other = await call('PATCH', `/api/catalogue/dishes/${id}`, boss, {
       ...base,
       courseId: '00000000-0000-7000-8000-000000000000',
+      updatedAt: await versionOf(id),
     });
     expect(other.statusCode).toBe(400);
   });
@@ -906,6 +924,7 @@ describe('Phase 16b: activities and materials (Kishan, 14 Dec 2026; ADR-0028)', 
       name: `Kheer ${t}`,
       basePax: 4,
       lines: [],
+      updatedAt: await versionOf(dish),
     });
     expect(changed.statusCode).toBe(409);
   });
@@ -1104,5 +1123,49 @@ describe('Audit A97: an import while a dish is being saved', () => {
     });
     expect(answer.statusCode).toBe(400);
     expect(answer.json<{ message: string }>().message).toMatch(/^Row 2: /);
+  });
+});
+
+describe('Audit A23: two people on one recipe', () => {
+  it('refuses a save made from a copy someone has changed since, and answers the new version', async () => {
+    const t = tag();
+    const rice = await addIngredient(`Sona rice ${t}`);
+    const body = {
+      code: `SR-${t}`,
+      name: `Steamed rice ${t}`,
+      basePax: 4,
+      lines: [{ ingredientId: rice.id, quantity: 250, unitId: units.g }],
+    };
+    const id = (await call('POST', '/api/catalogue/dishes', boss, body)).json<{ id: string }>().id;
+    const read = (await call('GET', `/api/catalogue/dishes/${id}`, boss)).json<{
+      updatedAt: string;
+    }>();
+    // One professor corrects the quantity from the copy both opened.
+    const corrected = await call('PATCH', `/api/catalogue/dishes/${id}`, boss, {
+      ...body,
+      lines: [{ ingredientId: rice.id, quantity: 300, unitId: units.g }],
+      updatedAt: read.updatedAt,
+    });
+    expect(corrected.statusCode).toBe(200);
+    // The other saves a typo fix from the same, older copy: refused, the correction stands.
+    const stale = await call('PATCH', `/api/catalogue/dishes/${id}`, boss, {
+      ...body,
+      name: `Steamed rice ${t}.`,
+      updatedAt: read.updatedAt,
+    });
+    expect(stale.statusCode).toBe(409);
+    expect(stale.json<{ error: string }>().error).toBe('stale');
+    expect((await call('GET', `/api/catalogue/dishes/${id}`, boss)).json()).toMatchObject({
+      name: `Steamed rice ${t}`,
+      lines: [{ quantity: 300 }],
+    });
+    // A save answers the new version, so the form that made it can save again.
+    const again = await call('PATCH', `/api/catalogue/dishes/${id}`, boss, {
+      ...body,
+      lines: [{ ingredientId: rice.id, quantity: 300, unitId: units.g }],
+      name: `Steamed rice ${t}.`,
+      updatedAt: corrected.json<{ updatedAt: string }>().updatedAt,
+    });
+    expect(again.statusCode).toBe(200);
   });
 });

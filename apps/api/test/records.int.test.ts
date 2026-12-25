@@ -998,8 +998,15 @@ describe('Phase 15c: the reference method', () => {
         miseEnPlace: l.miseEnPlace,
       })),
     };
-    const save = (method: string) =>
-      call('PATCH', `/api/catalogue/dishes/${dish}`, boss, { ...body, method });
+    const save = async (method: string) =>
+      call('PATCH', `/api/catalogue/dishes/${dish}`, boss, {
+        ...body,
+        method,
+        // The version it is saved from (audit A23).
+        updatedAt: (await call('GET', `/api/catalogue/dishes/${dish}`, boss)).json<{
+          updatedAt: string;
+        }>().updatedAt,
+      });
     expect((await save('Wash the rice twice. Temper cumin in ghee.')).statusCode).toBe(200);
     const id = await freshRecord(pupil);
     expect(await read(pupil, id)).toMatchObject({

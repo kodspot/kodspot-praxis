@@ -518,6 +518,8 @@ export async function dishView(db: Db, id: string) {
     courseId: dish.course_id,
     method: dish.method,
     prepTimeMin: dish.prep_time_min,
+    /** The version a save is made from (audit A23). */
+    updatedAt: new Date(dish.updated_at).toISOString(),
     lines: lines.map((l) => ({
       ingredientId: l.ingredient_id,
       ingredientName: l.name,

@@ -417,6 +417,9 @@ describe('Phase 21e: minimums, the coming practicals, and the price a sheet star
           { ingredientId: atta, quantity: 500, unitId: units.g },
           { ingredientId: butter, quantity: 2, unitId: units.pc },
         ],
+        updatedAt: (await call('GET', `/api/catalogue/dishes/${dish}`, boss)).json<{
+          updatedAt: string;
+        }>().updatedAt,
       }),
     );
     const again = (await call('GET', `/api/stores/${bakery}/upcoming`, keeper)).json<{
