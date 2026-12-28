@@ -10,6 +10,7 @@ import {
   sql,
   writeAudit,
   type AuditActor,
+  type AuditEntry,
   type Db,
   type Queue,
 } from '@praxis/db';
@@ -172,7 +173,11 @@ export async function onboard(
   /** Who the audit names, where not the actor: the operator's tools say so ({ actorKind:
    * 'platform' }); the actor still requests the invite (`requested_by`). */
   auditAs?: AuditActor,
+  /** A bulk caller's list: the entries go there, for one writeAudits at the end, so the college's
+   * audit chain lock is not held while the rest are added (audit A91). Written at once otherwise. */
+  audits?: AuditEntry[],
 ): Promise<Onboarded> {
+  const note = (entry: AuditEntry) => (audits ? void audits.push(entry) : writeAudit(trx, entry));
   const issues = await conflicts(trx, p);
   if (issues.length > 0)
     throw new HttpError(409, 'conflict', 'Check the highlighted fields.', issues);
@@ -199,7 +204,7 @@ export async function onboard(
     requestId,
   };
   // The role only: whether someone is a minor is not kept in the append-only log.
-  await writeAudit(trx, { ...audit, action: 'person.created', after: { role: p.role } });
+  await note({ ...audit, action: 'person.created', after: { role: p.role } });
   if (p.batchId) {
     if (p.role === 'student') await requireOpenBatch(trx, p.batchId);
     await trx
@@ -211,13 +216,13 @@ export async function onboard(
         joined_on: await collegeToday(trx),
       })
       .execute();
-    await writeAudit(trx, { ...audit, action: 'batch.joined', after: { batchId: p.batchId } });
+    await note({ ...audit, action: 'batch.joined', after: { batchId: p.batchId } });
   }
   if (password) {
-    await writeAudit(trx, { ...audit, action: 'password.one_time_set' });
+    await note({ ...audit, action: 'password.one_time_set' });
     return { id, oneTimePassword: password };
   }
-  await queueInvite(trx, queue, actor, id, requestId, auditAs);
+  await queueInvite(trx, queue, actor, id, requestId, auditAs, audits);
   return { id };
 }
 
@@ -230,6 +235,8 @@ export async function queueInvite(
   userId: string,
   requestId: string,
   auditAs?: AuditActor,
+  /** As for onboard(): a bulk caller's list. */
+  audits?: AuditEntry[],
 ): Promise<void> {
   const email = await trx
     .insertInto('email_messages')
@@ -241,13 +248,15 @@ export async function queueInvite(
     { tenantId: actor.tenantId, emailId: email.id },
     { db: inTransaction(trx) },
   );
-  await writeAudit(trx, {
+  const entry: AuditEntry = {
     ...(auditAs ?? { actorId: actor.id }),
     action: 'invite.queued',
     entityType: 'user',
     entityId: userId,
     requestId,
-  });
+  };
+  if (audits) audits.push(entry);
+  else await writeAudit(trx, entry);
 }
 
 /**

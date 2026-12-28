@@ -7,7 +7,7 @@ import { createHash, generateKeyPairSync, randomBytes } from 'node:crypto';
 import { createDb, runWithTenant, sql, type Db } from '@praxis/db';
 import { uuidv7 } from '@praxis/shared';
 import sharp from 'sharp';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { collegeIds, erasePerson, runRetention } from '../../worker/src/erasure.ts';
 import { todayIn } from '../src/modules/sessions.ts';
 import {
@@ -965,5 +965,51 @@ describe('J12: block and delete', () => {
       db.selectFrom('auth_code_uses').select('used_at').where('user_id', '=', someone.id).execute(),
     );
     expect(codes).toHaveLength(1);
+  });
+});
+
+describe('a bulk removal and the audit chain (audit A91)', () => {
+  it('puts everyone up for deletion before taking the college’s audit lock, and audits each', async () => {
+    const principal = await newPerson(a, 'principal');
+    const cookie = await strongSession(app, a, principal);
+    const two = await Promise.all([newPerson(a, 'student'), newPerson(a, 'student')]);
+    // Each person's notice is queued as they are put up for deletion: is the lock held then?
+    const held: boolean[] = [];
+    const send = app.queue.send.bind(app.queue);
+    const spy = vi.spyOn(app.queue, 'send').mockImplementation(async (...args) => {
+      const free = await platformDb
+        .transaction()
+        .execute(async (trx) =>
+          sql<{
+            got: boolean;
+          }>`select pg_try_advisory_xact_lock(hashtextextended(${`audit_log:${a.id}`}, 0)) as got`
+            .execute(trx)
+            .then((r) => r.rows[0]?.got),
+        );
+      held.push(!free);
+      return send(...args);
+    });
+    try {
+      const done = await call('POST', '/api/people/bulk', cookie, {
+        action: 'delete',
+        ids: two.map((p) => p.id),
+        reason: 'Left the college',
+      });
+      expect(done.json()).toEqual({ done: 2, skipped: 0 });
+    } finally {
+      spy.mockRestore();
+    }
+    expect(held).toEqual([false, false]);
+    for (const person of two) {
+      const actions = await runWithTenant(a.id, () =>
+        db
+          .selectFrom('audit_log')
+          .select('action')
+          .where('entity_id', '=', person.id)
+          .where('action', '=', 'person.deletion_requested')
+          .execute(),
+      );
+      expect(actions).toHaveLength(1);
+    }
   });
 });

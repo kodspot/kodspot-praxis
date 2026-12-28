@@ -11,6 +11,8 @@ import {
   recordStatus,
   sql,
   writeAudit,
+  writeAudits,
+  type AuditEntry,
   type Db,
   type Queue,
 } from '@praxis/db';
@@ -107,6 +109,8 @@ async function statusBefore(db: Db, userId: string, current: string): Promise<st
 /**
  * Blocks or puts one person up for deletion, inside the caller's transaction. Returns false when
  * they cannot be (themselves, or already blocked, deleted or erased), so a bulk action skips them.
+ * The audit entry goes to `audits`, which the caller writes once at the end: the college's audit
+ * chain lock is then not held while a bulk action goes through everyone (audit A91).
  */
 async function apply(
   trx: Db,
@@ -116,6 +120,7 @@ async function apply(
   action: Action,
   reason: string,
   requestId: string,
+  audits: AuditEntry[],
 ): Promise<boolean> {
   if (userId === actor.id || (await isPrincipal(trx, userId))) return false;
   const person = await trx
@@ -156,7 +161,7 @@ async function apply(
       { db: inTransaction(trx) },
     );
   }
-  await writeAudit(trx, {
+  audits.push({
     actorId: actor.id,
     action: action === 'block' ? 'person.blocked' : 'person.deletion_requested',
     entityType: 'user',
@@ -184,7 +189,19 @@ export function registerRemoval(router: Router, db: Db, queue: Queue): void {
         if (await isPrincipal(db, params.id)) throw principalRefused();
         const done = await db.transaction().execute(async (trx) => {
           await gate(trx, user, 1);
-          return apply(trx, queue, user, params.id, action, body.reason, req.id);
+          const audits: AuditEntry[] = [];
+          const applied = await apply(
+            trx,
+            queue,
+            user,
+            params.id,
+            action,
+            body.reason,
+            req.id,
+            audits,
+          );
+          await writeAudits(trx, audits);
+          return applied;
         });
         if (!done) {
           const exists = await db
@@ -286,9 +303,11 @@ export function registerRemoval(router: Router, db: Db, queue: Queue): void {
       let done = 0;
       await db.transaction().execute(async (trx) => {
         await gate(trx, user, ids.length);
+        const audits: AuditEntry[] = [];
         for (const id of ids)
-          if (await apply(trx, queue, user, id, body.action, body.reason, req.id)) done += 1;
-        await writeAudit(trx, {
+          if (await apply(trx, queue, user, id, body.action, body.reason, req.id, audits))
+            done += 1;
+        audits.push({
           actorId: user.id,
           action:
             body.action === 'block' ? 'people.bulk_blocked' : 'people.bulk_deletion_requested',
@@ -296,6 +315,7 @@ export function registerRemoval(router: Router, db: Db, queue: Queue): void {
           after: { asked: ids.length, done, reason: body.reason },
           requestId: req.id,
         });
+        await writeAudits(trx, audits);
       });
       return { done, skipped: ids.length - done };
     },

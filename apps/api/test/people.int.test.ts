@@ -1,6 +1,6 @@
 // Journey J1, people and permissions (SPEC.md section 5), through the API.
 import { randomBytes } from 'node:crypto';
-import { hashToken, QUEUES, runWithTenant, type EmailJob } from '@praxis/db';
+import { hashToken, QUEUES, runWithTenant, sql, type EmailJob } from '@praxis/db';
 import { DEFAULT_ROLES } from '@praxis/shared';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { invitePrincipal } from '../src/people.ts';
@@ -1313,5 +1313,51 @@ describe("a new college's first principal, invited by email (tenant:create --inv
       db.selectFrom('users').select('id').execute(),
     );
     expect(people).toEqual([]);
+  });
+});
+
+describe('a large import and the audit chain (audit A91)', () => {
+  it('adds every person before taking the college’s audit lock, and audits each of them', async () => {
+    const rows = Array.from({ length: 3 }, () => student());
+    const csv = [
+      'Name,Email,URN,Date of birth,Programme,Batch',
+      ...rows.map((r) => `${r.name},${r.email},${r.urn},${r.dateOfBirth},BHM,2026 A`),
+    ].join('\n');
+    // Each invite is queued while its person is added: is the chain lock held at that moment?
+    const held: boolean[] = [];
+    const send = app.queue.send.bind(app.queue);
+    const spy = vi.spyOn(app.queue, 'send').mockImplementation(async (...args) => {
+      const free = await platformDb
+        .transaction()
+        .execute(async (trx) =>
+          sql<{
+            got: boolean;
+          }>`select pg_try_advisory_xact_lock(hashtextextended(${`audit_log:${a.id}`}, 0)) as got`
+            .execute(trx)
+            .then((r) => r.rows[0]?.got),
+        );
+      held.push(!free);
+      return send(...args);
+    });
+    try {
+      const done = await call('POST', '/api/people/import', boss, { csv });
+      expect(done.json()).toMatchObject({ created: 3 });
+    } finally {
+      spy.mockRestore();
+    }
+    expect(held).toEqual([false, false, false]);
+    const people = await runWithTenant(a.id, () =>
+      db
+        .selectFrom('users')
+        .select('id')
+        .where(
+          'email',
+          'in',
+          rows.map((r) => r.email),
+        )
+        .execute(),
+    );
+    for (const { id } of people)
+      expect(await auditActions(id)).toEqual(['person.created', 'batch.joined', 'invite.queued']);
   });
 });

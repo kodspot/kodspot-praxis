@@ -1,6 +1,15 @@
 // People and permissions (J1): list, add, edit, batch changes, invites, grants and CSV import.
 import { endResetLinks, setPassword } from '@praxis/auth';
-import { inTransaction, QUEUES, sql, writeAudit, type Db, type Queue } from '@praxis/db';
+import {
+  inTransaction,
+  QUEUES,
+  sql,
+  writeAudit,
+  writeAudits,
+  type AuditEntry,
+  type Db,
+  type Queue,
+} from '@praxis/db';
 import { AVATAR_KEYS, can, GRANTABLE, normalizeUrn, type RequestUser } from '@praxis/shared';
 import type { Storage } from '@praxis/storage';
 import { z } from 'zod';
@@ -936,13 +945,16 @@ function registerImport(router: Router, db: Db, queue: Queue): void {
         // Checked again inside the transaction: a second run of the same file finds everyone.
         const rows = await checkImport(trx, body.csv);
         let created = 0;
+        // Written together at the end: the college's audit chain lock is held for moments, not
+        // for the whole import (audit A91).
+        const audits: AuditEntry[] = [];
         for (const row of rows) {
           if (!row.input) continue;
-          await onboard(trx, queue, user, row.input, req.id);
+          await onboard(trx, queue, user, row.input, req.id, undefined, audits);
           created++;
         }
         const report = summary(rows, created);
-        await writeAudit(trx, {
+        audits.push({
           actorId: user.id,
           action: 'people.imported',
           entityType: 'tenant',
@@ -950,6 +962,7 @@ function registerImport(router: Router, db: Db, queue: Queue): void {
           after: { created, existing: report.existing, errors: report.errors },
           requestId: req.id,
         });
+        await writeAudits(trx, audits);
         return report;
       }),
   });
