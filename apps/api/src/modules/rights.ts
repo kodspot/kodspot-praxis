@@ -273,7 +273,14 @@ export function registerRights(
             'not_access',
             'Only an access request is answered with a bundle.',
           );
-        if (request.status === RIGHTS_STATUS.resolved || request.status === RIGHTS_STATUS.rejected)
+        // One made again after a photo was taken down can fail once the request is answered: the
+        // person is still owed it.
+        const owed =
+          request.status === RIGHTS_STATUS.resolved && request.bundle_status === 'failed';
+        if (
+          !owed &&
+          (request.status === RIGHTS_STATUS.resolved || request.status === RIGHTS_STATUS.rejected)
+        )
           throw new HttpError(409, 'closed', 'This request is already answered.');
         // Being made, unless its job was lost (half an hour without an answer): ask again.
         const making =

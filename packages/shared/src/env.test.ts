@@ -94,7 +94,8 @@ describe('parseEnv', () => {
       DATA_ENCRYPTION_KEY: 'k'.repeat(32),
     };
     const ci = readFileSync(new URL('../../../.github/workflows/ci.yml', import.meta.url), 'utf8');
-    const literal = (name: string) => new RegExp(`${name}=(\\S+)`).exec(ci)?.[1] ?? '';
+    const literal = (name: string) =>
+      [...ci.matchAll(/(\w+)=(\S+)/g)].find((m) => m[1] === name)?.[2] ?? '';
     const [authSecret, dataKey] = [literal('AUTH_SECRET'), literal('DATA_ENCRYPTION_KEY')];
     expect(authSecret.length).toBeGreaterThanOrEqual(32);
     expect(dataKey.length).toBeGreaterThanOrEqual(32);

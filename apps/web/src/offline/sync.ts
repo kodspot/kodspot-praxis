@@ -152,7 +152,8 @@ export async function sentBefore(patch: Record<string, unknown>): Promise<Record
 // Anything else (signed out, too many tries, server trouble) is tried again later.
 const FINAL = new Set([400, 404, 409, 413, 415]);
 const isFinal = (error: ApiError) =>
-  FINAL.has(error.status) || error.code === 'storage_unavailable';
+  (FINAL.has(error.status) && error.code !== 'unknown_host') ||
+  error.code === 'storage_unavailable';
 
 /** Sends one waiting photo. Call it holding the record's lock. */
 async function sendPhoto(photo: PendingPhoto): Promise<void> {

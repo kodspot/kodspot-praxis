@@ -106,6 +106,11 @@ async function asking(db: Db, userId: string, now: Date): Promise<boolean> {
         eb('status', 'in', [RIGHTS_STATUS.open, RIGHTS_STATUS.inProgress]),
         eb('bundle_status', '=', 'pending'),
         eb.and([eb('bundle_status', '=', 'ready'), eb('bundle_expires_at', '>', now)]),
+        // Failed: the principal has 30 days to make it again; never held for ever.
+        eb.and([
+          eb('bundle_status', '=', 'failed'),
+          eb('updated_at', '>', new Date(now.getTime() - 30 * DAY)),
+        ]),
       ]),
     )
     .limit(1)

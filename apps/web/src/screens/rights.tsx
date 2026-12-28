@@ -287,7 +287,7 @@ function Answer({ item, onClose }: { item: RightsItem; onClose: () => void }) {
           </div>
         ) : null}
         {item.type === 'access' &&
-        isOpen(item) &&
+        (isOpen(item) || (item.status === 'resolved' && item.bundle?.status === 'failed')) &&
         item.bundle?.status !== 'pending' &&
         item.bundle?.status !== 'ready' ? (
           <Button

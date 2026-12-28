@@ -557,6 +557,13 @@ describe('the access bundle', () => {
       expireBundles({ db, storage: app.storage }, new Date(Date.now() + 31 * 60_000)),
     );
     expect((await bundleState(id)).bundle_status).toBe('failed');
+    // Even once the request is answered: the person is still owed it.
+    await platformDb
+      .updateTable('rights_requests')
+      .set({ status: 'resolved', resolution: 'Sent.', resolved_at: new Date() })
+      .where('id', '=', id)
+      .execute();
+    expect((await call('POST', `/api/rights/${id}/bundle`, boss)).statusCode).toBe(200);
   });
 
   it("asks the principal for a fresh check to download someone else's bundle (review, 6 Dec 2026)", async () => {

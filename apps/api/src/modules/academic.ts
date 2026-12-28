@@ -109,14 +109,15 @@ async function refuseTakenCode(
 
 /** A code sent back as shown (the form shows the stored one, the API reads capitals) while another
  * holds its capital form, both kept before codes were in capitals: it stays (review of A52). */
-async function codeToKeep(trx: Db, table: 'programmes' | 'subjects', id: string, stored: string) {
-  const twin = await trx
-    .selectFrom(table)
-    .select('id')
-    .where(sql<string>`upper(code)`, '=', stored.toUpperCase())
-    .where('id', '!=', id)
-    .executeTakeFirst();
-  return twin ? stored : stored.toUpperCase();
+async function codeToKeep(trx: Db, id: string, stored: string, programmeId?: string) {
+  const capitals = stored.toUpperCase();
+  try {
+    await refuseTakenCode(trx, '', capitals, id, programmeId);
+    return capitals;
+  } catch (error) {
+    if (error instanceof HttpError) return stored;
+    throw error;
+  }
 }
 
 const dishIssue = (message: string) =>
@@ -776,9 +777,7 @@ function registerChanges(router: Router, db: Db): void {
             ]);
         }
         const asShown = body.code === before.code.toUpperCase();
-        const code = asShown
-          ? await codeToKeep(trx, 'programmes', params.id, before.code)
-          : body.code;
+        const code = asShown ? await codeToKeep(trx, params.id, before.code) : body.code;
         if (code !== undefined && !asShown)
           await refuseTakenCode(
             trx,
@@ -1128,7 +1127,7 @@ function registerChanges(router: Router, db: Db): void {
           await checkSemester(trx, before.programme_id, body.semesterNo);
         const asShown = body.code === before.code.toUpperCase();
         const code = asShown
-          ? await codeToKeep(trx, 'subjects', params.id, before.code)
+          ? await codeToKeep(trx, params.id, before.code, before.programme_id)
           : body.code;
         if (code !== undefined && !asShown)
           await refuseTakenCode(

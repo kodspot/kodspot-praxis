@@ -444,6 +444,36 @@ describe('retention at course end', () => {
     expect(await statusOf(student.id)).toBe('erased');
   });
 
+  it('waits up to 30 days when their bundle could not be made, though the request was answered (review of A35)', async () => {
+    const { student } = await studentOfBatch('2026-06-30');
+    const end = Date.parse('2027-06-30T00:00:00Z');
+    await night(new Date(end - 29 * DAY));
+    await emailed(student.id, 'sent');
+    await night(new Date(end - 1 * DAY));
+    await emailed(student.id, 'sent');
+    await runWithTenant(a.id, () =>
+      db
+        .insertInto('rights_requests')
+        .values({
+          user_id: student.id,
+          raised_by: student.id,
+          type: 'access',
+          details: 'Please send me a copy of my data.',
+          due_at: new Date(end + 89 * DAY),
+          status: 'resolved',
+          resolution: 'Sent the copy.',
+          resolved_at: new Date(end),
+          bundle_status: 'failed',
+          updated_at: new Date(end),
+        })
+        .execute(),
+    );
+    await night(new Date(end + 3 * DAY));
+    expect(await statusOf(student.id)).toBe('active');
+    await night(new Date(end + 31 * DAY));
+    expect(await statusOf(student.id)).toBe('erased');
+  });
+
   it('starts the warnings over when the course end moves later', async () => {
     const { student, batchId } = await studentOfBatch('2026-06-30');
     const end = Date.parse('2027-06-30T00:00:00Z');
