@@ -727,6 +727,7 @@ test('a second booking is quicker than the first, and leaving asks before it los
   page,
   request,
   baseURL,
+  hasTouch,
 }) => {
   test.slow();
   const t = tag();
@@ -758,7 +759,9 @@ test('a second booking is quicker than the first, and leaving asks before it los
     // The date and the time, in the app's own pickers: the keyboard and the pointer.
     const day = page.getByLabel('Date of the function');
     await day.fill('2031-05-23');
-    await page.getByRole('button', { name: 'Open the calendar' }).first().click();
+    // A finger on the field opens the same calendar, not the phone's own.
+    if (hasTouch) await day.tap({ force: true });
+    else await page.getByRole('button', { name: 'Open the calendar' }).first().click();
     await expect(page.getByRole('button', { name: 'Friday, 23 May 2031' })).toBeFocused();
     await expectAccessible(page);
     await page.keyboard.press('ArrowDown');

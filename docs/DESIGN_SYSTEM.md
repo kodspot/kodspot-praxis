@@ -78,6 +78,14 @@ Every component supports: default, hover, focus-visible, active, disabled, and w
 
 **Select** (`SelectField`, Kishan, 22 Dec 2026): a styled list in the app's own glass popup on every device, not the phone's or the browser's built-in picker, so every dropdown looks the same. It is Base UI Select: arrow keys, typing to jump, Escape and screen readers work as before. A list with nothing to choose from is shown disabled with a placeholder that says why (Stores' Unit says "Pick the item first"). Tests pick with `choose()` in `e2e/support.ts`.
 
+**Date and time** (`PickerField`, Kishan, 28 Dec 2026): every date, time, and date with time uses our own calendar and clock popup, which follow the theme. The field itself stays the platform's input, so it can be typed into, is read by a screen reader and sends the same values; `type` is `date`, `time` or `datetime-local`. A tap on a touch screen opens our popup, not the phone's. In the calendar: arrow keys, Home, End, Page Up and Page Down (with Shift, a year), and the month's name opens the years. The clock gives minutes by fives; any other minute is typed. Do not use `TextField` with these types.
+
+**Suggestions** (`SuggestField`, 28 Dec 2026): a text field with things to choose from, where anything may still be typed. For a fixed list use `SelectField`.
+
+**Text areas** (`TextAreaField`): as tall as its `rows` and grows with the text. Without `rows` it starts tall, for long writing.
+
+**Words on a screen** never say where another part is ("below", "beside"): it moves with the screen's width. Name the part.
+
 Each component's section, written when it is built, has: purpose, props, states, accessibility notes, do and don't, and a link to its example at `/dev/ui`.
 
 ## 5. The five screen states

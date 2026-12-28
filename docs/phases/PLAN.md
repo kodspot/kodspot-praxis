@@ -437,3 +437,13 @@ Built, reusing what exists: the practical planner's dish panel and the Catalogue
 Decided here (Claude, for Kishan to overrule): giving out may take the stock below zero, as wastage and a practical's usage already can, and the sheet shows what the store has; a menu change never goes back to the principal (unchanged); the chef reads recipes and needs but does not edit the Catalogue unless they are also a professor (unchanged). Not built: reserving stock for a function, purchase orders, transfers between stores, a recipe of the function's own apart from the Catalogue's.
 
 Exit: tests, a review and evidence in `docs/qa/phase-24.md`; a prod release in the daytime with Kishan's approval.
+
+## Phase 25: functions made easy to write
+
+**Status:** built (28 Dec 2026); evidence in `docs/qa/phase-25.md`. Not on prod: that waits for Kishan's approval.
+
+From Kishan's walk-through of the form (28 Dec 2026): a professor plans 30 to 40 functions a month, and the form must be quicker than the paper. No migration and nothing new to set up: what helps is read from the functions the college already keeps.
+
+Decided here (Claude, for Kishan to overrule): the date and time pickers are changed in the whole app, not in Functions only; suggestions come from the college's own functions with a short starting list, not from lists in Setup; a text one customer had is not offered for another; payment is only noted; the country code stays optional; VIPs stay a line in words, with no guest list; a line in words stays possible, as not everything served is a recipe.
+
+Exit: tests, a review and evidence in `docs/qa/phase-25.md`; a prod release in the daytime with Kishan's approval.
