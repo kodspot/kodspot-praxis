@@ -9,7 +9,7 @@ import { RouterProvider } from '@tanstack/react-router';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { ApiError, SIGNED_OUT } from './api.ts';
-import { auth } from './auth-client.ts';
+import { auth, sessionTabs } from './auth-client.ts';
 import { router } from './router.tsx';
 import { listenForInstallOffer } from './install.ts';
 import { applyLook, savedLook } from './themes.ts';
@@ -41,11 +41,11 @@ queryClient.getQueryCache().subscribe((event) => {
   person = now;
 });
 
-// A call answered 401: the session is gone, so ask again who is signed in (J12.1).
-window.addEventListener(
-  SIGNED_OUT,
-  () => void queryClient.invalidateQueries({ queryKey: ['bootstrap'] }),
-);
+// A call answered 401: the session is gone, so ask again who is signed in (J12.1). The same when
+// the person signed out in another tab of the app (audit A84).
+const askWhoIsSignedIn = () => void queryClient.invalidateQueries({ queryKey: ['bootstrap'] });
+window.addEventListener(SIGNED_OUT, askWhoIsSignedIn);
+sessionTabs.addEventListener('message', askWhoIsSignedIn);
 
 // public/theme.js drew this look before the first paint. Again here, in case that file is missing
 // or older than this one (offline, or an old service worker), and to follow the device's light or

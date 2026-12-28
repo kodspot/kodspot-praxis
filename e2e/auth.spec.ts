@@ -18,6 +18,26 @@ test('a student signs in, sees their home, and signs out', async ({ page, reques
   await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible();
 });
 
+test("signing out in one tab clears the app's other tabs at once, without a reload (audit A84)", async ({
+  page,
+  context,
+  request,
+  baseURL,
+}) => {
+  const student = await makePerson(request, String(baseURL), 'student');
+  await signIn(page, student);
+  await expect(page.getByRole('heading', { name: /Good to see you/ })).toBeVisible();
+  const other = await context.newPage();
+  await other.goto('/');
+  await expect(other.getByRole('heading', { name: /Good to see you/ })).toBeVisible();
+  // The other tab has finished loading: nothing it still asks for could learn of the sign-out.
+  await other.waitForLoadState('networkidle');
+  await page.getByRole('button', { name: 'Sign out' }).click();
+  await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible();
+  await expect(other.getByRole('heading', { name: 'Sign in' })).toBeVisible();
+  await expect(other.getByRole('heading', { name: /Good to see you/ })).toHaveCount(0);
+});
+
 test('a wrong password says so without saying whether the account exists', async ({
   page,
   request,
