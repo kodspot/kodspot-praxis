@@ -287,7 +287,17 @@ export async function syncTeamUsage(trx: Db, team: Team, move = false): Promise<
   if (kept) return;
   const session = await trx
     .selectFrom('activity_sessions')
-    .select([sql<string>`scheduled_on::text`.as('on'), 'starts_at', 'status'])
+    .select([
+      sql<string>`scheduled_on::text`.as('on'),
+      'starts_at',
+      'status',
+      // Cancelled before it started: nothing was cooked (review of A15).
+      sql<boolean>`exists (select 1 from status_events e
+        where e.entity_type = 'activity_session' and e.entity_id = activity_sessions.id
+          and e.to_status = ${SESSION_STATUS.archived} and e.at < activity_sessions.starts_at)`.as(
+        'cancelledEarly',
+      ),
+    ])
     .where('id', '=', team.sessionId)
     .executeTakeFirst();
   if (!session || session.on < countedFrom) return;
@@ -337,10 +347,11 @@ export async function syncTeamUsage(trx: Db, team: Team, move = false): Promise<
       .orderBy('id')
       .forKeyShare()
       .execute();
-  // Read under the locks: the sheets as they are, and the team's usage now. A cancelled practical
-  // used nothing: what its sheets took goes back (audit A15).
+  // Read under the locks: the sheets as they are, and the team's usage now. A practical cancelled
+  // before its start used nothing: what its sheets took goes back (audit A15). One cancelled once
+  // it had started was cooked: its usage stays.
   const target = new Map(
-    session.status === SESSION_STATUS.archived
+    session.status === SESSION_STATUS.archived && session.cancelledEarly
       ? []
       : [...(await teamQuantities(trx, team))]
           // Every sheet of the team over the limit for it: nothing is taken (audit A2).

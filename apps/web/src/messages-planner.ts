@@ -188,7 +188,8 @@ export const p = {
     attendance: 'Take attendance',
     copy: 'Copy to another batch or day',
     cancel: 'Cancel this practical',
-    cancelNote: 'Students stop seeing it. A cancelled practical cannot be brought back.',
+    cancelNote:
+      'Students stop seeing it. A cancelled practical cannot be brought back. Before it starts, what its sheets took goes back to the stores; once it has started, the stores keep it as used.',
     cancelAsk: 'Cancel this practical for everyone?',
     cancelYes: 'Cancel it',
     keep: 'Keep it',

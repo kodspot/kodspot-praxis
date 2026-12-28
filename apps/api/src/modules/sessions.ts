@@ -1442,7 +1442,8 @@ export function registerSessions(router: Router, db: Db): void {
           requestId: req.id,
         });
       });
-      // A cancelled practical used nothing: what its sheets took goes back to the store (audit A15).
+      // Cancelled before its start, it used nothing: what its sheets took goes back (audit A15);
+      // once started, its usage stays (ADR-0033 rule 2).
       await syncAfter(db, await teamsOf(db, session.id));
       return { ok: true as const };
     },

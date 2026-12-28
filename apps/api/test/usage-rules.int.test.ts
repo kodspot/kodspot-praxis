@@ -9,6 +9,7 @@ import { milli } from '@praxis/shared';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { erasePerson } from '../../worker/src/erasure.ts';
 import { todayIn } from '../src/modules/sessions.ts';
+import { recountStores } from '../src/stock-usage.ts';
 import * as usage from '../src/modules/usage.ts';
 import {
   closeDbs,
@@ -233,7 +234,7 @@ afterAll(async () => {
 
 describe('Audit G1: what the practicals used, when something changes after the fact', () => {
   it('takes nothing twice when a sheet comes after a count of the shelf (A7)', async () => {
-    const ghee = await ingredient('Ghee');
+    const ghee = await ingredient('Cooking ghee');
     const today = await practical();
     // The food has left the store; the shelf is counted before the sheet is in: 9.5 kg.
     await ok(
@@ -311,6 +312,19 @@ describe('Audit G1: what the practicals used, when something changes after the f
     const photo = await call('POST', `/api/records/${draft}/photos`, cookie, { byteSize: 1000 });
     expect(photo.statusCode).toBe(409);
     expect((await stockOf(bakery, jaggery)).quantity).toBe(10_000_000n);
+  });
+
+  it('keeps what a practical took when it is cancelled after it started: the food was cooked (review of A15)', async () => {
+    const palm = await ingredient('Palm jaggery');
+    // Today from midnight: under way.
+    const p = await practical();
+    await sheet(await student(), p, 'alone', [{ ingredientId: palm, quantity: 300, unit: 'g' }]);
+    expect((await stockOf(bakery, palm)).quantity).toBe(9_700_000n);
+    await ok(call('POST', `/api/sessions/${p}/cancel`, boss));
+    expect((await stockOf(bakery, palm)).quantity).toBe(9_700_000n);
+    // A recount keeps it too.
+    const dry = await runWithTenant(a.id, () => recountStores(db));
+    expect(dry.changes.filter((c) => c.ingredient === 'Palm jaggery')).toEqual([]);
   });
 
   it('keeps the day the stores were first on when they are switched off and on, and counts what came meanwhile (A16)', async () => {
