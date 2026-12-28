@@ -1474,20 +1474,14 @@ describe('audit A59 (review): two planners move one practical at once', () => {
     const { id } = await plan(teacher, { dishIds: [dishId] });
     const sheet = (await join(pupilOf?.cookie ?? '', id, dishId)).json<{ id: string }>().id;
     // Both planners read the practical on its first day, then wait on its row.
-    let release = () => {};
-    const held = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    let ready = () => {};
-    const locked = new Promise<void>((resolve) => {
-      ready = resolve;
-    });
+    const held = Promise.withResolvers<void>();
+    const locked = Promise.withResolvers<void>();
     const holder = platformDb.transaction().execute(async (trx) => {
       await sql`select id from activity_sessions where id = ${id} for update`.execute(trx);
-      ready();
-      await held;
+      locked.resolve();
+      await held.promise;
     });
-    await locked;
+    await locked.promise;
     const move = (on: string) =>
       call('PATCH', `/api/sessions/${id}`, teacher, {
         scheduledOn: on,
@@ -1496,7 +1490,7 @@ describe('audit A59 (review): two planners move one practical at once', () => {
       });
     const both = Promise.all([move(day(5)), move(day(7))]);
     await new Promise((resolve) => setTimeout(resolve, 1500));
-    release();
+    held.resolve();
     await holder;
     expect((await both).map((r) => r.statusCode)).toEqual([200, 200]);
     const [practical, record] = await runWithTenant(a.id, () =>
