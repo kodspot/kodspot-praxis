@@ -349,47 +349,54 @@ export async function renderExport(deps: JournalDeps, exportId: string): Promise
     const sha256 = createHash('sha256').update(pdf).digest();
     const pages = pageCount(pdf);
     const expires = new Date(Date.now() + KEEP_MS);
-    await db.transaction().execute(async (trx) => {
-      await trx
-        .insertInto('media')
-        .values({
-          id: mediaId,
-          kind: 'pdf_export',
-          owner_user_id: userId,
-          entity_type: 'pdf_export',
-          entity_id: exportId,
-          object_key: key,
-          content_type: 'application/pdf',
-          byte_size: pdf.length,
-          sha256,
-          status: 'ready',
-          delete_after: expires,
-        })
-        .execute();
-      await trx
-        .updateTable('pdf_exports')
-        .set({
-          status: 'ready',
-          media_id: mediaId,
-          sha256,
-          page_count: pages,
-          byte_size: pdf.length,
-          expires_at: expires,
-          error: null,
-        })
-        .where('id', '=', exportId)
-        .execute();
-      await trx
-        .insertInto('notifications')
-        .values({
-          user_id: userId,
-          type: 'export_ready',
-          title: 'Your journal is ready to download',
-          body: `${data.records.length} records${pages ? `, ${pages} pages` : ''}. It is kept for 30 days.`,
-          link: '/journal',
-        })
-        .execute();
-    });
+    await db
+      .transaction()
+      .execute(async (trx) => {
+        await trx
+          .insertInto('media')
+          .values({
+            id: mediaId,
+            kind: 'pdf_export',
+            owner_user_id: userId,
+            entity_type: 'pdf_export',
+            entity_id: exportId,
+            object_key: key,
+            content_type: 'application/pdf',
+            byte_size: pdf.length,
+            sha256,
+            status: 'ready',
+            delete_after: expires,
+          })
+          .execute();
+        await trx
+          .updateTable('pdf_exports')
+          .set({
+            status: 'ready',
+            media_id: mediaId,
+            sha256,
+            page_count: pages,
+            byte_size: pdf.length,
+            expires_at: expires,
+            error: null,
+          })
+          .where('id', '=', exportId)
+          .execute();
+        await trx
+          .insertInto('notifications')
+          .values({
+            user_id: userId,
+            type: 'export_ready',
+            title: 'Your journal is ready to download',
+            body: `${data.records.length} records${pages ? `, ${pages} pages` : ''}. It is kept for 30 days.`,
+            link: '/journal',
+          })
+          .execute();
+      })
+      .catch(async (error: unknown) => {
+        // Not recorded: nothing else would find the file, so it goes now (audit A93).
+        await storage.remove(key);
+        throw error;
+      });
     return true;
   } finally {
     await rm(work, { recursive: true, force: true });

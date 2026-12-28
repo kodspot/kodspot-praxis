@@ -1840,6 +1840,10 @@ export function registerAttendance(
             },
             'selfie not stored',
           );
+          // A file with no row is found by nothing that cleans up (audit A93): it goes now.
+          await storage.remove(objectKey).catch(() => {
+            req.log.error({ entryId: entry.id }, 'selfie file not removed');
+          });
           finalFlags = [...entry.flags, 'no_selfie'];
           await db
             .updateTable('attendance_entries')

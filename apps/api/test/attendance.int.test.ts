@@ -1761,3 +1761,53 @@ describe('pairing tries count against the code, not the address (audit A57)', ()
     expect(locked.json<{ error: string }>().error).toBe('code_locked');
   });
 });
+
+describe('a selfie that could not be kept (audit A93)', () => {
+  it('leaves no file behind when its row cannot be saved', async () => {
+    await setting('attendance.selfie', true);
+    const put = app.storage.put.bind(app.storage);
+    const written: string[] = [];
+    // The store takes the file; then the database refuses its row (here: its id is already taken).
+    const spy = vi.spyOn(app.storage, 'put').mockImplementation(async (key, bytes) => {
+      await put(key, bytes);
+      const id = /\/selfies\/([^/]+)\//.exec(key)?.[1];
+      if (!id) return;
+      written.push(key);
+      await runWithTenant(a.id, () =>
+        db
+          .insertInto('media')
+          .values({
+            id,
+            kind: 'selfie',
+            byte_size: 1,
+            object_key: `${key}.taken`,
+            content_type: 'image/jpeg',
+            status: 'deleted',
+          })
+          .execute(),
+      );
+    });
+    try {
+      const someone = await freshStudent();
+      await call('POST', '/api/me/privacy/consents', someone.cookie, {
+        purpose: 'selfie_attendance',
+        on: true,
+      });
+      const { window } = await open(await session());
+      const selfie = (
+        await sharp({ create: { width: 480, height: 640, channels: 3, background: '#a76' } })
+          .jpeg()
+          .toBuffer()
+      ).toString('base64');
+      const scanned = await scan(someone.cookie, someone.device, (await codeNow(window)).qr, {
+        selfie,
+      });
+      expect(scanned.json<{ flags: string[] }>().flags).toContain('no_selfie');
+    } finally {
+      spy.mockRestore();
+      await clear('attendance.selfie');
+    }
+    expect(written).toHaveLength(1);
+    expect(await app.storage.get(written[0] ?? '')).toBeNull();
+  });
+});

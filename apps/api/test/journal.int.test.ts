@@ -649,3 +649,52 @@ describe('the journal limit per student (ASVS V2.4.1)', () => {
     expect(again.statusCode).toBe(429);
   });
 });
+
+describe('journal files (audit A93, A34)', () => {
+  // The limit test above leaves no room this hour.
+  beforeAll(() => setting('journal.per_hour', 100));
+
+  it('leaves no file behind when the finished journal cannot be recorded', async () => {
+    // A sign-in of its own: the route's limit per session is spent by the tests above.
+    const cookie = (await signIn(app, a, pupilPerson)).cookie;
+    const created = await call('POST', '/api/journal/exports', cookie, {
+      template: 'mise',
+      recordIds: [second],
+    });
+    expect(created.statusCode).toBe(200);
+    const exportId = created.json<{ id: string }>().id;
+    const put = app.storage.put.bind(app.storage);
+    const stored: string[] = [];
+    // The store takes the PDF; then the database refuses its row (its id is already taken).
+    const spy = vi.spyOn(app.storage, 'put').mockImplementation(async (key, bytes) => {
+      await put(key, bytes);
+      const id = /\/exports\/([^/]+)\//.exec(key)?.[1];
+      if (!id) return;
+      stored.push(key);
+      await runWithTenant(a.id, () =>
+        db
+          .insertInto('media')
+          .values({
+            id,
+            kind: 'pdf_export',
+            byte_size: 1,
+            object_key: `${key}.taken`,
+            content_type: 'application/pdf',
+            status: 'deleted',
+          })
+          .execute(),
+      );
+    });
+    try {
+      await expect(
+        runWithTenant(a.id, () =>
+          renderExport({ db, storage: app.storage, typst, tenantId: a.id }, exportId),
+        ),
+      ).rejects.toThrow(/duplicate key/);
+    } finally {
+      spy.mockRestore();
+    }
+    expect(stored).toHaveLength(1);
+    expect(await app.storage.get(stored[0] ?? '')).toBeNull();
+  });
+});
