@@ -5,7 +5,7 @@ import { randomUUID } from 'node:crypto';
 import { mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createQueue, ensureQueues, runWithTenant, type Queue } from '@praxis/db';
+import { createQueue, ensureQueues, requireRlsRole, runWithTenant, type Queue } from '@praxis/db';
 import { createDiskStorage, thumbKey } from '@praxis/storage';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createCollege } from '../src/colleges.ts';
@@ -48,6 +48,19 @@ describe('refreshing a demo college', () => {
     await expect(
       runWithTenant(real.id, () => fillAcademy(db, queue, undefined, {})),
     ).rejects.toThrow(/Only a demo college/);
+  });
+
+  it('refuses a connection that skips row-level security, before deleting anything (audit A79)', async () => {
+    const { id } = await demoCollege();
+    // The platform role bypasses row-level security, as an owner's or a superuser's would.
+    await expect(
+      runWithTenant(id, () => resetDemo(platformDb, undefined, { dryRun: true })),
+    ).rejects.toThrow(/row-level security/);
+    await expect(
+      runWithTenant(id, () => fillAcademy(platformDb, queue, undefined, {})),
+    ).rejects.toThrow(/row-level security/);
+    await expect(requireRlsRole(platformDb)).rejects.toThrow(/row-level security/);
+    await expect(requireRlsRole(db)).resolves.toBeUndefined();
   });
 
   it('fills one academy around the real accounts: two practicals held, one a draft, photos on what they show', async () => {

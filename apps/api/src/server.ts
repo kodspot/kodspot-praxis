@@ -1,6 +1,14 @@
 // Starts the API. Configuration comes only from the environment and is validated first.
 import { createAuthFactory } from '@praxis/auth';
-import { createDb, createQueue, ensureQueues, resetTokenKey, log } from '@praxis/db';
+import {
+  createDb,
+  createQueue,
+  ensureQueues,
+  requireRlsRole,
+  resetTokenKey,
+  RlsRoleError,
+  log,
+} from '@praxis/db';
 import { parseEnv } from '@praxis/shared';
 import { storageFor } from '@praxis/storage';
 import { buildApp } from './app.ts';
@@ -23,12 +31,28 @@ const authFor = createAuthFactory({
   clientIpHeader: 'x-praxis-client-ip',
   notify: (notice) => void notices(notice),
 });
+/**
+ * Every request runs inside one college by row-level security: a role that skips it would show
+ * every college to everyone, so the API does not run on one (audit A79).
+ */
+async function checkRole(): Promise<void> {
+  try {
+    await requireRlsRole(db);
+  } catch (error) {
+    if (!(error instanceof RlsRoleError)) throw error;
+    log.error(error.message);
+    process.exit(1);
+  }
+}
+// Before serving, when the database answers; if it does not yet, the start below checks first.
+await checkRole().catch(() => undefined);
 // Started in the background, retrying: if the database is down when the API starts, the API still
 // answers health checks (and /readyz says the database is down) instead of crashing in a loop.
 // Until it is up, a request that queues an email fails, as any database write would.
 void (async () => {
   for (let attempt = 1; ; attempt++) {
     try {
+      await checkRole();
       await queue.start();
       await ensureQueues(queue);
       return;

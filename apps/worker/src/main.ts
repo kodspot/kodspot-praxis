@@ -1,6 +1,7 @@
 // The background worker (ADR-0014): runs queued jobs, each inside its college's tenant context.
 import {
   createDb,
+  requireRlsRole,
   createQueue,
   ensureQueues,
   QUEUES,
@@ -40,6 +41,8 @@ const BundleJobData = z.object({ tenantId: z.uuid(), requestId: z.uuid() });
 
 const env = parseWorkerEnv(process.env);
 const db = createDb(env.DATABASE_URL_APP, { max: 4 });
+// Every job runs inside one college by row-level security: never on a role that skips it (audit A79).
+await requireRlsRole(db);
 const transport = createTransport(transportOptions(env));
 const mailer: Mailer = {
   db,

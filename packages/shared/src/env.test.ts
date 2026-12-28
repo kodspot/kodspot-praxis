@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { parseEnv, parseWorkerEnv } from './env.ts';
 
@@ -81,6 +82,29 @@ describe('parseEnv', () => {
     expect(() => parseEnv(withoutKey)).toThrow(/DATA_ENCRYPTION_KEY/);
     expect(parseEnv(local).DATA_ENCRYPTION_KEY).toBeUndefined();
     expect(() => parseEnv({ ...prod, TEST_API_SECRET: 't'.repeat(32) })).toThrow(/TEST_API_SECRET/);
+  });
+
+  it('refuses in prod the secrets CI uses, which are public, and one key used for both (audit A79)', () => {
+    const prod = {
+      ...local,
+      APP_ENV: 'prod',
+      ...s3,
+      TURNSTILE_SITE_KEY: '0x4AAAAAAAsynthetic',
+      TURNSTILE_SECRET_KEY: '0x4AAAAAAAsynthetic-secret',
+      DATA_ENCRYPTION_KEY: 'k'.repeat(32),
+    };
+    const ci = readFileSync(new URL('../../../.github/workflows/ci.yml', import.meta.url), 'utf8');
+    const literal = (name: string) => new RegExp(`${name}=(\\S+)`).exec(ci)?.[1] ?? '';
+    const [authSecret, dataKey] = [literal('AUTH_SECRET'), literal('DATA_ENCRYPTION_KEY')];
+    expect(authSecret.length).toBeGreaterThanOrEqual(32);
+    expect(dataKey.length).toBeGreaterThanOrEqual(32);
+    expect(() => parseEnv({ ...prod, AUTH_SECRET: authSecret })).toThrow(/AUTH_SECRET/);
+    expect(() => parseEnv({ ...prod, DATA_ENCRYPTION_KEY: dataKey })).toThrow(
+      /DATA_ENCRYPTION_KEY/,
+    );
+    expect(() => parseEnv({ ...prod, AUTH_SECRET: 'k'.repeat(32) })).toThrow(/DATA_ENCRYPTION_KEY/);
+    // Elsewhere they are what CI runs with.
+    expect(parseEnv({ ...local, AUTH_SECRET: authSecret }).APP_ENV).toBe('local');
   });
 });
 

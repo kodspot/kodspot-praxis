@@ -13,7 +13,15 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { createPerson } from '@praxis/auth';
-import { createDb, createQueue, runWithTenant, sql, writeAudit } from '@praxis/db';
+import {
+  createDb,
+  createQueue,
+  requireRlsRole,
+  runWithTenant,
+  sql,
+  writeAudit,
+  type Db,
+} from '@praxis/db';
 import { showQuantity } from '@praxis/shared';
 import { storageFor } from '@praxis/storage';
 import { importCatalogue } from './catalogue-import.ts';
@@ -29,6 +37,21 @@ if (!process.env.APP_ENV && existsSync(local)) process.loadEnvFile(local);
 const [command, ...rest] = process.argv.slice(2);
 /** A quantity of the stores, whatever its sign, as people read it. */
 const amount = (q: bigint, dimension: string) => showQuantity(q < 0n ? -q : q, dimension);
+
+/**
+ * The app role's connection, refused if its role skips row-level security: these commands rely
+ * on it to keep each statement inside one college (audit A79).
+ */
+async function appConnection(url: string, max: number): Promise<Db> {
+  const appDb = createDb(url, { max });
+  try {
+    await requireRlsRole(appDb);
+  } catch (error) {
+    await appDb.destroy();
+    throw error;
+  }
+  return appDb;
+}
 
 if (command === 'catalogue:import') {
   // A college's own data: the app role under row-level security, in that college's context.
@@ -46,7 +69,7 @@ if (command === 'catalogue:import') {
   });
   if (!values.host || (!values.ingredients && !values.dishes))
     throw new Error('--host and at least one of --ingredients or --dishes are required');
-  const appDb = createDb(appUrl, { max: 2 });
+  const appDb = await appConnection(appUrl, 2);
   try {
     const { rows } = await sql<{
       id: string | null;
@@ -88,7 +111,7 @@ if (command === 'stores:recount') {
     options: { host: { type: 'string' }, apply: { type: 'boolean', default: false } },
   });
   if (!values.host) throw new Error('--host is required');
-  const appDb = createDb(appUrl, { max: 2 });
+  const appDb = await appConnection(appUrl, 2);
   try {
     const { rows } = await sql<{
       id: string | null;
@@ -161,7 +184,7 @@ if (command === 'demo:reset' || command === 'demo:fill') {
   // No guessing: without APP_ENV there is no storage, and a reset with files refuses to run.
   const appEnv = process.env.APP_ENV;
   const storage = appEnv ? storageFor({ ...process.env, APP_ENV: appEnv }) : undefined;
-  const appDb = createDb(appUrl, { max: 2 });
+  const appDb = await appConnection(appUrl, 2);
   const queue = createQueue(appDb, 'sender');
   try {
     await queue.start();
@@ -212,7 +235,7 @@ if (command === 'account:lock' || command === 'account:reopen') {
   });
   if (!values.host || !values.email || !values.reason)
     throw new Error('--host, --email and --reason are required');
-  const appDb = createDb(appUrl, { max: 2 });
+  const appDb = await appConnection(appUrl, 2);
   try {
     if (command === 'account:lock') {
       const { oneTimePassword } = await lockAccount(
@@ -241,7 +264,7 @@ async function invite(
 ): Promise<void> {
   const appUrl = process.env.DATABASE_URL_APP;
   if (!appUrl) throw new Error('DATABASE_URL_APP is not set');
-  const appDb = createDb(appUrl, { max: 2 });
+  const appDb = await appConnection(appUrl, 2);
   const queue = createQueue(appDb, 'sender');
   try {
     await queue.start();
@@ -271,7 +294,7 @@ if (command === 'principal:invite') {
   const principal = PrincipalInput.parse({ email: values.email, name: values.name ?? 'Principal' });
   const appUrl = process.env.DATABASE_URL_APP;
   if (!appUrl) throw new Error('DATABASE_URL_APP is not set');
-  const lookup = createDb(appUrl, { max: 1 });
+  const lookup = await appConnection(appUrl, 1);
   let tenantId: string | null | undefined;
   try {
     const { rows } = await sql<{

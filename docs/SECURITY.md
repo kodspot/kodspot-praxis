@@ -130,7 +130,7 @@ A Chef (Phase 23) is a fifth staff role: it reads the Catalogue and holds `funct
 
 ## 5. Tenant isolation
 
-- Every tenant table has `tenant_id`, forced row-level security and a tenant policy. The app's database role cannot bypass it.
+- Every tenant table has `tenant_id`, forced row-level security and a tenant policy. The app's database role cannot bypass it. The API, the worker and the admin commands check this at start and refuse to run on a role that is a superuser or has BYPASSRLS (audit A79).
 - All queries go through the tenant-aware pool, which sets the tenant on every connection checkout. Nothing else may open a connection.
 - Composite foreign keys stop a row from pointing at another tenant's row.
 - A catalog test fails the build if any table is missing these.

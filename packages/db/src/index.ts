@@ -56,6 +56,31 @@ function joinResults(result: unknown): unknown {
   return { rows: result.flatMap((one: unknown) => Reflect.get(Object(one), 'rows') ?? []) };
 }
 
+/** The app's connection skips row-level security: nothing may run on it. */
+export class RlsRoleError extends Error {
+  constructor() {
+    super(
+      'The app connection skips row-level security (a superuser or BYPASSRLS role): refusing to run. Connect as the app role (RUNBOOK).',
+    );
+  }
+}
+
+/**
+ * Refuses a connection whose role skips row-level security, a superuser's or one with BYPASSRLS:
+ * tenant isolation rests on the API, the worker and the admin commands connecting as the app role,
+ * and an owner's address pasted into the wrong setting would show every college to everyone, or
+ * let a demo reset delete another college's records (audit A79). Run before serving or changing
+ * anything.
+ */
+export async function requireRlsRole(db: Db): Promise<void> {
+  const { rows } = await sql<{
+    skips: boolean;
+  }>`select rolsuper or rolbypassrls as skips from pg_roles where rolname = current_user`.execute(
+    db,
+  );
+  if (rows[0]?.skips !== false) throw new RlsRoleError();
+}
+
 /**
  * The tenant-aware database (ADR-0002). Every connection checkout sets app.tenant_id from the
  * context, or clears it, so row-level security applies to every query. With no tenant in

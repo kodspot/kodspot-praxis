@@ -4,6 +4,13 @@ import { z } from 'zod';
 const TURNSTILE_TEST_KEY = /^[123]x0{10}/;
 export const isTurnstileTestKey = (key: string): boolean => TURNSTILE_TEST_KEY.test(key);
 
+// The secrets CI starts the image with (.github/workflows/ci.yml). The repository is public, so in
+// prod they would let anyone sign session cookies or open sealed data (audit A79).
+const CI_SECRETS = new Set([
+  'ci-only-secret-that-is-at-least-32-chars',
+  'ci-only-encryption-key-at-least-32-chars',
+]);
+
 // Grows with the features: a variable is added here in the change that first reads it.
 const shape = {
   APP_ENV: z.enum(['local', 'dev', 'prod']),
@@ -102,6 +109,18 @@ function checkProd(
   if (env.TEST_API_SECRET !== undefined) {
     ctx.addIssue({ code: 'custom', path: ['TEST_API_SECRET'], message: 'must not be set in prod' });
   }
+  for (const key of ['AUTH_SECRET', 'DATA_ENCRYPTION_KEY'] as const) {
+    const value = env[key];
+    if (typeof value === 'string' && CI_SECRETS.has(value))
+      ctx.addIssue({ code: 'custom', path: [key], message: 'is the public CI value' });
+  }
+  // Two keys, so one leaking does not give the other away.
+  if (env.DATA_ENCRYPTION_KEY !== undefined && env.DATA_ENCRYPTION_KEY === env.AUTH_SECRET)
+    ctx.addIssue({
+      code: 'custom',
+      path: ['DATA_ENCRYPTION_KEY'],
+      message: 'must differ from AUTH_SECRET',
+    });
   for (const key of ['TURNSTILE_SITE_KEY', 'TURNSTILE_SECRET_KEY'] as const) {
     const value = env[key];
     if (typeof value === 'string' && isTurnstileTestKey(value)) {

@@ -8,7 +8,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { createPerson } from '@praxis/auth';
-import { recordStatus, sql, writeAudit, type Db, type Queue } from '@praxis/db';
+import { recordStatus, requireRlsRole, sql, writeAudit, type Db, type Queue } from '@praxis/db';
 import { fromMilli, lineCost, milli, toBase, uuidv7, type RequestUser } from '@praxis/shared';
 import { keyFor, mediaFileKeys, thumbKey, type Storage } from '@praxis/storage';
 import { createIngredient, saveDish } from './catalogue.ts';
@@ -83,6 +83,9 @@ export async function resetDemo(
   storage: Storage | undefined,
   options: { dryRun: boolean },
 ): Promise<{ counts: Record<string, number>; files: number; notRemoved: string[] }> {
+  // Its deletes have no college filter of their own: row-level security is what keeps them in
+  // the demo college (audit A79).
+  await requireRlsRole(db);
   const counts: Record<string, number> = {};
   let keys: string[] = [];
   class DryRun extends Error {}
@@ -272,6 +275,7 @@ export async function fillAcademy(
   storage: Storage | undefined,
   options: { professorEmail?: string; studentEmail?: string; now?: Date },
 ): Promise<AcademyReport> {
+  await requireRlsRole(db);
   const now = options.now ?? new Date();
   const random = seeded(20_261_214);
   const pick = <T>(list: readonly T[]): T => {
