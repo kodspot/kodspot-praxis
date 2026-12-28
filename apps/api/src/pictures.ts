@@ -61,6 +61,18 @@ async function photoConsents(db: Db, userIds: readonly string[]): Promise<Set<st
   return consenting;
 }
 
+/** The people's kept profile photos. A photo's row is about its person (entity 'user'), so the
+ * media index by entity finds it; by owner alone every file of the college was read (audit A98). */
+export const readyProfilePhotos = (db: Db, userIds: readonly string[]) =>
+  db
+    .selectFrom('media')
+    .select(['id', 'owner_user_id'])
+    .where('entity_type', '=', 'user')
+    .where('entity_id', 'in', userIds)
+    .where('kind', '=', 'profile_photo')
+    .where('status', '=', 'ready')
+    .where('owner_user_id', 'in', userIds);
+
 /** What each person shows: their photo where allowed and consented, else their avatar where
  * avatars are offered, else nothing (the screen shows initials). */
 export async function picturesOf(
@@ -81,15 +93,7 @@ export async function picturesOf(
           .where('avatar', 'is not', null)
           .execute()
       : [],
-    photosOffered(mode)
-      ? db
-          .selectFrom('media')
-          .select(['id', 'owner_user_id'])
-          .where('kind', '=', 'profile_photo')
-          .where('status', '=', 'ready')
-          .where('owner_user_id', 'in', userIds)
-          .execute()
-      : [],
+    photosOffered(mode) ? readyProfilePhotos(db, userIds).execute() : [],
   ]);
   for (const a of avatars) {
     const picture = pictures.get(a.user_id);

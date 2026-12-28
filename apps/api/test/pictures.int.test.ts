@@ -1,9 +1,10 @@
 // Pictures (Kishan, 9 Dec 2026): an avatar, or a photo with its own consent (a parent's letter
 // for a student under 18), as the principal allows; shown only to who may see the person.
-import { runWithTenant } from '@praxis/db';
+import { runWithTenant, sql } from '@praxis/db';
 import sharp from 'sharp';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { runRetention } from '../../worker/src/erasure.ts';
+import { readyProfilePhotos } from '../src/pictures.ts';
 import {
   closeDbs,
   db,
@@ -453,5 +454,21 @@ describe('consent switches (audit A88)', () => {
       purposes: { key: string; on: boolean }[];
     }>();
     expect(state.purposes.find((p) => p.key === 'social_sharing')?.on).toBe(true);
+  });
+});
+
+describe('the profile photo lookup (audit A98)', () => {
+  it('finds a person’s photo through the media index by entity, never by scanning every file', async () => {
+    const { person } = await studentIn(null);
+    const plan = await runWithTenant(a.id, () =>
+      db.transaction().execute(async (trx) => {
+        // The table is small here: the planner is told to avoid a scan, so the plan shows what
+        // index it can use.
+        await sql`set local enable_seqscan = off`.execute(trx);
+        const rows = await readyProfilePhotos(trx, [person.id]).explain();
+        return rows.map((r) => String(Object.values(r)[0])).join('\n');
+      }),
+    );
+    expect(plan).toMatch(/Index Cond: .*entity_id/);
   });
 });

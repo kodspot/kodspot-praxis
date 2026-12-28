@@ -8,7 +8,14 @@ import { keyFor, type Storage } from '@praxis/storage';
 import type { FastifyReply } from 'fastify';
 import { z } from 'zod';
 import { PhotoBusy, preparePhoto } from '../photo-prepare.ts';
-import { avatarsOffered, pictureMode, pictureOf, photosOffered, squareOf } from '../pictures.ts';
+import {
+  avatarsOffered,
+  pictureMode,
+  pictureOf,
+  photosOffered,
+  readyProfilePhotos,
+  squareOf,
+} from '../pictures.ts';
 import { HttpError, type Router } from '../routes.ts';
 import { setSettings } from '../settings.ts';
 import { expirePhotos, privacyState } from './privacy.ts';
@@ -60,13 +67,7 @@ export function registerPictures(router: Router, db: Db, storage: Storage | unde
         .select('avatar')
         .where('user_id', '=', userId)
         .executeTakeFirst(),
-      db
-        .selectFrom('media')
-        .select('id')
-        .where('kind', '=', 'profile_photo')
-        .where('owner_user_id', '=', userId)
-        .where('status', '=', 'ready')
-        .executeTakeFirst(),
+      readyProfilePhotos(db, [userId]).executeTakeFirst(),
       pictureOf(db, userId),
       privacyState(db, userId),
     ]);

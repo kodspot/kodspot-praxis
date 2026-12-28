@@ -32,6 +32,8 @@ export async function expirePhotos(db: Db, userId: string, actorId?: string): Pr
   const due = await db
     .updateTable('media')
     .set({ status: 'deleted', delete_after: new Date() })
+    .where('entity_type', '=', 'user')
+    .where('entity_id', '=', userId)
     .where('kind', '=', 'profile_photo')
     .where('owner_user_id', '=', userId)
     .where('status', '=', 'ready')
