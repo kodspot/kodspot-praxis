@@ -924,6 +924,8 @@ function Editor({
     method: waitingPatch.method ?? record.method,
     notes: waitingPatch.notes ?? record.notes,
   }));
+  // The method as last typed or put back: the offline submit checks it (review of A20).
+  const methodNow = useRef(texts.method);
   // A sheet opened by mistake gives its place back while nothing is on it (audit A8); the server
   // decides, under the dish's places lock.
   const navigate = useNavigate();
@@ -955,6 +957,7 @@ function Editor({
     void keep(`/api/records/${record.id}`, saved);
     textVersions.current = { method: saved.methodVersion, notes: saved.notesVersion };
     setTexts((now) => ({ key: now.key + 1, method: saved.method, notes: saved.notes }));
+    methodNow.current = saved.method;
     await queryClient.invalidateQueries({ queryKey: ['revisions', record.id] });
   }
 
@@ -1044,6 +1047,7 @@ function Editor({
       set,
       // The method and notes keep their own text while typed; only the save needs it.
       text: (key, value) => {
+        if (key === 'method') methodNow.current = value;
         dirtyHeader.current = { ...dirtyHeader.current, [key]: value };
         scheduleRef.current();
       },
@@ -1288,13 +1292,8 @@ function Editor({
                 submitFrom.current = record.returnedAt;
                 if (!navigator.onLine) {
                   // What the server would refuse is said now, not after the phone said queued.
-                  // The method lives in the save queue while typed, not in the header state.
-                  const typed = dirtyHeader.current.method ?? inFlight.current.patch?.method;
-                  const missing = missingForSubmit(
-                    record.kind,
-                    typeof typed === 'string' ? typed : headerRef.current.method,
-                    latest.current,
-                  );
+                  // The method as typed, saved or not: the header state keeps the one it opened with.
+                  const missing = missingForSubmit(record.kind, methodNow.current, latest.current);
                   if (missing.length > 0) {
                     submitting.setError(
                       missing
