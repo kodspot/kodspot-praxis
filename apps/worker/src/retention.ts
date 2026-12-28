@@ -5,8 +5,9 @@
 // end must not erase anyone at short notice): through the same erasure as a deletion
 // (erasePerson). Not while their own request for their data is open, or its bundle is being made
 // or still to be downloaded: the warnings tell them to ask (Rule 8(2)). A course end moved later
-// starts the warnings over. Only once the latest warning email was sent: a failed one is given
-// again, the erasure 30 days after it (audit A87). Staff, and students in no batch, are not touched.
+// starts the warnings over. Each step waits until the last warning's email was sent: a failed or
+// lost one is given again as a first warning, the erasure 30 days after it (audit A87). Staff, and
+// students in no batch, are not touched.
 import {
   inTransaction,
   log,
@@ -111,21 +112,30 @@ async function asking(db: Db, userId: string, now: Date): Promise<boolean> {
   return open !== undefined;
 }
 
+/** An email's retries last about half an hour: one still waiting after this was lost (review). */
+const EMAIL_LOST = 3 * DAY;
+
 /**
  * What became of the person's latest warning email (audit A87): sent (a bounce or complaint means
- * it went), still being sent, or not sent (failed after its retries, or no longer there).
+ * it went), still being sent, or not sent (failed after its retries, no longer there, or still
+ * waiting days on, its job lost).
  */
-async function lastWarning(db: Db, userId: string): Promise<'sent' | 'sending' | 'not_sent'> {
+async function lastWarning(
+  db: Db,
+  userId: string,
+  now: Date,
+): Promise<'sent' | 'sending' | 'not_sent'> {
   const email = await db
     .selectFrom('email_messages')
-    .select('status')
+    .select(['status', 'created_at'])
     .where('user_id', '=', userId)
     .where('template', 'in', ['retention_first', 'retention_last'])
     .orderBy('created_at', 'desc')
     .orderBy('id', 'desc')
     .limit(1)
     .executeTakeFirst();
-  if (email?.status === 'queued') return 'sending';
+  if (email?.status === 'queued')
+    return now.getTime() - email.created_at.getTime() > EMAIL_LOST ? 'not_sent' : 'sending';
   return email && email.status !== 'failed' ? 'sent' : 'not_sent';
 }
 
@@ -202,6 +212,16 @@ export async function courseEndNightly(
         // The second 48 hours before the erasure, which is never sooner than 30 days after the first.
         const erasure = Math.max(person.end, (person.warnedAt ?? at) + NOTICE);
         if (at >= erasure - 2 * DAY) {
+          // Only once the first warning's email went: one that failed is given again, the 30 days
+          // from it (review of A87); one still being sent waits a night.
+          const sent = await lastWarning(db, person.id, now);
+          if (sent === 'sending') continue;
+          if (sent === 'not_sent') {
+            await warn(db, queue, tenantId, person, 1, erasureDay(person, at + NOTICE), now);
+            warned += 1;
+            warnedAgain += 1;
+            continue;
+          }
           await warn(db, queue, tenantId, person, 2, erasureDay(person, at + 2 * DAY), now);
           warned += 1;
         }
@@ -211,7 +231,7 @@ export async function courseEndNightly(
       ) {
         // Only once the latest warning email went (audit A87): one still being sent waits a night;
         // one that failed is given again as a first warning, the erasure 30 days after it.
-        const sent = await lastWarning(db, person.id);
+        const sent = await lastWarning(db, person.id, now);
         if (sent === 'sending') continue;
         if (sent === 'not_sent') {
           await warn(db, queue, tenantId, person, 1, erasureDay(person, at + NOTICE), now);
