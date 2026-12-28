@@ -727,4 +727,58 @@ describe('journal files (audit A93, A34)', () => {
     expect(left).toBeUndefined();
     expect(await app.storage.get(old.object_key)).toBeNull();
   });
+  it('refuses a journal with more photos than one render can hold, and says so (audit A33)', async () => {
+    const cookie = (await signIn(app, a, pupilPerson)).cookie;
+    const record = await written(cookie, 'Many photos.');
+    const made = await call('POST', '/api/journal/exports', cookie, {
+      template: 'mise',
+      recordIds: [record],
+    });
+    expect(made.statusCode).toBe(200);
+    const exportId = made.json<{ id: string }>().id;
+    await runWithTenant(a.id, async () => {
+      await db
+        .updateTable('pdf_exports')
+        .set({ status: 'failed' })
+        .where('id', '=', exportId)
+        .execute();
+      // 120 more photos on the record: 121 in all.
+      await db
+        .insertInto('media')
+        .values(
+          Array.from({ length: 120 }, () => {
+            const id = uuidv7();
+            return {
+              id,
+              kind: 'dish_photo',
+              entity_type: 'work_record',
+              entity_id: record,
+              object_key: `${a.id}/photos/${id}/screen.jpg`,
+              content_type: 'image/jpeg',
+              byte_size: 1,
+              status: 'ready',
+            };
+          }),
+        )
+        .execute();
+    });
+    const refused = await call('POST', '/api/journal/exports', cookie, {
+      template: 'mise',
+      recordIds: [record],
+    });
+    expect(refused.statusCode).toBe(400);
+    expect(refused.json()).toMatchObject({
+      error: 'too_many_photos',
+      message:
+        'These records have 121 photos, and one journal takes up to 120. Choose fewer records.',
+    });
+    const again = await call('POST', `/api/journal/exports/${exportId}/again`, cookie);
+    expect(again.statusCode).toBe(400);
+    expect(again.json<{ error: string }>().error).toBe('too_many_photos');
+    expect(
+      (await call('GET', '/api/journal/records', cookie))
+        .json<{ records: { id: string; photos: number }[] }>()
+        .records.find((r) => r.id === record)?.photos,
+    ).toBe(121);
+  });
 });

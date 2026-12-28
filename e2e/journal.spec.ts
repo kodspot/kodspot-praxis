@@ -94,6 +94,10 @@ test('a student makes their journal in a design of their choice and downloads it
   await openFromNav(pupil, 'Journal');
   await expect(pupil.getByRole('heading', { name: 'My journal' })).toBeVisible();
   await expect(pupil.getByText('2 records chosen')).toBeVisible();
+  // One journal's limits, photos too (audit A33).
+  await expect(
+    pupil.getByText(/0 photos · up to 100 records and 120 photos in one journal/),
+  ).toBeVisible();
   await expectAccessible(pupil);
   await pupil.getByText('Pass', { exact: true }).click();
   await pupil.getByRole('button', { name: 'Make my journal' }).click();

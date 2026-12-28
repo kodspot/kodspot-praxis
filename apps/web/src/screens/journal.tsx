@@ -19,11 +19,10 @@ import { j } from '../messages-journal.ts';
 import { t } from '../messages.ts';
 import { Shell } from '../shell.tsx';
 import { dateLabel } from '../dates.ts';
+import { firstThatFit, MAX_PHOTOS, MAX_RECORDS } from '../journal-choice.ts';
 
 type Template = 'mise' | 'pass' | 'glasshouse';
 const DESIGNS: Template[] = ['mise', 'pass', 'glasshouse'];
-// The most one journal takes (the API's limit).
-const MAX_RECORDS = 100;
 interface Choice {
   id: string;
   sheetNo: number;
@@ -83,11 +82,10 @@ export default function JournalScreen({ data, me }: { data: Bootstrap; me: Me })
 function Builder({ choices }: { choices: Choice[] }) {
   const queryClient = useQueryClient();
   const action = useAction();
-  // All of them when they fit in one journal; otherwise the student chooses.
-  const [chosen, setChosen] = useState<Set<string>>(
-    () => new Set(choices.length <= MAX_RECORDS ? choices.map((c) => c.id) : []),
-  );
-  const tooMany = chosen.size > MAX_RECORDS;
+  // As many as fit in one journal, records and photos (audit A33); the student changes them.
+  const [chosen, setChosen] = useState<Set<string>>(() => firstThatFit(choices));
+  const photos = choices.filter((c) => chosen.has(c.id)).reduce((n, c) => n + c.photos, 0);
+  const tooMany = chosen.size > MAX_RECORDS || photos > MAX_PHOTOS;
   const [design, setDesign] = useState<Template>('mise');
   const toggle = (id: string) =>
     setChosen((all) => {
@@ -102,10 +100,7 @@ function Builder({ choices }: { choices: Choice[] }) {
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="font-display text-lg font-semibold">{j.records}</h2>
           <div className="flex gap-2">
-            <Button
-              variant="ghost"
-              onClick={() => setChosen(new Set(choices.slice(0, MAX_RECORDS).map((c) => c.id)))}
-            >
+            <Button variant="ghost" onClick={() => setChosen(firstThatFit(choices))}>
               {j.all}
             </Button>
             <Button variant="ghost" onClick={() => setChosen(new Set())}>
@@ -135,7 +130,7 @@ function Builder({ choices }: { choices: Choice[] }) {
           ))}
         </ul>
         <p className={`text-sm ${tooMany ? 'text-danger' : 'text-text-muted'}`}>
-          {j.chosen(chosen.size)} · {j.limit(MAX_RECORDS)}
+          {j.chosen(chosen.size)} · {j.photos(photos)} · {j.limit(MAX_RECORDS, MAX_PHOTOS)}
         </p>
       </Card>
       <Card className="flex flex-col gap-3 p-5">

@@ -185,7 +185,7 @@ Criteria are numbered `J<journey>.<n>` and referenced from tests.
 - J8.3 Ratings and marks appear only if the principal allows students to see them.
 - J8.4 The export runs in the background. The student is notified, downloads through a short-lived link, and sees past exports. A file expires after 30 days and can be made again.
 - J8.5 A student can export only their own records.
-- J8.6 A 30-dish journal with photos meets the time and size budget set in the Phase 0 measurement.
+- J8.6 A 30-dish journal with photos meets the time and size budget set in the Phase 0 measurement. One journal takes at most 100 records and 120 photos (ADR-0006, amendment of 28 Dec 2026); the screen chooses within both and says so.
 
 ### J9. Social sharing
 

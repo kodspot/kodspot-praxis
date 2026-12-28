@@ -4,6 +4,8 @@
 //   node scripts/journal-samples.ts <out-dir> [records] --previews (also apps/web/public/journal/*.png)
 //   node scripts/journal-samples.ts <out-dir> 30 --budget          (J8.6: three photo-like photos per
 //     dish; fails if a design takes 10 s or more, or its PDF reaches 25 MB, as ADR-0006 sets)
+//   node scripts/journal-samples.ts <out-dir> 40 --most            (the largest journal the API takes:
+//     120 photo-like photos; run inside the worker's memory limit, which kills it if it needs more)
 import { execFileSync } from 'node:child_process';
 import { copyFileSync, mkdirSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -23,6 +25,9 @@ const METHOD =
   'Heat oil in a heavy kadai and splutter the mustard seeds.\nAdd the chana dal and fry until golden, then the curry leaves and a pinch of asafoetida.\nFold in the cooled rice and season. Finish with lemon juice and chopped coriander.';
 
 const budget = process.argv.includes('--budget');
+const most = process.argv.includes('--most');
+/** Photos as hard to compress as real ones, three to a dish. */
+const realistic = budget || most;
 const previews = process.argv.includes('--previews');
 
 /** A photo-like JPEG as the worker embeds it (1000 px, quality 80: apps/worker/src/journal.ts). For
@@ -31,7 +36,7 @@ async function photo(path: string, seed: number): Promise<void> {
   const hue = (seed * 47) % 360;
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="750"><rect width="100%" height="100%" fill="hsl(${hue},45%,35%)"/><circle cx="500" cy="375" r="285" fill="#f4efe6"/><circle cx="500" cy="375" r="210" fill="hsl(${(hue + 30) % 360},65%,50%)"/></svg>`;
   const picture = sharp(Buffer.from(svg));
-  if (budget)
+  if (realistic)
     picture.composite([
       {
         input: await sharp({
@@ -64,7 +69,7 @@ const data = {
     Array.from({ length: records }, async (_, i) => {
       // The first dish has photos and a review, so the previews show a full page.
       const photos = Array.from(
-        { length: budget ? 3 : (i + 3) % 4 },
+        { length: realistic ? 3 : (i + 3) % 4 },
         (__, p) => `photos/${i}-${p}.jpg`,
       );
       for (const [p, file] of photos.entries()) await photo(join(out, file), i * 4 + p);

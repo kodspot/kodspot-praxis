@@ -50,3 +50,7 @@ Local numbers are from the Windows dev PC; the arm64 numbers for both sizes are 
 - **Photos** go in at 1000 px on the long side, JPEG quality 80, made by the worker with sharp. A photo prints about 85 mm wide, so that is about 300 dpi. At the earlier 1200 px and quality 82, 30 dishes with 90 hard-to-compress photos came to 25.5 MB, over the 25 MB budget; at 1000 px they come to 16.6 MB.
 - **Measured** on the Windows PC: 30 dishes, 90 photos, each design in under 1 s. CI renders all three on arm64 in the job "Render and grammar measurements" and fails above 10 s or 25 MB.
 - **Typst** is pinned by SHA-256 in `pnpm stack:up` (the PC and CI) and in the image.
+
+## Amendment, 28 Dec 2026: the most photos in one journal (audit A33)
+
+Typst decodes every photo of a journal at once, about 3 MB each at 1000 px. Measured on the Windows PC with photo-like photos: 90 photos peak at about 320 MB, 120 at about 410 MB, 150 at about 505 MB. The worker's 768 MB also holds Node and the photos and PDF in `/tmp`, so a journal takes **at most 120 photos** (and 100 records). The API counts a journal's photos before queueing it, new or made again, and refuses more with a plain message; the journal screen chooses records in order within both limits and shows the photo count. CI renders a 120-photo journal inside a 768 MB limit (`scripts/journal-samples.ts <dir> 40 --most`). The PDF of 120 photos is about 22 MB, inside the 25 MB budget.
