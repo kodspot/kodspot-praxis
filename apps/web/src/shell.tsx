@@ -224,10 +224,15 @@ function SyncBanner({ online }: { online: boolean }) {
     const send = () => void syncAll().catch(() => undefined);
     send();
     window.addEventListener('online', send);
+    // What counts differs online and offline (waiting): asked again when that changes.
+    window.addEventListener('online', update);
+    window.addEventListener('offline', update);
     const stop = onChange(update);
     return () => {
       stop();
       window.removeEventListener('online', send);
+      window.removeEventListener('online', update);
+      window.removeEventListener('offline', update);
     };
   }, []);
   const parts = t.app.waiting(count.changes, count.photos);
