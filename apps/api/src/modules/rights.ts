@@ -333,20 +333,25 @@ export function registerRights(
       // The principal taking someone else's data out: a data export, so a fresh check.
       if (row.user_id !== user.id) requireRecentCheck(user);
       if (!row.bundle_expires_at || row.bundle_expires_at <= new Date()) throw bundleGone();
-      const bytes = await storage.get(row.object_key);
-      if (!bytes) throw bundleGone();
+      // Sent as it is read: a bundle can be hundreds of MB (audit A32).
+      const file = await storage.stream(row.object_key);
+      if (!file) throw bundleGone();
       await writeAudit(db, {
         actorId: user.id,
         action: 'rights.bundle_downloaded',
         entityType: 'rights_request',
         entityId: params.id,
         requestId: req.id,
+      }).catch((error: unknown) => {
+        file.body.destroy();
+        throw error;
       });
       return reply
         .header('content-type', 'application/zip')
+        .header('content-length', file.size)
         .header('content-disposition', 'attachment; filename="praxis-my-data.zip"')
         .header('cache-control', 'private, no-store')
-        .send(bytes);
+        .send(file.body);
     },
   });
 

@@ -1,7 +1,9 @@
 // Files (ADR-0017): one place builds object keys, so code never writes a key by hand, and one
 // interface hides where the bytes live. Disk for the PC and CI; S3 Mumbai for dev and prod.
-import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { createReadStream } from 'node:fs';
+import { mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve, sep } from 'node:path';
+import type { Readable } from 'node:stream';
 import { createS3Storage } from './s3.ts';
 
 export { cleanJpeg, type CleanJpeg } from './jpeg.ts';
@@ -61,6 +63,13 @@ export interface Storage {
   /** The bytes, or null when there is no such file. */
   get(key: string): Promise<Buffer | null>;
   remove(key: string): Promise<void>;
+  /**
+   * A file as it is read, for files too large to hold (a journal, a data bundle), or null when
+   * there is no such file (audit A32).
+   */
+  stream(key: string): Promise<{ body: Readable; size: number } | null>;
+  /** Keeps a file made as it is written, never holding all of it (audit A32). */
+  putStream(key: string, chunks: AsyncIterable<Uint8Array>): Promise<void>;
 }
 
 /** Files under one folder. For the PC and CI only: the app refuses it outside local and test. */
@@ -88,6 +97,21 @@ export function createDiskStorage(root: string): Storage {
     },
     async remove(key) {
       await rm(pathOf(key), { force: true });
+    },
+    async stream(key) {
+      const path = pathOf(key);
+      try {
+        const { size } = await stat(path);
+        return { body: createReadStream(path), size };
+      } catch (error) {
+        if (Reflect.get(Object(error), 'code') === 'ENOENT') return null;
+        throw error;
+      }
+    },
+    async putStream(key, chunks) {
+      const path = pathOf(key);
+      await mkdir(dirname(path), { recursive: true });
+      await writeFile(path, chunks);
     },
   };
 }

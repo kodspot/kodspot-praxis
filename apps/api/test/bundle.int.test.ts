@@ -2,12 +2,12 @@
 // bundle of the person's data, after a fresh check; the person (or the principal) downloads it for
 // 7 days, each download audited; it holds their own data and files, no one else's and no sign-in
 // secrets; it expires, and goes when the person is erased.
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { QUEUES, runWithTenant, type BundleJob } from '@praxis/db';
 import { uuidv7 } from '@praxis/shared';
 import { strFromU8, unzipSync } from 'fflate';
 import sharp from 'sharp';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import { buildBundle, expireBundles } from '../../worker/src/bundle.ts';
 import { erasePerson } from '../../worker/src/erasure.ts';
@@ -521,5 +521,46 @@ describe('the access bundle', () => {
     expect(refused.json().error).toBe('recent_check_required');
     // The person's own needs none.
     expect((await call('GET', `/api/rights/${id}/bundle`, cookie)).statusCode).toBe(200);
+  });
+  it('is written and downloaded as a stream, never held whole in memory (audit A32)', async () => {
+    const mine = await studentWithWork();
+    const id = await askForData(mine.cookie);
+    // A principal of their own: the tests above spent the route's limit for the first.
+    const principal = await strongSession(app, a, await newPerson(a, 'principal'));
+    expect((await call('POST', `/api/rights/${id}/bundle`, principal)).statusCode).toBe(200);
+    const whole: string[] = [];
+    const put = app.storage.put.bind(app.storage);
+    const get = app.storage.get.bind(app.storage);
+    const puts = vi.spyOn(app.storage, 'put').mockImplementation(async (key, bytes) => {
+      if (key.includes('/data-exports/')) whole.push(`put ${key}`);
+      await put(key, bytes);
+    });
+    const gets = vi.spyOn(app.storage, 'get').mockImplementation(async (key) => {
+      if (key.includes('/data-exports/')) whole.push(`get ${key}`);
+      return get(key);
+    });
+    try {
+      expect(await make(id)).toBe('ready');
+      const download = await call('GET', `/api/rights/${id}/bundle`, mine.cookie);
+      expect(download.statusCode).toBe(200);
+      expect(Number(download.headers['content-length'])).toBe(download.rawPayload.length);
+      const files = unzipSync(new Uint8Array(download.rawPayload));
+      expect(Object.keys(files).toSorted()).toEqual(['data.json', `photos/${mine.mediaId}.jpg`]);
+      // The kept size and hash are the file's.
+      const media = await platformDb
+        .selectFrom('rights_requests as r')
+        .innerJoin('media as m', 'm.id', 'r.bundle_media_id')
+        .select(['m.byte_size', 'm.sha256'])
+        .where('r.id', '=', id)
+        .executeTakeFirstOrThrow();
+      expect(Number(media.byte_size)).toBe(download.rawPayload.length);
+      expect(Buffer.from(media.sha256 ?? []).toString('hex')).toBe(
+        createHash('sha256').update(download.rawPayload).digest('hex'),
+      );
+    } finally {
+      puts.mockRestore();
+      gets.mockRestore();
+    }
+    expect(whole).toEqual([]);
   });
 });

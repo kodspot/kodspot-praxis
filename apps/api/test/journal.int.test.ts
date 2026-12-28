@@ -781,4 +781,20 @@ describe('journal files (audit A93, A34)', () => {
         .records.find((r) => r.id === record)?.photos,
     ).toBe(121);
   });
+  it('sends the file as it is read from storage, never held whole (audit A32)', async () => {
+    const cookie = (await signIn(app, a, pupilPerson)).cookie;
+    const read: string[] = [];
+    const get = app.storage.get.bind(app.storage);
+    const spy = vi.spyOn(app.storage, 'get').mockImplementation(async (key) => {
+      if (key.includes('/exports/')) read.push(key);
+      return get(key);
+    });
+    try {
+      const { pages } = await exported([second], 'mise', cookie);
+      expect(pages).toBeGreaterThan(0);
+    } finally {
+      spy.mockRestore();
+    }
+    expect(read).toEqual([]);
+  });
 });

@@ -287,8 +287,9 @@ export function registerJournal(
           'expired',
           'This file has expired. Make it again from your journal.',
         );
-      const bytes = await storage.get(row.object_key);
-      if (!bytes)
+      // Sent as it is read, never held whole (audit A32).
+      const file = await storage.stream(row.object_key);
+      if (!file)
         throw new HttpError(
           410,
           'expired',
@@ -297,9 +298,10 @@ export function registerJournal(
       const day = row.created_at.toISOString().slice(0, 10);
       return reply
         .header('content-type', 'application/pdf')
+        .header('content-length', file.size)
         .header('content-disposition', `attachment; filename="journal-${day}.pdf"`)
         .header('cache-control', 'private, no-store')
-        .send(bytes);
+        .send(file.body);
     },
   });
 

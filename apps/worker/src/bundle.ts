@@ -8,7 +8,7 @@ import { createHash } from 'node:crypto';
 import { setting, sql, type Db } from '@praxis/db';
 import { USER_STATUS, uuidv7 } from '@praxis/shared';
 import { keyFor, type Storage } from '@praxis/storage';
-import { strToU8, zipSync, type Zippable } from 'fflate';
+import { strToU8, Zip, ZipDeflate, ZipPassThrough } from 'fflate';
 
 export const BUNDLE_DAYS = 7;
 /** A bundle still being made after this long lost its job: it may be asked for again. */
@@ -27,6 +27,45 @@ const FOLDER: Record<string, string> = {
   consent_scan: 'letters',
   profile_photo: 'profile-photo',
 };
+
+/**
+ * The zip as it is made: the person's files one at a time, then data.json listing them (audit
+ * A32). Only one file and the zip's next bytes are held at once, whatever the person keeps.
+ */
+async function* zipOf(
+  storage: Storage,
+  files: { id: string; kind: string; object_key: string; created_at: Date }[],
+  data: object,
+): AsyncGenerator<Uint8Array> {
+  const out: Uint8Array[] = [];
+  let failed: Error | null = null;
+  const zip = new Zip((error, chunk) => {
+    if (error) failed = error;
+    else out.push(chunk);
+  });
+  const add = (entry: ZipPassThrough | ZipDeflate, bytes: Uint8Array) => {
+    zip.add(entry);
+    entry.push(bytes, true);
+  };
+  const listed: { path: string; kind: string; createdAt: string }[] = [];
+  for (const file of files) {
+    const bytes = await storage.get(file.object_key);
+    if (!bytes) continue;
+    const path = `${FOLDER[file.kind] ?? 'files'}/${file.id}.${file.kind === 'pdf_export' ? 'pdf' : 'jpg'}`;
+    // Photos and PDFs are compressed already.
+    add(new ZipPassThrough(path), bytes);
+    listed.push({ path, kind: file.kind, createdAt: file.created_at.toISOString() });
+    if (failed) throw failed;
+    yield* out.splice(0);
+  }
+  add(
+    new ZipDeflate('data.json'),
+    strToU8(JSON.stringify({ ...data, files: listed }, readable, 2)),
+  );
+  zip.end();
+  if (failed) throw failed;
+  yield* out.splice(0);
+}
 
 /** Bytes and Buffers never go into the JSON (hashes, keys): only what a person can read. */
 const readable = (_key: string, value: unknown) =>
@@ -393,22 +432,25 @@ export async function buildBundle(
   if (request?.type !== 'access' || request.bundle_status !== 'pending') return 'skipped';
   if (!storage) throw new Error('No file storage on this server: the bundle cannot be kept');
   const { data, files } = await collect(db, request.user_id, now);
-  const zipped: Zippable = {};
-  const listed: { path: string; kind: string; createdAt: string }[] = [];
-  for (const file of files) {
-    const bytes = await storage.get(file.object_key);
-    if (!bytes) continue;
-    const path = `${FOLDER[file.kind] ?? 'files'}/${file.id}.${file.kind === 'pdf_export' ? 'pdf' : 'jpg'}`;
-    // Photos and PDFs are compressed already.
-    zipped[path] = [bytes, { level: 0 }];
-    listed.push({ path, kind: file.kind, createdAt: file.created_at.toISOString() });
-  }
-  zipped['data.json'] = strToU8(JSON.stringify({ ...data, files: listed }, readable, 2));
-  // shortcut: built in memory; a person's files are tens of MB at most. Stream it if that grows.
-  const zip = zipSync(zipped);
   const mediaId = uuidv7();
   const key = keyFor('data_export', tenantId, mediaId, 'bundle');
-  await storage.put(key, zip);
+  // Written as it is made, its size and hash counted on the way.
+  const hash = createHash('sha256');
+  let size = 0;
+  async function* counted(chunks: AsyncIterable<Uint8Array>) {
+    for await (const chunk of chunks) {
+      hash.update(chunk);
+      size += chunk.length;
+      yield chunk;
+    }
+  }
+  try {
+    await storage.putStream(key, counted(zipOf(storage, files, data)));
+  } catch (error) {
+    await storage.remove(key).catch(() => undefined);
+    throw error;
+  }
+  const sha256 = hash.digest();
   const expires = new Date(now.getTime() + BUNDLE_DAYS * DAY);
   const kept = await db
     .transaction()
@@ -423,8 +465,8 @@ export async function buildBundle(
           entity_id: requestId,
           object_key: key,
           content_type: 'application/zip',
-          byte_size: zip.length,
-          sha256: createHash('sha256').update(zip).digest(),
+          byte_size: size,
+          sha256,
           status: 'ready',
           delete_after: expires,
         })
