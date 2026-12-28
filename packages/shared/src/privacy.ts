@@ -2,7 +2,8 @@
 
 /** The notice everyone accepts at first sign-in. A new version asks everyone again. */
 // 2026-12-09: profiles (gender, phone, a guardian's contact, blood group) added to the notice.
-export const NOTICE_VERSION = '2026-12-09';
+// 2026-12-28: the parent's letter is said as the college's choice, which it is (ADR-0029).
+export const NOTICE_VERSION = '2026-12-28';
 
 /**
  * Optional purposes, each with its own consent. For a student under 18 each stays locked until

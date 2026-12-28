@@ -134,8 +134,27 @@ Each of the eleven groups was checked by a second agent that tried to disprove i
 - Restore drill on production, 25 Dec 2026: passed (`docs/qa/restore-drills/2026-12-25.md`).
 - Read-only checks on dev and production: the services connect as the role row-level security binds; the built-in roles hold exactly their defaults, so the role sync takes nothing from anyone; no profile photo is missed by the new index lookup; the audit chain is whole.
 
+## On production, 28 Dec 2026
+
+v0.11.0 was approved by Kishan and deployed (Deploy #121). Checked after it, read-only:
+
+- Prod runs the same image as dev, by digest; database, API and worker up with no restart, no warning or error line, no failed job. All 68 migrations are in; every table with a college's data has row-level security forced; the app's role cannot bypass it.
+- A backup was taken just before the migrations. The stores' recount, as a dry run, changes nothing.
+- The sign-in page, `/readyz` and the security headers answer as they should on both colleges' addresses; `/api/me` refuses a caller who is not signed in.
+
+Three checks that had never been made on the server:
+
+| Check | Result |
+|---|---|
+| A class of 60 on dev, which has less CPU than prod: 60 synthetic students sign in from one address within 20 s and each opens six lists | No sign-in failed: median 75 ms, 95 in 100 within 133 ms, slowest 151 ms. The reads: 95 in 100 within 159 ms, slowest 285 ms. The API used under 40% of one CPU. It ran inside the server, so it leaves out the college's Wi-Fi, photos and submitting. A seventh read, of the staff's announcements list, was refused for students, as it should be |
+| Cloudflare's own limits, with a class signing in from the college's one address (no try carried a captcha token, so none reached an account) | They do not stop the class. Accounts are protected by the captcha and the limits per account (SECURITY.md section 6) |
+| Rolling back over a schema change: v0.10.1 over v0.11.0's schema on dev, then forward again | Healthy in 19 s; a new student was made, signed in and opened the app's main lists, no error logged; back on v0.11.0 |
+
+Found while checking, fixed after it (not in v0.11.0): the notice at first sign-in told a student under 18 that optional features stay off until a parent signs a letter. That is a college's setting, off by default (ADR-0029); the notice now says the college may ask for one, and its version is raised, so everyone is asked to read it once more.
+
 ## Not tested
 
 - A dish photo prepared and uploaded in Safari on a real iPhone, and a push on a real phone (`docs/qa/real-phone-checklist.md`).
 - The store's keepers and the syllabus refusing a save from an older copy (A64) have no browser test of their own; the planner, fixed the same way, has.
 - Printed papers on a real printer.
+- A whole class on the college's own Wi-Fi, with photos and submissions: the pilot shows it.
