@@ -139,7 +139,7 @@ A new flaw in something already shipped fails the nightly CI run, and any pull r
 3. Reachable: fix or replace the part now, with Kishan. Not reachable: add it to `.trivyignore.yaml`, scoped to that file and those CVEs only, with the reason and an end date of at most a month or two, approved by Kishan. Never switch the scan off.
 4. Watch for the fixed version and take the entry out when it lands.
 
-No entry now: the one of 16 Dec 2026 (Go's HTTP handling in the dbmate binary) went on 21 Dec 2026, when dbmate left the image (ADR-0015, amendment). cloudflared 2026.12.0 carries that Go: update it as soon as Cloudflare releases a fixed one, then add a nightly Trivy scan of the cloudflared image to CI (left out until then, so it does not fail every night).
+No entry now: the one of 16 Dec 2026 (Go's HTTP handling in the dbmate binary) went on 21 Dec 2026, when dbmate left the image (ADR-0015, amendment). cloudflared 2026.12.0 carried that Go; 2026.12.2 does not, and since 28 Dec 2026 CI scans the cloudflared image and the database image (infra/db) beside the app's, each pinned by digest (audit A102). To update one, change its tag and digest (infra/compose.yaml, infra/db/Dockerfile); the pull request's scan blocks on a known flaw.
 
 ## 9. Colleges and data
 
