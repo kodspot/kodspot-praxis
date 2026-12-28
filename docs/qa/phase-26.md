@@ -19,6 +19,12 @@ Kishan's answers after v0.12.0. No migration.
 | Integration (people, removal, retention, email, functions, sessions, bundle) | 208 passed. New: the reset ends only that person's second step and sessions, tells them and is audited; a professor cannot do it; refused for oneself, another principal and another college; an address that takes no email gets two rounds of warnings, then the erasure; a warning given for an earlier course end is not one of them (review) |
 | Browser | `functions.spec.ts` and `people.spec.ts`; new: a professor with a new phone is let back in and sets up a new second step |
 
+## On dev and prod
+
+- PR #126, reviewed twice (the first review found that a warning given for an earlier course end counted as a round; fixed with a test). v0.13.0 checked on live dev, 28 Dec 2026, with synthetic data: a banquet order from draft to printed prospectus; no "function" left on six of the principal's screens but the paper's own fields; a chef's second step reset, signed out, back in with the password and a new passkey.
+- On prod the same day (Kishan approved): the image checked on dev, healthy, no restart, no error logged, no failed job.
+- Not checked: the reset email in a real inbox, real phones.
+
 ## Known limits
 
 - Notices already in someone's inbox keep the word "function".

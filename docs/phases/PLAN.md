@@ -450,7 +450,7 @@ Exit: tests, a review and evidence in `docs/qa/phase-25.md`; a prod release in t
 
 ## Phase 26: banquet orders, and three decisions
 
-**Status:** built (28 Dec 2026); evidence in `docs/qa/phase-26.md`. Not on prod: that waits for Kishan's approval.
+**Status:** done and on prod as v0.13.0 (Kishan approved, 28 Dec 2026); evidence in `docs/qa/phase-26.md`.
 
 Kishan, 28 Dec 2026: Functions is called "Banquet orders"; the principal may reset a lost second step; records are erased after a second round of warnings even when no email can be delivered; `main` is protected on GitHub. No migration. The words change, not the code, the address or the tables (SPEC J13).
 
