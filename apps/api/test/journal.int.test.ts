@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { runWithTenant } from '@praxis/db';
 import { uuidv7 } from '@praxis/shared';
 // By path: the worker depends on the API for its own tests, so the API cannot depend on it.
+import { runRetention } from '../../worker/src/erasure.ts';
 import { markExportFailed, renderExport } from '../../worker/src/journal.ts';
 import { extractText, getDocumentProxy } from 'unpdf';
 import sharp from 'sharp';
@@ -696,5 +697,34 @@ describe('journal files (audit A93, A34)', () => {
     }
     expect(stored).toHaveLength(1);
     expect(await app.storage.get(stored[0] ?? '')).toBeNull();
+  });
+  it('removes the old file of a journal made again after it expired, the same night (audit A34)', async () => {
+    const cookie = (await signIn(app, a, pupilPerson)).cookie;
+    const { exportId } = await exported([second], 'mise', cookie);
+    const old = await runWithTenant(a.id, async () => {
+      const row = await db
+        .selectFrom('pdf_exports as e')
+        .innerJoin('media as m', 'm.id', 'e.media_id')
+        .select(['m.id', 'm.object_key'])
+        .where('e.id', '=', exportId)
+        .executeTakeFirstOrThrow();
+      // Its 30 days are over, and the night has not run yet.
+      const past = new Date(Date.now() - 1000);
+      await db
+        .updateTable('pdf_exports')
+        .set({ expires_at: past })
+        .where('id', '=', exportId)
+        .execute();
+      await db.updateTable('media').set({ delete_after: past }).where('id', '=', row.id).execute();
+      return row;
+    });
+    const again = await call('POST', `/api/journal/exports/${exportId}/again`, cookie);
+    expect(again.json<{ status: string }>().status).toBe('queued');
+    await runWithTenant(a.id, () => runRetention({ db, storage: app.storage }, new Date()));
+    const left = await runWithTenant(a.id, () =>
+      db.selectFrom('media').select('id').where('id', '=', old.id).executeTakeFirst(),
+    );
+    expect(left).toBeUndefined();
+    expect(await app.storage.get(old.object_key)).toBeNull();
   });
 });

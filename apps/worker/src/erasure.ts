@@ -474,6 +474,36 @@ export async function runRetention(deps: RetentionDeps, now: Date): Promise<Rete
       report.exports += 1;
     });
 
+  // A journal or bundle file no export or request points to any more, past its day: one made
+  // again after it expired, before this sweep found it (audit A34). The file, then the row.
+  const orphans = await db
+    .selectFrom('media as m')
+    .select(['m.id', 'm.object_key'])
+    .where('m.kind', 'in', ['pdf_export', 'data_export'])
+    .where('m.delete_after', '<=', now)
+    .where((eb) =>
+      eb.not(
+        eb.or([
+          eb.exists(
+            eb.selectFrom('pdf_exports as e').select('e.id').whereRef('e.media_id', '=', 'm.id'),
+          ),
+          eb.exists(
+            eb
+              .selectFrom('rights_requests as r')
+              .select('r.id')
+              .whereRef('r.bundle_media_id', '=', 'm.id'),
+          ),
+        ]),
+      ),
+    )
+    .execute();
+  for (const orphan of orphans)
+    await keepGoing(async () => {
+      await removeFiles(deps.storage, [orphan.object_key]);
+      await db.deleteFrom('media').where('id', '=', orphan.id).execute();
+      report.exports += 1;
+    });
+
   // Short-lived rows (PRIVACY.md section 7, DATA_MODEL.md section 8).
   const ago = (days: number) => new Date(now.getTime() - days * DAY);
   await db.deleteFrom('ai_cache').where('expires_at', '<=', now).execute();
