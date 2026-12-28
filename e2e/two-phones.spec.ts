@@ -149,4 +149,16 @@ test('two phones edit one record and neither loses the other’s work', async ({
   await expect.poll(() => method(a)).toBe(full);
   // The short one is kept in its turn.
   await expect(a.getByText('Replaced when you put back an earlier version')).toBeVisible();
+
+  // Typed while a text is being put back: the screen and the server both end on what was typed.
+  const typed = `Typed meanwhile ${t}.`;
+  await a.route('**/restore', async (route) => {
+    await a.getByLabel('Method').fill(typed);
+    await route.continue();
+  });
+  const short = a.locator('details', { hasText: 'Replaced when you put back an earlier version' });
+  await short.locator('summary').click();
+  await short.getByRole('button', { name: 'Put this text back' }).click();
+  await expect.poll(() => method(a)).toBe(typed);
+  await expect(a.getByLabel('Method')).toHaveValue(typed);
 });

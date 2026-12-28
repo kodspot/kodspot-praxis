@@ -949,15 +949,19 @@ function Editor({
   async function restore(revision: Revision): Promise<void> {
     if (!(await flush()) || Object.keys(dirtyHeader.current).length > 0)
       throw new ApiError(0, 'unsaved', r.revisions.unsaved);
-    const saved = await oneAtATime(record.id, () =>
-      apiJson<RecordData>(`/api/records/${record.id}/revisions/${revision.id}/restore`, 'POST', {
-        baseVersion: textVersions.current[revision.section],
-      }),
-    );
-    void keep(`/api/records/${record.id}`, saved);
-    textVersions.current = { method: saved.methodVersion, notes: saved.notesVersion };
-    setTexts((now) => ({ key: now.key + 1, method: saved.method, notes: saved.notes }));
-    methodNow.current = saved.method;
+    await oneAtATime(record.id, async () => {
+      const saved = await apiJson<RecordData>(
+        `/api/records/${record.id}/revisions/${revision.id}/restore`,
+        'POST',
+        { baseVersion: textVersions.current[revision.section] },
+      );
+      void keep(`/api/records/${record.id}`, saved);
+      textVersions.current = { method: saved.methodVersion, notes: saved.notesVersion };
+      // Typed while it was on its way: that is what will be saved, so that is what is shown.
+      const { method = saved.method, notes = saved.notes } = dirtyHeader.current;
+      setTexts((now) => ({ key: now.key + 1, method, notes }));
+      methodNow.current = method;
+    });
     await queryClient.invalidateQueries({ queryKey: ['revisions', record.id] });
   }
 
