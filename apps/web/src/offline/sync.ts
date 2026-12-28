@@ -88,7 +88,9 @@ export async function pendingPhotos(recordId: string): Promise<PendingPhoto[]> {
 /**
  * What waits, for the chip: changes and photos still to send, sheets whose submit the server
  * turned down, so a student never takes one for submitted (audit A20), and sheets taken off by a
- * professor whose changes are kept here to read (review of A8).
+ * professor whose changes are kept here to read (review of A8). Online, what the open
+ * sheet saves by itself is not counted: it says so there, and a banner coming and going with each
+ * save moved the page under the student's finger (28 Dec 2026). Its submit always is.
  */
 export async function waiting(): Promise<{
   changes: number;
@@ -100,9 +102,11 @@ export async function waiting(): Promise<{
     readAll<Pending>('outbox'),
     readAll<PendingPhoto>('photos'),
   ]);
+  const savesItself = navigator.onLine ? active : null;
   return {
-    changes: entries.filter((e) => e.patch || e.lines || e.submit).length,
-    photos: photos.filter((p) => !p.problem).length,
+    changes: entries.filter((e) => e.submit || (e.recordId !== savesItself && (e.patch || e.lines)))
+      .length,
+    photos: photos.filter((p) => p.recordId !== savesItself && !p.problem).length,
     notSent: entries.filter((e) => e.problem).length,
     removed: entries.filter((e) => e.refused?.removed).map((e) => e.recordId),
   };

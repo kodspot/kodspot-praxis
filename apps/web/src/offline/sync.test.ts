@@ -50,11 +50,12 @@ vi.mock('../api.ts', () => ({
     return {};
   },
 }));
-vi.stubGlobal('navigator', {
+const network = {
   onLine: true,
   locks: { request: (_name: string, work: () => unknown) => work() },
-});
-const { dismissRefused, syncAll, waiting } = await import('./sync.ts');
+};
+vi.stubGlobal('navigator', network);
+const { dismissRefused, setActive, syncAll, waiting } = await import('./sync.ts');
 
 const waits = (recordId: string): Pending => ({
   recordId,
@@ -111,6 +112,25 @@ describe('syncAll', () => {
     // Not taken for done: the student is told it did not go.
     expect(outbox.get('a')).toMatchObject({ problem: 'Turned down' });
     expect(outbox.get('a')?.submit).toBeUndefined();
+  });
+
+  it('does not count what the open sheet saves by itself while online, but always its waiting submit', async () => {
+    outbox.set('a', { ...waits('a'), submit: undefined }).set('b', waits('b'));
+    setActive('a');
+    try {
+      expect(await waiting()).toMatchObject({ changes: 1 });
+      // Its save line says nothing of a submit, so the banner does (review).
+      outbox.set('a', waits('a'));
+      expect(await waiting()).toMatchObject({ changes: 2 });
+      outbox.set('a', { ...waits('a'), submit: undefined });
+      // Offline everything on the phone is said.
+      network.onLine = false;
+      expect(await waiting()).toMatchObject({ changes: 2 });
+    } finally {
+      network.onLine = true;
+      setActive(null);
+    }
+    expect(await waiting()).toMatchObject({ changes: 2 });
   });
 
   it('takes a submit the server already has for done', async () => {

@@ -19,6 +19,18 @@ Kishan's answers after v0.12.0. No migration.
 | Integration (people, removal, retention, email, functions, sessions, bundle) | 208 passed. New: the reset ends only that person's second step and sessions, tells them and is audited; a professor cannot do it; refused for oneself, another principal and another college; an address that takes no email gets two rounds of warnings, then the erasure; a warning given for an earlier course end is not one of them (review) |
 | Browser | `functions.spec.ts` and `people.spec.ts`; new: a professor with a new phone is let back in and sets up a new second step |
 
+## On dev and prod
+
+- PR #126, reviewed twice (the first review found that a warning given for an earlier course end counted as a round; fixed with a test). v0.13.0 checked on live dev, 28 Dec 2026, with synthetic data: a banquet order from draft to printed prospectus; no "function" left on six of the principal's screens but the paper's own fields; a chef's second step reset, signed out, back in with the password and a new passkey.
+- On prod the same day (Kishan approved): the image checked on dev, healthy, no restart, no error logged, no failed job.
+- Not checked: the reset email in a real inbox, real phones.
+
+## After v0.13.0: the page that jumped at each save
+
+CI's iPhone test missed a button twice (`records.spec.ts`). The trace showed a real fault, older than this phase: every autosave of a sheet passes through the phone's outbox, so the banner "Sending what waited on this phone… 1 change" came and went, moving the page 40 px under the student's finger. No work was lost.
+
+Online, the banner no longer counts what the open sheet is saving by itself; the sheet's own save line says it. A submit that waits, other sheets, and everything while offline are said as before (`apps/web/src/offline/sync.ts`; the unit test failed first). The reviewer found that a waiting submit must stay in the banner; corrected, with a test.
+
 ## Known limits
 
 - Notices already in someone's inbox keep the word "function".
