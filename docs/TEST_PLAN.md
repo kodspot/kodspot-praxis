@@ -2,7 +2,7 @@
 
 How KodSpot Praxis is tested with no human tester. One person owns this product, so every layer is automated and "done" needs evidence. Last updated 3 Dec 2026.
 
-All the commands below exist (Phase 0A). Browser tests run on phone and laptop projects in Chromium, plus an offline project against the production build. Since 28 Dec 2026 (audit A36) two iPhone projects run in WebKit, in CI on every pull request: `iphone` (iPhone 15) runs the student journeys `e2e/attendance.spec.ts` (setting up the phone and marking present with the code; not the passkey test), `e2e/records.spec.ts`, `e2e/my-records.spec.ts` and `e2e/two-phones.spec.ts`; `iphone-offline` runs `e2e/offline-records.spec.ts` on the production build with its service worker. Their staff sign in with an authenticator code through the page (Chromium's virtual passkey does not exist in WebKit). Playwright's WebKit contexts are private sessions, which cannot keep a photo (a Blob) in IndexedDB, so adding a photo is tested in Chromium only. Every other spec stays Chromium only.
+All the commands below exist (Phase 0A). Browser tests run on phone and laptop projects in Chromium, plus an offline project against the production build. Since 28 Dec 2026 (audit A36) two iPhone projects run in WebKit, in CI on every pull request: `iphone` (iPhone 15) runs the student journeys `e2e/attendance.spec.ts` (setting up the phone and marking present with the code; not the passkey test), `e2e/records.spec.ts`, `e2e/my-records.spec.ts` and `e2e/two-phones.spec.ts`; `iphone-offline` runs `e2e/offline-records.spec.ts` on the production build with its service worker. Their staff sign in with an authenticator code through the page (Chromium's virtual passkey does not exist in WebKit). Playwright's WebKit contexts are private sessions, which cannot keep a photo (a Blob) in IndexedDB, so adding a photo is tested in Chromium only. That leaves open in WebKit the third case audit A36 named, the photo prepared on the phone (shrunk and re-encoded with EXIF and GPS removed) and its upload, online or queued offline: a persistent WebKit context, which can keep the Blob, was tried on 28 Dec 2026 and on this Windows PC its first page load hung in most runs (it passed in some), so it was not added to CI. Until it runs in WebKit, a photo is checked by hand on a real iPhone before go-live (below). Every other spec stays Chromium only.
 
 ## 1. Layers
 
@@ -118,6 +118,6 @@ Kishan reviews the diffs.
 
 ## 9. Known limits
 
-- iOS Safari is approximated by Playwright's WebKit. Push, Add to Home Screen and the camera need a manual check on a real iPhone before go-live.
+- iOS Safari is approximated by Playwright's WebKit. Push, Add to Home Screen, the camera, and a dish photo added and uploaded (online, and queued offline) need a manual check on a real iPhone before go-live (audit A36: the photo is not yet tested in WebKit).
 - A real mid-range Android phone is needed once per phase for the performance and camera checks.
 - Email deliverability is checked by hand with seed inboxes in Phase 0.
