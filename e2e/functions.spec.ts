@@ -186,7 +186,8 @@ test('a student put on a function reads their duty and nothing of the customer',
     });
     await pupil.getByRole('button', { name: 'I have read this' }).click();
     await expect(pupil.getByText(/has changed since you opened it/)).toBeVisible();
-    await expect(pupil.getByText('Lawn behind the hostel')).toBeVisible();
+    await expect(pupil.getByText('Lawn behind the hostel', { exact: true })).toBeVisible();
+    await expect(pupil.getByText(/^Now: .*Lawn behind the hostel/)).toBeVisible();
     await pupil.getByRole('button', { name: 'I have read this' }).click();
     await expect(pupil.getByText('You have read it as it is now.')).toBeVisible();
     await pupil.goto('/functions');
