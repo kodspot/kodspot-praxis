@@ -108,6 +108,32 @@ describe('Phase 21b: the college’s stores', () => {
     );
   });
 
+  it('asks a principal whose check is over 10 minutes old to confirm again before giving a store (audit A83)', async () => {
+    const other = await newPerson(a, 'principal');
+    const stale = await strongSession(app, a, other);
+    const main = (await stores(boss)).stores.find((s) => s.isDefault)?.id ?? '';
+    const give = () => call('PUT', `/api/stores/${main}/managers`, stale, { userIds: [keeper.id] });
+    await platformDb
+      .updateTable('auth_sessions')
+      .set({ last_strong_auth_at: new Date(Date.now() - 11 * 60_000) })
+      .where('user_id', '=', other.id)
+      .execute();
+    const refused = await give();
+    expect(refused.statusCode).toBe(403);
+    expect(refused.json()).toMatchObject({ error: 'recent_check_required' });
+    expect((await stores(boss)).stores.find((s) => s.id === main)?.managers).toEqual([]);
+    // Checked a moment ago, the same change goes through.
+    await platformDb
+      .updateTable('auth_sessions')
+      .set({ last_strong_auth_at: new Date() })
+      .where('user_id', '=', other.id)
+      .execute();
+    expect((await give()).statusCode).toBe(200);
+    expect(
+      (await call('PUT', `/api/stores/${main}/managers`, boss, { userIds: [] })).statusCode,
+    ).toBe(200);
+  });
+
   it('lets the principal add stores, give each to its managers and say which lab uses which', async () => {
     const made = await call('POST', '/api/stores', boss, { name: 'Bakery store' });
     expect(made.statusCode).toBe(200);

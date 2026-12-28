@@ -8,6 +8,7 @@ import { join } from 'node:path';
 import { runWithTenant } from '@praxis/db';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
+import { DEFAULT_ROLES } from '@praxis/shared';
 import { loggedUrl } from '../src/app.ts';
 import { HttpError } from '../src/routes.ts';
 import { createCollege } from '../src/colleges.ts';
@@ -509,6 +510,52 @@ describe('authorisation matrix', () => {
           expect(response.statusCode, `${method} ${route.url}`).toBe(401);
         }
       }
+    }
+  });
+
+  // Each role of the same college, staff past their second factor: a route whose permission the
+  // role does not hold answers 403 before its handler runs (audit A83). Record-level rules and
+  // checks inside handlers are each module's own tests.
+  it('refuses every guarded route to a role of the same college that lacks its permission', async () => {
+    const guarded = app.router.registered.flatMap((r) =>
+      'permission' in r.access ? [{ ...r, permission: r.access.permission }] : [],
+    );
+    for (const role of ['principal', 'professor', 'student', 'stores_manager', 'chef'] as const) {
+      const person = await newPerson(a, role);
+      const cookie =
+        role === 'student'
+          ? (await signIn(app, a, person)).cookie
+          : await strongSession(app, a, person);
+      const held = new Set<string>(DEFAULT_ROLES[role].permissions);
+      const refused: string[] = [];
+      for (const route of guarded) {
+        if (held.has(route.permission)) continue;
+        for (const method of [route.method].flat()) {
+          const response = await app.inject(a.host, { method, url: route.url, cookie });
+          if (
+            response.statusCode !== 403 ||
+            response.json<{ error: string }>().error !== 'forbidden'
+          )
+            refused.push(`${role} ${method} ${route.url}: ${response.statusCode}`);
+        }
+      }
+      expect(refused).toEqual([]);
+    }
+  }, 180_000);
+
+  it('asks a Stores Manager and a chef for a second factor before anything else', async () => {
+    for (const role of ['stores_manager', 'chef'] as const) {
+      const { cookie } = await signIn(app, a, await newPerson(a, role));
+      const response = await app.inject(a.host, {
+        method: 'GET',
+        url: '/api/catalogue/units',
+        cookie,
+      });
+      expect({ role, status: response.statusCode, ...response.json<object>() }).toMatchObject({
+        role,
+        status: 403,
+        error: 'mfa_enrolment_required',
+      });
     }
   });
 });
