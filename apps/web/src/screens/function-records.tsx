@@ -71,14 +71,18 @@ export function CloseCard({
     }
     setBad(undefined);
     void action.run(async () => {
-      await apiJson(`/api/functions/${id}/close`, 'POST', {
-        actualPax: pax,
-        updatedAt,
-        people: typed.map((p) =>
-          p.outcome === 'worked' ? p : { userId: p.userId, outcome: p.outcome },
-        ),
-      });
-      await queryClient.invalidateQueries({ queryKey: ['functions'] });
+      // Refused as changed since: the card takes the team as it is now before the next try.
+      try {
+        await apiJson(`/api/functions/${id}/close`, 'POST', {
+          actualPax: pax,
+          updatedAt,
+          people: typed.map((p) =>
+            p.outcome === 'worked' ? p : { userId: p.userId, outcome: p.outcome },
+          ),
+        });
+      } finally {
+        await queryClient.invalidateQueries({ queryKey: ['functions'] });
+      }
     });
   };
   return (

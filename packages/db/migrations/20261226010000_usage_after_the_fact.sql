@@ -39,6 +39,8 @@ call apply_tenant_policy('kept_team_usage');
 revoke update on kept_team_usage from praxis_app;
 
 -- migrate:down
+-- The kept shares of erased students go, but the used entries made from them stay: after a down,
+-- count every shelf that had one again.
 drop table kept_team_usage;
 delete from stock_entries where kind = 'count' and session_id is not null;
 alter table stock_entries

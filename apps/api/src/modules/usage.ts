@@ -97,11 +97,14 @@ export async function countWaiting(
           await sql<{ session_id: string; dish_id: string; team_no: number }>`
             select distinct r.session_id, r.dish_id, r.team_no ${waiting(oldest)}`.execute(db)
         ).rows;
-  await syncAfter(
+  const failed = await syncAfter(
     db,
     list.map((t) => ({ sessionId: t.session_id, dishId: t.dish_id, teamNo: t.team_no })),
   );
   const rest = days.slice(taken);
+  const left = failed + rest.reduce((n, d) => n + d.teams, 0);
+  // Some could not be counted: the weight stays where it was, so the next press takes them again.
+  if (failed > 0) return { counted: list.length - failed, left };
   // Unless the weight was set again meanwhile: that one starts over.
   await db
     .updateTable('ingredient_conversions')
@@ -110,7 +113,7 @@ export async function countWaiting(
     .where('from_dimension', '=', fromDimension)
     .where(sql<boolean>`pending_before = ${before}::date`)
     .execute();
-  return { counted: list.length, left: rest.reduce((n, d) => n + d.teams, 0) };
+  return { counted: list.length, left };
 }
 
 export function registerUsage(router: Router, db: Db): void {

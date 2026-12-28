@@ -968,6 +968,64 @@ describe('J12: block and delete', () => {
   });
 });
 
+describe('the notes erased with a person', () => {
+  it('leaves notes that only hold a one-word name or a two-digit URN as a word of their own', async () => {
+    const [short, full] = await Promise.all([newPerson(a, 'student'), newPerson(a, 'student')]);
+    const urn = String(Date.now()).slice(-9);
+    const bodies = await runWithTenant(a.id, async () => {
+      await db
+        .updateTable('users')
+        .set({ name: 'Rose', urn: '12', status: 'deletion_pending' })
+        .where('id', '=', short.id)
+        .execute();
+      await db
+        .updateTable('users')
+        .set({ name: 'Rose Synthetic', urn, status: 'deletion_pending' })
+        .where('id', '=', full.id)
+        .execute();
+      const fn = await db
+        .insertInto('functions')
+        .values({
+          number_year: 2018,
+          number_seq: (functionSeq += 1),
+          nature: 'Lunch',
+          in_charge_id: bossId,
+          created_by: bossId,
+        })
+        .returning('id')
+        .executeTakeFirstOrThrow();
+      await db
+        .insertInto('function_updates')
+        .values(
+          ['Rose water, 12 litres.', 'Ask rose  synthetic for the keys.', `Seat ${urn} first.`].map(
+            (body) => ({ function_id: fn.id, kind: 'note', body, author_id: bossId }),
+          ),
+        )
+        .execute();
+      const read = async () =>
+        (
+          await db
+            .selectFrom('function_updates')
+            .select('body')
+            .where('function_id', '=', fn.id)
+            .orderBy('id')
+            .execute()
+        ).map((u) => u.body);
+      await sql`select erase_function_notes(${short.id})`.execute(db);
+      const first = await read();
+      await sql`select erase_function_notes(${full.id})`.execute(db);
+      return [first, await read()];
+    });
+    expect(bodies[0]?.[0]).toBe('Rose water, 12 litres.');
+    expect(bodies[0]?.[1]).toBe('Ask rose  synthetic for the keys.');
+    expect(bodies[1]).toEqual([
+      'Rose water, 12 litres.',
+      'Erased with the person.',
+      'Erased with the person.',
+    ]);
+  });
+});
+
 describe('a bulk removal and the audit chain (audit A91)', () => {
   it('puts everyone up for deletion before taking the college’s audit lock, and audits each', async () => {
     const principal = await newPerson(a, 'principal');

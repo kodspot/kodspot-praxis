@@ -23,9 +23,10 @@ self.addEventListener('install', (event) => {
 self.addEventListener('activate', (event) => {
   event.waitUntil(
     (async () => {
-      for (const key of await caches.keys()) {
-        if (key.startsWith('shell-') && key !== SHELL) await caches.delete(key);
-      }
+      // The release before stays: a tab still open on it may not have loaded every screen yet.
+      // caches.keys() lists the oldest first.
+      const old = (await caches.keys()).filter((k) => k.startsWith('shell-') && k !== SHELL);
+      for (const key of old.slice(0, -1)) await caches.delete(key);
       await self.clients.claim();
     })(),
   );
@@ -92,7 +93,9 @@ self.addEventListener('fetch', (event) => {
   if (request.mode === 'navigate') {
     // Network first, so a new release shows at once; the cached shell when offline.
     event.respondWith(
-      fetch(request).catch(async () => (await caches.match('/')) || Response.error()),
+      fetch(request).catch(
+        async () => (await (await caches.open(SHELL)).match('/')) || Response.error(),
+      ),
     );
     return;
   }

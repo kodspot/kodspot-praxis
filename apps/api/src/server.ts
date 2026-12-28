@@ -35,16 +35,19 @@ const authFor = createAuthFactory({
  * Every request runs inside one college by row-level security: a role that skips it would show
  * every college to everyone, so the API does not run on one (audit A79).
  */
+let roleChecked = false;
 async function checkRole(): Promise<void> {
   try {
     await requireRlsRole(db);
+    roleChecked = true;
   } catch (error) {
     if (!(error instanceof RlsRoleError)) throw error;
     log.error(error.message);
     process.exit(1);
   }
 }
-// Before serving, when the database answers; if it does not yet, the start below checks first.
+// Before serving, when the database answers; if it does not yet, the start below checks first,
+// and until then no college is served.
 await checkRole().catch(() => undefined);
 // Started in the background, retrying: if the database is down when the API starts, the API still
 // answers health checks (and /readyz says the database is down) instead of crashing in a loop.
@@ -67,6 +70,7 @@ void (async () => {
 const { app } = await buildApp({
   env,
   db,
+  roleChecked: () => roleChecked,
   authFor,
   queue,
   breachCheck: true,

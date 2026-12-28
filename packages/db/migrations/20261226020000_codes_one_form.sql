@@ -24,4 +24,6 @@ where s.code <> upper(s.code)
       and upper(o.code) = upper(s.code));
 
 -- migrate:down
+-- The case the codes were typed in is not kept, so it does not come back; the version before reads
+-- capitals as it reads any code.
 select 1;

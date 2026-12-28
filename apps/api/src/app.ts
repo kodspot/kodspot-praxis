@@ -70,6 +70,8 @@ export interface AppOptions {
       >
     >;
   db: Db;
+  /** False until the database role is checked (audit A79): no college is served before. */
+  roleChecked?: () => boolean;
   authFor: (origin: string, appName: string) => Auth;
   /** Sends background jobs (email); the worker runs them. */
   queue: Queue;
@@ -283,6 +285,10 @@ export async function buildApp(
   app.decorateRequest('tenant', null);
   app.addHook('onRequest', async (req, reply) => {
     if (req.routeOptions.config.noTenant) return undefined;
+    if (o.roleChecked?.() === false)
+      return reply
+        .code(503)
+        .send({ error: 'starting', message: 'The server is starting. Try again in a moment.' });
     // One spelling per college: lower case, and no port behind the tunnel. Every other spelling
     // would get its own origin and auth instance. Browsers always send the host in lower case.
     const canonical = req.host === req.host.toLowerCase() && (!secure || req.host === req.hostname);

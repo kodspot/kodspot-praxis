@@ -115,7 +115,7 @@ test('a student put on a function reads their duty and nothing of the customer',
   const before = await api(page, 'GET', '/api/settings/functions');
   try {
     await api(page, 'PUT', '/api/settings/functions', { enabled: true });
-    const made = await api(page, 'POST', '/api/functions', {
+    const plan = {
       nature: `Dinner ${t}`,
       partyName: 'Synthetic Traders',
       billTo: null,
@@ -142,7 +142,8 @@ test('a student put on a function reads their duty and nothing of the customer',
       otherArrangements: null,
       note: null,
       menu: [`Unlisted dish ${t}`],
-    });
+    };
+    const made = await api(page, 'POST', '/api/functions', plan);
     const id = String(Reflect.get(Object(made), 'id'));
     const duties: unknown = await api(page, 'GET', '/api/functions/duties');
     const service = (Array.isArray(duties) ? duties : []).find(
@@ -176,6 +177,16 @@ test('a student put on a function reads their duty and nothing of the customer',
     await expect(pupil.getByText('Synthetic Traders')).toHaveCount(0);
     await expect(pupil.getByText('9876543210')).toHaveCount(0);
     await expectAccessible(pupil);
+    // The plan changes while they read: they are shown the new one, to read before they say so.
+    const read = await api(page, 'GET', `/api/functions/${id}`);
+    await api(page, 'PUT', `/api/functions/${id}`, {
+      ...plan,
+      venue: 'Lawn behind the hostel',
+      updatedAt: Reflect.get(Object(read), 'updatedAt'),
+    });
+    await pupil.getByRole('button', { name: 'I have read this' }).click();
+    await expect(pupil.getByText(/has changed since you opened it/)).toBeVisible();
+    await expect(pupil.getByText('Lawn behind the hostel')).toBeVisible();
     await pupil.getByRole('button', { name: 'I have read this' }).click();
     await expect(pupil.getByText('You have read it as it is now.')).toBeVisible();
     await pupil.goto('/functions');

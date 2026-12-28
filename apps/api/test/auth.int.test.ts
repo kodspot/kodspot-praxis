@@ -1163,6 +1163,49 @@ describe('limits a campus shares (audit A28)', () => {
     expect(second.statusCode).toBe(200);
   });
 
+  it('counts password changes per session, and no passkey, reset or sign-out request per address', async () => {
+    const from = '203.0.113.93';
+    const send = (method: 'GET' | 'POST', path: string, payload?: object, cookie?: string) =>
+      app.inject(a.host, {
+        method,
+        url: `/api/auth/${path}`,
+        remoteAddress: from,
+        ...(payload ? { payload } : {}),
+        ...(cookie ? { cookie } : {}),
+      });
+    const body = { currentPassword: 'x', newPassword: 'y' };
+    for (let i = 0; i < 205; i++)
+      expect((await send('POST', 'change-password', body)).statusCode).toBe(401);
+    const answers = new Set<number>();
+    for (let i = 0; i < 105; i++) {
+      answers.add((await send('GET', 'passkey/generate-authenticate-options')).statusCode);
+      answers.add((await send('GET', 'passkey/list-user-passkeys')).statusCode);
+      answers.add((await send('POST', 'sign-out', {})).statusCode);
+      answers.add(
+        (
+          await send('POST', 'reset-password', {
+            token: 'made-up',
+            newPassword: 'a-new-password-for-2026',
+          })
+        ).statusCode,
+      );
+    }
+    expect(answers).not.toContain(429);
+    // Someone else at the same address still changes their password; one session guessing stops.
+    const student = await newPerson(a, 'student');
+    const own = (await signIn(app, a, student)).cookie;
+    for (let i = 0; i < 30; i++) await send('POST', 'change-password', body, own);
+    expect((await send('POST', 'change-password', body, own)).statusCode).toBe(429);
+    const other = await newPerson(a, 'student');
+    const changed = await send(
+      'POST',
+      'change-password',
+      { currentPassword: other.password, newPassword: 'a-new-password-for-2026' },
+      (await signIn(app, a, other)).cookie,
+    );
+    expect(changed.statusCode).toBe(200);
+  });
+
   it('gives the app’s start its own allowance per address, well above the API’s', async () => {
     const from = '203.0.113.91';
     const limited = [];
@@ -1222,6 +1265,18 @@ describe('a sign-in paused by someone else (audit A27)', () => {
     for (let i = 0; i < 5; i++)
       expect((await attempt(professor.email, wrong, own)).statusCode).toBe(401);
     expect((await attempt(professor.email, professor.password, own)).statusCode).toBe(429);
+  });
+
+  it('knows the device that reset the password, whatever is guessed elsewhere right after', async () => {
+    const student = await newPerson(a, 'student');
+    await requestReset(a, student.email);
+    const password = 'a-new-password-for-2026';
+    const done = await reset(a, await tokenFor(student), password);
+    expect(done.statusCode).toBe(200);
+    const own = knownDeviceOf(done);
+    await pause(student.email);
+    expect((await attempt(student.email, password)).statusCode).toBe(429);
+    expect((await attempt(student.email, password, own)).statusCode).toBe(200);
   });
 
   it('forgets the devices of a password that was replaced', async () => {

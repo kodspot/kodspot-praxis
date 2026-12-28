@@ -68,6 +68,7 @@ export async function startApp(
     /** The app's own log settings, with the lines handed here instead of being dropped. */
     logStream?: AppOptions['logStream'];
     snsFetch?: AppOptions['snsFetch'];
+    roleChecked?: AppOptions['roleChecked'];
   } = {},
 ): Promise<TestApp> {
   const waits: number[] = [];
@@ -107,6 +108,7 @@ export async function startApp(
     typst: join('.local', 'typst', process.platform === 'win32' ? 'typst.exe' : 'typst'),
     ...(options.writing ? { writing: options.writing } : {}),
     ...(options.snsFetch ? { snsFetch: options.snsFetch } : {}),
+    ...(options.roleChecked ? { roleChecked: options.roleChecked } : {}),
     breachCheck: false,
     ...(options.logStream ? { logStream: options.logStream } : { logger: false }),
     ...(options.webDist ? { webDist: options.webDist } : {}),

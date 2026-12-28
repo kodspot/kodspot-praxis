@@ -328,12 +328,15 @@ describe('Phase 23d and 23e: what a function leaves behind', () => {
     const audited = await runWithTenant(a.id, () =>
       db
         .selectFrom('audit_log')
-        .select('action')
+        .select(['action', 'before'])
         .where('entity_id', '=', past)
         .where('action', '=', 'function.team_corrected')
+        .orderBy('at')
         .execute(),
     );
     expect(audited).toHaveLength(2);
+    // What the correction took off someone's record is kept there.
+    expect(audited[1]?.before).toMatchObject({ dutyId: duty.Service, outcome: 'absent' });
     // A completion from a page read before the correction is refused (audit A44).
     expect(
       (await close([{ userId: worker.id, outcome: 'worked' }], 12, boss, past, seen)).statusCode,

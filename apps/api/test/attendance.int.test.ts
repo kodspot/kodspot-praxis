@@ -558,6 +558,46 @@ describe('J6: attendance', () => {
     expect((await fix(newcomer.id)).statusCode).toBe(404);
   });
 
+  it('keeps a student marked this morning on the roster when they move batch the same day', async () => {
+    const sessionId = await session();
+    const [marked, unmarked] = await Promise.all([
+      newPerson(a, 'student'),
+      newPerson(a, 'student'),
+    ]);
+    await runWithTenant(a.id, () =>
+      db
+        .insertInto('batch_members')
+        .values(
+          [marked, unmarked].map((p) => ({
+            batch_id: batchId,
+            user_id: p.id,
+            member_kind: 'student' as const,
+          })),
+        )
+        .execute(),
+    );
+    const fix = (id: string, status: string) =>
+      call('PUT', `/api/sessions/${sessionId}/attendance/${id}`, teacher, {
+        status,
+        reason: 'Phone failed that day',
+      });
+    expect((await fix(marked.id, 'present')).statusCode).toBe(200);
+    await runWithTenant(a.id, () =>
+      db
+        .updateTable('batch_members')
+        .set({ left_on: todayIn(ZONE) })
+        .where('user_id', 'in', [marked.id, unmarked.id])
+        .execute(),
+    );
+    const ids = (await call('GET', `/api/sessions/${sessionId}/attendance`, teacher))
+      .json<{ students: { id: string }[] }>()
+      .students.map((s) => s.id);
+    expect(ids).toContain(marked.id);
+    expect(ids).not.toContain(unmarked.id);
+    expect((await fix(marked.id, 'late')).statusCode).toBe(200);
+    expect((await fix(unmarked.id, 'late')).statusCode).toBe(404);
+  });
+
   it('takes a selfie only from a student who consents; others are marked and flagged (J6.7)', async () => {
     await setting('attendance.selfie', true);
     try {

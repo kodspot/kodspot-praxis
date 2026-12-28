@@ -63,7 +63,7 @@ async function shareable(db: Db, user: RequestUser, id: string) {
     privacyState(db, user.id),
     db
       .selectFrom('users')
-      .select('minor_until')
+      .select(['minor_until', 'age_confirmed_at'])
       .where('id', '=', user.id)
       .executeTakeFirstOrThrow(),
     collegeToday(db),
@@ -88,7 +88,9 @@ async function shareable(db: Db, user: RequestUser, id: string) {
   else if (photos.length === 0) block = 'no_photo';
   // Never the name of a student under 18, whether or not the college asks for a parent's letter:
   // a letter agrees to the dish and the college on the picture, not the name (audit A78).
-  const minor = person.minor_until !== null && person.minor_until > today;
+  // Nor before the age question is answered: until then nobody knows.
+  const minor =
+    person.age_confirmed_at === null || (person.minor_until !== null && person.minor_until > today);
   return { record, reviewed, photos, block, nameAllowed: !minor };
 }
 

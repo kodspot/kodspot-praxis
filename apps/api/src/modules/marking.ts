@@ -146,14 +146,16 @@ function checkVersion(body: MarksInput, old: Stored | undefined) {
 /**
  * Marks within the college's rules: none while marking is off (J7.4), never over the maximum. A
  * review already marked keeps the scale it was marked on, and keeps its rating and marks while
- * marking is off (audit A9): today's settings never rewrite an earlier mark.
+ * marking is off (audit A9): today's settings never rewrite an earlier mark. Signing a draft off
+ * with marking off stores none: whoever signs does not see the marks the draft holds.
  */
-async function checkMarks(db: Db, body: MarksInput, old: Stored | undefined) {
+async function checkMarks(db: Db, body: MarksInput, old: Stored | undefined, signOff = false) {
   const rules = await marking(db);
   if (!rules.enabled) {
     if (body.rating !== null) throw invalid('rating', 'Marking is off: give feedback only.');
     if (body.marksAwarded !== null)
       throw invalid('marksAwarded', 'Marking is off: give feedback only.');
+    if (signOff) return { rating: null, marksAwarded: null, marksMax: null };
     return {
       rating: old?.rating ?? null,
       marksAwarded: num(old?.marks_awarded ?? null),
@@ -477,7 +479,7 @@ export function registerMarking(router: Router, db: Db): void {
               'This review is signed off. Change it with a reason instead.',
             );
           checkVersion(body, old);
-          const marks = await checkMarks(trx, body, old);
+          const marks = await checkMarks(trx, body, old, signOff);
           const values = {
             assessor_id: user.id,
             rating: marks.rating,

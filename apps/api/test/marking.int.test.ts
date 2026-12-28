@@ -322,6 +322,36 @@ describe('J7: review and marking', () => {
     }
   });
 
+  it('signs off no marks a draft holds from before marking was switched off (J7.4)', async () => {
+    const id = await submitted();
+    await call('PUT', `/api/records/${id}/review`, teacher, {
+      rating: 2,
+      marksAwarded: 4,
+      feedback: 'Draft',
+    });
+    await setting('marking.enabled', false);
+    try {
+      // Saved as a draft again, its marks wait; signed off, whoever signs never saw them.
+      await call('PUT', `/api/records/${id}/review`, teacher, { feedback: 'Still a draft' });
+      const stored = () =>
+        runWithTenant(a.id, () =>
+          db
+            .selectFrom('assessments')
+            .select(['rating', 'marks_awarded', 'marks_max'])
+            .where('record_id', '=', id)
+            .executeTakeFirstOrThrow(),
+        );
+      expect((await stored()).rating).toBe(2);
+      expect(
+        (await call('POST', `/api/records/${id}/review/sign-off`, teacher, { feedback: 'Fine' }))
+          .statusCode,
+      ).toBe(200);
+      expect(await stored()).toEqual({ rating: null, marks_awarded: null, marks_max: null });
+    } finally {
+      await clear('marking.enabled');
+    }
+  });
+
   it('refuses marks over the college’s maximum', async () => {
     const id = await submitted();
     const over = await call('PUT', `/api/records/${id}/review`, teacher, { marksAwarded: 11 });

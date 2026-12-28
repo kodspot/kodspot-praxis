@@ -593,7 +593,7 @@ export function registerFunctionTeam(router: Router, db: Db, queue: Queue, deps:
         throw invalid('outcome', 'What someone did is said when the function is completed.');
       const had = await trx
         .selectFrom('function_assignments')
-        .select('duty_id')
+        .select(['duty_id', 'outcome', 'hours'])
         .where('function_id', '=', fn.id)
         .where('user_id', '=', personId)
         .forUpdate()
@@ -746,6 +746,10 @@ export function registerFunctionTeam(router: Router, db: Db, queue: Queue, deps:
         action: completed ? 'function.team_corrected' : 'function.team_changed',
         entityType: 'function',
         entityId: fn.id,
+        // What a correction takes away from someone's record is kept here.
+        ...(completed && had
+          ? { before: { dutyId: had.duty_id, outcome: had.outcome, hours: had.hours } }
+          : {}),
         after: {
           [change]: personId,
           ...(dutyId ? { dutyId } : {}),

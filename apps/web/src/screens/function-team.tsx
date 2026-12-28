@@ -533,8 +533,14 @@ export function MemberPage({ f }: { f: MemberDetail }) {
               loading={action.busy}
               onClick={() =>
                 void action.run(async () => {
-                  await apiJson(`/api/functions/${f.id}/seen`, 'POST', { changedAt: f.changedAt });
-                  await queryClient.invalidateQueries({ queryKey: ['functions'] });
+                  // Refused as changed since: the page shows the new plan, to be read first.
+                  try {
+                    await apiJson(`/api/functions/${f.id}/seen`, 'POST', {
+                      changedAt: f.changedAt,
+                    });
+                  } finally {
+                    await queryClient.invalidateQueries({ queryKey: ['functions'] });
+                  }
                 })
               }
             >

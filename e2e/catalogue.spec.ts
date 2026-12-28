@@ -350,6 +350,15 @@ test('a recipe saved from a copy someone changed meanwhile is refused, and opene
   await expect(
     page.getByRole('dialog').getByRole('button', { name: `Black salt ${t}` }),
   ).toContainText('8 g');
+  // Offline, the fresh recipe cannot be read: said, with a way to try again, never a wait for ever.
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).toBeHidden();
+  await page.context().setOffline(true);
+  await page.getByRole('button', { name: new RegExp(dish) }).click();
+  await expect(sheet.getByRole('button', { name: 'Try again' })).toBeVisible({ timeout: 20_000 });
+  await page.context().setOffline(false);
+  await sheet.getByRole('button', { name: 'Try again' }).click();
+  await expect(sheet.getByRole('button', { name: `Black salt ${t}` })).toContainText('8 g');
 });
 
 test('an ingredient saved from the list as it was read keeps what a colleague changed since (audit A63)', async ({

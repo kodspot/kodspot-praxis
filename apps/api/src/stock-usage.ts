@@ -313,10 +313,28 @@ export async function syncTeamUsage(trx: Db, team: Team, move = false): Promise<
     .execute();
   // A team keeps the store its food came from: a lab later given another store does not move
   // what was already used (review), nor does archiving the store. A new team uses the store its
-  // practical draws from.
+  // practical draws from. A sheet returned and submitted again goes back to the store it drew
+  // from, though the return left its usage there at nothing (ADR-0033).
+  const lastUsed = async () =>
+    recorded.length === 0
+      ? undefined
+      : (
+          await trx
+            .selectFrom('stock_entries')
+            .select('store_id')
+            .where('kind', '=', 'used')
+            .where('session_id', '=', team.sessionId)
+            .where('dish_id', '=', team.dishId)
+            .where('team_no', '=', team.teamNo)
+            .orderBy('created_at', 'desc')
+            .orderBy('id', 'desc')
+            .limit(1)
+            .executeTakeFirst()
+        )?.store_id;
   const store = move
     ? await storeOfSession(trx, team.sessionId)
     : (recorded.find((r) => milli(r.quantity) !== 0n)?.store_id ??
+      (await lastUsed()) ??
       (await practicalStore(trx, team.sessionId)));
   const stores = [...new Set([store, ...recorded.map((r) => r.store_id)])].toSorted();
   for (const id of stores)
@@ -419,8 +437,10 @@ export async function syncTeamUsage(trx: Db, team: Team, move = false): Promise<
 /**
  * The same in its own transaction, after the change that called for it is saved: a problem with
  * the stores is logged (the health check counts errors) and never undoes a student's submission.
+ * Answers how many teams could not be counted.
  */
-export async function syncAfter(db: Db, teams: readonly Team[], move = false): Promise<void> {
+export async function syncAfter(db: Db, teams: readonly Team[], move = false): Promise<number> {
+  let failed = 0;
   for (const team of teams) {
     // A deadlock or a busy pool passes: tried again a little later, three times in all. The sync
     // is the same however often it runs.
@@ -429,14 +449,16 @@ export async function syncAfter(db: Db, teams: readonly Team[], move = false): P
         await db.transaction().execute((trx) => syncTeamUsage(trx, team, move));
         break;
       } catch (error) {
-        if (attempt === 3)
+        if (attempt === 3) {
+          failed += 1;
           log.error(
             `Stores: usage of a practical not recorded (session ${team.sessionId}): ${error instanceof Error ? error.message : 'error'}`,
           );
-        else await new Promise((done) => setTimeout(done, attempt * 500));
+        } else await new Promise((done) => setTimeout(done, attempt * 500));
       }
     }
   }
+  return failed;
 }
 
 /**

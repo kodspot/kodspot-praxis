@@ -247,13 +247,30 @@ async function sessionFor(db: Db, user: RequestUser, id: string) {
   if (!can(user, 'attendance.manage', { facultyIds: members.facultyIds })) throw notFound();
   // Its students are those in the batch on its day, as the dashboard counts them: one moved out
   // since can still be corrected, one who joined since is not on an old roster (audit A26).
+  // One moved out on the day itself stays on the roster of a practical they were marked in.
   const students = await db
     .selectFrom('batch_members')
     .select('user_id')
+    .distinct()
     .where('batch_id', '=', session.batch_id)
     .where('member_kind', '=', 'student')
     .where('joined_on', '<=', session.scheduled_on)
-    .where((eb) => eb.or([eb('left_on', 'is', null), eb('left_on', '>', session.scheduled_on)]))
+    .where((eb) =>
+      eb.or([
+        eb('left_on', 'is', null),
+        eb('left_on', '>', session.scheduled_on),
+        eb.and([
+          eb('left_on', '=', session.scheduled_on),
+          eb.exists(
+            eb
+              .selectFrom('attendance_entries as e')
+              .select('e.id')
+              .where('e.session_id', '=', session.id)
+              .whereRef('e.student_id', '=', 'batch_members.user_id'),
+          ),
+        ]),
+      ]),
+    )
     .execute();
   return {
     ...session,

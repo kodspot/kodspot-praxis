@@ -938,6 +938,8 @@ export function DishSheet({
     // Read afresh each time it opens: the form starts from the recipe as it is now, never a copy
     // kept from earlier (audit A23).
     refetchOnMount: 'always',
+    // Offline it fails and says so, instead of waiting for ever for the fresh copy.
+    networkMode: 'always',
   });
   const units = useQuery(unitsQuery);
   // The form waits for the courses too: opened before them, it would save a dish with none.

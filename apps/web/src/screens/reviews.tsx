@@ -233,8 +233,10 @@ function Panel({ id }: { id: string }) {
     queryKey: ['review', id],
     queryFn: () => apiJson<ReviewData>(`/api/records/${id}/review`),
   });
-  // Kept here: the form starts again from each new version of the review, and a notice outlives it.
+  // Kept here: the form starts again when someone else changed the review, and a notice outlives it.
+  // Its own save does not start it again: what is typed meanwhile stays.
   const [notice, setNotice] = useState<string>();
+  const [round, setRound] = useState(0);
   const failed = record.error ?? review.error ?? units.error;
   let body;
   if (failed instanceof ApiError && failed.status === 404)
@@ -257,11 +259,12 @@ function Panel({ id }: { id: string }) {
         <ReadOnly record={record.data} units={units.data} showReview={false} />
         <div className="flex flex-col gap-5">
           <ReviewForm
-            key={review.data.review?.version ?? 0}
+            key={`${record.data.id}:${round}`}
             record={record.data}
             data={review.data}
             notice={notice}
             setNotice={setNotice}
+            startAgain={() => setRound((n) => n + 1)}
           />
           {/* J11.1: a reviewed record can join the showcase. */}
           <ShowcaseCard key={record.data.status} recordId={record.data.id} />
@@ -282,16 +285,28 @@ function Panel({ id }: { id: string }) {
   );
 }
 
+/** A review's values as its form holds them. */
+const typed = (review: Review | null) => ({
+  rating: review?.rating ? String(review.rating) : '',
+  marks:
+    review?.marksAwarded === null || review?.marksAwarded === undefined
+      ? ''
+      : String(review.marksAwarded),
+  feedback: review?.feedback ?? '',
+});
+
 function ReviewForm({
   record,
   data,
   notice,
   setNotice,
+  startAgain,
 }: {
   record: RecordData;
   data: ReviewData;
   notice: string | undefined;
   setNotice: (notice: string | undefined) => void;
+  startAgain: () => void;
 }) {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -301,13 +316,27 @@ function ReviewForm({
   const recheck = useRecheck(signedOff ? undefined : m.panel.recheck);
   const action = useAction(recheck);
   const [changing, setChanging] = useState(false);
-  const [rating, setRating] = useState(existing?.rating ? String(existing.rating) : '');
-  const [marks, setMarks] = useState(
-    existing?.marksAwarded === null || existing?.marksAwarded === undefined
-      ? ''
-      : String(existing.marksAwarded),
-  );
-  const [feedback, setFeedback] = useState(existing?.feedback ?? '');
+  // The review this form started from or last saved, not the newest one read in the background: a
+  // colleague's change since is not overwritten (audit A25).
+  const [base, setBase] = useState(existing);
+  const [rating, setRating] = useState(typed(existing).rating);
+  const [marks, setMarks] = useState(typed(existing).marks);
+  const [feedback, setFeedback] = useState(typed(existing).feedback);
+  const from = typed(base);
+  // Nothing typed yet: a newer review simply shows.
+  if (
+    existing &&
+    existing.version > (base?.version ?? 0) &&
+    rating === from.rating &&
+    marks === from.marks &&
+    feedback === from.feedback
+  ) {
+    const now = typed(existing);
+    setBase(existing);
+    setRating(now.rating);
+    setMarks(now.marks);
+    setFeedback(now.feedback);
+  }
   const [reason, setReason] = useState('');
   const [returning, setReturning] = useState(false);
   const [note, setNote] = useState('');
@@ -319,8 +348,7 @@ function ReviewForm({
     rating: marking.enabled && rating ? Number(rating) : null,
     marksAwarded: marking.enabled && marks !== '' ? Number(marks) : null,
     feedback,
-    // The version this panel shows, so a colleague's change since is not overwritten (audit A25).
-    version: existing?.version ?? null,
+    version: base?.version ?? null,
   });
   const refresh = () =>
     Promise.all([
@@ -339,12 +367,14 @@ function ReviewForm({
   const send = async (path: string, method: 'PUT' | 'POST', body: object) => {
     setNotice(undefined);
     try {
-      await apiJson(path, method, body);
+      const saved = await apiJson<ReviewData>(path, method, body);
+      setBase(saved.review);
       return true;
     } catch (error) {
       if (!(error instanceof ApiError && error.code === 'stale')) throw error;
       setNotice(error.message);
       await refresh();
+      startAgain();
       return false;
     }
   };

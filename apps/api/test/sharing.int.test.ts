@@ -107,6 +107,14 @@ beforeAll(async () => {
     newPerson(a, 'student'),
   ]);
   student = mine;
+  // Both have answered the age question, as every student does before the app opens.
+  await runWithTenant(a.id, () =>
+    db
+      .updateTable('users')
+      .set({ age_confirmed_at: new Date() })
+      .where('id', 'in', [mine.id, peer.id])
+      .execute(),
+  );
   [boss, teacher] = await Promise.all([
     strongSession(app, a, principal),
     strongSession(app, a, prof),
@@ -311,6 +319,23 @@ describe('J9: sharing a dish', () => {
     } finally {
       expect((await letterRule(true)).statusCode).toBe(200);
     }
+  });
+
+  it('names no student who has not yet answered the age question', async () => {
+    const unasked = await newPerson(a, 'student');
+    await runWithTenant(a.id, async () => {
+      await db
+        .insertInto('batch_members')
+        .values({ batch_id: batchId, user_id: unasked.id, member_kind: 'student' })
+        .execute();
+      await db
+        .updateTable('users')
+        .set({ age_confirmed_at: null })
+        .where('id', '=', unasked.id)
+        .execute();
+    });
+    const cookie = (await signIn(app, a, unasked)).cookie;
+    expect((await share(await written(cookie), cookie)).nameAllowed).toBe(false);
   });
 
   it('says what kind of work an activity’s card shows, not food production (audit A78)', async () => {

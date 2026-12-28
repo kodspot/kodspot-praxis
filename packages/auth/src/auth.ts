@@ -57,6 +57,8 @@ export type Auth = ReturnType<typeof buildAuth>;
 const DAY_S = 24 * 3600;
 /** Marks a device that signed in to an account with its password: its own failed-sign-in count. */
 const KNOWN_DEVICE_COOKIE = 'known_device';
+/** Whose password a request just reset: the library tells its reset hook, not its after hook. */
+const resetBy = new WeakMap<Request, string>();
 // Signing in is allowed for these statuses only. Blocking also deletes the sessions.
 const ACTIVE_STATUSES = new Set(['active', 'invited']);
 /** A one-time password the person never replaced stops working after this, as an invite link does. */
@@ -279,7 +281,10 @@ function buildLibrary(o: AuthOptions, origin: string, appName: string) {
       // The link is ours (/reset#token, see the web app), so the library's own URL is not used.
       sendResetPassword: async ({ user, token }) =>
         o.notify({ kind: 'password_reset', userId: user.id, token }),
-      onPasswordReset: async ({ user }) => passwordChosen(o, user.id, 'reset'),
+      onPasswordReset: async ({ user }, request) => {
+        await passwordChosen(o, user.id, 'reset');
+        if (request) resetBy.set(request, user.email);
+      },
     },
     user: {
       modelName: 'users',
@@ -336,13 +341,16 @@ function buildLibrary(o: AuthOptions, origin: string, appName: string) {
       // per-account guard below does the real protecting (SECURITY.md section 6).
       customRules: {
         '/sign-in/email': { window: 900, max: 200 },
-        // The library's default is 3 per 10 s per IP: a class making its forced first password
-        // change together, from the college's one IP, would be turned away.
-        '/change-password': { window: 900, max: 200 },
-        // Codes are counted per person, and per session or sign-in cookie in front of the library
-        // (front-door.ts), which lets none in without one: a count per address would let anyone
-        // on the campus use it up (audit A28).
+        // Codes and password changes are counted per session or sign-in cookie in front of the
+        // library (front-door.ts), which lets none in without one: a count per address would let
+        // anyone on the campus use it up (audit A28).
+        '/change-password': false,
         '/two-factor/*': false,
+        // Nothing here can be guessed (a passkey's signature, an emailed random token), so only the
+        // API's own limit counts them: per session, or its higher one per address (app.ts).
+        '/passkey/*': false,
+        '/reset-password': false,
+        '/sign-out': false,
         '/request-password-reset': { window: 3600, max: 60 },
       },
     },
@@ -510,6 +518,14 @@ function buildLibrary(o: AuthOptions, origin: string, appName: string) {
         }
         // Every attempt was counted as failed beforehand; a success clears the count.
         // A password change starts a new session that has passed no check: staff pass it again.
+        // The device that reset the password knows it: wrong guesses elsewhere that pause the
+        // account do not keep its owner out right after.
+        if (ctx.path === '/reset-password' && !isAPIError(returned)) {
+          const email = ctx.request && resetBy.get(ctx.request);
+          const value = email ? await knownDeviceCookie(o.db, o.secret, email) : null;
+          const cookie = ctx.context.createAuthCookie(KNOWN_DEVICE_COOKIE, { maxAge: 180 * DAY_S });
+          if (value) ctx.setCookie(cookie.name, value, cookie.attributes);
+        }
         if (ctx.path === '/sign-in/email' && !isAPIError(returned)) {
           const email = emailOf(ctx.body);
           const cookie = ctx.context.createAuthCookie(KNOWN_DEVICE_COOKIE, { maxAge: 180 * DAY_S });

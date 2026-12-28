@@ -493,6 +493,21 @@ function PersonSheet({
   // Another principal is KodSpot support's to sign out, block or delete (audit A56).
   const principal = person.roles.includes('principal') && person.id !== me.id;
   const refresh = () => queryClient.invalidateQueries({ queryKey: ['people'] });
+  const resend = (
+    <Button
+      variant="secondary"
+      loading={access.busy}
+      onClick={() =>
+        void access.run(async () => {
+          await apiJson(`/api/people/${person.id}/invite`, 'POST');
+          await refresh();
+          setNotice(p.person.resent);
+        })
+      }
+    >
+      {p.person.resend}
+    </Button>
+  );
 
   function saveDetails(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -595,25 +610,19 @@ function PersonSheet({
             <section className="flex flex-col gap-3">
               <h3 className="font-display text-lg font-semibold">{p.person.access}</h3>
               <p className="text-sm text-text-muted">{p.person.byOperator}</p>
+              {person.status === 'invited' ? (
+                <>
+                  <Problem>{access.error}</Problem>
+                  {resend}
+                </>
+              ) : null}
             </section>
           ) : (
             <>
               <section className="flex flex-col gap-3">
                 <h3 className="font-display text-lg font-semibold">{p.person.access}</h3>
                 <Problem>{access.error}</Problem>
-                <Button
-                  variant="secondary"
-                  loading={access.busy}
-                  onClick={() =>
-                    void access.run(async () => {
-                      await apiJson(`/api/people/${person.id}/invite`, 'POST');
-                      await refresh();
-                      setNotice(p.person.resent);
-                    })
-                  }
-                >
-                  {p.person.resend}
-                </Button>
+                {resend}
                 <Button
                   variant="ghost"
                   onClick={() =>

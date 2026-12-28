@@ -66,6 +66,22 @@ describe('platform', () => {
     });
   });
 
+  it('serves no college until the database role is checked, but answers health checks (audit A79)', async () => {
+    let checked = false;
+    const early = await startApp({ roleChecked: () => checked });
+    try {
+      const boot = () => early.inject(a.host, { method: 'GET', url: '/api/bootstrap' });
+      expect((await boot()).statusCode).toBe(503);
+      expect((await early.inject('localhost', { method: 'GET', url: '/healthz' })).statusCode).toBe(
+        200,
+      );
+      checked = true;
+      expect((await boot()).statusCode).toBe(200);
+    } finally {
+      await early.close();
+    }
+  });
+
   it('refuses hosts that belong to no college', async () => {
     const response = await app.inject('nowhere.test.localhost', {
       method: 'GET',
