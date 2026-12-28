@@ -10,6 +10,7 @@ import {
   tag,
   choose,
   expectOptions,
+  idOf,
   pageApi as api,
 } from './support.ts';
 
@@ -107,4 +108,40 @@ test('confirming a course end saves the corrected date, not the mistyped one', a
   await expect(sheet).toBeHidden();
   await card.getByRole('button', { name: 'Edit Batch L' }).click();
   await expect(sheet.getByLabel('Course ends on')).toHaveValue('2028-05-31');
+});
+
+// Audit A51: a rename from a sheet opened before another principal corrected the course end sends
+// the name only, so the corrected date stays.
+test('renaming a batch from an older sheet keeps a course end corrected meanwhile', async ({
+  page,
+  request,
+  baseURL,
+}) => {
+  test.slow();
+  await staffWithPasskey(page, await makePerson(request, String(baseURL), 'principal'));
+  const code = `R${tag()}`;
+  const name = `Diploma ${code}`;
+  const programmeId = idOf(
+    await api(page, 'POST', '/api/academic/programmes', { name, code, durationSemesters: 4 }),
+  );
+  const batchId = idOf(
+    await api(page, 'POST', '/api/academic/batches', {
+      programmeId,
+      name: 'Batch R',
+      startYear: 2026,
+      courseEndsOn: '2027-05-31',
+    }),
+  );
+  await page.goto('/academic');
+  const sheet = page.getByRole('dialog');
+  const card = page.getByRole('region', { name });
+  await card.getByRole('button', { name: 'Edit Batch R' }).click();
+  await expect(sheet.getByLabel('Course ends on')).toHaveValue('2027-05-31');
+  // Another principal corrects the year meanwhile.
+  await api(page, 'PATCH', `/api/academic/batches/${batchId}`, { courseEndsOn: '2029-05-31' });
+  await sheet.getByLabel('Batch name').fill('Batch R morning');
+  await sheet.getByRole('button', { name: 'Save' }).click();
+  await expect(sheet).toBeHidden();
+  await card.getByRole('button', { name: 'Edit Batch R morning' }).click();
+  await expect(sheet.getByLabel('Course ends on')).toHaveValue('2029-05-31');
 });

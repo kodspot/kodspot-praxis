@@ -5,18 +5,22 @@
 // All instances share the tenant-aware database, so every auth query is row-level secured.
 import { passkey } from '@better-auth/passkey';
 import { log, recordStatus, writeAudit, type Db } from '@praxis/db';
-import { isTurnstileTestKey, USER_STATUS } from '@praxis/shared';
+import { USER_STATUS } from '@praxis/shared';
 import { betterAuth } from 'better-auth';
 import { APIError, createAuthMiddleware, getSessionFromCtx, isAPIError } from 'better-auth/api';
-import { captcha, haveIBeenPwned, twoFactor } from 'better-auth/plugins';
+import { haveIBeenPwned, twoFactor } from 'better-auth/plugins';
+import { frontDoor } from './front-door.ts';
 import { signedSessionToken } from './http.ts';
 import { hashPassword, PASSWORD_MAX, PASSWORD_MIN, verifyPassword } from './password.ts';
 import { resetIdentifier } from './people.ts';
 import { consume } from './rate-window.ts';
 import {
   clearAttempts,
+  clearAttemptsOf,
   clearCodeChecks,
   delayMs,
+  knownDevice,
+  knownDeviceCookie,
   reserveAttempt,
   reserveCodeCheck,
   takeCode,
@@ -51,13 +55,18 @@ export interface AuthOptions {
 export type Auth = ReturnType<typeof buildAuth>;
 
 const DAY_S = 24 * 3600;
+/** Marks a device that signed in to an account with its password: its own failed-sign-in count. */
+const KNOWN_DEVICE_COOKIE = 'known_device';
+/** Whose password a request just reset: the library tells its reset hook, not its after hook. */
+const resetBy = new WeakMap<Request, string>();
 // Signing in is allowed for these statuses only. Blocking also deletes the sessions.
 const ACTIVE_STATUSES = new Set(['active', 'invited']);
 /** A one-time password the person never replaced stops working after this, as an invite link does. */
 export const ONE_TIME_PASSWORD_MS = 7 * DAY_S * 1000;
 // These record a passkey (with fingerprint or face) or second-factor check on the session.
 // Registering a passkey counts: it needs user verification, and FACTOR_PATHS makes sure only an
-// account's first factor can be registered without an earlier strong check.
+// account's first factor can be registered without an earlier strong check. The attendance
+// fingerprint-or-face check counts only a passkey sign-in (last_passkey_auth_at).
 const STRONG_AUTH_PATHS = new Set([
   '/passkey/verify-registration',
   '/passkey/verify-authentication',
@@ -166,6 +175,7 @@ async function passwordChosen(
     .set({ must_change_password: false })
     .where('id', '=', userId)
     .execute();
+  await clearAttemptsOf(o.db, userId);
   await writeAudit(o.db, {
     actorId: userId,
     action: how === 'reset' ? 'password.reset' : 'password.changed',
@@ -223,6 +233,16 @@ function emailOf(body: unknown): string {
 }
 
 function buildAuth(o: AuthOptions, origin: string, appName: string) {
+  const { hostname } = new URL(origin);
+  const library = buildLibrary(o, origin, appName);
+  return {
+    ...library,
+    handler: async (request: Request): Promise<Response> =>
+      (await frontDoor(o, hostname, request)) ?? library.handler(request),
+  };
+}
+
+function buildLibrary(o: AuthOptions, origin: string, appName: string) {
   const { hostname, protocol } = new URL(origin);
   const secure = protocol === 'https:';
   const sleep = o.sleep ?? ((ms: number) => new Promise<void>((done) => setTimeout(done, ms)));
@@ -261,7 +281,10 @@ function buildAuth(o: AuthOptions, origin: string, appName: string) {
       // The link is ours (/reset#token, see the web app), so the library's own URL is not used.
       sendResetPassword: async ({ user, token }) =>
         o.notify({ kind: 'password_reset', userId: user.id, token }),
-      onPasswordReset: async ({ user }) => passwordChosen(o, user.id, 'reset'),
+      onPasswordReset: async ({ user }, request) => {
+        await passwordChosen(o, user.id, 'reset');
+        if (request) resetBy.set(request, user.email);
+      },
     },
     user: {
       modelName: 'users',
@@ -318,11 +341,16 @@ function buildAuth(o: AuthOptions, origin: string, appName: string) {
       // per-account guard below does the real protecting (SECURITY.md section 6).
       customRules: {
         '/sign-in/email': { window: 900, max: 200 },
-        // The library's default is 3 per 10 s per IP: a class making its forced first password
-        // change together, from the college's one IP, would be turned away.
-        '/change-password': { window: 900, max: 200 },
-        // Same for codes (the plugin's own rule is 3 per 10 s): wrong codes are counted per person.
-        '/two-factor/*': { window: 900, max: 200 },
+        // Codes and password changes are counted per session or sign-in cookie in front of the
+        // library (front-door.ts), which lets none in without one: a count per address would let
+        // anyone on the campus use it up (audit A28).
+        '/change-password': false,
+        '/two-factor/*': false,
+        // Nothing here can be guessed (a passkey's signature, an emailed random token), so only the
+        // API's own limit counts them: per session, or its higher one per address (app.ts).
+        '/passkey/*': false,
+        '/reset-password': false,
+        '/sign-out': false,
         '/request-password-reset': { window: 3600, max: 60 },
       },
     },
@@ -364,26 +392,16 @@ function buildAuth(o: AuthOptions, origin: string, appName: string) {
         },
       }),
       haveIBeenPwned({ enabled: o.breachCheck }),
-      ...(o.turnstile
-        ? [
-            captcha({
-              provider: 'cloudflare-turnstile',
-              secretKey: o.turnstile.secretKey,
-              endpoints: ['/sign-in/email', '/request-password-reset'],
-              // Cloudflare's test keys always answer example.com, so the check would refuse
-              // every sign-in on dev; prod refuses those keys at start-up (env.ts).
-              ...(isTurnstileTestKey(o.turnstile.secretKey)
-                ? {}
-                : { allowedHostnames: [hostname] }),
-              ...(o.turnstile.verifyUrl ? { siteVerifyURLOverride: o.turnstile.verifyUrl } : {}),
-            }),
-          ]
-        : []),
+      // Turnstile is checked in front of the library (front-door.ts), not by its captcha plugin,
+      // which runs after the library has counted the request against the address (audit A28).
     ],
     hooks: {
       before: createAuthMiddleware(async (ctx) => {
         if (ctx.path === '/sign-in/email') {
-          const { locked, previous } = await reserveAttempt(o.db, emailOf(ctx.body), new Date());
+          const email = emailOf(ctx.body);
+          const cookie = ctx.context.createAuthCookie(KNOWN_DEVICE_COOKIE);
+          const device = await knownDevice(o.db, o.secret, ctx.getCookie(cookie.name), email);
+          const { locked, previous } = await reserveAttempt(o.db, email, new Date(), device);
           if (locked) {
             throw new APIError('TOO_MANY_REQUESTS', {
               message: 'Too many failed sign-ins. Try again in 15 minutes.',
@@ -473,9 +491,17 @@ function buildAuth(o: AuthOptions, origin: string, appName: string) {
               code: 'CODE_ALREADY_USED',
             });
           }
+          const at = new Date();
           await o.db
             .updateTable('auth_sessions')
-            .set({ last_strong_auth_at: new Date() })
+            .set({
+              last_strong_auth_at: at,
+              // The attendance check counts a passkey sign-in only: registering one proves
+              // nothing about who holds the account (audit A31).
+              ...(ctx.path === '/passkey/verify-authentication'
+                ? { last_passkey_auth_at: at }
+                : {}),
+            })
             .where('token', '=', current.token)
             .execute();
           if (fresh && ctx.path === '/passkey/verify-authentication') {
@@ -492,8 +518,22 @@ function buildAuth(o: AuthOptions, origin: string, appName: string) {
         }
         // Every attempt was counted as failed beforehand; a success clears the count.
         // A password change starts a new session that has passed no check: staff pass it again.
-        if (ctx.path === '/sign-in/email' && !isAPIError(returned))
-          await clearAttempts(o.db, emailOf(ctx.body));
+        // The device that reset the password knows it: wrong guesses elsewhere that pause the
+        // account do not keep its owner out right after.
+        if (ctx.path === '/reset-password' && !isAPIError(returned)) {
+          const email = ctx.request && resetBy.get(ctx.request);
+          const value = email ? await knownDeviceCookie(o.db, o.secret, email) : null;
+          const cookie = ctx.context.createAuthCookie(KNOWN_DEVICE_COOKIE, { maxAge: 180 * DAY_S });
+          if (value) ctx.setCookie(cookie.name, value, cookie.attributes);
+        }
+        if (ctx.path === '/sign-in/email' && !isAPIError(returned)) {
+          const email = emailOf(ctx.body);
+          const cookie = ctx.context.createAuthCookie(KNOWN_DEVICE_COOKIE, { maxAge: 180 * DAY_S });
+          const device = await knownDevice(o.db, o.secret, ctx.getCookie(cookie.name), email);
+          await clearAttempts(o.db, email, device);
+          const value = await knownDeviceCookie(o.db, o.secret, email);
+          if (value) ctx.setCookie(cookie.name, value, cookie.attributes);
+        }
       }),
     },
     databaseHooks: {

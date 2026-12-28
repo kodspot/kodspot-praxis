@@ -6,6 +6,7 @@ import {
   inTransaction,
   QUEUES,
   recordStatus,
+  sql,
   tellRightsManagers,
   writeAudit,
   type Db,
@@ -21,6 +22,11 @@ const BUNDLE_STUCK_MS = 30 * 60_000;
 
 /** Rule 14(3): a request is answered within 90 days. */
 export const ANSWER_DAYS = 90;
+/**
+ * Requests one person may raise in a day, however often they sign in (audit A88): each starts a
+ * 90-day clock and tells the principal. Not for the principal recording requests made on paper.
+ */
+const RAISED_PER_DAY = 10;
 /** The principal's list: open requests first; at most this many, and it says when there are more. */
 const LIST_CAP = 200;
 
@@ -182,6 +188,23 @@ export function registerRights(
       }
       const dueAt = new Date(Date.now() + ANSWER_DAYS * 86_400_000);
       const id = await db.transaction().execute(async (trx) => {
+        if (!user.permissions.has('rights.manage')) {
+          await sql`select pg_advisory_xact_lock(hashtextextended(${`rights:${user.id}`}, 0))`.execute(
+            trx,
+          );
+          const { recent } = await trx
+            .selectFrom('rights_requests')
+            .select((eb) => eb.fn.countAll<string>().as('recent'))
+            .where('raised_by', '=', user.id)
+            .where('created_at', '>', sql<Date>`now() - interval '1 day'`)
+            .executeTakeFirstOrThrow();
+          if (Number(recent) >= RAISED_PER_DAY)
+            throw new HttpError(
+              429,
+              'rate_limited',
+              'You have raised several requests today. Your college will answer them; try again tomorrow.',
+            );
+        }
         const made = await trx
           .insertInto('rights_requests')
           .values({
@@ -250,7 +273,14 @@ export function registerRights(
             'not_access',
             'Only an access request is answered with a bundle.',
           );
-        if (request.status === RIGHTS_STATUS.resolved || request.status === RIGHTS_STATUS.rejected)
+        // One made again after a photo was taken down can fail once the request is answered: the
+        // person is still owed it.
+        const owed =
+          request.status === RIGHTS_STATUS.resolved && request.bundle_status === 'failed';
+        if (
+          !owed &&
+          (request.status === RIGHTS_STATUS.resolved || request.status === RIGHTS_STATUS.rejected)
+        )
           throw new HttpError(409, 'closed', 'This request is already answered.');
         // Being made, unless its job was lost (half an hour without an answer): ask again.
         const making =
@@ -310,20 +340,25 @@ export function registerRights(
       // The principal taking someone else's data out: a data export, so a fresh check.
       if (row.user_id !== user.id) requireRecentCheck(user);
       if (!row.bundle_expires_at || row.bundle_expires_at <= new Date()) throw bundleGone();
-      const bytes = await storage.get(row.object_key);
-      if (!bytes) throw bundleGone();
+      // Sent as it is read: a bundle can be hundreds of MB (audit A32).
+      const file = await storage.stream(row.object_key);
+      if (!file) throw bundleGone();
       await writeAudit(db, {
         actorId: user.id,
         action: 'rights.bundle_downloaded',
         entityType: 'rights_request',
         entityId: params.id,
         requestId: req.id,
+      }).catch((error: unknown) => {
+        file.body.destroy();
+        throw error;
       });
       return reply
         .header('content-type', 'application/zip')
+        .header('content-length', file.size)
         .header('content-disposition', 'attachment; filename="praxis-my-data.zip"')
         .header('cache-control', 'private, no-store')
-        .send(bytes);
+        .send(file.body);
     },
   });
 

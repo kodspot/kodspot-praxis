@@ -9,13 +9,20 @@ const calls: string[] = [];
 let full = false;
 /** A call the server turns down with a 400. */
 let refused = '';
+/** A call the server turns down with a 409 of this code. */
+let conflict: { path: string; code: string; status?: number } | null = null;
+/** A record the server no longer has (taken off by a professor). */
+let gone = '';
+const bodies: unknown[] = [];
 
 const { ApiError } = vi.hoisted(() => ({
   ApiError: class extends Error {
     readonly status: number;
-    constructor(status: number) {
+    readonly code: string;
+    constructor(status: number, code = 'invalid_request') {
       super('Turned down');
       this.status = status;
+      this.code = code;
     }
   },
 }));
@@ -34,9 +41,12 @@ vi.mock('./store.ts', () => {
 });
 vi.mock('../api.ts', () => ({
   ApiError,
-  apiJson: async (path: string, method: string) => {
+  apiJson: async (path: string, method: string, payload?: unknown) => {
     calls.push(`${method} ${path}`);
+    bodies.push(payload);
     if (path === refused) throw new ApiError(400);
+    if (path === conflict?.path) throw new ApiError(conflict.status ?? 409, conflict.code);
+    if (gone && path.startsWith(`/api/records/${gone}`)) throw new ApiError(404, 'not_found');
     return {};
   },
 }));
@@ -44,7 +54,7 @@ vi.stubGlobal('navigator', {
   onLine: true,
   locks: { request: (_name: string, work: () => unknown) => work() },
 });
-const { syncAll } = await import('./sync.ts');
+const { dismissRefused, syncAll, waiting } = await import('./sync.ts');
 
 const waits = (recordId: string): Pending => ({
   recordId,
@@ -63,6 +73,9 @@ afterEach(() => {
   calls.length = 0;
   full = false;
   refused = '';
+  conflict = null;
+  gone = '';
+  bodies.length = 0;
 });
 
 describe('syncAll', () => {
@@ -88,5 +101,63 @@ describe('syncAll', () => {
     await syncAll();
     expect(calls).toEqual([...everyStep('a'), ...everyStep('b')]);
     expect([...outbox.keys()]).toEqual(['a']);
+  });
+
+  it('sends the submit with the sheet it was asked on, and keeps it when the sheet came back since (audit A21)', async () => {
+    outbox.set('a', { ...waits('a'), returnedAt: null });
+    conflict = { path: '/api/records/a/submit', code: 'stale' };
+    await syncAll();
+    expect(bodies.at(-1)).toEqual({ returnedAt: null });
+    // Not taken for done: the student is told it did not go.
+    expect(outbox.get('a')).toMatchObject({ problem: 'Turned down' });
+    expect(outbox.get('a')?.submit).toBeUndefined();
+  });
+
+  it('takes a submit the server already has for done', async () => {
+    outbox.set('a', waits('a'));
+    conflict = { path: '/api/records/a/submit', code: 'locked' };
+    await syncAll();
+    expect(outbox.size).toBe(0);
+    expect(await waiting()).toMatchObject({ changes: 0 });
+  });
+
+  it('counts a sheet whose submit was turned down as not submitted, never as sent (audit A20)', async () => {
+    outbox.set('a', waits('a'));
+    refused = '/api/records/a/submit';
+    await syncAll();
+    expect(await waiting()).toEqual({ changes: 0, photos: 0, notSent: 1, removed: [] });
+  });
+
+  it('keeps to read, and stops sending, changes for a sheet the professor took off (review of A8)', async () => {
+    outbox.set('a', waits('a'));
+    gone = 'a';
+    await syncAll();
+    expect(outbox.get('a')).toMatchObject({
+      refused: { patch: { pax: 6 }, lines: [], removed: true },
+    });
+    expect(outbox.get('a')?.patch).toBeUndefined();
+    expect(outbox.get('a')?.submit).toBeUndefined();
+    expect(await waiting()).toEqual({ changes: 0, photos: 0, notSent: 0, removed: ['a'] });
+    calls.length = 0;
+    await syncAll();
+    expect(calls).toEqual([]);
+    // Read: it goes, with a photo of it that could not go.
+    photos.set('p', {
+      clientId: 'p',
+      recordId: 'a',
+      blob: new Blob(),
+      credit: '',
+      capturedAt: '',
+      problem: 'Not found',
+    });
+    const kept = outbox.get('a');
+    if (kept) await dismissRefused(kept);
+    expect([outbox.size, photos.size]).toEqual([0, 0]);
+  });
+  it('keeps trying when the server does not know the college, which says nothing of the sheet', async () => {
+    outbox.set('a', waits('a'));
+    conflict = { path: '/api/records/a', code: 'unknown_host', status: 404 };
+    await syncAll();
+    expect(outbox.get('a')).toEqual(waits('a'));
   });
 });

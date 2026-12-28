@@ -15,3 +15,10 @@ export function auth(): Promise<AuthClient> {
   );
   return loading;
 }
+
+/**
+ * The app's other tabs on this device. A sign-out in one is said here, and the others ask again who
+ * is signed in, so the next person at a shared computer finds none of the last one's screens open
+ * in another tab (audit A84). The tab that posts does not hear its own message.
+ */
+export const sessionTabs = new BroadcastChannel('praxis.session');

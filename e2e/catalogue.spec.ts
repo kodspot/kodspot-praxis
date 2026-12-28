@@ -80,7 +80,10 @@ test('a principal adds an ingredient and a dish that uses it; a duplicate alias 
   await expectAccessible(page);
   await sheet.getByRole('button', { name: 'Save' }).click();
   await expect(sheet).toBeHidden();
-  await expect(page.getByRole('button', { name: new RegExp(code) })).toContainText('1 ingredient');
+  // The code is kept in capitals (audit A52).
+  await expect(page.getByRole('button', { name: new RegExp(code, 'i') })).toContainText(
+    '1 ingredient',
+  );
 });
 
 test('a professor changes the catalogue by default; a student reads it but cannot change it', async ({
@@ -172,11 +175,12 @@ test('a principal fills the Excel template, checks it, imports it, and exports t
   // The export holds the new dish, line by line, ready to edit and import next year.
   const exported = await downloaded('Export the catalogue');
   expect(exported.name).toMatch(/^catalogue-\d{4}-\d{2}-\d{2}\.xlsx$/);
-  const dishRows = exported.sheets[1]?.data.filter((row) => row[0] === `JR-${t}`);
+  // The code comes back in capitals (audit A52).
+  const dishRows = exported.sheets[1]?.data.filter((row) => row[0] === `JR-${t}`.toUpperCase());
   expect(dishRows?.map((row) => row[7])).toEqual([`Rice ${t}`, `Ghee ${t}`]);
 
   await page.keyboard.press('Escape');
-  await expect(page.getByRole('button', { name: new RegExp(`JR-${t}`) })).toContainText(
+  await expect(page.getByRole('button', { name: new RegExp(`JR-${t}`, 'i') })).toContainText(
     '2 ingredients',
   );
 });
@@ -292,4 +296,102 @@ test('a recipe’s lines are compact rows: one opens at a time, a refused one op
   ).toBeVisible();
   await expect(read.getByRole('textbox')).toHaveCount(0);
   await expectAccessible(pupil);
+});
+
+test('a recipe saved from a copy someone changed meanwhile is refused, and opened again it is theirs (audit A23)', async ({
+  page,
+  request,
+  baseURL,
+}) => {
+  const t = tag();
+  await staff(page, request, String(baseURL), 'professor');
+  const listed = await api(page, 'GET', '/api/catalogue/units');
+  const g =
+    (Array.isArray(listed) ? listed : [])
+      .map((u: unknown) => ({ id: idOf(u), code: String(Reflect.get(Object(u), 'code') ?? '') }))
+      .find((u) => u.code === 'g')?.id ?? '';
+  const salt = idOf(
+    await api(page, 'POST', '/api/catalogue/ingredients', {
+      name: `Black salt ${t}`,
+      defaultUnitId: g,
+    }),
+  );
+  const dish = `Masala chaas ${t}`;
+  const body = {
+    code: `MC-${t}`,
+    name: dish,
+    basePax: 4,
+    lines: [{ ingredientId: salt, quantity: 5, unitId: g }],
+  };
+  const id = idOf(await api(page, 'POST', '/api/catalogue/dishes', body));
+  await page.goto('/catalogue');
+  await page.getByRole('tab', { name: 'Dishes' }).click();
+  await page.getByRole('button', { name: new RegExp(dish) }).click();
+  const sheet = page.getByRole('dialog');
+  await expect(sheet.getByRole('button', { name: `Black salt ${t}` })).toContainText('5 g');
+  // Meanwhile a colleague saves the recipe with 8 g.
+  const read = await api(page, 'GET', `/api/catalogue/dishes/${id}`);
+  await api(page, 'PATCH', `/api/catalogue/dishes/${id}`, {
+    ...body,
+    lines: [{ ingredientId: salt, quantity: 8, unitId: g }],
+    updatedAt: Reflect.get(Object(read), 'updatedAt'),
+  });
+  // This copy is older: its save is refused in words, and the colleague's recipe stands.
+  await sheet.getByLabel('Name', { exact: true }).fill(`${dish}.`);
+  await sheet.getByRole('button', { name: 'Save' }).click();
+  await expect(
+    sheet.getByText(/Someone else changed this recipe while you had it open/),
+  ).toBeVisible();
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Leave them' }).click();
+  await expect(sheet).toBeHidden();
+  // Opened again, the form shows the recipe as it is now.
+  await page.getByRole('button', { name: new RegExp(dish) }).click();
+  await expect(
+    page.getByRole('dialog').getByRole('button', { name: `Black salt ${t}` }),
+  ).toContainText('8 g');
+  // Offline, the fresh recipe cannot be read: said, with a way to try again, never a wait for ever.
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).toBeHidden();
+  await page.context().setOffline(true);
+  await page.getByRole('button', { name: new RegExp(dish) }).click();
+  await expect(sheet.getByRole('button', { name: 'Try again' })).toBeVisible({ timeout: 20_000 });
+  await page.context().setOffline(false);
+  await sheet.getByRole('button', { name: 'Try again' }).click();
+  await expect(sheet.getByRole('button', { name: `Black salt ${t}` })).toContainText('8 g');
+});
+
+test('an ingredient saved from the list as it was read keeps what a colleague changed since (audit A63)', async ({
+  page,
+  request,
+  baseURL,
+}) => {
+  const t = tag();
+  await staff(page, request, String(baseURL), 'professor');
+  const listed = await api(page, 'GET', '/api/catalogue/units');
+  const g =
+    (Array.isArray(listed) ? listed : [])
+      .map((u: unknown) => ({ id: idOf(u), code: String(Reflect.get(Object(u), 'code') ?? '') }))
+      .find((u) => u.code === 'g')?.id ?? '';
+  const name = `Cumin ${t}`;
+  const id = idOf(
+    await api(page, 'POST', '/api/catalogue/ingredients', { name, defaultUnitId: g }),
+  );
+  await page.goto('/catalogue');
+  await page.getByRole('tab', { name: 'Ingredients' }).click();
+  const row = page.getByRole('button', { name: new RegExp(name) });
+  await expect(row).toBeVisible();
+  // Meanwhile a colleague gives it another name.
+  await api(page, 'PATCH', `/api/catalogue/ingredients/${id}`, { aliases: [`jeera ${t}`] });
+  // From the list as it was read, its category is set: only that changes.
+  await row.click();
+  const sheet = page.getByRole('dialog');
+  await sheet.getByLabel('Category').fill('Spice');
+  await sheet.getByRole('button', { name: 'Save' }).click();
+  await expect(sheet).toBeHidden();
+  const now = await api(page, 'GET', `/api/catalogue/ingredients?q=${encodeURIComponent(name)}`);
+  expect((Array.isArray(now) ? now : []).find((i) => idOf(i) === id)).toMatchObject({
+    aliases: [`jeera ${t}`],
+    category: 'Spice',
+  });
 });

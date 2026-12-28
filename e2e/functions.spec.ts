@@ -115,7 +115,7 @@ test('a student put on a function reads their duty and nothing of the customer',
   const before = await api(page, 'GET', '/api/settings/functions');
   try {
     await api(page, 'PUT', '/api/settings/functions', { enabled: true });
-    const made = await api(page, 'POST', '/api/functions', {
+    const plan = {
       nature: `Dinner ${t}`,
       partyName: 'Synthetic Traders',
       billTo: null,
@@ -142,7 +142,8 @@ test('a student put on a function reads their duty and nothing of the customer',
       otherArrangements: null,
       note: null,
       menu: [`Unlisted dish ${t}`],
-    });
+    };
+    const made = await api(page, 'POST', '/api/functions', plan);
     const id = String(Reflect.get(Object(made), 'id'));
     const duties: unknown = await api(page, 'GET', '/api/functions/duties');
     const service = (Array.isArray(duties) ? duties : []).find(
@@ -176,6 +177,17 @@ test('a student put on a function reads their duty and nothing of the customer',
     await expect(pupil.getByText('Synthetic Traders')).toHaveCount(0);
     await expect(pupil.getByText('9876543210')).toHaveCount(0);
     await expectAccessible(pupil);
+    // The plan changes while they read: they are shown the new one, to read before they say so.
+    const read = await api(page, 'GET', `/api/functions/${id}`);
+    await api(page, 'PUT', `/api/functions/${id}`, {
+      ...plan,
+      venue: 'Lawn behind the hostel',
+      updatedAt: Reflect.get(Object(read), 'updatedAt'),
+    });
+    await pupil.getByRole('button', { name: 'I have read this' }).click();
+    await expect(pupil.getByText(/has changed since you opened it/)).toBeVisible();
+    await expect(pupil.getByText('Lawn behind the hostel', { exact: true })).toBeVisible();
+    await expect(pupil.getByText(/^Now: .*Lawn behind the hostel/)).toBeVisible();
     await pupil.getByRole('button', { name: 'I have read this' }).click();
     await expect(pupil.getByText('You have read it as it is now.')).toBeVisible();
     await pupil.goto('/functions');
@@ -396,6 +408,125 @@ test('a function is completed person by person, registered, and in the studentâ€
 
 const idOf = (made: unknown) => String(Reflect.get(Object(made), 'id'));
 
+// Audit A45 and A69: what is typed on the Plan tab outlives a look at another tab and a colleague's
+// save, and is never sent to the principal unsaved; taking someone off the team asks first.
+test('an unsaved plan survives the tabs and a colleagueâ€™s save; taking off asks first', async ({
+  page,
+  request,
+  baseURL,
+}) => {
+  const t = tag();
+  const base = String(baseURL);
+  const [principal, student] = await Promise.all([
+    makePerson(request, base, 'principal'),
+    makePerson(request, base, 'student'),
+  ]);
+  await staff(page, principal);
+  const before = await api(page, 'GET', '/api/settings/functions');
+  try {
+    await api(page, 'PUT', '/api/settings/functions', { enabled: true });
+    const plan = {
+      nature: `Brunch ${t}`,
+      partyName: 'Synthetic Traders',
+      billTo: null,
+      bookedBy: null,
+      partyMobile: null,
+      idCopyCollected: false,
+      paymentMode: null,
+      pricePaise: null,
+      heldOn: '2031-08-12',
+      startTime: '10:00',
+      endTime: '12:00',
+      bookedOn: null,
+      labId: null,
+      venue: 'Basic Training Restaurant',
+      seating: null,
+      paxMin: null,
+      paxMax: 25,
+      service: null,
+      vips: null,
+      specialArrangements: null,
+      entranceExit: null,
+      visitorBook: null,
+      flowers: null,
+      otherArrangements: null,
+      note: null,
+      menu: ['Masala dosa'],
+    };
+    const id = idOf(await api(page, 'POST', '/api/functions', plan));
+    const duties: unknown = await api(page, 'GET', '/api/functions/duties');
+    const service = (Array.isArray(duties) ? duties : []).find(
+      (d: unknown) => Reflect.get(Object(d), 'name') === 'Service',
+    );
+    await api(page, 'PUT', `/api/functions/${id}/team/${student.id}`, {
+      dutyId: String(Reflect.get(Object(service), 'id')),
+    });
+
+    await page.goto(`/functions/${id}`);
+    await page.getByLabel('Seating plan').fill('Round tables of eight');
+    // Unsaved: the principal would be sent the copy without it.
+    await expect(page.getByRole('button', { name: 'Send to the principal' })).toBeDisabled();
+    await expect(page.getByText('Save the changes before you send it.')).toBeVisible();
+
+    // A tap on Take off asks first; keeping them on changes nothing.
+    await page.getByRole('tab', { name: 'Team (1)' }).click();
+    await page.getByRole('button', { name: 'Take off Synthetic Tester' }).click();
+    await page.getByRole('button', { name: 'Keep them on' }).click();
+    await expect(page.getByRole('tab', { name: 'Team (1)' })).toBeVisible();
+    await page.getByRole('button', { name: 'Take off Synthetic Tester' }).click();
+    await page.getByRole('button', { name: 'Take Synthetic Tester off and tell them' }).click();
+    await expect(page.getByText('No one is on this function yet.')).toBeVisible();
+
+    // Back on the plan, what was typed is still there.
+    await page.getByRole('tab', { name: 'Plan' }).click();
+    await expect(page.getByLabel('Seating plan')).toHaveValue('Round tables of eight');
+
+    // A colleague saves meanwhile: the save is refused as stale, and the page lays what was
+    // typed over the colleague's copy, keeping both.
+    const read = await api(page, 'GET', `/api/functions/${id}`);
+    await api(page, 'PUT', `/api/functions/${id}`, {
+      ...plan,
+      service: 'Plated',
+      updatedAt: Reflect.get(Object(read), 'updatedAt'),
+    });
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(page.getByText('This function changed since you began.')).toBeVisible();
+    await expect(page.getByLabel('Seating plan')).toHaveValue('Round tables of eight');
+    await expect(page.getByLabel('Type of service')).toHaveValue('Plated');
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(page.getByRole('button', { name: 'Send to the principal' })).toBeEnabled();
+    await page.reload();
+    await expect(page.getByLabel('Seating plan')).toHaveValue('Round tables of eight');
+    await expect(page.getByLabel('Type of service')).toHaveValue('Plated');
+
+    // A space the server trims: once saved, nothing is left unsaved (review of A45).
+    await page.getByLabel('Venue in words').fill('Basic Training Restaurant ');
+    await expect(page.getByText('You have changes that are not saved.')).toBeVisible();
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(page.getByText('You have changes that are not saved.')).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Send to the principal' })).toBeEnabled();
+
+    // A colleague's save that changes no field still says the function moved on (review of A45).
+    await page.getByLabel('Note', { exact: true }).fill('Bring the banner.');
+    const now = await api(page, 'GET', `/api/functions/${id}`);
+    await api(page, 'PUT', `/api/functions/${id}`, {
+      ...plan,
+      seating: 'Round tables of eight',
+      service: 'Plated',
+      updatedAt: Reflect.get(Object(now), 'updatedAt'),
+    });
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(page.getByText('This function changed since you began.')).toBeVisible();
+    await expect(page.getByLabel('Note', { exact: true })).toHaveValue('Bring the banner.');
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(page.getByRole('button', { name: 'Send to the principal' })).toBeEnabled();
+  } finally {
+    await api(page, 'PUT', '/api/settings/functions', {
+      enabled: Reflect.get(Object(before), 'enabled') === true,
+    });
+  }
+});
+
 // Phase 24: the menu is chosen from the Catalogue, and the stores give out what it needs. (Whose
 // store, the averages and what is refused are proved in apps/api/test/function-menu-stores.int.test.ts.)
 test('a menu is chosen from the Catalogue and a store gives out what it needs', async ({
@@ -434,10 +565,20 @@ test('a menu is chosen from the Catalogue and a store gives out what it needs', 
       method: 'Wash, soak and boil the rice.',
       lines: [{ ingredientId: rice, quantity: 500, unitId: unit('g') }],
     });
+    // Ghee is in the store too, though not on the menu: given out by hand.
+    const ghee = idOf(
+      await api(page, 'POST', '/api/catalogue/ingredients', {
+        name: `Ghee ${t}`,
+        defaultUnitId: unit('kg'),
+      }),
+    );
     const storeId = idOf(await api(page, 'POST', '/api/stores', { name: `Banquet store ${t}` }));
     await api(page, 'POST', `/api/stores/${storeId}/receipts`, {
       receivedOn: todayInCollege(),
-      lines: [{ ingredientId: rice, quantity: 2, unitId: unit('kg'), pricePaise: 20000 }],
+      lines: [
+        { ingredientId: rice, quantity: 2, unitId: unit('kg'), pricePaise: 20000 },
+        { ingredientId: ghee, quantity: 1, unitId: unit('kg'), pricePaise: 60000 },
+      ],
     });
     const id = idOf(
       await api(page, 'POST', '/api/functions', {
@@ -511,7 +652,18 @@ test('a menu is chosen from the Catalogue and a store gives out what it needs', 
     const sheet = page.getByRole('dialog');
     await expect(sheet.getByLabel(/^Quantity/)).toHaveValue('500');
     await expectAccessible(page);
-    await sheet.getByLabel(/^Quantity/).fill('600');
+    // A quantity written with a comma stops the sheet, never quietly left out while the other
+    // lines are recorded (audit A72).
+    await sheet.getByRole('button', { name: 'Add an ingredient' }).click();
+    await choose(sheet.getByLabel('Ingredient'), { label: `Ghee ${t}` });
+    await sheet.getByLabel(`Quantity: Ghee ${t}`).fill('200');
+    await sheet.getByLabel(`Quantity: Basmati ${t}`).fill('1,500');
+    await expect(
+      sheet.getByText('Write a number, such as 1500 or 1.5, without commas.'),
+    ).toBeVisible();
+    await expect(sheet.getByRole('button', { name: 'Record' })).toBeDisabled();
+    await sheet.getByLabel(`Quantity: Ghee ${t}`).fill('');
+    await sheet.getByLabel(`Quantity: Basmati ${t}`).fill('600');
     await sheet.getByRole('button', { name: 'Record' }).click();
     // The stock list is drawn again with everything in the Catalogue: slow where it is long.
     await expect(page.getByText('1 item given out.')).toBeVisible({ timeout: 30_000 });

@@ -355,3 +355,30 @@ describe('pushAnnouncement', () => {
     expect(service.sent).toHaveLength(0);
   });
 });
+
+describe('a push job stopped part way (audit A86)', () => {
+  it('has marked everyone already reached, so a retry after a kill sends them nothing again', async () => {
+    const tenantId = await college();
+    const people = Array.from({ length: 12 }, () => [browser()]);
+    const { announcementId, notifications } = await announce(tenantId, people);
+    // The second group of browsers never answers: the worker is killed while it waits, so
+    // nothing after this point runs (no finally).
+    const { promise: hung, resolve: release } = Promise.withResolvers<number>();
+    const { promise: waiting, resolve: allWaiting } = Promise.withResolvers<void>();
+    let calls = 0;
+    const send = () => {
+      calls += 1;
+      if (calls <= 10) return Promise.resolve(201);
+      if (calls === 12) allWaiting();
+      return hung;
+    };
+    const job = runWithTenant(tenantId, () =>
+      pushAnnouncement({ db, vapid, send }, announcementId),
+    );
+    await waiting;
+    const marked = (await state(tenantId, notifications)).filter((at) => at !== null);
+    release(201);
+    await job;
+    expect(marked).toHaveLength(10);
+  });
+});

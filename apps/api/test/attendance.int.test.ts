@@ -2,7 +2,7 @@
 // options: a recent fingerprint or face check, the location check that keeps only inside or outside,
 // and the selfie for students who consent.
 import { createHash, randomBytes } from 'node:crypto';
-import { runWithTenant, seal } from '@praxis/db';
+import { runWithTenant, seal, sql } from '@praxis/db';
 import { attendanceCode, fromBase64url, stepAt } from '@praxis/shared';
 import sharp from 'sharp';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -39,6 +39,8 @@ const call = (method: Method, url: string, cookie: string, payload?: object) =>
   app.inject(a.host, { method, url, cookie, ...(payload ? { payload } : {}) });
 const tag = () => randomBytes(3).toString('hex');
 const msAgo = (ms: number) => new Date(Date.now() - ms);
+// Long before any practical here, whatever the database's own date (the roster is by the day, A26).
+const JOINED = '2026-01-01';
 
 /** A phone: an ECDSA P-256 key, as the app makes it with Web Crypto. */
 async function phone() {
@@ -123,6 +125,12 @@ const setting = (key: string, value: unknown) =>
 const clear = (...keys: string[]) =>
   runWithTenant(a.id, () => db.deleteFrom('tenant_settings').where('key', 'in', keys).execute());
 
+/** A student's sessions, as a strong check or a passkey sign-in left them (audit A31). */
+const stamp = (person: Person, set: { last_strong_auth_at: Date; last_passkey_auth_at?: Date }) =>
+  runWithTenant(a.id, () =>
+    db.updateTable('auth_sessions').set(set).where('user_id', '=', person.id).execute(),
+  );
+
 let mine: Phone;
 let theirs: Phone;
 
@@ -132,7 +140,7 @@ async function freshStudent() {
   await runWithTenant(a.id, () =>
     db
       .insertInto('batch_members')
-      .values({ batch_id: batchId, user_id: person.id, member_kind: 'student' })
+      .values({ batch_id: batchId, user_id: person.id, member_kind: 'student', joined_on: JOINED })
       .execute(),
   );
   const cookie = (await signIn(app, a, person)).cookie;
@@ -198,9 +206,9 @@ beforeAll(async () => {
     db
       .insertInto('batch_members')
       .values([
-        { batch_id: batchId, user_id: me.id, member_kind: 'student' },
-        { batch_id: batchId, user_id: them.id, member_kind: 'student' },
-        { batch_id: otherBatch, user_id: stranger.id, member_kind: 'student' },
+        { batch_id: batchId, user_id: me.id, member_kind: 'student', joined_on: JOINED },
+        { batch_id: batchId, user_id: them.id, member_kind: 'student', joined_on: JOINED },
+        { batch_id: otherBatch, user_id: stranger.id, member_kind: 'student', joined_on: JOINED },
       ])
       .execute(),
   );
@@ -220,6 +228,8 @@ afterAll(async () => {
   await app.close();
   await closeDbs();
 });
+
+const pause = (ms: number) => new Promise((done) => setTimeout(done, ms));
 
 describe('J6: attendance', () => {
   it('opens one window per session with a code that changes every 5 seconds (J6.1)', async () => {
@@ -247,6 +257,27 @@ describe('J6: attendance', () => {
     );
     expect((await open(sessionId)).response.statusCode).toBe(404);
     expect((await open(sessionId, boss)).response.statusCode).toBe(404);
+  });
+
+  it('keeps at most 4 live rosters open per person: a fifth ends the oldest (audit A39)', async () => {
+    const sessionId = await session();
+    const { window } = await open(sessionId);
+    const url = `/api/attendance/windows/${window.id}/stream`;
+    const first = call('GET', url, teacher);
+    await pause(300);
+    const later = [];
+    for (let i = 0; i < 4; i++) {
+      later.push(call('GET', url, teacher));
+      await pause(100);
+    }
+    const oldest = await Promise.race([
+      first.then((r) => r.body),
+      pause(5_000).then(() => 'still open'),
+    ]);
+    expect(oldest).not.toBe('still open');
+    expect(oldest).not.toContain('event: closed');
+    await call('POST', `/api/attendance/windows/${window.id}/close`, teacher);
+    for (const stream of later) expect((await stream).body).toContain('event: closed');
   });
 
   it('marks a student present from their phone; the roster shows it live (J6.2)', async () => {
@@ -476,6 +507,96 @@ describe('J6: attendance', () => {
         })
       ).statusCode,
     ).toBe(404);
+  });
+
+  it('lists and corrects the students in the class on the practical’s day, not today (audit A26)', async () => {
+    const sessionId = await session();
+    const today = todayIn(ZONE);
+    const day = (n: number) =>
+      new Date(Date.parse(today) + n * 86_400_000).toISOString().slice(0, 10);
+    // The practical was three days ago.
+    await runWithTenant(a.id, () =>
+      db
+        .updateTable('activity_sessions')
+        .set((eb) => ({
+          scheduled_on: day(-3),
+          starts_at: sql<Date>`${eb.ref('starts_at')} - interval '3 days'`,
+        }))
+        .where('id', '=', sessionId)
+        .execute(),
+    );
+    const [moved, newcomer] = await Promise.all([newPerson(a, 'student'), newPerson(a, 'student')]);
+    await runWithTenant(a.id, () =>
+      db
+        .insertInto('batch_members')
+        .values([
+          // In the class then, moved out yesterday.
+          {
+            batch_id: batchId,
+            user_id: moved.id,
+            member_kind: 'student',
+            joined_on: day(-30),
+            left_on: day(-1),
+          },
+          // Joined today: not in the class that day.
+          { batch_id: batchId, user_id: newcomer.id, member_kind: 'student', joined_on: today },
+        ])
+        .execute(),
+    );
+    const roster = (await call('GET', `/api/sessions/${sessionId}/attendance`, teacher)).json<{
+      students: { id: string }[];
+    }>();
+    const ids = roster.students.map((s) => s.id);
+    expect(ids).toContain(moved.id);
+    expect(ids).not.toContain(newcomer.id);
+    const fix = (id: string) =>
+      call('PUT', `/api/sessions/${sessionId}/attendance/${id}`, teacher, {
+        status: 'excused',
+        reason: 'Phone failed that day',
+      });
+    expect((await fix(moved.id)).json()).toMatchObject({ status: 'excused' });
+    expect((await fix(newcomer.id)).statusCode).toBe(404);
+  });
+
+  it('keeps a student marked this morning on the roster when they move batch the same day', async () => {
+    const sessionId = await session();
+    const [marked, unmarked] = await Promise.all([
+      newPerson(a, 'student'),
+      newPerson(a, 'student'),
+    ]);
+    await runWithTenant(a.id, () =>
+      db
+        .insertInto('batch_members')
+        .values(
+          [marked, unmarked].map((p) => ({
+            batch_id: batchId,
+            user_id: p.id,
+            member_kind: 'student' as const,
+            joined_on: todayIn(ZONE),
+          })),
+        )
+        .execute(),
+    );
+    const fix = (id: string, status: string) =>
+      call('PUT', `/api/sessions/${sessionId}/attendance/${id}`, teacher, {
+        status,
+        reason: 'Phone failed that day',
+      });
+    expect((await fix(marked.id, 'present')).statusCode).toBe(200);
+    await runWithTenant(a.id, () =>
+      db
+        .updateTable('batch_members')
+        .set({ left_on: todayIn(ZONE) })
+        .where('user_id', 'in', [marked.id, unmarked.id])
+        .execute(),
+    );
+    const ids = (await call('GET', `/api/sessions/${sessionId}/attendance`, teacher))
+      .json<{ students: { id: string }[] }>()
+      .students.map((s) => s.id);
+    expect(ids).toContain(marked.id);
+    expect(ids).not.toContain(unmarked.id);
+    expect((await fix(marked.id, 'late')).statusCode).toBe(200);
+    expect((await fix(unmarked.id, 'late')).statusCode).toBe(404);
   });
 
   it('takes a selfie only from a student who consents; others are marked and flagged (J6.7)', async () => {
@@ -726,6 +847,46 @@ describe('J6: attendance', () => {
     // Signed in with a password only: marked, flagged.
     const flagged = await scan(someone.cookie, someone.device, (await codeNow(window)).qr);
     expect(flagged.json<{ flags: string[] }>().flags).toContain('not_verified');
+  });
+
+  it('counts only a passkey sign-in as the fingerprint or face check, never registering one (audit A31)', async () => {
+    // Registering a passkey marks the session's strong check, but not a passkey sign-in.
+    const registered = await freshStudent();
+    await stamp(registered.person, { last_strong_auth_at: new Date() });
+    expect(
+      (await call('GET', '/api/attendance/device', registered.cookie)).json<{
+        verifiedRecently: boolean;
+      }>().verifiedRecently,
+    ).toBe(false);
+    const { window } = await open(await session());
+    const flagged = await scan(registered.cookie, registered.device, (await codeNow(window)).qr);
+    expect(flagged.json<{ flags: string[] }>().flags).toContain('not_verified');
+    // Signed in with the passkey: verified, not flagged.
+    const signedIn = await freshStudent();
+    await stamp(signedIn.person, {
+      last_strong_auth_at: new Date(),
+      last_passkey_auth_at: new Date(),
+    });
+    const verified = await scan(signedIn.cookie, signedIn.device, (await codeNow(window)).qr);
+    expect(verified.json<{ flags: string[] }>().flags).not.toContain('not_verified');
+  });
+
+  it('marks on the roster a phone set up in the last 14 days, with its date (audit A31)', async () => {
+    const recent = await freshStudent();
+    const settled = await freshStudent();
+    await runWithTenant(a.id, () =>
+      db
+        .updateTable('user_devices')
+        .set({ bound_at: msAgo(20 * 86_400_000) })
+        .where('user_id', '=', settled.person.id)
+        .execute(),
+    );
+    const roster = (
+      await call('GET', `/api/sessions/${await session()}/attendance`, teacher)
+    ).json<{ students: { id: string; newDeviceSince: string | null }[] }>();
+    const of = (id: string) => roster.students.find((s) => s.id === id)?.newDeviceSince;
+    expect(of(recent.person.id)).toEqual(expect.any(String));
+    expect(of(settled.person.id)).toBeNull();
   });
 });
 
@@ -1606,24 +1767,168 @@ describe('Phase 16a: a lab’s printed attendance poster (Kishan, 14 Dec 2026; A
   });
 });
 
-// Last in the file: it uses up this address's pairing tries for 15 minutes.
-// One fixed address: the helper otherwise gives every request a new one.
-const pairFromOneAddress = () =>
+// One fixed address, as a whole campus behind one IP: the helper otherwise gives every request a new one.
+const pairFromOneAddress = (code: string) =>
   app.inject(a.host, {
     method: 'POST',
     url: '/api/lab-screen/pair',
     remoteAddress: '203.0.113.77',
-    payload: { code: 'ZZZZ-ZZZZ' },
+    payload: { code },
   });
-describe('Phase 15g: pairing tries are limited per address (review, 14 Dec 2026)', () => {
-  it('refuses further tries from one address after 20 in 15 minutes', async () => {
-    const codes: number[] = [];
-    for (let n = 0; n < 22; n += 1) codes.push((await pairFromOneAddress()).statusCode);
-    expect(codes.slice(0, 20).every((c) => c === 400)).toBe(true);
-    expect(codes.slice(20)).toEqual([429, 429]);
-    // Another address still gets its own tries.
+describe('pairing tries count against the code, not the address (audit A57)', () => {
+  it('pairs with the right code whatever wrong tries came from the same address', async () => {
+    const kitchen = await newLab();
+    const { pairCode } = (
+      await call('POST', `/api/labs/${kitchen}/screens`, boss, { name: 'Wall tablet' })
+    ).json<{ pairCode: string }>();
+    for (let n = 0; n < 25; n += 1)
+      expect((await pairFromOneAddress('ZZZZ-ZZZZ')).statusCode).toBe(400);
+    expect((await pairFromOneAddress(pairCode)).statusCode).toBe(200);
+  });
+
+  it('lets one address count at most 50 wrong codes in 15 minutes, so it alone cannot lock a code; the right code still pairs from it (review)', async () => {
+    const kitchen = await newLab();
+    const { id, pairCode } = (
+      await call('POST', `/api/labs/${kitchen}/screens`, boss, { name: 'Wall tablet' })
+    ).json<{ id: string; pairCode: string }>();
+    const fromOff = (code: string) =>
+      app.inject(a.host, {
+        method: 'POST',
+        url: '/api/lab-screen/pair',
+        remoteAddress: '198.51.100.9',
+        payload: { code },
+      });
+    const answers: number[] = [];
+    for (let n = 0; n < 60; n += 1) answers.push((await fromOff('ZZZZ-ZZZZ')).statusCode);
+    expect(answers.filter((s) => s === 400)).toHaveLength(50);
+    expect(answers.filter((s) => s === 429)).toHaveLength(10);
+    const counted = await runWithTenant(a.id, () =>
+      db
+        .selectFrom('lab_screens')
+        .select('pair_failures')
+        .where('id', '=', id)
+        .executeTakeFirstOrThrow(),
+    );
+    expect(counted.pair_failures).toBe(50);
+    expect((await fromOff(pairCode)).statusCode).toBe(200);
+  });
+
+  it('locks a code once 1,000 wrong codes were tried in its college while it waited', async () => {
+    const kitchen = await newLab();
+    const { id, pairCode } = (
+      await call('POST', `/api/labs/${kitchen}/screens`, boss, { name: 'Wall tablet' })
+    ).json<{ id: string; pairCode: string }>();
+    await runWithTenant(a.id, () =>
+      db.updateTable('lab_screens').set({ pair_failures: 999 }).where('id', '=', id).execute(),
+    );
     expect((await call('POST', '/api/lab-screen/pair', '', { code: 'ZZZZ-ZZZZ' })).statusCode).toBe(
       400,
     );
+    const locked = await call('POST', '/api/lab-screen/pair', '', { code: pairCode });
+    expect(locked.statusCode).toBe(409);
+    expect(locked.json<{ error: string }>().error).toBe('code_locked');
+  });
+});
+
+describe('a selfie whose save was applied though its answer was lost (review of A92, A93)', () => {
+  it('keeps the file and the selfie', async () => {
+    await setting('attendance.selfie', true);
+    const put = app.storage.put.bind(app.storage);
+    const transaction = db.transaction.bind(db);
+    let stored = '';
+    let lost = false;
+    const putSpy = vi.spyOn(app.storage, 'put').mockImplementation(async (key, bytes) => {
+      await put(key, bytes);
+      if (key.includes('/selfies/')) stored = key;
+    });
+    // The transaction after the file is stored commits, then its answer is lost.
+    const spy = vi.spyOn(db, 'transaction').mockImplementation(() => {
+      const builder = transaction();
+      const execute = builder.execute.bind(builder);
+      return Object.assign(builder, {
+        execute: async (work: Parameters<typeof execute>[0]) => {
+          const result = await execute(work);
+          if (stored && !lost) {
+            lost = true;
+            throw new Error('The connection dropped after the commit.');
+          }
+          return result;
+        },
+      });
+    });
+    let flags: string[] = [];
+    try {
+      const someone = await freshStudent();
+      await call('POST', '/api/me/privacy/consents', someone.cookie, {
+        purpose: 'selfie_attendance',
+        on: true,
+      });
+      const { window } = await open(await session());
+      const selfie = (
+        await sharp({ create: { width: 480, height: 640, channels: 3, background: '#7a6' } })
+          .jpeg()
+          .toBuffer()
+      ).toString('base64');
+      flags = (
+        await scan(someone.cookie, someone.device, (await codeNow(window)).qr, { selfie })
+      ).json<{ flags: string[] }>().flags;
+    } finally {
+      spy.mockRestore();
+      putSpy.mockRestore();
+      await clear('attendance.selfie');
+    }
+    expect(lost).toBe(true);
+    expect(flags).not.toContain('no_selfie');
+    expect(await app.storage.get(stored)).not.toBeNull();
+  });
+});
+
+describe('a selfie that could not be kept (audit A93)', () => {
+  it('leaves no file behind when its row cannot be saved', async () => {
+    await setting('attendance.selfie', true);
+    const put = app.storage.put.bind(app.storage);
+    const written: string[] = [];
+    // The store takes the file; then the database refuses its row (here: its id is already taken).
+    const spy = vi.spyOn(app.storage, 'put').mockImplementation(async (key, bytes) => {
+      await put(key, bytes);
+      const id = /\/selfies\/([^/]+)\//.exec(key)?.[1];
+      if (!id) return;
+      written.push(key);
+      await runWithTenant(a.id, () =>
+        db
+          .insertInto('media')
+          .values({
+            id,
+            kind: 'selfie',
+            byte_size: 1,
+            object_key: `${key}.taken`,
+            content_type: 'image/jpeg',
+            status: 'deleted',
+          })
+          .execute(),
+      );
+    });
+    try {
+      const someone = await freshStudent();
+      await call('POST', '/api/me/privacy/consents', someone.cookie, {
+        purpose: 'selfie_attendance',
+        on: true,
+      });
+      const { window } = await open(await session());
+      const selfie = (
+        await sharp({ create: { width: 480, height: 640, channels: 3, background: '#a76' } })
+          .jpeg()
+          .toBuffer()
+      ).toString('base64');
+      const scanned = await scan(someone.cookie, someone.device, (await codeNow(window)).qr, {
+        selfie,
+      });
+      expect(scanned.json<{ flags: string[] }>().flags).toContain('no_selfie');
+    } finally {
+      spy.mockRestore();
+      await clear('attendance.selfie');
+    }
+    expect(written).toHaveLength(1);
+    expect(await app.storage.get(written[0] ?? '')).toBeNull();
   });
 });

@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { fromServer, linesFrom, mergeAnswer, rowStatus, type ServerLine } from './record-lines.ts';
+import {
+  fromServer,
+  linesFrom,
+  mergeAnswer,
+  missingForSubmit,
+  rowStatus,
+  type ServerLine,
+} from './record-lines.ts';
 
 const server = (id: string, ingredientName: string, quantity: number, version = 1): ServerLine => ({
   id,
@@ -183,5 +190,21 @@ describe('costing on the phone (Phase 15b)', () => {
     for (const key of ['rate', 'unpriced', 'amountPaise']) Reflect.deleteProperty(old, key);
     const line = fromServer(old, 0);
     expect(line).toMatchObject({ rate: null, unpriced: false, amountPaise: null });
+  });
+});
+
+describe('missingForSubmit (audit A20)', () => {
+  const salt = { ...fromServer(server('s', 'Salt', 5), 0), quantity: null };
+  const rice = fromServer(server('r', 'Rice', 250), 1);
+  const blank = { ...fromServer(server('b', '', 1), 2), ingredientName: ' ', quantity: null };
+  it('finds what the server would refuse a submit for', () => {
+    expect(missingForSubmit('food_production', '', [])).toEqual(['method', 'lines']);
+    expect(missingForSubmit('food_production', 'Cook.', [rice, salt])).toEqual(['quantity']);
+    expect(missingForSubmit(undefined, 'Cook.', [rice])).toEqual([]);
+  });
+  it('leaves out an empty row, and needs no ingredient for an activity', () => {
+    expect(missingForSubmit('food_production', 'Cook.', [rice, blank])).toEqual([]);
+    expect(missingForSubmit('activity', 'Laid the table.', [])).toEqual([]);
+    expect(missingForSubmit('activity', '  ', [])).toEqual(['method']);
   });
 });

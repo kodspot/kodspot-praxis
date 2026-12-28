@@ -8,7 +8,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { createPerson } from '@praxis/auth';
-import { recordStatus, sql, writeAudit, type Db, type Queue } from '@praxis/db';
+import { recordStatus, requireRlsRole, sql, writeAudit, type Db, type Queue } from '@praxis/db';
 import { fromMilli, lineCost, milli, toBase, uuidv7, type RequestUser } from '@praxis/shared';
 import { keyFor, mediaFileKeys, thumbKey, type Storage } from '@praxis/storage';
 import { createIngredient, saveDish } from './catalogue.ts';
@@ -83,6 +83,9 @@ export async function resetDemo(
   storage: Storage | undefined,
   options: { dryRun: boolean },
 ): Promise<{ counts: Record<string, number>; files: number; notRemoved: string[] }> {
+  // Its deletes have no college filter of their own: row-level security is what keeps them in
+  // the demo college (audit A79).
+  await requireRlsRole(db);
   const counts: Record<string, number> = {};
   let keys: string[] = [];
   class DryRun extends Error {}
@@ -108,6 +111,13 @@ export async function resetDemo(
       // of its own clears it, in a demo college only, before any of them goes (Phase 21c, 21d).
       const cleared = await sql<{ n: number }>`select clear_demo_stock() as n`.execute(trx);
       counts.stock_entries = cleared.rows[0]?.n ?? 0;
+      // The demo's functions point at its labs, dishes and people: they go first, taking their
+      // menus, teams, updates and issued versions with them, and then the duties (audit A49). No
+      // role may delete a function: a function of its own does, in a demo college only (A80).
+      const functions = await sql<{ n: number }>`select clear_demo_functions() as n`.execute(trx);
+      counts.functions = functions.rows[0]?.n ?? 0;
+      await drop('function_duties', () => trx.deleteFrom('function_duties').execute());
+      await drop('kept_team_usage', () => trx.deleteFrom('kept_team_usage').execute());
       await drop('showcase_picks', () => trx.deleteFrom('showcase_picks').execute());
       await drop('share_events', () => trx.deleteFrom('share_events').execute());
       await drop('pdf_export_items', () => trx.deleteFrom('pdf_export_items').execute());
@@ -267,6 +277,7 @@ export async function fillAcademy(
   storage: Storage | undefined,
   options: { professorEmail?: string; studentEmail?: string; now?: Date },
 ): Promise<AcademyReport> {
+  await requireRlsRole(db);
   const now = options.now ?? new Date();
   const random = seeded(20_261_214);
   const pick = <T>(list: readonly T[]): T => {
@@ -320,6 +331,7 @@ export async function fillAcademy(
       mfaStepUpRequired: false,
       mfaEnrolmentRequired: false,
       strongAuthAt: null,
+      passkeyAuthAt: null,
       sessionId: 'demo-fill',
     };
 

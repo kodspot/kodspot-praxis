@@ -4,11 +4,14 @@
 // never read as markup. The photo is a JPEG (ADR-0006). One page only: everything is placed, and
 // the words are clipped to their space, so a long dish name can never add a second page.
 
+// Kannada and Devanagari come from the Noto fonts beside the others (audit A30).
+#let scripts = ("Noto Sans Kannada", "Noto Sans Devanagari")
+
 #let card(data, style) = {
   let story = data.size == "story"
   let height = if story { 960pt } else { 675pt }
   set page(width: 540pt, height: height, margin: 0pt, fill: style.background)
-  set text(font: style.body, fill: style.ink, size: 13pt, lang: "en")
+  set text(font: (style.body, ..scripts), fill: style.ink, size: 13pt, lang: "en")
   // Fixed gaps: the default (1.2em) would grow with the dish name's size.
   set par(leading: 0.4em, spacing: 8pt, justify: false)
 
@@ -28,7 +31,7 @@
       block(below: 12pt,
         text(size: 10.5pt, weight: 600, tracking: 0.1em, fill: style.accent, kicker))
     }
-    block(below: 10pt, text(font: style.heading, weight: style.heading-weight, size: dish-size,
+    block(below: 10pt, text(font: (style.heading, ..scripts), weight: style.heading-weight, size: dish-size,
       fill: style.heading-fill, data.dish))
     if data.student != none {
       block(text(size: 15pt, style: style.byline-style, fill: style.ink, "by " + data.student))

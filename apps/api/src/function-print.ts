@@ -76,45 +76,46 @@ export type Paper =
       empty: string;
     };
 
-export async function renderPaper(typst: string, college: College, paper: Paper): Promise<Buffer> {
-  const pdf = await papers(
-    async () => {
-      const work = await mkdtemp(join(tmpdir(), 'praxis-function-'));
-      try {
-        if (college.logo) await writeFile(join(work, 'logo.jpg'), college.logo);
-        await writeFile(
-          join(work, 'data.json'),
-          JSON.stringify({
-            ...paper,
-            college: {
-              name: college.name,
-              header: college.header,
-              logo: college.logo ? 'logo.jpg' : null,
-            },
-          }),
-        );
-        await copyFile(join(RENDER, 'function', 'documents.typ'), join(work, 'documents.typ'));
-        await run(
-          typst,
-          [
-            'compile',
-            '--root',
-            work,
-            '--font-path',
-            join(RENDER, 'fonts'),
-            '--ignore-system-fonts',
-            join(work, 'documents.typ'),
-            join(work, 'documents.pdf'),
-          ],
-          { timeout: TIMEOUT_MS, maxBuffer: 1_048_576 },
-        );
-        return await readFile(join(work, 'documents.pdf'));
-      } finally {
-        await rm(work, { recursive: true, force: true });
-      }
-    },
-    () => false,
-  );
-  if (!pdf) throw new Error('paper not made');
-  return pdf;
+/** The paper, or null when its asker has gone by its turn (audit A71). */
+export function renderPaper(
+  typst: string,
+  college: College,
+  paper: Paper,
+  gone: () => boolean,
+): Promise<Buffer | null> {
+  return papers(async () => {
+    const work = await mkdtemp(join(tmpdir(), 'praxis-function-'));
+    try {
+      if (college.logo) await writeFile(join(work, 'logo.jpg'), college.logo);
+      await writeFile(
+        join(work, 'data.json'),
+        JSON.stringify({
+          ...paper,
+          college: {
+            name: college.name,
+            header: college.header,
+            logo: college.logo ? 'logo.jpg' : null,
+          },
+        }),
+      );
+      await copyFile(join(RENDER, 'function', 'documents.typ'), join(work, 'documents.typ'));
+      await run(
+        typst,
+        [
+          'compile',
+          '--root',
+          work,
+          '--font-path',
+          join(RENDER, 'fonts'),
+          '--ignore-system-fonts',
+          join(work, 'documents.typ'),
+          join(work, 'documents.pdf'),
+        ],
+        { timeout: TIMEOUT_MS, maxBuffer: 1_048_576 },
+      );
+      return await readFile(join(work, 'documents.pdf'));
+    } finally {
+      await rm(work, { recursive: true, force: true });
+    }
+  }, gone);
 }

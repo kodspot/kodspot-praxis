@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { sessionExpired, sessionLimits, shouldTouch } from './session-policy.ts';
+import { sessionExpired, sessionLimits, shouldTouch, STAFF_ROLES } from './session-policy.ts';
 
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
@@ -11,6 +11,16 @@ describe('session policy', () => {
     expect(sessionLimits(['student'])).toEqual({ idleMs: 7 * DAY, absoluteMs: 30 * DAY });
     expect(sessionLimits(['professor'])).toEqual({ idleMs: 12 * HOUR, absoluteMs: 7 * DAY });
     expect(sessionLimits(['principal'])).toEqual({ idleMs: 12 * HOUR, absoluteMs: 7 * DAY });
+    // The roles of Phase 21 and 23 are staff: MFA is required and staff limits apply (audit A83).
+    expect(sessionLimits(['stores_manager'])).toEqual({ idleMs: 12 * HOUR, absoluteMs: 7 * DAY });
+    expect(sessionLimits(['chef'])).toEqual({ idleMs: 12 * HOUR, absoluteMs: 7 * DAY });
+    expect([...STAFF_ROLES].toSorted()).toEqual([
+      'chef',
+      'principal',
+      'professor',
+      'stores_manager',
+      'super_admin',
+    ]);
     expect(sessionLimits(['super_admin'])).toEqual({ idleMs: 30 * 60_000, absoluteMs: 12 * HOUR });
   });
 

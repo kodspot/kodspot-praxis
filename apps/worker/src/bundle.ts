@@ -5,10 +5,10 @@
 // college does not show its students (J7.3), and other people's data. Made when the principal asks;
 // kept 7 days, then the nightly job removes the file (expireBundles).
 import { createHash } from 'node:crypto';
-import { setting, type Db } from '@praxis/db';
+import { setting, sql, type Db } from '@praxis/db';
 import { USER_STATUS, uuidv7 } from '@praxis/shared';
 import { keyFor, type Storage } from '@praxis/storage';
-import { strToU8, zipSync, type Zippable } from 'fflate';
+import { strToU8, Zip, ZipDeflate, ZipPassThrough } from 'fflate';
 
 export const BUNDLE_DAYS = 7;
 /** A bundle still being made after this long lost its job: it may be asked for again. */
@@ -27,6 +27,45 @@ const FOLDER: Record<string, string> = {
   consent_scan: 'letters',
   profile_photo: 'profile-photo',
 };
+
+/**
+ * The zip as it is made: the person's files one at a time, then data.json listing them (audit
+ * A32). Only one file and the zip's next bytes are held at once, whatever the person keeps.
+ */
+async function* zipOf(
+  storage: Storage,
+  files: { id: string; kind: string; object_key: string; created_at: Date }[],
+  data: object,
+): AsyncGenerator<Uint8Array> {
+  const out: Uint8Array[] = [];
+  let failed: Error | null = null;
+  const zip = new Zip((error, chunk) => {
+    if (error) failed = error;
+    else out.push(chunk);
+  });
+  const add = (entry: ZipPassThrough | ZipDeflate, bytes: Uint8Array) => {
+    zip.add(entry);
+    entry.push(bytes, true);
+  };
+  const listed: { path: string; kind: string; createdAt: string }[] = [];
+  for (const file of files) {
+    const bytes = await storage.get(file.object_key);
+    if (!bytes) continue;
+    const path = `${FOLDER[file.kind] ?? 'files'}/${file.id}.${file.kind === 'pdf_export' ? 'pdf' : 'jpg'}`;
+    // Photos and PDFs are compressed already.
+    add(new ZipPassThrough(path), bytes);
+    listed.push({ path, kind: file.kind, createdAt: file.created_at.toISOString() });
+    if (failed) throw failed;
+    yield* out.splice(0);
+  }
+  add(
+    new ZipDeflate('data.json'),
+    strToU8(JSON.stringify({ ...data, files: listed }, readable, 2)),
+  );
+  zip.end();
+  if (failed) throw failed;
+  yield* out.splice(0);
+}
 
 /** Bytes and Buffers never go into the JSON (hashes, keys): only what a person can read. */
 const readable = (_key: string, value: unknown) =>
@@ -132,6 +171,9 @@ export async function collect(db: Db, personId: string, now: Date) {
     passkeys,
     grants,
     picks,
+    stores,
+    functionsRun,
+    functionNotes,
     marking,
   ] = await Promise.all([
     db
@@ -246,7 +288,14 @@ export async function collect(db: Db, personId: string, now: Date) {
       .selectFrom('function_assignments as a')
       .innerJoin('functions as f', 'f.id', 'a.function_id')
       .innerJoin('function_duties as d', 'd.id', 'a.duty_id')
-      .select(['f.nature', 'f.held_on', 'f.status', 'd.name as duty', 'a.outcome', 'a.hours'])
+      .select([
+        'f.nature',
+        'f.held_on',
+        'f.status',
+        sql<string>`coalesce(a.duty_name, d.name)`.as('duty'),
+        'a.outcome',
+        'a.hours',
+      ])
       .where('a.user_id', '=', personId)
       .execute(),
     // That a browser takes their notifications: never its push address or keys.
@@ -272,6 +321,40 @@ export async function collect(db: Db, personId: string, now: Date) {
           .where('record_id', 'in', recordIds)
           .execute()
       : [],
+    // Staff (Phases 21 to 24, audit A100): the stores they keep, the functions they are in charge
+    // of or planned, and the notes they wrote on one. Nothing of the customer who booked.
+    db
+      .selectFrom('store_managers as m')
+      .innerJoin('stores as s', (join) =>
+        join.onRef('s.id', '=', 'm.store_id').onRef('s.tenant_id', '=', 'm.tenant_id'),
+      )
+      .select(['s.name', 'm.created_at'])
+      .where('m.user_id', '=', personId)
+      .execute(),
+    db
+      .selectFrom('functions')
+      .select((eb) => [
+        'number_prefix',
+        'number_year',
+        'number_seq',
+        'nature',
+        'held_on',
+        'status',
+        eb('in_charge_id', '=', personId).as('in_charge'),
+        eb('created_by', '=', personId).as('planned'),
+      ])
+      .where((eb) => eb.or([eb('in_charge_id', '=', personId), eb('created_by', '=', personId)]))
+      .orderBy('created_at')
+      .execute(),
+    db
+      .selectFrom('function_updates as u')
+      .innerJoin('functions as f', (join) =>
+        join.onRef('f.id', '=', 'u.function_id').onRef('f.tenant_id', '=', 'u.tenant_id'),
+      )
+      .select(['f.number_year', 'f.number_seq', 'f.nature', 'u.kind', 'u.body', 'u.created_at'])
+      .where('u.author_id', '=', personId)
+      .orderBy('u.created_at')
+      .execute(),
     // What the college shows its students of a review (J7.3, J7.4): the bundle shows no more.
     Promise.all([
       setting(db, 'marking.enabled'),
@@ -360,6 +443,9 @@ export async function collect(db: Db, personId: string, now: Date) {
     devices,
     phoneRequests,
     functions,
+    stores,
+    functionsRun,
+    functionNotes,
     notificationBrowsers: pushes,
     passkeys,
     grants,
@@ -386,26 +472,57 @@ export async function buildBundle(
   if (request?.type !== 'access' || request.bundle_status !== 'pending') return 'skipped';
   if (!storage) throw new Error('No file storage on this server: the bundle cannot be kept');
   const { data, files } = await collect(db, request.user_id, now);
-  const zipped: Zippable = {};
-  const listed: { path: string; kind: string; createdAt: string }[] = [];
-  for (const file of files) {
-    const bytes = await storage.get(file.object_key);
-    if (!bytes) continue;
-    const path = `${FOLDER[file.kind] ?? 'files'}/${file.id}.${file.kind === 'pdf_export' ? 'pdf' : 'jpg'}`;
-    // Photos and PDFs are compressed already.
-    zipped[path] = [bytes, { level: 0 }];
-    listed.push({ path, kind: file.kind, createdAt: file.created_at.toISOString() });
-  }
-  zipped['data.json'] = strToU8(JSON.stringify({ ...data, files: listed }, readable, 2));
-  // shortcut: built in memory; a person's files are tens of MB at most. Stream it if that grows.
-  const zip = zipSync(zipped);
   const mediaId = uuidv7();
   const key = keyFor('data_export', tenantId, mediaId, 'bundle');
-  await storage.put(key, zip);
+  // Written as it is made, its size and hash counted on the way.
+  const hash = createHash('sha256');
+  let size = 0;
+  async function* counted(chunks: AsyncIterable<Uint8Array>) {
+    for await (const chunk of chunks) {
+      hash.update(chunk);
+      size += chunk.length;
+      yield chunk;
+    }
+  }
+  try {
+    await storage.putStream(key, counted(zipOf(storage, files, data)));
+  } catch (error) {
+    await storage.remove(key).catch(() => undefined);
+    throw error;
+  }
+  const sha256 = hash.digest();
   const expires = new Date(now.getTime() + BUNDLE_DAYS * DAY);
   const kept = await db
     .transaction()
     .execute(async (trx) => {
+      // A photo taken down while this was made: the take-down waits on these locks, then ends the
+      // bundle; one taken down first sends this back to be made again (audit A35), as a journal is.
+      const photos = files.filter((f) => f.kind === 'dish_photo').map((f) => f.id);
+      if (photos.length > 0) {
+        const still = await trx
+          .selectFrom('media')
+          .select('id')
+          .where('id', 'in', photos)
+          .where('status', '=', 'ready')
+          .forShare()
+          .execute();
+        if (still.length < photos.length) throw new Error('photo gone');
+      }
+      // A journal that printed such a photo is past its day from the take-down on. Asked after the
+      // photos, the order a take-down locks them in.
+      const journals = files.filter((f) => f.kind === 'pdf_export').map((f) => f.id);
+      if (journals.length > 0) {
+        const still = await trx
+          .selectFrom('media')
+          .select('id')
+          .where('id', 'in', journals)
+          .where((eb) =>
+            eb.or([eb('delete_after', 'is', null), eb('delete_after', '>', new Date())]),
+          )
+          .forShare()
+          .execute();
+        if (still.length < journals.length) throw new Error('photo gone');
+      }
       await trx
         .insertInto('media')
         .values({
@@ -416,8 +533,8 @@ export async function buildBundle(
           entity_id: requestId,
           object_key: key,
           content_type: 'application/zip',
-          byte_size: zip.length,
-          sha256: createHash('sha256').update(zip).digest(),
+          byte_size: size,
+          sha256,
           status: 'ready',
           delete_after: expires,
         })
@@ -451,10 +568,12 @@ export async function buildBundle(
     })
     .catch(async (error: unknown) => {
       // Not kept (called off while it was made, or the write failed): its file goes too.
-      await storage.remove(key);
+      await storage.remove(key).catch(() => undefined);
       if (error instanceof Error && error.message === 'called off') return false;
+      if (error instanceof Error && error.message === 'photo gone') return 'again' as const;
       throw error;
     });
+  if (kept === 'again') return await buildBundle(deps, tenantId, requestId);
   return kept ? 'ready' : 'skipped';
 }
 

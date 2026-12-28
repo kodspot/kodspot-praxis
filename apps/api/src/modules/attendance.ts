@@ -41,7 +41,7 @@ import {
   type RequestUser,
 } from '@praxis/shared';
 import { cleanJpeg, keyFor, type Storage } from '@praxis/storage';
-import type { FastifyReply } from 'fastify';
+import type { FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { HttpError, type Router } from '../routes.ts';
 import { privacyState } from './privacy.ts';
@@ -56,10 +56,20 @@ setResourceRule(
 
 const IdParams = z.object({ id: z.uuid() });
 const ROSTER_EVERY_MS = 2000;
+/**
+ * Live rosters one person may hold open at once, in this process: each reads the database every
+ * 2 seconds, so a reconnect loop or a stolen cookie must not open hundreds (audit A39). A new one
+ * past this ends the oldest. Two screens of the same lab still fit.
+ */
+const STREAMS_PER_PERSON = 4;
+// shortcut: counted in this process only; one API process per environment today.
+const liveStreams = new Map<string, AbortController[]>();
 const SELFIE_PIXELS = 4_000_000;
 const SCANS_PER_MINUTE = 10;
 const SELFIE_DAYS = 7;
 const REBOUND_DAYS = 7;
+/** A phone set up this recently is marked on the roster with its date (audit A31). */
+const NEW_DEVICE_DAYS = 14;
 const notFound = () => new HttpError(404, 'not_found', 'There is no such session.');
 const noSelfie = () => new HttpError(404, 'not_found', 'There is no selfie for this entry.');
 const refuse = (status: number, code: string, message: string) =>
@@ -89,6 +99,11 @@ export const windowKey = (env: { AUTH_SECRET: string; DATA_ENCRYPTION_KEY?: stri
 // A lab's screen (Phase 15g): its one-time pairing code and its token, both kept hashed.
 const PAIR_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 const PAIR_MINUTES = 15;
+/** Wrong codes tried in a college while a pairing code waits, before it is locked (audit A57). */
+const PAIR_FAILURES = 1000;
+/** Wrong codes one address may try in 15 minutes: alone it cannot lock a code (review of A57). */
+const PAIR_WRONG_PER_ADDRESS = 50;
+const PAIR_WRONG_MS = 15 * 60_000;
 const hashOf = (text: string) => createHash('sha256').update(text).digest();
 /** 8 letters and digits, none that read alike (0 and O, 1 and I and L). */
 function pairCode(): string {
@@ -230,7 +245,37 @@ async function sessionFor(db: Db, user: RequestUser, id: string) {
   if (!session) throw notFound();
   const members = await batchMembers(db, session.batch_id);
   if (!can(user, 'attendance.manage', { facultyIds: members.facultyIds })) throw notFound();
-  return { ...session, members };
+  // Its students are those in the batch on its day, as the dashboard counts them: one moved out
+  // since can still be corrected, one who joined since is not on an old roster (audit A26).
+  // One moved out on the day itself stays on the roster of a practical they were marked in.
+  const students = await db
+    .selectFrom('batch_members')
+    .select('user_id')
+    .distinct()
+    .where('batch_id', '=', session.batch_id)
+    .where('member_kind', '=', 'student')
+    .where('joined_on', '<=', session.scheduled_on)
+    .where((eb) =>
+      eb.or([
+        eb('left_on', 'is', null),
+        eb('left_on', '>', session.scheduled_on),
+        eb.and([
+          eb('left_on', '=', session.scheduled_on),
+          eb.exists(
+            eb
+              .selectFrom('attendance_entries as e')
+              .select('e.id')
+              .where('e.session_id', '=', session.id)
+              .whereRef('e.student_id', '=', 'batch_members.user_id'),
+          ),
+        ]),
+      ]),
+    )
+    .execute();
+  return {
+    ...session,
+    members: { facultyIds: members.facultyIds, studentIds: students.map((s) => s.user_id) },
+  };
 }
 
 const WindowView = z.object({
@@ -465,6 +510,8 @@ export function registerAttendance(
   key: Buffer,
   /** Served over https (dev and prod): a lab screen's cookie is then __Host- only. */
   secureCookies = false,
+  /** The caller's address as the app reads it (Cloudflare's header behind the tunnel). */
+  clientIp: (req: FastifyRequest) => string = (req) => req.ip,
 ): void {
   // The principal's attendance settings (J6, SPEC D15): how long a window stays open, and the
   // three options a scan is checked against. The location check needs the college's place.
@@ -617,7 +664,7 @@ export function registerAttendance(
         location: await setting(db, 'attendance.location'),
         selfie: await setting(db, 'attendance.selfie'),
         verifiedRecently:
-          !!user.strongAuthAt && Date.now() - user.strongAuthAt.getTime() < STRONG_AUTH_WINDOW_MS,
+          !!user.passkeyAuthAt && Date.now() - user.passkeyAuthAt.getTime() < STRONG_AUTH_WINDOW_MS,
         requestedThumbprint: requested?.key_thumbprint ?? null,
       };
     },
@@ -1043,14 +1090,20 @@ export function registerAttendance(
     },
   });
 
-  // The device enters the code once (no staff account). Few tries a college: a code is 8 letters
-  // and digits from 31 and lives 15 minutes.
+  // The device enters the code once (no staff account). A code is 8 letters and digits from 31
+  // (31^8, about 8.5e11) and lives 15 minutes. Every wrong code tried in the college counts against
+  // each code waiting there, which is locked at 1,000.
+  // The right code is checked first and always pairs unless its code was locked, so a student on
+  // the campus's shared address cannot use up the principal's tries (audit A57). Wrong codes are
+  // counted 50 in 15 minutes per address; past that they are refused uncounted, so one address
+  // alone cannot lock a code while it lives (review of A57). The API's own limit then bounds its
+  // guesses: about 18,000 in a code's life, a 1 in 47 million chance.
+  // shortcut: counted in this process, as the app's rate limits are; a second API instance needs a
+  // shared store.
+  const wrongTries = new Map<string, { count: number; until: number }>();
   router.open({
     method: 'POST',
     url: '/api/lab-screen/pair',
-    // Per address: a code is one of 31^8, so guessing is hopeless, and nobody elsewhere can use up
-    // the principal's tries.
-    rateLimit: { max: 20, timeWindow: '15 minutes', per: 'ip' },
     body: z.object({ code: z.string().max(20) }),
     response: z.object({ labName: z.string(), name: z.string() }),
     handler: async ({ body, req, reply }) => {
@@ -1070,6 +1123,7 @@ export function registerAttendance(
           .where('pair_code_hash', '=', hashOf(code))
           .where('pair_expires_at', '>', new Date())
           .where('revoked_at', 'is', null)
+          .where('pair_failures', '<', PAIR_FAILURES)
           .returning(['id', 'lab_id', 'name'])
           .executeTakeFirst();
         if (!row) return null;
@@ -1083,8 +1137,38 @@ export function registerAttendance(
         });
         return row;
       });
-      if (!paired)
+      if (!paired) {
+        const now = Date.now();
+        const address = clientIp(req);
+        if (wrongTries.size > 10_000)
+          for (const [held, entry] of wrongTries) if (entry.until <= now) wrongTries.delete(held);
+        const tries = wrongTries.get(address);
+        const current =
+          tries && tries.until > now ? tries : { count: 0, until: now + PAIR_WRONG_MS };
+        if (current.count >= PAIR_WRONG_PER_ADDRESS)
+          throw new HttpError(
+            429,
+            'rate_limited',
+            'Too many wrong codes were tried from here. Check the code on the principal’s screen, or wait 15 minutes.',
+          );
+        wrongTries.set(address, { count: current.count + 1, until: current.until });
+        // Each code waiting in this college counts the wrong try; a locked one says so.
+        const counted = await db
+          .updateTable('lab_screens')
+          .set((eb) => ({ pair_failures: eb('pair_failures', '+', 1) }))
+          .where('pair_code_hash', 'is not', null)
+          .where('pair_expires_at', '>', new Date())
+          .where('revoked_at', 'is', null)
+          .returning('pair_code_hash')
+          .execute();
+        if (counted.some((c) => c.pair_code_hash?.equals(hashOf(code))))
+          throw new HttpError(
+            409,
+            'code_locked',
+            'Too many wrong codes were tried while this one waited. Ask the principal for a new screen code.',
+          );
         throw new HttpError(400, 'invalid_code', 'That code is not right, or it has expired.');
+      }
       const lab = await db
         .selectFrom('labs')
         .select('name')
@@ -1347,7 +1431,15 @@ export function registerAttendance(
       window: WindowView.nullable(),
       /** The server's clock: the page opens attendance by itself by it, not by its own. */
       serverTime: z.number(),
-      students: z.array(z.object({ id: z.string(), name: z.string(), urn: z.string().nullable() })),
+      students: z.array(
+        z.object({
+          id: z.string(),
+          name: z.string(),
+          urn: z.string().nullable(),
+          /** When their attendance phone was set up, if in the last 14 days: a new browser key. */
+          newDeviceSince: z.string().nullable(),
+        }),
+      ),
       entries: z.array(EntryView),
     }),
     handler: async ({ user, params }) => {
@@ -1368,10 +1460,16 @@ export function registerAttendance(
         session.members.studentIds.length === 0
           ? []
           : db
-              .selectFrom('users')
-              .select(['id', 'name', 'urn'])
-              .where('id', 'in', session.members.studentIds)
-              .orderBy('name')
+              .selectFrom('users as u')
+              .leftJoin('user_devices as d', (j) =>
+                j
+                  .onRef('d.user_id', '=', 'u.id')
+                  .on('d.revoked_at', 'is', null)
+                  .on('d.bound_at', '>', new Date(Date.now() - NEW_DEVICE_DAYS * 86_400_000)),
+              )
+              .select(['u.id', 'u.name', 'u.urn', 'd.bound_at'])
+              .where('u.id', 'in', session.members.studentIds)
+              .orderBy('u.name')
               .execute(),
         entriesOf(db, session.id),
       ]);
@@ -1388,7 +1486,12 @@ export function registerAttendance(
         },
         window: open && secret ? windowView(open, secret) : null,
         serverTime: Date.now(),
-        students,
+        students: students.map((s) => ({
+          id: s.id,
+          name: s.name,
+          urn: s.urn,
+          newDeviceSince: s.bound_at?.toISOString() ?? null,
+        })),
         entries,
       };
     },
@@ -1416,9 +1519,13 @@ export function registerAttendance(
         // Cloudflare and other proxies pass events through at once.
         'x-accel-buffering': 'no',
       });
-      // The professor closed the screen or lost the connection.
+      // The professor closed the screen or lost the connection, or opened too many others.
       const ended = new AbortController();
       req.raw.on('close', () => ended.abort());
+      const held = liveStreams.get(user.id) ?? [];
+      while (held.length >= STREAMS_PER_PERSON) held.shift()?.abort();
+      held.push(ended);
+      liveStreams.set(user.id, held);
       let last = '';
       try {
         while (!ended.signal.aborted) {
@@ -1457,6 +1564,9 @@ export function registerAttendance(
           'attendance roster stream failed',
         );
       } finally {
+        const left = (liveStreams.get(user.id) ?? []).filter((c) => c !== ended);
+        if (left.length > 0) liveStreams.set(user.id, left);
+        else liveStreams.delete(user.id);
         reply.raw.end();
       }
       return reply;
@@ -1648,7 +1758,7 @@ export function registerAttendance(
       const options = target.options;
       const flags: string[] = [];
       const verified =
-        !!user.strongAuthAt && now - user.strongAuthAt.getTime() < STRONG_AUTH_WINDOW_MS;
+        !!user.passkeyAuthAt && now - user.passkeyAuthAt.getTime() < STRONG_AUTH_WINDOW_MS;
       if (options.userVerification && !verified) flags.push('not_verified');
       // Six digits are easy to pass on by message; the professor sees which scans were typed.
       if (!parsed && !poster) flags.push('typed_code');
@@ -1772,12 +1882,30 @@ export function registerAttendance(
             },
             'selfie not stored',
           );
-          finalFlags = [...entry.flags, 'no_selfie'];
-          await db
-            .updateTable('attendance_entries')
-            .set({ flags: finalFlags })
+          // A failed commit may still have been applied: then the selfie is kept (review of A92).
+          const held = await db
+            .selectFrom('attendance_entries')
+            .select('selfie_media_id')
             .where('id', '=', entry.id)
-            .execute();
+            .executeTakeFirst()
+            .then(
+              (row) => row?.selfie_media_id ?? null,
+              () => undefined,
+            );
+          if (held !== mediaId) {
+            // A file with no row is found by nothing that cleans up (audit A93): it goes now,
+            // unless the row cannot be read to tell.
+            if (held !== undefined)
+              await storage.remove(objectKey).catch(() => {
+                req.log.error({ entryId: entry.id }, 'selfie file not removed');
+              });
+            finalFlags = [...entry.flags, 'no_selfie'];
+            await db
+              .updateTable('attendance_entries')
+              .set({ flags: finalFlags })
+              .where('id', '=', entry.id)
+              .execute();
+          }
         }
       }
       return {

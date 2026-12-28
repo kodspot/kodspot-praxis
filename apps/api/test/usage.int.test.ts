@@ -227,15 +227,15 @@ describe('Phase 21d: what the practicals used', () => {
   it('waits for a conversion when a sheet uses pieces of something kept by weight', async () => {
     await cook(3, 'alone', [{ ingredientId: onion, name: 'Onion', quantity: 2, unit: 'pc' }]);
     expect((await stockOf(onion))?.quantity).toBe('5000.000');
-    const waiting = (await call('GET', `/api/stores/${bakery}/uncounted`, keeper)).json<
-      {
+    const waiting = (await call('GET', `/api/stores/${bakery}/uncounted`, keeper)).json<{
+      items: {
         name: string;
         fromDimension: string;
         ownDimension: string;
         sheets: number;
         suggestion: number;
-      }[]
-    >();
+      }[];
+    }>().items;
     expect(waiting).toEqual([
       expect.objectContaining({
         name: 'Onion',
@@ -252,20 +252,24 @@ describe('Phase 21d: what the practicals used', () => {
         factor: 100,
       });
     expect((await set(pupils[0]?.cookie ?? '')).statusCode).toBe(403);
-    expect((await set(keeper)).json()).toEqual({ counted: 1 });
+    // Counted at once, and none left for another round (audit A74).
+    expect((await set(keeper)).json()).toEqual({ counted: 1, left: 0 });
     expect(await stockOf(onion)).toMatchObject({ quantity: '4800.000', valuePaise: 19_200 });
-    expect((await call('GET', `/api/stores/${bakery}/uncounted`, keeper)).json()).toEqual([]);
+    expect((await call('GET', `/api/stores/${bakery}/uncounted`, keeper)).json()).toEqual({
+      items: [],
+      capped: false,
+    });
   });
 
   it('names the practical, the dish and the team in the stores, never a student; usage is not undone by hand', async () => {
-    const history = (await call('GET', `/api/stores/${bakery}/stock/${atta}`, keeper)).json<
-      {
+    const history = (await call('GET', `/api/stores/${bakery}/stock/${atta}`, keeper)).json<{
+      items: {
         id: string;
         kind: string;
         by: string | null;
         practical: { dish: string; team: number } | null;
-      }[]
-    >();
+      }[];
+    }>().items;
     const used = history.filter((e) => e.kind === 'used');
     expect(used.length).toBeGreaterThan(0);
     for (const e of used) {
@@ -413,12 +417,57 @@ describe('Phase 21e: minimums, the coming practicals, and the price a sheet star
           { ingredientId: atta, quantity: 500, unitId: units.g },
           { ingredientId: butter, quantity: 2, unitId: units.pc },
         ],
+        updatedAt: (await call('GET', `/api/catalogue/dishes/${dish}`, boss)).json<{
+          updatedAt: string;
+        }>().updatedAt,
       }),
     );
     const again = (await call('GET', `/api/stores/${bakery}/upcoming`, keeper)).json<{
       notEstimated: string[];
     }>();
     expect(again.notEstimated).toEqual(['Butter']);
+  });
+
+  it('leaves out the practicals of a batch archived before its practicals were cancelled (review of A58)', async () => {
+    const programmeId = (
+      await runWithTenant(a.id, () =>
+        db
+          .selectFrom('batches')
+          .select('programme_id')
+          .where('id', '=', batchId)
+          .executeTakeFirstOrThrow(),
+      )
+    ).programme_id;
+    const gone = (
+      await ok(
+        call('POST', '/api/academic/batches', boss, {
+          programmeId,
+          name: 'Archived usage batch',
+          startYear: 2026,
+          courseEndsOn: '2029-05-31',
+        }),
+      )
+    ).json<{ id: string }>().id;
+    const inTwo = todayIn('Asia/Kolkata', new Date(Date.now() + 2 * 86_400_000));
+    await ok(
+      call('POST', '/api/sessions', boss, {
+        kind: 'kitchen_lab',
+        batchId: gone,
+        labId: lab,
+        scheduledOn: inTwo,
+        startTime: '15:00',
+        pax: 40,
+        items: [{ dishId: dish, teamSize: 4 }],
+      }),
+    );
+    // Archived as a batch was before the archive cancelled its practicals.
+    await runWithTenant(a.id, () =>
+      db.updateTable('batches').set({ status: 'archived' }).where('id', '=', gone).execute(),
+    );
+    const coming = (await call('GET', `/api/stores/${bakery}/upcoming`, keeper)).json<{
+      practicals: { batch: string }[];
+    }>();
+    expect(coming.practicals.map((p) => p.batch)).not.toContain('Archived usage batch');
   });
 
   it('starts a student’s sheet with the price the principal chose: the Catalogue’s, the store’s, or none', async () => {
@@ -510,9 +559,9 @@ describe('Audit A2 and A3: what a sheet may take from the stores', () => {
       { ingredientId: atta, name: 'Atta', quantity: 999, unit: 'kg' },
     ]);
     expect((await stockOf(atta))?.quantity).toBe(before);
-    const waiting = (await call('GET', `/api/stores/${bakery}/uncounted`, keeper)).json<
-      { ingredientId: string | null; name: string; tooMuch: boolean; sheets: number }[]
-    >();
+    const waiting = (await call('GET', `/api/stores/${bakery}/uncounted`, keeper)).json<{
+      items: { ingredientId: string | null; name: string; tooMuch: boolean; sheets: number }[];
+    }>().items;
     expect(waiting).toContainEqual(
       expect.objectContaining({ ingredientId: atta, name: 'Atta', tooMuch: true, sheets: 1 }),
     );
@@ -525,9 +574,9 @@ describe('Audit A2 and A3: what a sheet may take from the stores', () => {
     expect((await stockOf(atta))?.quantity).toBe(mid);
     // And the keeper sees it in the list, with the first (review).
     expect(
-      (await call('GET', `/api/stores/${bakery}/uncounted`, keeper)).json<
-        { ingredientId: string | null; tooMuch: boolean; sheets: number }[]
-      >(),
+      (await call('GET', `/api/stores/${bakery}/uncounted`, keeper)).json<{
+        items: { ingredientId: string | null; tooMuch: boolean; sheets: number }[];
+      }>().items,
     ).toContainEqual(expect.objectContaining({ ingredientId: atta, tooMuch: true, sheets: 2 }));
     // Something not on the dish's recipe has only the limit a guest: 50 kg of onion for 4 guests
     // (12.5 kg a guest) is not taken and is listed; 30 kg (7.5 kg a guest) is taken.
@@ -537,9 +586,9 @@ describe('Audit A2 and A3: what a sheet may take from the stores', () => {
     ]);
     expect(milli((await stockOf(onion))?.quantity ?? '0')).toBe(onionBefore);
     expect(
-      (await call('GET', `/api/stores/${bakery}/uncounted`, keeper)).json<
-        { ingredientId: string | null; tooMuch: boolean }[]
-      >(),
+      (await call('GET', `/api/stores/${bakery}/uncounted`, keeper)).json<{
+        items: { ingredientId: string | null; tooMuch: boolean }[];
+      }>().items,
     ).toContainEqual(expect.objectContaining({ ingredientId: onion, tooMuch: true }));
     await cook(await another(), 'alone', [
       { ingredientId: onion, name: 'Onion', quantity: 30, unit: 'kg' },
@@ -618,9 +667,13 @@ describe('Audit A4: a bunch, a sprig and a pinch are not one piece', () => {
       { ingredientId: leaves, name: 'Curry leaves', quantity: 2, unit: 'sprig' },
     ]);
     expect((await stockOf(leaves))?.quantity).toBe('10.000');
-    const waiting = (await call('GET', `/api/stores/${bakery}/uncounted`, keeper)).json<
-      { ingredientId: string | null; fromDimension: string | null; ownDimension: string | null }[]
-    >();
+    const waiting = (await call('GET', `/api/stores/${bakery}/uncounted`, keeper)).json<{
+      items: {
+        ingredientId: string | null;
+        fromDimension: string | null;
+        ownDimension: string | null;
+      }[];
+    }>().items;
     expect(waiting).toContainEqual(
       expect.objectContaining({
         ingredientId: leaves,
@@ -636,12 +689,29 @@ describe('Audit A4: a bunch, a sprig and a pinch are not one piece', () => {
           factor: 0.1,
         })
       ).json(),
-    ).toEqual({ counted: 1 });
+    ).toEqual({ counted: 1, left: 0 });
     expect((await stockOf(leaves))?.quantity).toBe('9.800');
   });
 });
 
 describe('Admin stores:recount (review of the audit fixes)', () => {
+  // A practical under way since midnight, so the shelf count below comes after its start at any hour.
+  beforeAll(async () => {
+    sessionId = (
+      await ok(
+        call('POST', '/api/sessions', boss, {
+          kind: 'kitchen_lab',
+          batchId,
+          labId: lab,
+          scheduledOn: todayIn('Asia/Kolkata'),
+          startTime: '00:00',
+          items: [{ dishId: dish, teamSize: 40 }],
+          bookAnyway: true,
+        }),
+      )
+    ).json<{ id: string }>().id;
+  });
+
   it('lists, then gives back, what an over-limit sheet took before the limit, once', async () => {
     const before = (await stockOf(atta))?.quantity ?? '0';
     // As an older release left it: a sheet of 999 kg, its usage taken in full.
@@ -674,7 +744,12 @@ describe('Admin stores:recount (review of the audit fixes)', () => {
     const dry = await runWithTenant(a.id, () => recountStores(db));
     expect(dry.enabled).toBe(true);
     expect(dry.changes).toContainEqual(
-      expect.objectContaining({ ingredient: 'Atta', change: 999_000_000n, countedSince: false }),
+      expect.objectContaining({
+        ingredient: 'Atta',
+        change: 999_000_000n,
+        stock: 999_000_000n,
+        countedSince: false,
+      }),
     );
     expect(milli((await stockOf(atta))?.quantity ?? '0')).toBe(milli(before) - 999_000_000n);
     const done = await runWithTenant(a.id, () => recountStores(db, true));
@@ -684,8 +759,8 @@ describe('Admin stores:recount (review of the audit fixes)', () => {
     expect((await stockOf(atta))?.quantity).toBe(before);
     // A second run changes nothing.
     expect((await runWithTenant(a.id, () => recountStores(db, true))).changes).toEqual([]);
-    // A shelf counted after the practical is marked to be counted again: onion over the limit,
-    // taken by an older release, then its shelf counted (at what the register says).
+    // A shelf counted after the practical started already took it in, and is marked so: onion over
+    // the limit, taken by an older release, then its shelf counted (at what the register says).
     const sheet = await cook(await another(), 'alone', [
       { ingredientId: onion, name: 'Onion', quantity: 60, unit: 'kg' },
     ]);
@@ -729,5 +804,327 @@ describe('Admin stores:recount (review of the audit fixes)', () => {
     expect((await runWithTenant(a.id, () => recountStores(db))).changes).toContainEqual(
       expect.objectContaining({ ingredient: 'Onion', change: 1_000_000n, countedSince: true }),
     );
+    // Kept, the practicals' usage is put right and the stock stays as the shelf was counted, the
+    // count's share of the change beside it in the register (audit A7); and only once.
+    const counted = await runWithTenant(a.id, () => recountStores(db, true));
+    expect(counted.changes).toContainEqual(
+      expect.objectContaining({
+        ingredient: 'Onion',
+        change: 1_000_000n,
+        stock: 0n,
+        countedSince: true,
+      }),
+    );
+    expect(milli((await stockOf(onion))?.quantity ?? '0')).toBe(shelf);
+    const history = (await call('GET', `/api/stores/${bakery}/stock/${onion}`, keeper)).json<{
+      items: { kind: string; quantity: string; practical: object | null; by: string | null }[];
+    }>().items;
+    expect(history.slice(0, 2)).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ kind: 'used', quantity: '1000.000', by: null }),
+        expect.objectContaining({ kind: 'count', quantity: '-1000.000', by: null }),
+      ]),
+    );
+    expect((await runWithTenant(a.id, () => recountStores(db, true))).changes).toEqual([]);
+  });
+});
+
+describe('Audit A19: the newest delivery is the bill of the latest date', () => {
+  it('starts a sheet at the latest bill’s price, and values stock below nothing at it, whenever each was entered', async () => {
+    const jaggery = (
+      await ok(
+        call('POST', '/api/catalogue/ingredients', boss, {
+          name: `Jaggery ${Date.now() % 100000}`,
+          defaultUnitId: units.kg,
+        }),
+      )
+    ).json<{ id: string }>().id;
+    const chikki = (
+      await ok(
+        call('POST', '/api/catalogue/dishes', boss, {
+          code: `CK-${Date.now() % 100000}`,
+          name: 'Chikki',
+          basePax: 4,
+          lines: [{ ingredientId: jaggery, quantity: 200, unitId: units.g }],
+        }),
+      )
+    ).json<{ id: string }>().id;
+    const receive = (on: string, pricePaise: number) =>
+      ok(
+        call('POST', `/api/stores/${bakery}/receipts`, keeper, {
+          receivedOn: on,
+          lines: [{ ingredientId: jaggery, quantity: 1, unitId: units.kg, pricePaise }],
+        }),
+      );
+    // Today's bill at ₹60 a kilo; then a bill of 20 days ago at ₹40, entered after it.
+    await receive(todayIn('Asia/Kolkata'), 6000);
+    await receive(todayIn('Asia/Kolkata', new Date(Date.now() - 20 * 86_400_000)), 4000);
+    await ok(call('PUT', '/api/settings/stores', boss, { enabled: true, defaultRate: 'store' }));
+    try {
+      const practical = (
+        await ok(
+          call('POST', '/api/sessions', boss, {
+            kind: 'kitchen_lab',
+            batchId,
+            labId: lab,
+            scheduledOn: todayIn('Asia/Kolkata', new Date(Date.now() + 20 * 86_400_000)),
+            startTime: '10:00',
+            items: [{ dishId: chikki, teamSize: 4 }],
+          }),
+        )
+      ).json<{ id: string }>().id;
+      const cookie = pupils[0]?.cookie ?? '';
+      const sheet = (
+        await ok(call('POST', '/api/records', cookie, { sessionId: practical, dishId: chikki }))
+      ).json<{ id: string }>().id;
+      const line = (await call('GET', `/api/records/${sheet}`, cookie)).json<{
+        lines: { rate: { pricePaise: number; quantity: number } | null }[];
+      }>().lines[0];
+      expect(line?.rate).toMatchObject({ pricePaise: 6000, quantity: 1000 });
+    } finally {
+      await ok(
+        call('PUT', '/api/settings/stores', boss, { enabled: true, defaultRate: 'catalogue' }),
+      );
+    }
+    // Both kilos go, then one more: the kilo below nothing is valued at the latest bill's ₹60.
+    const waste = (quantity: number) =>
+      ok(
+        call('POST', `/api/stores/${bakery}/adjustments`, keeper, {
+          kind: 'wastage',
+          ingredientId: jaggery,
+          quantity,
+          unitId: units.kg,
+          reason: 'Damp',
+        }),
+      );
+    await waste(2);
+    await waste(1);
+    expect(await stockOf(jaggery)).toMatchObject({ quantity: '-1000.000', valuePaise: -6000 });
+  });
+});
+
+describe('Audit A53: a price the sheet started with from the store', () => {
+  it('stays the college’s when the table is saved with it unchanged', async () => {
+    await ok(call('PUT', '/api/settings/stores', boss, { enabled: true, defaultRate: 'store' }));
+    try {
+      const practical = (
+        await ok(
+          call('POST', '/api/sessions', boss, {
+            kind: 'kitchen_lab',
+            batchId,
+            labId: lab,
+            scheduledOn: todayIn('Asia/Kolkata', new Date(Date.now() + 21 * 86_400_000)),
+            startTime: '10:00',
+            items: [{ dishId: dish, teamSize: 4 }],
+          }),
+        )
+      ).json<{ id: string }>().id;
+      const cookie = pupils[0]?.cookie ?? '';
+      const sheet = (
+        await ok(call('POST', '/api/records', cookie, { sessionId: practical, dishId: dish }))
+      ).json<{ id: string }>().id;
+      interface Line {
+        id: string;
+        ingredientId: string | null;
+        ingredientName: string;
+        unitId: string | null;
+        version: number;
+        rate: { pricePaise: number; quantity: number; unitId: string; source: string } | null;
+      }
+      const lines = async () =>
+        (await call('GET', `/api/records/${sheet}`, cookie)).json<{ lines: Line[] }>().lines;
+      const [first] = await lines();
+      expect(first?.rate?.source).toBe('college');
+      // The screen saves the table as it shows it: one quantity changed, the price as it was.
+      await ok(
+        call('PUT', `/api/records/${sheet}/lines`, cookie, {
+          lines: [
+            {
+              id: first?.id,
+              ingredientId: first?.ingredientId,
+              ingredientName: first?.ingredientName,
+              quantity: 650,
+              unitId: first?.unitId,
+              miseEnPlace: null,
+              isManual: true,
+              version: first?.version,
+              rate: first?.rate,
+            },
+          ],
+        }),
+      );
+      const [after] = await lines();
+      expect(after).toMatchObject({ rate: { ...first?.rate, source: 'college' } });
+      // A price the student changes is theirs, whatever it says it is.
+      await ok(
+        call('PUT', `/api/records/${sheet}/lines`, cookie, {
+          lines: [
+            {
+              id: after?.id,
+              ingredientId: after?.ingredientId,
+              ingredientName: after?.ingredientName,
+              quantity: 650,
+              unitId: after?.unitId,
+              miseEnPlace: null,
+              isManual: true,
+              version: after?.version,
+              rate: { ...after?.rate, pricePaise: 1 },
+            },
+          ],
+        }),
+      );
+      expect((await lines())[0]?.rate).toMatchObject({ pricePaise: 1, source: 'other' });
+    } finally {
+      await ok(
+        call('PUT', '/api/settings/stores', boss, { enabled: true, defaultRate: 'catalogue' }),
+      );
+    }
+  });
+});
+
+/** A new ingredient kept by the kilogram, and its unit changed to pieces (audit A62). */
+const fresh = async (name: string) =>
+  (
+    await ok(
+      call('POST', '/api/catalogue/ingredients', boss, {
+        name: `${name} ${Date.now() % 100000}`,
+        defaultUnitId: units.kg,
+      }),
+    )
+  ).json<{ id: string }>().id;
+const toPieces = (id: string, extra: object = {}) =>
+  call('PATCH', `/api/catalogue/ingredients/${id}`, boss, {
+    defaultUnitId: units.pc,
+    ...extra,
+  });
+
+describe('Audit A62: an ingredient whose unit changes to another kind', () => {
+  it('is refused while a store keeps a minimum or a weight of its pieces in the old kind', async () => {
+    const lemon = await fresh('Lemon');
+    // A minimum of 2 kg: by the piece it would read as 2000 pieces.
+    await ok(
+      call('PUT', `/api/stores/${bakery}/stock/${lemon}/minimum`, keeper, {
+        quantity: 2,
+        unitId: units.kg,
+      }),
+    );
+    const kept = await toPieces(lemon);
+    expect(kept.statusCode).toBe(409);
+    expect(kept.json<{ issues: { path: string }[] }>().issues[0]?.path).toBe('defaultUnitId');
+    await ok(
+      call('PUT', `/api/stores/${bakery}/stock/${lemon}/minimum`, keeper, {
+        quantity: null,
+        unitId: null,
+      }),
+    );
+    // What one piece weighs: kept by the piece, it would turn pieces into grams of pieces.
+    await ok(
+      call('PUT', `/api/ingredients/${lemon}/conversions`, keeper, {
+        fromDimension: 'count',
+        factor: 60,
+      }),
+    );
+    expect((await toPieces(lemon)).statusCode).toBe(409);
+  });
+
+  it('leaves a college rate of the old kind out, and audits the unit and the category', async () => {
+    const lime = await fresh('Lime');
+    // ₹120 a kilo, then the college decides to count limes by the piece.
+    await ok(
+      call('POST', `/api/catalogue/ingredients/${lime}/rates`, boss, {
+        pricePaise: 12_000,
+        quantity: 1,
+        unitId: units.kg,
+      }),
+    );
+    const soda = (
+      await ok(
+        call('POST', '/api/catalogue/dishes', boss, {
+          code: `LS-${Date.now() % 100000}`,
+          name: 'Lime soda',
+          basePax: 4,
+          lines: [{ ingredientId: lime, quantity: 2, unitId: units.pc }],
+        }),
+      )
+    ).json<{ id: string }>().id;
+    expect((await toPieces(lime, { category: 'Citrus' })).statusCode).toBe(200);
+    const listed = (await call('GET', '/api/catalogue/ingredients', boss))
+      .json<{ id: string; rate: object | null }[]>()
+      .find((i) => i.id === lime);
+    expect(listed?.rate).toBeNull();
+    const dishes = (await call('GET', '/api/catalogue/dishes', boss))
+      .json<{ id: string; unrated: number }[]>()
+      .find((d) => d.id === soda);
+    expect(dishes?.unrated).toBe(1);
+    // A new sheet starts with no price for it, not a price per kilo for pieces.
+    const practical = (
+      await ok(
+        call('POST', '/api/sessions', boss, {
+          kind: 'kitchen_lab',
+          batchId,
+          labId: lab,
+          scheduledOn: todayIn('Asia/Kolkata', new Date(Date.now() + 22 * 86_400_000)),
+          startTime: '10:00',
+          items: [{ dishId: soda, teamSize: 4 }],
+        }),
+      )
+    ).json<{ id: string }>().id;
+    const cookie = pupils[0]?.cookie ?? '';
+    const sheet = (
+      await ok(call('POST', '/api/records', cookie, { sessionId: practical, dishId: soda }))
+    ).json<{ id: string }>().id;
+    expect(
+      (await call('GET', `/api/records/${sheet}`, cookie)).json<{
+        lines: { rate: object | null }[];
+      }>().lines[0]?.rate,
+    ).toBeNull();
+    // The change says what the unit and the category were and became.
+    const entry = await runWithTenant(a.id, () =>
+      db
+        .selectFrom('audit_log')
+        .select(['before', 'after'])
+        .where('entity_id', '=', lime)
+        .where('action', '=', 'ingredient.updated')
+        .executeTakeFirstOrThrow(),
+    );
+    expect(entry.before).toMatchObject({ defaultUnitId: units.kg, category: null });
+    expect(entry.after).toMatchObject({ defaultUnitId: units.pc, category: 'Citrus' });
+  });
+});
+
+describe('Audit A73: "Not counted yet" past 200 lines', () => {
+  it('lists a line a weight would count before typed names, and says when the list is cut', async () => {
+    const guava = await fresh('Guava');
+    // A sheet with 200 names the Catalogue does not hold, each before "Guava" in the alphabet.
+    const who = await another();
+    const cookie = pupils[who]?.cookie ?? '';
+    const id = (
+      await ok(call('POST', '/api/records', cookie, { sessionId, dishId: dish, team: 'alone' }))
+    ).json<{ id: string }>().id;
+    await ok(
+      call('PUT', `/api/records/${id}/lines`, cookie, {
+        lines: Array.from({ length: 200 }, (_, i) => ({
+          ingredientId: null,
+          ingredientName: `Aaa typed ${String(i).padStart(3, '0')}`,
+          quantity: 1,
+          unitId: units.g,
+          miseEnPlace: null,
+        })),
+      }),
+    );
+    await ok(call('PATCH', `/api/records/${id}`, cookie, { method: 'Taste and adjust.' }));
+    await ok(call('POST', `/api/records/${id}/submit`, cookie));
+    // Two guavas, kept by weight with no weight for one yet: the keeper can count it.
+    await cook(await another(), 'alone', [
+      { ingredientId: guava, name: 'Guava', quantity: 2, unit: 'pc' },
+    ]);
+    const listed = (await call('GET', `/api/stores/${bakery}/uncounted`, keeper)).json<{
+      items: { ingredientId: string | null; fromDimension: string | null }[];
+      capped: boolean;
+    }>();
+    expect(listed.items).toContainEqual(
+      expect.objectContaining({ ingredientId: guava, fromDimension: 'count' }),
+    );
+    expect(listed.capped).toBe(true);
   });
 });

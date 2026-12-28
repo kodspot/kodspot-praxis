@@ -123,9 +123,9 @@ describe('Phase 21c: a store’s register', () => {
     expect(await itemOf(main, oil)).toMatchObject({ quantity: '500.000', valuePaise: 9000 });
     expect(await itemOf(main, eggs)).toMatchObject({ quantity: '24.000', valuePaise: 16_800 });
     // Its history keeps the bill and what was typed.
-    const history = (await call('GET', `/api/stores/${main}/stock/${atta}`, boss)).json<
-      { kind: string; enteredQuantity: string; enteredUnit: string; bill: object }[]
-    >();
+    const history = (await call('GET', `/api/stores/${main}/stock/${atta}`, boss)).json<{
+      items: { kind: string; enteredQuantity: string; enteredUnit: string; bill: object }[];
+    }>().items;
     expect(history[0]).toMatchObject({
       kind: 'received',
       enteredQuantity: '1.000',
@@ -211,9 +211,9 @@ describe('Phase 21c: a store’s register', () => {
   it('undoes a mistaken entry once, with a reason, and never a correction', async () => {
     const before = await itemOf(main, oil);
     await receive(main, [{ ingredientId: oil, quantity: 5, unitId: units.l, pricePaise: 90_000 }]);
-    const history = (await call('GET', `/api/stores/${main}/stock/${oil}`, boss)).json<
-      { id: string; kind: string; corrected: boolean }[]
-    >();
+    const history = (await call('GET', `/api/stores/${main}/stock/${oil}`, boss)).json<{
+      items: { id: string; kind: string; corrected: boolean }[];
+    }>().items;
     const mistake = history[0]?.id ?? '';
     const correct = (entryId: string) =>
       call('POST', `/api/stores/${main}/entries/${entryId}/correct`, keeperCookie, {
@@ -227,9 +227,9 @@ describe('Phase 21c: a store’s register', () => {
     });
     expect((await correct(mistake)).statusCode).toBe(409);
     expect((await correct(undone.json<{ entryId: string }>().entryId)).statusCode).toBe(400);
-    const after = (await call('GET', `/api/stores/${main}/stock/${oil}`, boss)).json<
-      { id: string; kind: string; corrected: boolean }[]
-    >();
+    const after = (await call('GET', `/api/stores/${main}/stock/${oil}`, boss)).json<{
+      items: { id: string; kind: string; corrected: boolean }[];
+    }>().items;
     expect(after.find((e) => e.id === mistake)?.corrected).toBe(true);
     expect(after[0]?.kind).toBe('correction');
   });
@@ -285,9 +285,9 @@ describe('Phase 21c: a store’s register', () => {
     ).json<{ id: string }>().id;
     await receive(main, [{ ingredientId: ghee, quantity: 2, unitId: units.l, pricePaise: 100_00 }]);
     await receive(main, [{ ingredientId: ghee, quantity: 1, unitId: units.l, pricePaise: 900_00 }]);
-    const typo = (await call('GET', `/api/stores/${main}/stock/${ghee}`, boss)).json<
-      { id: string }[]
-    >()[0]?.id;
+    const typo = (await call('GET', `/api/stores/${main}/stock/${ghee}`, boss)).json<{
+      items: { id: string }[];
+    }>().items[0]?.id;
     await adjust(main, {
       kind: 'wastage',
       ingredientId: ghee,
@@ -438,5 +438,23 @@ describe('Audit A6: Save pressed again after a lost answer', () => {
       worthPaise: 500,
     });
     expect(empty.statusCode).toBe(400);
+  });
+});
+
+describe('Audit A72: an ingredient’s whole history', () => {
+  it('says when there is more than a page holds, and gives the older entries after it', async () => {
+    const dal = await fresh('Moong dal');
+    for (const pricePaise of [10_000, 11_000, 12_000])
+      await receive(main, [{ ingredientId: dal, quantity: 1, unitId: units.kg, pricePaise }]);
+    const page = async (query: string) =>
+      (await call('GET', `/api/stores/${main}/stock/${dal}?${query}`, boss)).json<{
+        items: { id: string; pricePaise: number }[];
+        more: boolean;
+      }>();
+    const first = await page('limit=2');
+    expect(first.items.map((e) => e.pricePaise)).toEqual([12_000, 11_000]);
+    expect(first.more).toBe(true);
+    const rest = await page(`limit=2&before=${first.items.at(-1)?.id}`);
+    expect(rest).toEqual({ items: [expect.objectContaining({ pricePaise: 10_000 })], more: false });
   });
 });

@@ -16,8 +16,6 @@ import {
   todayInCollege as today,
 } from './support.ts';
 
-test.skip(({ browserName }) => browserName !== 'chromium', 'Staff sign in with a virtual passkey');
-
 test('a student lists their records, narrows them, and opens one (J4.9)', async ({
   browser,
   request,

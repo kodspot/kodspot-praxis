@@ -134,6 +134,15 @@ export function field(form: FormData, name: string): string {
   return typeof value === 'string' ? value : '';
 }
 
+/**
+ * Only the fields that differ from the copy the form opened with: a save never writes back a value
+ * someone else changed meanwhile (audit A51).
+ */
+export const changedOnly = (body: Record<string, unknown>, before: object) =>
+  Object.fromEntries(
+    Object.entries(body).filter(([key, value]) => Reflect.get(before, key) !== value),
+  );
+
 export const isStaff = (me: Me) =>
   me.roles.some(
     (r) =>

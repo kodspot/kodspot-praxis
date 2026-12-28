@@ -527,6 +527,33 @@ describe('review fixes', () => {
     expect(again.json<RecordView>().lines[0]?.request).not.toBeNull();
   });
 
+  it('caps the requests one student makes in a day, however many lines are removed (audit A89)', async () => {
+    const student = await newPerson(a, 'student');
+    await runWithTenant(a.id, () =>
+      db
+        .insertInto('batch_members')
+        .values({ batch_id: taughtBatch, user_id: student.id, member_kind: 'student' })
+        .execute(),
+    );
+    const cookie = (await signIn(app, a, student)).cookie;
+    const { id } = await created(cookie, { sessionId: openSession, dishId: syllabusDish });
+    // Twenty asked for and taken away again, three times over: sixty requests made today.
+    for (let round = 0; round < 3; round++) {
+      const asked = await put(
+        cookie,
+        id,
+        Array.from({ length: 20 }, (_, i) => freeText(`Odd ${tag()} ${i}`, { requestIt: true })),
+      );
+      expect(asked.json<RecordView>().lines.filter((l) => l.request).length).toBe(20);
+      expect((await put(cookie, id, [])).statusCode).toBe(200);
+    }
+    const more = await put(cookie, id, [freeText(`Odd ${tag()} more`, { requestIt: true })]);
+    expect(more.statusCode).toBe(200);
+    const saved = more.json<RecordView & { notice: string | null }>();
+    expect(saved.lines[0]).toMatchObject({ ingredientId: null, request: null });
+    expect(saved.notice).toContain('today');
+  });
+
   it('stores a hand-edit mark even when the quantity typed ends up the same', async () => {
     const id = await freshRecord(pupil);
     const [first, ...rest] = (await read(pupil, id)).lines;
@@ -998,8 +1025,15 @@ describe('Phase 15c: the reference method', () => {
         miseEnPlace: l.miseEnPlace,
       })),
     };
-    const save = (method: string) =>
-      call('PATCH', `/api/catalogue/dishes/${dish}`, boss, { ...body, method });
+    const save = async (method: string) =>
+      call('PATCH', `/api/catalogue/dishes/${dish}`, boss, {
+        ...body,
+        method,
+        // The version it is saved from (audit A23).
+        updatedAt: (await call('GET', `/api/catalogue/dishes/${dish}`, boss)).json<{
+          updatedAt: string;
+        }>().updatedAt,
+      });
     expect((await save('Wash the rice twice. Temper cumin in ghee.')).statusCode).toBe(200);
     const id = await freshRecord(pupil);
     expect(await read(pupil, id)).toMatchObject({

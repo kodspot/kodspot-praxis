@@ -13,12 +13,13 @@ import {
   TextAreaField,
   TextField,
 } from '@praxis/ui';
-import { formatRupees } from '@praxis/shared';
+import { formatRupees, uuidv7 } from '@praxis/shared';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { Problem, useAction } from '../action.tsx';
-import { apiJson } from '../api.ts';
+import { ApiError, apiJson } from '../api.ts';
 import { dateLabel } from '../dates.ts';
+import { fr } from '../messages-function-records.ts';
 import { fn } from '../messages-functions.ts';
 import { MenuList, type MenuLine } from './function-menu.tsx';
 import { t } from '../messages.ts';
@@ -71,6 +72,7 @@ export interface MemberDetail {
   inCharge: string;
   myDuty: string;
   seen: boolean;
+  changedAt: string;
   arrangements: {
     special: string | null;
     entranceExit: string | null;
@@ -80,6 +82,7 @@ export interface MemberDetail {
   } | null;
   team: { name: string; duty: string; student: boolean }[];
   updates: Update[];
+  updatesCapped: boolean;
   needs: Needs | null;
 }
 interface Duty {
@@ -115,16 +118,21 @@ export function TeamCard({
   id,
   team,
   readOnly,
+  correcting = false,
 }: {
   id: string;
   team: Member[];
   readOnly: boolean;
+  /** A completed function: put on with what they did, or taken off; duties stay (audit A43). */
+  correcting?: boolean;
 }) {
   const queryClient = useQueryClient();
   const action = useAction();
   const duties = useDuties();
   const [q, setQ] = useState('');
   const [dutyId, setDutyId] = useState('');
+  const [outcome, setOutcome] = useState('');
+  const [removing, setRemoving] = useState<string>();
   const found = useQuery({
     queryKey: ['functions', 'people', q.trim()],
     queryFn: () => apiJson<Found[]>(`/api/functions/people?q=${encodeURIComponent(q.trim())}`),
@@ -137,13 +145,18 @@ export function TeamCard({
   const change = (userId: string, to: string | null) =>
     void action.run(async () => {
       await (to
-        ? apiJson(`/api/functions/${id}/team/${userId}`, 'PUT', { dutyId: to })
+        ? apiJson(`/api/functions/${id}/team/${userId}`, 'PUT', {
+            dutyId: to,
+            ...(correcting ? { outcome } : {}),
+          })
         : apiJson(`/api/functions/${id}/team/${userId}`, 'DELETE'));
       await queryClient.invalidateQueries({ queryKey: ['functions'] });
     });
   return (
     <Card className="flex flex-col gap-4 p-5">
-      <p className="text-sm text-text-muted">{readOnly ? m.leadOver : m.lead}</p>
+      <p className="text-sm text-text-muted">
+        {readOnly ? m.leadOver : correcting ? m.leadCorrect : m.lead}
+      </p>
       <Problem>{action.error}</Problem>
       {duties.error ? (
         <ErrorState
@@ -167,28 +180,52 @@ export function TeamCard({
                 <span>{p.duty}</span>
               ) : (
                 <>
-                  <SelectField
-                    label={m.dutyOf(p.name)}
-                    className="w-44"
-                    value={p.dutyId}
-                    onChange={(e) => change(p.userId, e.target.value)}
-                    options={[
-                      ...active.map((d) => ({ value: d.id, label: d.name })),
-                      // A duty since archived stays with whoever holds it.
-                      ...(active.some((d) => d.id === p.dutyId)
-                        ? []
-                        : [{ value: p.dutyId, label: p.duty }]),
-                    ]}
-                  />
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    disabled={action.busy}
-                    onClick={() => change(p.userId, null)}
-                  >
-                    {m.remove}
-                    <span className="sr-only"> {p.name}</span>
-                  </Button>
+                  {correcting ? (
+                    <span>{p.duty}</span>
+                  ) : (
+                    <SelectField
+                      label={m.dutyOf(p.name)}
+                      className="w-44"
+                      value={p.dutyId}
+                      onChange={(e) => change(p.userId, e.target.value)}
+                      options={[
+                        ...active.map((d) => ({ value: d.id, label: d.name })),
+                        // A duty since archived stays with whoever holds it.
+                        ...(active.some((d) => d.id === p.dutyId)
+                          ? []
+                          : [{ value: p.dutyId, label: p.duty }]),
+                      ]}
+                    />
+                  )}
+                  {/* Taking off tells the person at once: asked first, as other removals are (audit A69). */}
+                  {removing === p.userId ? (
+                    <>
+                      <Button
+                        variant="danger"
+                        size="sm"
+                        loading={action.busy}
+                        onClick={() => {
+                          setRemoving(undefined);
+                          change(p.userId, null);
+                        }}
+                      >
+                        {m.removeConfirm(p.name)}
+                      </Button>
+                      <Button variant="ghost" size="sm" onClick={() => setRemoving(undefined)}>
+                        {m.keep}
+                      </Button>
+                    </>
+                  ) : (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      disabled={action.busy}
+                      onClick={() => setRemoving(p.userId)}
+                    >
+                      {m.remove}
+                      <span className="sr-only"> {p.name}</span>
+                    </Button>
+                  )}
                 </>
               )}
             </li>
@@ -214,6 +251,18 @@ export function TeamCard({
                 ...active.map((d) => ({ value: d.id, label: d.name })),
               ]}
             />
+            {correcting ? (
+              <SelectField
+                label={m.did}
+                value={outcome}
+                onChange={(e) => setOutcome(e.target.value)}
+                options={[
+                  { value: '', label: m.chooseDid },
+                  { value: 'worked', label: fr.close.worked },
+                  { value: 'absent', label: fr.close.absent },
+                ]}
+              />
+            ) : null}
           </div>
           {q.trim().length < 2 ? null : found.error ? (
             <ErrorState
@@ -238,7 +287,7 @@ export function TeamCard({
                     <Button
                       variant="secondary"
                       size="sm"
-                      disabled={action.busy || !chosen}
+                      disabled={action.busy || !chosen || (correcting && !outcome)}
                       onClick={() => change(p.id, chosen)}
                     >
                       {m.add}
@@ -343,7 +392,7 @@ export function NeedsCard({
   );
 }
 
-function UpdateList({ updates }: { updates: Update[] }) {
+function UpdateList({ updates, capped }: { updates: Update[]; capped: boolean }) {
   const u = fn.updates;
   return updates.length === 0 ? (
     <p className="text-text-muted">{u.none}</p>
@@ -358,6 +407,7 @@ function UpdateList({ updates }: { updates: Update[] }) {
           </p>
         </li>
       ))}
+      {capped ? <li className="pt-2 text-sm text-text-muted">{u.capped}</li> : null}
     </ul>
   );
 }
@@ -366,10 +416,12 @@ function UpdateList({ updates }: { updates: Update[] }) {
 export function UpdatesCard({
   id,
   updates,
+  capped,
   readOnly,
 }: {
   id: string;
   updates: Update[];
+  capped: boolean;
   readOnly: boolean;
 }) {
   const u = fn.updates;
@@ -377,6 +429,8 @@ export function UpdatesCard({
   const action = useAction();
   const [body, setBody] = useState('');
   const [audience, setAudience] = useState('planners');
+  // One for each note: Add pressed again after a lost answer adds it once (A77).
+  const [clientId, setClientId] = useState(() => uuidv7());
   return (
     <Card className="flex flex-col gap-4 p-5">
       {readOnly ? null : (
@@ -409,9 +463,22 @@ export function UpdatesCard({
               disabled={body.trim().length === 0}
               onClick={() =>
                 void action.run(async () => {
-                  await apiJson(`/api/functions/${id}/updates`, 'POST', { body, audience });
-                  setBody('');
-                  await queryClient.invalidateQueries({ queryKey: ['functions', id] });
+                  try {
+                    await apiJson(`/api/functions/${id}/updates`, 'POST', {
+                      body,
+                      audience,
+                      clientId,
+                    });
+                    setBody('');
+                    setClientId(uuidv7());
+                  } catch (error) {
+                    // Saved before it was reworded: the list shows it, and this is a new note.
+                    if (error instanceof ApiError && error.code === 'already_saved')
+                      setClientId(uuidv7());
+                    throw error;
+                  } finally {
+                    await queryClient.invalidateQueries({ queryKey: ['functions', id] });
+                  }
                 })
               }
             >
@@ -420,7 +487,7 @@ export function UpdatesCard({
           </div>
         </div>
       )}
-      <UpdateList updates={updates} />
+      <UpdateList updates={updates} capped={capped} />
     </Card>
   );
 }
@@ -481,8 +548,14 @@ export function MemberPage({ f }: { f: MemberDetail }) {
               loading={action.busy}
               onClick={() =>
                 void action.run(async () => {
-                  await apiJson(`/api/functions/${f.id}/seen`, 'POST');
-                  await queryClient.invalidateQueries({ queryKey: ['functions'] });
+                  // Refused as changed since: the page shows the new plan, to be read first.
+                  try {
+                    await apiJson(`/api/functions/${f.id}/seen`, 'POST', {
+                      changedAt: f.changedAt,
+                    });
+                  } finally {
+                    await queryClient.invalidateQueries({ queryKey: ['functions'] });
+                  }
                 })
               }
             >
@@ -545,7 +618,7 @@ export function MemberPage({ f }: { f: MemberDetail }) {
         </Card>
         <Card className="flex flex-col gap-2 p-5">
           <h2 className="font-display text-lg font-semibold">{fn.tabs.updates}</h2>
-          <UpdateList updates={f.updates} />
+          <UpdateList updates={f.updates} capped={f.updatesCapped} />
         </Card>
       </div>
     </>

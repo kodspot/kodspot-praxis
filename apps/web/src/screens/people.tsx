@@ -468,7 +468,7 @@ interface Grant {
 
 interface Privacy {
   minor: boolean;
-  purposes: { key: string; on: boolean; locked: boolean }[];
+  purposes: { key: string; on: boolean; locked: boolean; parentGiven: boolean }[];
 }
 
 function PersonSheet({
@@ -490,7 +490,24 @@ function PersonSheet({
   const [oneTime, setOneTime] = useState<string>();
   const student = person.roles.includes('student');
   const professor = person.roles.includes('professor');
+  // Another principal is KodSpot support's to sign out, block or delete (audit A56).
+  const principal = person.roles.includes('principal') && person.id !== me.id;
   const refresh = () => queryClient.invalidateQueries({ queryKey: ['people'] });
+  const resend = (
+    <Button
+      variant="secondary"
+      loading={access.busy}
+      onClick={() =>
+        void access.run(async () => {
+          await apiJson(`/api/people/${person.id}/invite`, 'POST');
+          await refresh();
+          setNotice(p.person.resent);
+        })
+      }
+    >
+      {p.person.resend}
+    </Button>
+  );
 
   function saveDetails(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -589,39 +606,42 @@ function PersonSheet({
             </form>
           ) : null}
 
-          <section className="flex flex-col gap-3">
-            <h3 className="font-display text-lg font-semibold">{p.person.access}</h3>
-            <Problem>{access.error}</Problem>
-            <Button
-              variant="secondary"
-              loading={access.busy}
-              onClick={() =>
-                void access.run(async () => {
-                  await apiJson(`/api/people/${person.id}/invite`, 'POST');
-                  await refresh();
-                  setNotice(p.person.resent);
-                })
-              }
-            >
-              {p.person.resend}
-            </Button>
-            <Button
-              variant="ghost"
-              onClick={() =>
-                void access.run(async () => {
-                  const made = await apiJson<{ oneTimePassword: string }>(
-                    `/api/people/${person.id}/one-time-password`,
-                    'POST',
-                  );
-                  setOneTime(made.oneTimePassword);
-                })
-              }
-            >
-              {p.person.newPassword}
-            </Button>
-          </section>
+          {principal ? (
+            <section className="flex flex-col gap-3">
+              <h3 className="font-display text-lg font-semibold">{p.person.access}</h3>
+              <p className="text-sm text-text-muted">{p.person.byOperator}</p>
+              {person.status === 'invited' ? (
+                <>
+                  <Problem>{access.error}</Problem>
+                  {resend}
+                </>
+              ) : null}
+            </section>
+          ) : (
+            <>
+              <section className="flex flex-col gap-3">
+                <h3 className="font-display text-lg font-semibold">{p.person.access}</h3>
+                <Problem>{access.error}</Problem>
+                {resend}
+                <Button
+                  variant="ghost"
+                  onClick={() =>
+                    void access.run(async () => {
+                      const made = await apiJson<{ oneTimePassword: string }>(
+                        `/api/people/${person.id}/one-time-password`,
+                        'POST',
+                      );
+                      setOneTime(made.oneTimePassword);
+                    })
+                  }
+                >
+                  {p.person.newPassword}
+                </Button>
+              </section>
 
-          <RemovalSection person={person} recheck={recheck} />
+              <RemovalSection person={person} recheck={recheck} />
+            </>
+          )}
 
           {professor && can(me, 'permissions.manage') ? (
             <Grants person={person} recheck={recheck} />
@@ -735,6 +755,8 @@ function ParentLetter({ person }: { person: Person }) {
     queryKey: key,
     queryFn: () => apiJson<Privacy>(`/api/people/${person.id}/privacy`),
   });
+  // Each switch starts from what the latest letter said: a letter that adds one purpose never
+  // withdraws the others (audit A55).
   const [wanted, setWanted] = useState<Record<string, boolean>>({});
   const [verified, setVerified] = useState(false);
   const [notice, setNotice] = useState<string>();
@@ -748,7 +770,7 @@ function ParentLetter({ person }: { person: Person }) {
         verified,
         purposes: (privacy.data?.purposes ?? []).map((x) => ({
           purpose: x.key,
-          given: wanted[x.key] ?? false,
+          given: wanted[x.key] ?? x.parentGiven,
         })),
       });
       await queryClient.invalidateQueries({ queryKey: key });
@@ -773,7 +795,7 @@ function ParentLetter({ person }: { person: Person }) {
           <div key={x.key}>
             <Switch
               label={p.person.purposes[x.key] ?? x.key}
-              checked={wanted[x.key] ?? false}
+              checked={wanted[x.key] ?? x.parentGiven}
               onCheckedChange={(on) => setWanted((w) => ({ ...w, [x.key]: on }))}
             />
             <p className="text-xs text-text-muted">{x.on ? p.person.nowOn : p.person.nowOff}</p>

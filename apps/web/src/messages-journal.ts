@@ -3,10 +3,11 @@ export const j = {
   title: 'My journal',
   lead: 'Choose your records and a design. Your printed journal is made in the background, and you can download it here.',
   records: 'Records',
-  all: 'Choose the first 100',
+  all: 'Choose as many as fit',
   none: 'Clear',
   chosen: (n: number) => (n === 1 ? '1 record chosen' : `${n} records chosen`),
-  limit: (max: number) => `up to ${max} in one journal`,
+  limit: (records: number, photos: number) =>
+    `up to ${records} records and ${photos} photos in one journal`,
   sheet: (n: number, dish: string) => `Sheet ${n} · ${dish}`,
   photos: (n: number) => (n === 1 ? '1 photo' : `${n} photos`),
   reviewed: 'Reviewed',

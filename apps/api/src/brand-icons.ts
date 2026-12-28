@@ -9,7 +9,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import sharp from 'sharp';
-import { MAX_FULL_DECODE_PIXELS } from './photo-prepare.ts';
+import { inPhotoQueue, MAX_FULL_DECODE_PIXELS } from './photo-prepare.ts';
 
 const run = promisify(execFile);
 const RENDER = fileURLToPath(new URL('../../../packages/render-templates/', import.meta.url));
@@ -49,9 +49,16 @@ export type LogoRefusal = 'unreadable' | 'small' | 'blank';
 /**
  * The uploaded image as the college's logo, or why it cannot be one. Only PNG, JPEG or WebP, by
  * their own bytes, not their label (an SVG may carry scripts); at most 16 megapixels, as for photos.
- * Any metadata goes with the re-encoding.
+ * Any metadata goes with the re-encoding. Decoded in the photo queue, one image at a time with the
+ * photos (audit A95); throws PhotoBusy past its short line.
  */
-export async function prepareLogo(
+export function prepareLogo(
+  bytes: Buffer,
+): Promise<{ ok: true; logo: Buffer } | { ok: false; why: LogoRefusal }> {
+  return inPhotoQueue(() => cleanLogo(bytes));
+}
+
+async function cleanLogo(
   bytes: Buffer,
 ): Promise<{ ok: true; logo: Buffer } | { ok: false; why: LogoRefusal }> {
   try {

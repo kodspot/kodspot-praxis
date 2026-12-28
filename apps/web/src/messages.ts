@@ -13,11 +13,22 @@ export const t = {
       ]
         .filter(Boolean)
         .join(', '),
+    removed: (sheets: number) =>
+      sheets === 1
+        ? 'A sheet you wrote on was taken off by your professor. What you wrote is kept on this phone.'
+        : `${sheets} sheets you wrote on were taken off by your professor. What you wrote is kept on this phone.`,
+    openRemoved: 'Read it',
+    notSent: (sheets: number) =>
+      sheets === 1
+        ? '1 sheet was not submitted. Open it to see why.'
+        : `${sheets} sheets were not submitted. Open them to see why.`,
     unknownHost: 'There is no college at this address.',
     unreachable: 'Praxis could not be reached.',
     offlineStart:
       'You are offline. Connect once to sign in; after that, Praxis opens without a network.',
     offlineAction: 'You are offline. Connect to the internet, then try again.',
+    newRelease: 'A new version of the app is ready.',
+    update: 'Update now',
     demoMark: 'Demo',
     retry: 'Try again',
     poweredBy: 'Powered by KodSpot',

@@ -217,6 +217,7 @@ export interface AuthSessions {
   expires_at: Timestamp;
   id: Generated<string>;
   ip_address: string | null;
+  last_passkey_auth_at: Timestamp | null;
   last_seen_at: Generated<Timestamp>;
   last_strong_auth_at: Timestamp | null;
   tenant_id: Generated<string>;
@@ -391,6 +392,7 @@ export interface FunctionAssignments {
   confirmed_by: string | null;
   created_at: Generated<Timestamp>;
   duty_id: string;
+  duty_name: string | null;
   function_id: string;
   hours: Numeric | null;
   id: Generated<string>;
@@ -508,6 +510,7 @@ export interface IngredientConversions {
   from_dimension: string;
   id: Generated<string>;
   ingredient_id: string;
+  pending_before: string | null;
   set_by: string;
   tenant_id: Generated<string>;
   updated_at: Generated<Timestamp>;
@@ -563,6 +566,14 @@ export interface Invites {
   user_id: string;
 }
 
+export interface KeptTeamUsage {
+  created_at: Generated<Timestamp>;
+  dish_id: string;
+  session_id: string;
+  team_no: number;
+  tenant_id: Generated<string>;
+}
+
 export interface Labs {
   created_at: Generated<Timestamp>;
   id: Generated<string>;
@@ -585,6 +596,7 @@ export interface LabScreens {
   next_token_hash: Buffer | null;
   pair_code_hash: Buffer | null;
   pair_expires_at: Timestamp | null;
+  pair_failures: Generated<number>;
   paired_at: Timestamp | null;
   prev_token_hash: Buffer | null;
   revoked_at: Timestamp | null;
@@ -1026,6 +1038,7 @@ export interface WorkRecords {
   is_late: Generated<boolean>;
   kind: Generated<string>;
   lines_version: Generated<number>;
+  menu_names: string[] | null;
   method: Generated<string>;
   method_version: Generated<number>;
   notes: Generated<string>;
@@ -1090,6 +1103,7 @@ export interface DB {
   ingredient_requests: IngredientRequests;
   ingredients: Ingredients;
   invites: Invites;
+  kept_team_usage: KeptTeamUsage;
   lab_screens: LabScreens;
   labs: Labs;
   media: Media;

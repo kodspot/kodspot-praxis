@@ -1,7 +1,7 @@
 // Phase 23a, Functions: a professor the principal allows plans a function (the paper prospectus),
 // the principal permits, refuses or withdraws, and a change to what was permitted goes back to
 // the principal (Kishan, 24 Dec 2026), through the API.
-import { runWithTenant } from '@praxis/db';
+import { runWithTenant, sql } from '@praxis/db';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   closeDbs,
@@ -29,7 +29,7 @@ let chef: string;
 let pupil: string;
 let foreignBoss: string;
 
-type Method = 'GET' | 'POST' | 'PUT';
+type Method = 'GET' | 'POST' | 'PUT' | 'PATCH';
 const call = (method: Method, url: string, cookie: string, payload?: object, college = a) =>
   app.inject(college.host, { method, url, cookie, ...(payload ? { payload } : {}) });
 
@@ -359,6 +359,52 @@ describe('Phase 23a: functions', () => {
     });
   });
 
+  it('sends a new booking party or no guest limit back, and tells the principal of new booking details (audit A42)', async () => {
+    const id = await make();
+    await step(id, 'send', professor);
+    await permit(id);
+    expect((await save(id, { partyName: 'Other Synthetic Party' })).json()).toEqual({
+      status: 'awaiting',
+    });
+    expect((await read(id)).changed).toEqual(['booking party']);
+    expect((await save(id, { paxMax: null })).json()).toEqual({ status: 'awaiting' });
+    expect((await read(id)).changed).toEqual(['guests']);
+    expect((await save(id, {})).json()).toEqual({ status: 'permitted' });
+
+    // Who is billed, the mobile, the payment and who is in charge keep the permission; the
+    // principal is told which changed, never what they now say.
+    const before = (await inbox(principal, 'function_changed')).length;
+    expect(
+      (
+        await save(id, {
+          billTo: 'Synthetic Bill, 9 Test Lane',
+          partyMobile: '9000000001',
+          paymentMode: 'Cheque',
+          inChargeId: principal.id,
+        })
+      ).json(),
+    ).toEqual({ status: 'permitted' });
+    const told = await inbox(principal, 'function_changed');
+    expect(told).toHaveLength(before + 1);
+    expect(told.at(-1)).toMatchObject({
+      title: 'A permitted function’s booking details have changed',
+    });
+    expect(told.at(-1)?.body).toContain(
+      'who is billed, the mobile number, the payment mode, who is in charge. The permission stands.',
+    );
+    expect(JSON.stringify(told)).not.toContain('Synthetic Bill');
+    expect(JSON.stringify(told)).not.toContain('Cheque');
+    // A save that changes none of them tells no one.
+    await save(id, {
+      billTo: 'Synthetic Bill, 9 Test Lane',
+      partyMobile: '9000000001',
+      paymentMode: 'Cheque',
+      inChargeId: principal.id,
+      note: 'Only a note',
+    });
+    expect(await inbox(principal, 'function_changed')).toHaveLength(before + 1);
+  });
+
   it('ends a permission when the principal withdraws it, or refuses a change', async () => {
     const id = await make();
     await step(id, 'send', professor);
@@ -447,11 +493,21 @@ describe('Phase 23a: functions', () => {
       decide: false,
       withdraw: false,
       cancel: false,
+      correct: false,
     });
     expect((await save(id, { note: 'Too late' })).statusCode).toBe(409);
     expect((await inbox(principal, 'function_decided')).at(-1)?.title).toBe(
       'A function is cancelled',
     );
+    // The database refuses it too, so its issued versions and updates cannot go with it; only a
+    // demo college's refresh removes functions (audit A80).
+    await expect(
+      runWithTenant(a.id, () => sql`delete from functions where id = ${id}`.execute(db)),
+    ).rejects.toThrow(/permission denied/);
+    await expect(
+      runWithTenant(a.id, () => sql`select clear_demo_functions()`.execute(db)),
+    ).rejects.toThrow(/only a demo college/);
+    expect(await read(id)).toMatchObject({ status: 'cancelled' });
 
     const copy = await read(
       (await step(id, 'copy', professor)).json<{ id: string }>().id,
@@ -465,6 +521,18 @@ describe('Phase 23a: functions', () => {
       permitted: null,
     });
     expect(copy.number).not.toBe(cancelled.number);
+
+    // A copy of a function in a lab since archived is in no lab: the planner chooses again (audit A67).
+    const labId = (await call('POST', '/api/labs', boss, { name: 'Lab archived later' })).json<{
+      id: string;
+    }>().id;
+    const inLab = await make({ ...lunch, venue: null, labId, heldOn: '2031-08-01' });
+    const kept = await read((await step(inLab, 'copy', professor)).json<{ id: string }>().id);
+    expect(kept).toMatchObject({ labId });
+    await call('PATCH', `/api/labs/${labId}`, boss, { status: 'archived' });
+    const moved = await read((await step(inLab, 'copy', professor)).json<{ id: string }>().id);
+    expect(moved).toMatchObject({ labId: null, venue: null });
+    expect(moved.missing).toContain('the venue');
   });
 
   it('permits only the copy the principal read, and only a complete one (review)', async () => {

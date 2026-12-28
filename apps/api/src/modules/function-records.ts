@@ -21,7 +21,7 @@ import { HttpError, type Router } from '../routes.ts';
 import { setting } from '../settings.ts';
 import { collegeFor, dayInWords, makePaper, momentInWords } from './function-papers.ts';
 import { addUpdate, needsOf, notify, TEAM_CAP } from './function-team.ts';
-import { menuOf, named as label, rows, sees, zoneOf, type Row } from './functions.ts';
+import { lengthOf, menuOf, named as label, rows, sees, zoneOf } from './functions.ts';
 import { todayIn } from './sessions.ts';
 
 const S = FUNCTION_STATUS;
@@ -36,6 +36,8 @@ const Period = z
   .refine((p) => p.from <= p.to, { path: ['to'], message: 'The period ends before it starts.' });
 /** The most rows one register or report holds: more is refused, never cut short. */
 const REPORT_CAP = 1000;
+/** The most functions the stores' list holds; past it the answer says so (audit A46). */
+const STORE_LIST_CAP = 80;
 
 const STATUS_WORDS: Record<string, string> = {
   draft: 'Draft',
@@ -46,16 +48,6 @@ const STATUS_WORDS: Record<string, string> = {
   completed: 'Completed',
   cancelled: 'Cancelled',
 };
-/** A function's length in hours, to the half hour: what a person worked unless said otherwise. */
-const lengthOf = (r: Row): number =>
-  r.starts_at && r.ends_at
-    ? Math.min(
-        24,
-        Math.round(
-          ((new Date(r.ends_at).getTime() - new Date(r.starts_at).getTime()) / 3_600_000) * 2,
-        ) / 2,
-      )
-    : 0;
 const shortDay = (day: string | null) =>
   day
     ? new Date(`${day}T12:00:00Z`).toLocaleDateString('en-GB', {
@@ -69,8 +61,22 @@ const shortDay = (day: string | null) =>
 const wrapping = (number: string) => number.replaceAll('/', '/\u200B');
 const hoursInWords = (hours: number) => String(Math.round(hours * 10) / 10);
 
-/** One person's confirmed work at the college's functions, newest first. */
+/** The most entries one person's record lists; its totals always count them all (audit A70). */
+const LOG_CAP = 500;
+
+/** One person's confirmed work at the college's functions, newest first, with its totals. */
 async function logOf(db: Db, zone: string, userId: string) {
+  const totals = await db
+    .selectFrom('function_assignments as a')
+    .innerJoin('functions as f', 'f.id', 'a.function_id')
+    .select([
+      sql<number>`count(*)::int`.as('count'),
+      sql<string>`coalesce(sum(a.hours), 0)::text`.as('hours'),
+    ])
+    .where('a.user_id', '=', userId)
+    .where('f.status', '=', S.completed)
+    .where('a.outcome', '=', 'worked')
+    .executeTakeFirstOrThrow();
   const found = await rows(db, zone)
     .innerJoin('function_assignments as a', (join) =>
       join.onRef('a.function_id', '=', 'f.id').on('a.user_id', '=', userId),
@@ -78,24 +84,29 @@ async function logOf(db: Db, zone: string, userId: string) {
     .innerJoin('function_duties as d', 'd.id', 'a.duty_id')
     .leftJoin('users as cb', 'cb.id', 'a.confirmed_by')
     .select([
-      'd.name as duty',
+      sql<string>`coalesce(a.duty_name, d.name)`.as('duty'),
       sql<string | null>`a.hours::text`.as('hours'),
       'cb.name as confirmed_by_name',
     ])
     .where('f.status', '=', S.completed)
     .where('a.outcome', '=', 'worked')
     .orderBy('f.held_on', 'desc')
-    .limit(500)
+    .limit(LOG_CAP)
     .execute();
-  return found.map((r) => ({
-    number: functionNumber(r.number_prefix, r.number_year, r.number_seq),
-    nature: r.nature,
-    heldOn: r.held_on,
-    duty: r.duty,
-    hours: r.hours === null ? 0 : Number(r.hours),
-    guests: r.actual_pax ?? r.pax_max,
-    confirmedBy: r.confirmed_by_name,
-  }));
+  return {
+    count: totals.count,
+    hours: Number(totals.hours),
+    capped: totals.count > found.length,
+    entries: found.map((r) => ({
+      number: functionNumber(r.number_prefix, r.number_year, r.number_seq),
+      nature: r.nature,
+      heldOn: r.held_on,
+      duty: r.duty,
+      hours: r.hours === null ? 0 : Number(r.hours),
+      guests: r.actual_pax ?? r.pax_max,
+      confirmedBy: r.confirmed_by_name,
+    })),
+  };
 }
 
 const pdf = (reply: { header: (k: string, v: string) => unknown }, name: string) => {
@@ -136,6 +147,8 @@ export function registerFunctionRecords(
           }),
         )
         .max(TEAM_CAP),
+      /** The copy the person was looking at: a later completion or correction is never undone unseen. */
+      updatedAt: z.iso.datetime(),
     }),
     response: z.object({ status: z.string() }),
     handler: async ({ user, params, body, req }) => {
@@ -157,6 +170,12 @@ export function registerFunctionRecords(
           );
         if (!row.held_on || row.held_on > todayIn(zone))
           throw new HttpError(409, 'conflict', 'This function has not been held yet.');
+        if (new Date(row.updated_at).toISOString() !== body.updatedAt)
+          throw new HttpError(
+            409,
+            'stale',
+            'Someone else completed or corrected this function while you had it open. Open it again, then say it.',
+          );
         const team = await trx
           .selectFrom('function_assignments')
           .select(['user_id', 'outcome'])
@@ -184,6 +203,9 @@ export function registerFunctionRecords(
               hours: p.outcome === 'worked' ? String(p.hours ?? length) : null,
               confirmed_by: user.id,
               confirmed_at: now,
+              // The duty as it is named today, kept: a later rename leaves the record (audit A65).
+              duty_name: sql<string>`coalesce(duty_name, (select d.name from function_duties d
+                where d.id = function_assignments.duty_id))`,
             })
             .where('function_id', '=', row.id)
             .where('user_id', '=', p.userId)
@@ -262,7 +284,11 @@ export function registerFunctionRecords(
     query: LogQuery,
     response: z.object({
       enabled: z.boolean(),
+      /** Every function and hour confirmed, whether or not all are listed. */
+      count: z.number(),
       hours: z.number(),
+      /** Only the latest are listed. */
+      capped: z.boolean(),
       entries: z.array(
         z.object({
           number: z.string(),
@@ -277,10 +303,9 @@ export function registerFunctionRecords(
     }),
     handler: async ({ user, query }) => {
       // Asked for by every student's records page: off, it is simply empty.
-      if (!(await on())) return { enabled: false, hours: 0, entries: [] };
+      if (!(await on())) return { enabled: false, count: 0, hours: 0, capped: false, entries: [] };
       const id = await whose(user, query.userId);
-      const entries = await logOf(db, await zoneOf(db), id);
-      return { enabled: true, hours: entries.reduce((sum, e) => sum + e.hours, 0), entries };
+      return { enabled: true, ...(await logOf(db, await zoneOf(db), id)) };
     },
   });
   router.guarded({
@@ -298,27 +323,31 @@ export function registerFunctionRecords(
         .select(['name', 'urn'])
         .where('id', '=', id)
         .executeTakeFirstOrThrow();
-      const entries = await logOf(db, zone, id);
+      const { entries, count, hours, capped } = await logOf(db, zone, id);
       const college = await collegeFor(db, storage, req.tenant);
-      const hours = entries.reduce((sum, e) => sum + e.hours, 0);
-      const file = await makePaper(typst, college, {
-        kind: 'report',
-        footer: `${college.name} · printed ${momentInWords(new Date(), zone)} · Praxis`,
-        title: 'Record of functions',
-        subtitle: `${person.name}${person.urn ? ` · URN ${person.urn}` : ''} · ${entries.length} ${entries.length === 1 ? 'function' : 'functions'}, ${hoursInWords(hours)} hours. Work confirmed by the staff in charge.`,
-        columns: ['Date', 'Function', 'No.', 'Duty', 'Hours', 'Guests', 'Confirmed by'],
-        widths: [3, 4, 4, 3, 2, 2, 4],
-        rows: entries.map((e) => [
-          shortDay(e.heldOn),
-          e.nature,
-          wrapping(e.number),
-          e.duty,
-          hoursInWords(e.hours),
-          e.guests === null ? '' : String(e.guests),
-          e.confirmedBy ?? '',
-        ]),
-        empty: 'No work at a function has been confirmed yet.',
-      });
+      const file = await makePaper(
+        typst,
+        college,
+        {
+          kind: 'report',
+          footer: `${college.name} · printed ${momentInWords(new Date(), zone)} · Praxis`,
+          title: 'Record of functions',
+          subtitle: `${person.name}${person.urn ? ` · URN ${person.urn}` : ''} · ${count} ${count === 1 ? 'function' : 'functions'}, ${hoursInWords(hours)} hours. Work confirmed by the staff in charge.${capped ? ` The latest ${entries.length} are listed.` : ''}`,
+          columns: ['Date', 'Function', 'No.', 'Duty', 'Hours', 'Guests', 'Confirmed by'],
+          widths: [3, 4, 4, 3, 2, 2, 4],
+          rows: entries.map((e) => [
+            shortDay(e.heldOn),
+            e.nature,
+            wrapping(e.number),
+            e.duty,
+            hoursInWords(e.hours),
+            e.guests === null ? '' : String(e.guests),
+            e.confirmedBy ?? '',
+          ]),
+          empty: 'No work at a function has been confirmed yet.',
+        },
+        reply,
+      );
       pdf(reply, 'record-of-functions.pdf');
       return reply.send(file);
     },
@@ -463,44 +492,53 @@ export function registerFunctionRecords(
       const { zone, rows: found } = await registerRows(query);
       const college = await collegeFor(db, storage, req.tenant);
       const held = found.filter((r) => r.status === S.completed).length;
-      const file = await makePaper(typst, college, {
-        kind: 'report',
-        footer: `${college.name} · printed ${momentInWords(new Date(), zone)} · Praxis`,
-        title: 'Register of functions',
-        subtitle: `${dayInWords(query.from)} to ${dayInWords(query.to)} · ${found.length} ${found.length === 1 ? 'function' : 'functions'}, ${held} completed`,
-        columns: [
-          'No.',
-          'Date',
-          'Time',
-          'Function',
-          'Booking party',
-          'Venue',
-          'Guests',
-          'Price per head',
-          'From stores',
-          'In charge',
-          'Status',
-          'Version',
-          'Signed',
-        ],
-        widths: [5, 4, 4, 4, 5, 4, 2, 3, 3, 4, 4, 2, 2],
-        rows: found.map((r) => [
-          wrapping(r.number),
-          shortDay(r.heldOn),
-          r.startTime ? `${r.startTime}${r.endTime ? `–${r.endTime}` : ''}` : '',
-          r.nature,
-          r.partyName ?? '',
-          r.place ?? '',
-          r.actualPax !== null ? String(r.actualPax) : r.paxMax !== null ? `about ${r.paxMax}` : '',
-          r.pricePaise === null ? '' : formatRupees(r.pricePaise),
-          r.issuedPaise ? formatRupees(r.issuedPaise) : '',
-          r.inCharge,
-          STATUS_WORDS[r.status] ?? r.status,
-          r.version === null ? '' : String(r.version),
-          r.signedVersion === null ? '' : `v${r.signedVersion}`,
-        ]),
-        empty: 'No function was held in this period.',
-      });
+      const file = await makePaper(
+        typst,
+        college,
+        {
+          kind: 'report',
+          footer: `${college.name} · printed ${momentInWords(new Date(), zone)} · Praxis`,
+          title: 'Register of functions',
+          subtitle: `${dayInWords(query.from)} to ${dayInWords(query.to)} · ${found.length} ${found.length === 1 ? 'function' : 'functions'}, ${held} completed`,
+          columns: [
+            'No.',
+            'Date',
+            'Time',
+            'Function',
+            'Booking party',
+            'Venue',
+            'Guests',
+            'Price per head',
+            'From stores',
+            'In charge',
+            'Status',
+            'Version',
+            'Signed',
+          ],
+          widths: [5, 4, 4, 4, 5, 4, 2, 3, 3, 4, 4, 2, 2],
+          rows: found.map((r) => [
+            wrapping(r.number),
+            shortDay(r.heldOn),
+            r.startTime ? `${r.startTime}${r.endTime ? `–${r.endTime}` : ''}` : '',
+            r.nature,
+            r.partyName ?? '',
+            r.place ?? '',
+            r.actualPax !== null
+              ? String(r.actualPax)
+              : r.paxMax !== null
+                ? `about ${r.paxMax}`
+                : '',
+            r.pricePaise === null ? '' : formatRupees(r.pricePaise),
+            r.issuedPaise ? formatRupees(r.issuedPaise) : '',
+            r.inCharge,
+            STATUS_WORDS[r.status] ?? r.status,
+            r.version === null ? '' : String(r.version),
+            r.signedVersion === null ? '' : `v${r.signedVersion}`,
+          ]),
+          empty: 'No function was held in this period.',
+        },
+        reply,
+      );
       await writeAudit(db, {
         actorId: user.id,
         action: 'function.register_printed',
@@ -538,7 +576,7 @@ export function registerFunctionRecords(
           'u.id',
           'u.name',
           'u.urn',
-          'd.name as duty',
+          sql<string>`coalesce(a.duty_name, d.name)`.as('duty'),
           'a.outcome',
           sql<string | null>`a.hours::text`.as('hours'),
           sql<
@@ -653,32 +691,37 @@ export function registerFunctionRecords(
       const zone = await zoneOf(db);
       const people = await contributions(query);
       const college = await collegeFor(db, storage, req.tenant);
-      const file = await makePaper(typst, college, {
-        kind: 'report',
-        footer: `${college.name} · printed ${momentInWords(new Date(), zone)} · Praxis`,
-        title: 'Work at functions, by person',
-        subtitle: `${dayInWords(query.from)} to ${dayInWords(query.to)} · completed functions only; work confirmed by the staff in charge`,
-        columns: [
-          'Name',
-          'URN / batch',
-          'Functions worked',
-          'Hours',
-          'Duties',
-          'Did not come',
-          'In charge of',
-        ],
-        widths: [5, 5, 3, 2, 8, 2, 2],
-        rows: people.map((p) => [
-          p.name,
-          p.student ? [p.urn, p.batch].filter(Boolean).join(' · ') : 'Staff',
-          String(p.worked),
-          hoursInWords(p.hours),
-          p.duties.map((d) => `${d.duty} ${d.count}`).join(', '),
-          p.absent ? String(p.absent) : '',
-          p.inChargeOf ? String(p.inChargeOf) : '',
-        ]),
-        empty: 'No function was completed in this period.',
-      });
+      const file = await makePaper(
+        typst,
+        college,
+        {
+          kind: 'report',
+          footer: `${college.name} · printed ${momentInWords(new Date(), zone)} · Praxis`,
+          title: 'Work at functions, by person',
+          subtitle: `${dayInWords(query.from)} to ${dayInWords(query.to)} · completed functions only; work confirmed by the staff in charge`,
+          columns: [
+            'Name',
+            'URN / batch',
+            'Functions worked',
+            'Hours',
+            'Duties',
+            'Did not come',
+            'In charge of',
+          ],
+          widths: [5, 5, 3, 2, 8, 2, 2],
+          rows: people.map((p) => [
+            p.name,
+            p.student ? [p.urn, p.batch].filter(Boolean).join(' · ') : 'Staff',
+            String(p.worked),
+            hoursInWords(p.hours),
+            p.duties.map((d) => `${d.duty} ${d.count}`).join(', '),
+            p.absent ? String(p.absent) : '',
+            p.inChargeOf ? String(p.inChargeOf) : '',
+          ]),
+          empty: 'No function was completed in this period.',
+        },
+        reply,
+      );
       await writeAudit(db, {
         actorId: user.id,
         action: 'function.report_printed',
@@ -694,6 +737,9 @@ export function registerFunctionRecords(
   // --- For the stores: the functions of the last week and the next two whose permission stands
   // or that were held, about what their menus need, what a store has of it, and what that store
   // has given out for each. The day, venue, kind, guests and menu; never the customer or the team.
+  // A function a store still has something out for stays listed for it until a week after its
+  // day: what is out after that was used, or the list would fill with every function whose food
+  // was eaten and leave out the coming ones (audit A46).
   const StoreLine = z.object({
     ingredientId: z.string(),
     name: z.string(),
@@ -711,25 +757,30 @@ export function registerFunctionRecords(
     url: '/api/stores/functions',
     permission: 'stores.read',
     query: z.object({ store: z.uuid().optional() }),
-    response: z.array(
-      z.object({
-        id: z.string(),
-        on: z.string(),
-        startTime: z.string().nullable(),
-        place: z.string().nullable(),
-        nature: z.string(),
-        pax: z.number().nullable(),
-        held: z.boolean(),
-        /** Its permission stands, or it was held: the store may give out for it. */
-        open: z.boolean(),
-        menu: z.array(z.string()),
-        lines: z.array(StoreLine),
-        notEstimated: z.array(z.string()),
-      }),
-    ),
+    response: z.object({
+      functions: z.array(
+        z.object({
+          id: z.string(),
+          on: z.string(),
+          startTime: z.string().nullable(),
+          place: z.string().nullable(),
+          nature: z.string(),
+          pax: z.number().nullable(),
+          held: z.boolean(),
+          /** Its permission stands, or it was held: the store may give out for it. */
+          open: z.boolean(),
+          menu: z.array(z.string()),
+          lines: z.array(StoreLine),
+          notEstimated: z.array(z.string()),
+        }),
+      ),
+      /** More than the list holds: the furthest ahead are left out, and the screen says so. */
+      capped: z.boolean(),
+    }),
     handler: async ({ user, query }) => {
+      const none = { functions: [], capped: false };
       if (!(await on()) || !(await setting(db, 'stores.enabled')) || !can(user, 'stores.read'))
-        return [];
+        return none;
       // The store as its own register shows it: one in use, or archived for the principal only.
       const store = query.store ?? null;
       if (store !== null) {
@@ -743,18 +794,18 @@ export function registerFunctionRecords(
       }
       const zone = await zoneOf(db);
       const found = await rows(db, zone)
+        .where('f.held_on', '>=', todayIn(zone, new Date(Date.now() - 7 * 86_400_000)))
         .where((eb) =>
           eb.or([
             eb.and([
-              eb('f.held_on', '>=', todayIn(zone, new Date(Date.now() - 7 * 86_400_000))),
               eb('f.held_on', '<=', todayIn(zone, new Date(Date.now() + 13 * 86_400_000))),
               eb.or([
                 eb('f.status', 'in', [S.permitted, S.completed]),
                 eb.and([eb('f.status', '=', S.awaiting), eb('f.permitted', 'is not', null)]),
               ]),
             ]),
-            // Whenever it is and whatever became of it, while this store still has something out
-            // for it: it must be able to come back (review).
+            // However far ahead and whatever became of it, while this store still has something
+            // out for it: it must be able to come back (review).
             ...(store === null
               ? []
               : [
@@ -766,9 +817,11 @@ export function registerFunctionRecords(
         )
         .orderBy('f.held_on')
         .orderBy('f.starts_at')
-        .limit(80)
+        .limit(STORE_LIST_CAP + 1)
         .execute();
-      if (found.length === 0) return [];
+      const capped = found.length > STORE_LIST_CAP;
+      found.splice(STORE_LIST_CAP);
+      if (found.length === 0) return none;
       const [stock, given] = await Promise.all([
         store === null
           ? []
@@ -863,7 +916,7 @@ export function registerFunctionRecords(
             : [],
         });
       }
-      return out;
+      return { functions: out, capped };
     },
   });
 }

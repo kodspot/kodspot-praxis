@@ -10,6 +10,8 @@ export interface PermittedTerms {
   pricePaise: number | null;
   nature: string;
   paxMax: number | null;
+  /** The booking party. A permission given before audit A42 did not keep it: then not compared. */
+  partyName?: string | null;
 }
 
 const same = (a: string | null, b: string | null) =>
@@ -17,8 +19,9 @@ const same = (a: string | null, b: string | null) =>
 
 /**
  * The terms that differ from what was permitted (Kishan, 24 Dec 2026): the date, the times, the
- * venue, the price, the kind of function, and more guests than were permitted. Fewer guests, the
- * menu, the team and the arrangements never need the principal again.
+ * venue, the price, the kind of function, more guests than were permitted (or no limit at all) and
+ * the booking party (audit A42). Fewer guests, the menu, the team and the arrangements never need
+ * the principal again.
  */
 export function changedTerms(permitted: PermittedTerms, now: PermittedTerms): string[] {
   const changed: string[] = [];
@@ -28,7 +31,10 @@ export function changedTerms(permitted: PermittedTerms, now: PermittedTerms): st
   if (permitted.labId !== now.labId || !same(permitted.venue, now.venue)) changed.push('venue');
   if (permitted.pricePaise !== now.pricePaise) changed.push('price');
   if (!same(permitted.nature, now.nature)) changed.push('kind of function');
-  if ((now.paxMax ?? 0) > (permitted.paxMax ?? 0)) changed.push('guests');
+  if (now.paxMax === null ? permitted.paxMax !== null : now.paxMax > (permitted.paxMax ?? 0))
+    changed.push('guests');
+  if (permitted.partyName !== undefined && !same(permitted.partyName, now.partyName ?? null))
+    changed.push('booking party');
   return changed;
 }
 

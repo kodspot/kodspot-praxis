@@ -5,7 +5,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Plus } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import { Notice, Problem, useAction } from '../action.tsx';
-import { apiJson } from '../api.ts';
+import { ApiError, apiJson } from '../api.ts';
 import { s } from '../messages-sessions.ts';
 import { t } from '../messages.ts';
 
@@ -67,6 +67,8 @@ function SyllabusForm({
   const [notice, setNotice] = useState<string>();
   const [rows, setRows] = useState(() => chosen.map((d, key) => ({ key, dishId: d.id })));
   const [nextKey, setNextKey] = useState(rows.length);
+  // The list as this form read it (audit A64): a refetch while it is open does not move it.
+  const [was, setWas] = useState(() => chosen.map((d) => d.id));
   // Archived dishes already on the list stay choosable for their own row.
   const options = [
     ...chosen
@@ -83,9 +85,22 @@ function SyllabusForm({
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     void action.run(async () => {
-      await apiJson(`/api/academic/subjects/${subjectId}/syllabus`, 'PUT', {
-        dishIds: rows.map((r) => r.dishId),
-      });
+      try {
+        // The list as read: one changed meanwhile is refused, never undone unseen (audit A64).
+        await apiJson(`/api/academic/subjects/${subjectId}/syllabus`, 'PUT', {
+          dishIds: rows.map((r) => r.dishId),
+          was,
+        });
+      } catch (failure) {
+        if (failure instanceof ApiError && failure.code === 'stale') {
+          await queryClient.invalidateQueries({ queryKey: ['syllabus', subjectId] });
+          // Told, the next save is made over what is there now.
+          const now = queryClient.getQueryData<{ dishes: Dish[] }>(['syllabus', subjectId]);
+          if (now) setWas(now.dishes.map((d) => d.id));
+        }
+        throw failure;
+      }
+      setWas(rows.map((r) => r.dishId));
       await queryClient.invalidateQueries({ queryKey: ['syllabus', subjectId] });
       setNotice(s.form.saved);
     });

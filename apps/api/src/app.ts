@@ -22,7 +22,12 @@ import { registerPeople } from './modules/people.ts';
 import { registerDashboard } from './modules/dashboard.ts';
 import { registerPictures } from './modules/pictures.ts';
 import { registerProfiles } from './modules/profiles.ts';
-import { MAX_UPLOAD_BYTES, registerPhotos, UPLOAD_ROUTE } from './modules/photos.ts';
+import {
+  MAX_UPLOAD_BYTES,
+  registerPhotos,
+  UPLOAD_ROUTE,
+  uploadAddressValid,
+} from './modules/photos.ts';
 import { registerPrivacy } from './modules/privacy.ts';
 import { registerWriting } from './modules/writing.ts';
 import { registerRecords } from './modules/records.ts';
@@ -65,6 +70,8 @@ export interface AppOptions {
       >
     >;
   db: Db;
+  /** False until the database role is checked (audit A79): no college is served before. */
+  roleChecked?: () => boolean;
   authFor: (origin: string, appName: string) => Auth;
   /** Sends background jobs (email); the worker runs them. */
   queue: Queue;
@@ -92,6 +99,9 @@ const RECEIVING_BUDGET = 48 * 1024 * 1024;
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
 const PERMISSIONS_POLICY =
   'camera=(self), geolocation=(self), microphone=(), payment=(), usb=(), serial=(), bluetooth=(), browsing-topics=()';
+
+/** A route parameter or query value, before the route's own schema reads them. */
+const param = (from: unknown, key: string): unknown => Reflect.get(Object(from), key);
 
 function firstHeader(value: string | string[] | undefined): string | undefined {
   return Array.isArray(value) ? value[0] : value;
@@ -128,6 +138,11 @@ export async function buildApp(
     },
     genReqId: () => randomUUID(),
     bodyLimit: 1024 * 1024,
+    // A request still arriving after 5 minutes, or silent for 2, is dropped: a stalled body holds
+    // a connection and, for a photo, its share of the upload budget (audit A37). Five minutes
+    // carry a 25 MB original at about 700 kbit/s; the live roster writes every 2 seconds.
+    requestTimeout: 300_000,
+    connectionTimeout: 120_000,
   });
 
   const originOf = (req: FastifyRequest) => `${secure ? 'https' : 'http'}://${req.host}`;
@@ -213,6 +228,25 @@ export async function buildApp(
       done(Object.assign(new Error('Unsupported media type'), { statusCode: 415 }), undefined);
       return;
     }
+    // The address and the declared size first: nothing is read for a forged, expired or
+    // oversized upload (audit A37).
+    const [id, expires, token] = [
+      param(req.params, 'id'),
+      Number(param(req.query, 'expires')),
+      param(req.query, 'token'),
+    ];
+    if (
+      typeof id !== 'string' ||
+      typeof token !== 'string' ||
+      !uploadAddressValid(o.env.AUTH_SECRET, id, expires, token)
+    ) {
+      done(new HttpError(403, 'bad_upload', 'This upload address is not valid.'), undefined);
+      return;
+    }
+    if (Number(req.headers['content-length'] ?? 0) > MAX_UPLOAD_BYTES) {
+      done(Object.assign(new Error('Photo too large'), { statusCode: 413 }), undefined);
+      return;
+    }
     const chunks: Buffer[] = [];
     let size = 0;
     let finished = false;
@@ -251,6 +285,10 @@ export async function buildApp(
   app.decorateRequest('tenant', null);
   app.addHook('onRequest', async (req, reply) => {
     if (req.routeOptions.config.noTenant) return undefined;
+    if (o.roleChecked?.() === false)
+      return reply
+        .code(503)
+        .send({ error: 'starting', message: 'The server is starting. Try again in a moment.' });
     // One spelling per college: lower case, and no port behind the tunnel. Every other spelling
     // would get its own origin and auth instance. Browsers always send the host in lower case.
     const canonical = req.host === req.host.toLowerCase() && (!secure || req.host === req.hostname);
@@ -385,7 +423,7 @@ export async function buildApp(
   registerRecords(router, o.db);
   registerMarking(router, o.db);
   registerJournal(router, o.db, o.queue, o.storage);
-  registerAttendance(router, o.db, o.storage, windowKey(o.env), secure);
+  registerAttendance(router, o.db, o.storage, windowKey(o.env), secure, clientIp);
   registerPhones(router, o.db, o.queue);
   registerAnnouncements(router, o.db, o.queue, vapidKeys(o.env)?.publicKey ?? null);
   registerSharing(router, o.db, o.storage, o.typst);
@@ -394,7 +432,7 @@ export async function buildApp(
   registerRemoval(router, o.db, o.queue);
   registerRights(router, o.db, o.queue, o.storage);
   registerAudit(router, o.db);
-  registerPhotos(router, o.db, o.storage, o.env.AUTH_SECRET);
+  registerPhotos(router, o.db, o.storage, o.env.AUTH_SECRET, o.queue);
   registerWriting(router, o.db, o.writing);
   registerInvites(router, o.db, o.breachCheck);
   registerPrivacy(router, o.db);

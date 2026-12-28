@@ -1,6 +1,6 @@
 // Journey J3, lab sessions (SPEC.md section 5), and the syllabus dishes sessions draw on.
 import { randomBytes, randomUUID } from 'node:crypto';
-import { runWithTenant } from '@praxis/db';
+import { runWithTenant, sql } from '@praxis/db';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { todayIn } from '../src/modules/sessions.ts';
 import {
@@ -8,6 +8,7 @@ import {
   db,
   newCollege,
   newPerson,
+  platformDb,
   signIn,
   startApp,
   strongSession,
@@ -30,7 +31,7 @@ let dishes: string[] = [];
 let foreignDish = '';
 let foreignBoss = '';
 
-type Method = 'GET' | 'POST' | 'PATCH' | 'PUT';
+type Method = 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE';
 const call = (method: Method, url: string, cookie: string, payload?: object, college = a) =>
   app.inject(college.host, { method, url, cookie, ...(payload ? { payload } : {}) });
 
@@ -206,6 +207,19 @@ describe('J3.1: planning a session', () => {
     });
     expect(shown.dishes.map((d) => d.id)).toEqual([dishes[0], dishes[1]]);
     expect(await auditActions(id)).toEqual(['session.created']);
+  });
+
+  it('plans a practical once however often the same planner is sent (audit A77)', async () => {
+    const clientId = randomUUID();
+    const send = (startTime: string) => plan(boss, { batchId: untaught, startTime, clientId });
+    const [first, second] = await Promise.all([send('07:00'), send('07:00')]);
+    expect([first.response.statusCode, second.response.statusCode]).toEqual([200, 200]);
+    expect([first.id, second.id]).toEqual([clientId, clientId]);
+    expect(await auditActions(clientId)).toEqual(['session.created']);
+    expect((await send('08:00')).response.statusCode).toBe(409);
+    // Any other value is a change the first save does not hold, so it is never answered as saved.
+    const draft = { batchId: untaught, startTime: '07:00', clientId, publish: 'draft' };
+    expect((await plan(boss, draft)).response.statusCode).toBe(409);
   });
 
   it('lets a professor plan for a batch they teach, in its term, and no other', async () => {
@@ -631,7 +645,9 @@ describe('Phase 15d: the planner', () => {
   it('keeps a draft or a practical scheduled for later from students, and their sheets', async () => {
     const draft = await plan(teacher, { publish: 'draft', dishIds: [] });
     expect(draft.response.statusCode).toBe(200);
+    // Seen from tomorrow, for a practical the day after (audit A60: never after its start).
     const later = await plan(teacher, {
+      scheduledOn: day(2),
       publish: 'at',
       publishAt: new Date(Date.now() + 86_400_000).toISOString(),
     });
@@ -639,7 +655,7 @@ describe('Phase 15d: the planner', () => {
     expect((await read(teacher, later.id)).body.publishState).toBe('scheduled');
     for (const id of [draft.id, later.id]) {
       expect((await read(pupil, id)).status).toBe(404);
-      expect((await list(pupil)).sessions.map((x) => x.id)).not.toContain(id);
+      expect((await list(pupil, 'upcoming')).sessions.map((x) => x.id)).not.toContain(id);
     }
     expect(
       (await call('POST', '/api/records', pupil, { sessionId: later.id, dishId: dishes[0] }))
@@ -1409,5 +1425,352 @@ describe('Phase 15i: every sheet of the student’s in one answer', () => {
       codes.push((await call('GET', '/api/records/mine/full', student?.cookie ?? '')).statusCode);
     expect(codes.slice(0, 10).every((c) => c === 200)).toBe(true);
     expect(codes[10]).toBe(429);
+  });
+});
+
+describe('audit A59: a practical moved to another day', () => {
+  it('moves the day and semester of the sheets still on the old day, never a submitted one', async () => {
+    const [untouched, ownDate, done] = await classmates(3);
+    const dishId = dishes[4] ?? '';
+    const { id } = await plan(teacher, { dishIds: [dishId] });
+    const sheet = async (cookie: string) =>
+      (await join(cookie, id, dishId)).json<{ id: string }>().id;
+    const [first, second, third] = [
+      await sheet(untouched?.cookie ?? ''),
+      await sheet(ownDate?.cookie ?? ''),
+      await sheet(done?.cookie ?? ''),
+    ];
+    // One student wrote another date on their sheet: theirs stays.
+    expect(
+      (await call('PATCH', `/api/records/${second}`, ownDate?.cookie ?? '', { recordOn: day(-2) }))
+        .statusCode,
+    ).toBe(200);
+    // One sheet is submitted: what was signed stays as it was.
+    await runWithTenant(a.id, () =>
+      db.updateTable('work_records').set({ status: 'submitted' }).where('id', '=', third).execute(),
+    );
+    // The second semester's term, and the practical moved into it.
+    expect(
+      (
+        await call('POST', '/api/academic/terms', boss, {
+          batchId: taught,
+          semesterNo: 2,
+          startsOn: day(200),
+          endsOn: day(380),
+        })
+      ).statusCode,
+    ).toBe(200);
+    const moved = await call('PATCH', `/api/sessions/${id}`, teacher, {
+      scheduledOn: day(210),
+      startTime: '09:30',
+      dishIds: [dishId],
+    });
+    expect(moved.statusCode).toBe(200);
+    const sheets = await runWithTenant(a.id, () =>
+      db
+        .selectFrom('work_records')
+        .select(['id', 'record_on', 'semester_no'])
+        .where('session_id', '=', id)
+        .execute(),
+    );
+    const of = (recordId: string) => sheets.find((s) => s.id === recordId);
+    expect(of(first)).toMatchObject({ record_on: day(210), semester_no: 2 });
+    expect(of(second)).toMatchObject({ record_on: day(-2), semester_no: 1 });
+    expect(of(third)).toMatchObject({ record_on: day(0), semester_no: 1 });
+  });
+});
+
+describe('audit A59 (review): two planners move one practical at once', () => {
+  it('leaves the sheets on the day the practical ends on', async () => {
+    const [pupilOf] = await classmates(1);
+    const dishId = dishes[4] ?? '';
+    const { id } = await plan(teacher, { dishIds: [dishId] });
+    const sheet = (await join(pupilOf?.cookie ?? '', id, dishId)).json<{ id: string }>().id;
+    // Both planners read the practical on its first day, then wait on its row.
+    const held = Promise.withResolvers<void>();
+    const locked = Promise.withResolvers<void>();
+    const holder = platformDb.transaction().execute(async (trx) => {
+      await sql`select id from activity_sessions where id = ${id} for update`.execute(trx);
+      locked.resolve();
+      await held.promise;
+    });
+    await locked.promise;
+    const move = (on: string) =>
+      call('PATCH', `/api/sessions/${id}`, teacher, {
+        scheduledOn: on,
+        startTime: '09:30',
+        dishIds: [dishId],
+      });
+    const both = Promise.all([move(day(5)), move(day(7))]);
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+    held.resolve();
+    await holder;
+    expect((await both).map((r) => r.statusCode)).toEqual([200, 200]);
+    const [practical, record] = await runWithTenant(a.id, () =>
+      Promise.all([
+        db
+          .selectFrom('activity_sessions')
+          .select('scheduled_on')
+          .where('id', '=', id)
+          .executeTakeFirstOrThrow(),
+        db
+          .selectFrom('work_records')
+          .select('record_on')
+          .where('id', '=', sheet)
+          .executeTakeFirstOrThrow(),
+      ]),
+    );
+    expect(record.record_on).toBe(practical.scheduled_on);
+  });
+});
+
+describe('audit A8: a sheet opened by mistake gives its place back', () => {
+  it('lets its student, while picking is open, or their professor remove an untouched sheet, audited', async () => {
+    const [p, q, r] = await classmates(3);
+    const dishId = dishes[0] ?? '';
+    const { id } = await plan(teacher, { dishIds: undefined, items: [{ dishId, teamSize: 1 }] });
+    const remove = (cookie: string, recordId: string) =>
+      call('DELETE', `/api/records/${recordId}`, cookie);
+    // One tap by mistake takes the only place.
+    const stray = (await join(p?.cookie ?? '', id, dishId)).json<{ id: string }>().id;
+    expect((await join(q?.cookie ?? '', id, dishId)).statusCode).toBe(409);
+    // Not a classmate's to remove, nor a professor's of another batch.
+    expect((await remove(q?.cookie ?? '', stray)).statusCode).toBe(404);
+    const colleague = await strongSession(app, a, await newPerson(a, 'professor'));
+    expect((await remove(colleague, stray)).statusCode).toBe(404);
+    // Its student removes it, and the place is free again.
+    expect((await remove(p?.cookie ?? '', stray)).statusCode).toBe(200);
+    expect((await call('GET', `/api/records/${stray}`, p?.cookie ?? '')).statusCode).toBe(404);
+    const kept = (await join(q?.cookie ?? '', id, dishId)).json<{ id: string }>().id;
+    // A sheet with anything written on it stays, for the student and the professor alike.
+    await call('PATCH', `/api/records/${kept}`, q?.cookie ?? '', { method: 'Started.' });
+    const touched = await remove(q?.cookie ?? '', kept);
+    expect(touched.statusCode).toBe(409);
+    expect(touched.json<{ error: string }>().error).toBe('touched');
+    expect((await remove(teacher, kept)).statusCode).toBe(409);
+    const audit = await runWithTenant(a.id, () =>
+      db
+        .selectFrom('audit_log')
+        .select(['action', 'actor_id', 'before'])
+        .where('entity_id', '=', stray)
+        .where('action', '=', 'record.removed')
+        .execute(),
+    );
+    expect(audit).toHaveLength(1);
+    expect(audit[0]?.actor_id).toBe(p?.id);
+    // After picking has closed the student cannot; the professor still can.
+    expect((await picking(30)).statusCode).toBe(200);
+    try {
+      const { id: past } = await plan(teacher, { scheduledOn: day(-1), dishIds: [dishes[1]] });
+      const sheet = (
+        await call('POST', '/api/records/assign', teacher, {
+          sessionId: past,
+          dishId: dishes[1],
+          studentId: r?.id,
+        })
+      ).json<{ id: string }>().id;
+      const late = await remove(r?.cookie ?? '', sheet);
+      expect(late.statusCode).toBe(409);
+      expect(late.json<{ error: string }>().error).toBe('picking_closed');
+      expect((await remove(teacher, sheet)).statusCode).toBe(200);
+    } finally {
+      expect((await picking(0)).statusCode).toBe(200);
+    }
+  });
+});
+
+describe('audit A24, A41, A58, A60: the planner', () => {
+  it('A24: refuses a save made over a copy someone else changed since, and takes one made over the latest', async () => {
+    const { id } = await plan(teacher, { scheduledOn: day(5), dishIds: [dishes[0]] });
+    const opened = (await read(teacher, id)).body;
+    const version = Reflect.get(opened, 'updatedAt');
+    expect(typeof version).toBe('string');
+    // The principal adds a dish meanwhile.
+    expect(
+      (
+        await call('PATCH', `/api/sessions/${id}`, boss, {
+          scheduledOn: day(5),
+          startTime: '09:30',
+          dishIds: [dishes[0], dishes[1]],
+          updatedAt: version,
+        })
+      ).statusCode,
+    ).toBe(200);
+    // The professor's older tab saves a start-time fix with the menu it had.
+    const late = await call('PATCH', `/api/sessions/${id}`, teacher, {
+      scheduledOn: day(5),
+      startTime: '10:00',
+      dishIds: [dishes[0]],
+      updatedAt: version,
+    });
+    expect(late.statusCode).toBe(409);
+    expect(late.json<{ error: string }>().error).toBe('stale');
+    const now = (await read(teacher, id)).body;
+    expect(now.dishes.map((d) => d.id)).toEqual([dishes[0], dishes[1]]);
+    expect(now.startTime).toBe('09:30');
+    // Saved again over what is there now, it is taken.
+    const again = await call('PATCH', `/api/sessions/${id}`, teacher, {
+      scheduledOn: day(5),
+      startTime: '10:00',
+      dishIds: [dishes[0], dishes[1]],
+      updatedAt: Reflect.get(now, 'updatedAt'),
+    });
+    expect(again.statusCode).toBe(200);
+  });
+
+  it('A41: warns of a function booked in the lab, naming no customer', async () => {
+    const kitchen = await newLab(`Kitchen ${tag()}`);
+    const host = await newPerson(a, 'principal');
+    await runWithTenant(a.id, () =>
+      db
+        .insertInto('functions')
+        .values({
+          number_year: 2026,
+          number_seq: 9000 + Math.floor(Math.random() * 90_000),
+          status: 'permitted',
+          nature: 'Lunch',
+          party_name: 'Synthetic Party Name',
+          lab_id: kitchen,
+          held_on: day(6),
+          starts_at: new Date(`${day(6)}T05:30:00.000Z`),
+          ends_at: new Date(`${day(6)}T09:30:00.000Z`),
+          in_charge_id: host.id,
+          created_by: host.id,
+        })
+        .execute(),
+    );
+    const at = { labId: kitchen, scheduledOn: day(6), startTime: '10:00', endTime: '12:00' };
+    const clash = await plan(teacher, at);
+    expect(clash.response.statusCode).toBe(409);
+    const message = clash.response.json<{ message: string }>().message;
+    expect(message).toContain('function from 11:00 to 15:00');
+    expect(message).not.toContain('Synthetic Party Name');
+    expect((await plan(teacher, { ...at, bookAnyway: true })).response.statusCode).toBe(200);
+  });
+
+  it('A58: a removed batch’s practicals still to come are cancelled, and book no lab', async () => {
+    const kitchen = await newLab(`Kitchen ${tag()}`);
+    const batch = async () =>
+      (
+        await call('POST', '/api/academic/batches', boss, {
+          programmeId: (
+            await runWithTenant(a.id, () =>
+              db
+                .selectFrom('batches')
+                .select('programme_id')
+                .where('id', '=', taught)
+                .executeTakeFirstOrThrow(),
+            )
+          ).programme_id,
+          name: `Merged ${tag()}`,
+          startYear: 2026,
+          courseEndsOn: '2029-05-31',
+        })
+      ).json<{ id: string }>().id;
+    const [merged, oldStyle] = [await batch(), await batch()];
+    const at = { labId: kitchen, scheduledOn: day(8), startTime: '11:00', endTime: '13:00' };
+    const coming = await plan(boss, { ...at, batchId: merged });
+    const past = await plan(boss, { batchId: merged, scheduledOn: day(-1) });
+    expect((await call('POST', `/api/academic/batches/${merged}/archive`, boss)).statusCode).toBe(
+      200,
+    );
+    const status = (id: string) =>
+      runWithTenant(a.id, () =>
+        db
+          .selectFrom('activity_sessions')
+          .select('status')
+          .where('id', '=', id)
+          .executeTakeFirstOrThrow()
+          .then((r) => r.status),
+      );
+    expect(await status(coming.id)).toBe('archived');
+    expect(await status(past.id)).not.toBe('archived');
+    expect((await plan(teacher, at)).response.statusCode).toBe(200);
+    // A batch removed before this was fixed: its practical books nothing either.
+    const left = await plan(boss, {
+      ...at,
+      batchId: oldStyle,
+      startTime: '14:00',
+      endTime: '15:00',
+    });
+    const later = await plan(boss, {
+      ...at,
+      batchId: oldStyle,
+      startTime: '16:00',
+      endTime: '17:00',
+    });
+    await runWithTenant(a.id, () =>
+      db.updateTable('batches').set({ status: 'archived' }).where('id', '=', oldStyle).execute(),
+    );
+    expect(left.response.statusCode).toBe(200);
+    expect(later.response.statusCode).toBe(200);
+    expect(
+      (await plan(teacher, { ...at, startTime: '14:00', endTime: '15:00' })).response.statusCode,
+    ).toBe(200);
+    // Nor does a function planned in the lab at that time hear of it (review).
+    expect((await call('PUT', '/api/settings/functions', boss, { enabled: true })).statusCode).toBe(
+      200,
+    );
+    const fn = await call('POST', '/api/functions', boss, {
+      ...Object.fromEntries(
+        [
+          'partyName',
+          'billTo',
+          'bookedBy',
+          'partyMobile',
+          'paymentMode',
+          'pricePaise',
+          'bookedOn',
+          'venue',
+          'seating',
+          'paxMin',
+          'paxMax',
+          'service',
+          'vips',
+          'specialArrangements',
+          'entranceExit',
+          'visitorBook',
+          'flowers',
+          'otherArrangements',
+          'note',
+        ].map((k) => [k, null]),
+      ),
+      nature: 'Meeting',
+      idCopyCollected: false,
+      menu: [],
+      labId: kitchen,
+      heldOn: day(8),
+      startTime: '16:00',
+      endTime: '17:00',
+    });
+    expect(fn.statusCode).toBe(200);
+  });
+
+  it('A60: reads a publish time on the college’s clock, and refuses one after the start', async () => {
+    const later = await plan(teacher, {
+      scheduledOn: day(4),
+      startTime: '09:30',
+      publish: 'at',
+      publishAt: `${day(3)}T08:00`,
+    });
+    expect(later.response.statusCode).toBe(200);
+    const shown = (await read(teacher, later.id)).body;
+    // 08:00 in Kolkata is 02:30 UTC.
+    expect(Reflect.get(shown, 'publishedAt')).toBe(`${day(3)}T02:30:00.000Z`);
+    expect(Reflect.get(shown, 'publishAtLocal')).toBe(`${day(3)}T08:00`);
+    const slip = await plan(teacher, {
+      scheduledOn: day(4),
+      startTime: '09:30',
+      publish: 'at',
+      publishAt: `${day(4)}T21:30`,
+    });
+    expect(slip.response.statusCode).toBe(400);
+    expect(slip.response.json<{ issues: { path: string }[] }>().issues[0]?.path).toBe('publishAt');
+    // Moving the start before a scheduled publish is refused too.
+    const moved = await call('PATCH', `/api/sessions/${later.id}`, teacher, {
+      scheduledOn: day(3),
+      startTime: '07:00',
+    });
+    expect(moved.statusCode).toBe(400);
   });
 });

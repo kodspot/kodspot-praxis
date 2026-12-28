@@ -11,7 +11,7 @@ Blocking a release does not remove such a flaw from prod: prod already runs it. 
 ## Decision
 
 - **The scans always run and always print what they find.**
-- **They fail the run** on the nightly run (03:00 India time), which is how a new flaw is noticed, and on any pull request that changes what is shipped: a `package.json`, `pnpm-lock.yaml`, `pnpm-workspace.yaml`, `.npmrc`, any other lockfile Trivy reads, a `Dockerfile`, `.dockerignore`, or `.trivyignore.yaml`. So a change that brings in a known flaw through those files is stopped. A vendored binary copied into the repository is not covered; the nightly run finds it.
+- **They fail the run** on the nightly run (03:00 India time), which is how a new flaw is noticed, and on any pull request that changes what is shipped: a `package.json`, `pnpm-lock.yaml`, `pnpm-workspace.yaml`, `.npmrc`, any other lockfile Trivy reads, a `Dockerfile` (the app's or the database's), `infra/compose.yaml` (the Tunnel's image), `.dockerignore`, or `.trivyignore.yaml`. So a change that brings in a known flaw through those files is stopped. A vendored binary copied into the repository is not covered; the nightly run finds it.
 - **Elsewhere they only report**: a pull request that touches none of those files, and a push to `main`.
 - One script decides, `.github/scripts/scans-block.sh`, tested in `scripts/scans-block.test.ts`. If it cannot decide, the scan blocks.
 - **A red nightly run is work with a deadline:** a critical finding within 2 days, a high one within 7 (`docs/RUNBOOK.md`, "A new security finding").

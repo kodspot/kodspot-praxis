@@ -20,7 +20,8 @@
 #place(center + horizon, circle(radius: 186pt, stroke: 7pt + cream.transparentize(58%)))
 #place(center + horizon, circle(radius: 168pt, stroke: 2pt + cream.transparentize(78%)))
 #place(center + horizon, dy: if data.demo { -26pt } else { 6pt }, text(
-  font: "Fraunces",
+  // Kannada and Devanagari initials from the Noto fonts beside the others (audit A30).
+  font: ("Fraunces", "Noto Sans Kannada", "Noto Sans Devanagari"),
   weight: "bold",
   size: if data.initials.len() > 1 { 168pt } else { 210pt },
   tracking: -6pt,

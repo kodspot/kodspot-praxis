@@ -25,3 +25,7 @@ Kishan was shown both choices with the risk named, and chose to remove the locks
 
 - **Keep the letter for the three riskiest features only.** Offered to Kishan; not chosen.
 - **Remove the letter rule from the code.** Rejected: a setting keeps the stricter rule one switch away if the college's adviser asks for it.
+
+## Amendment (audit A78, 28 Dec 2026)
+
+A share card never names a student under 18, with the setting on or off: their own consent shares the dish and, on reviewed work, the college, never their name (as `docs/SECURITY.md` and `docs/PRIVACY.md` promise). It is counted from the date of birth on the college's day, not from the setting. Decided by Kishan.

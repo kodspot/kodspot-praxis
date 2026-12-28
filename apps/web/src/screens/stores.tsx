@@ -16,7 +16,7 @@ import {
   TextField,
 } from '@praxis/ui';
 import { formatRupees, milli, rupeesToPaise, showQuantity } from '@praxis/shared';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { Notice, Problem, useAction } from '../action.tsx';
 import { apiJson, can, type Bootstrap, type Me } from '../api.ts';
@@ -320,10 +320,17 @@ function ItemSheet({
 }) {
   const action = useAction();
   const [form, setForm] = useState<'wastage' | 'count' | Entry>();
-  const history = useQuery({
+  // A page at a time, newest first; older entries on request, so none is out of reach (audit A72).
+  const pages = useInfiniteQuery({
     queryKey: ['stores', store.id, 'history', item.ingredientId],
-    queryFn: () => apiJson<Entry[]>(`/api/stores/${store.id}/stock/${item.ingredientId}`),
+    queryFn: ({ pageParam }) =>
+      apiJson<{ items: Entry[]; more: boolean }>(
+        `/api/stores/${store.id}/stock/${item.ingredientId}${pageParam ? `?before=${pageParam}` : ''}`,
+      ),
+    initialPageParam: undefined as string | undefined,
+    getNextPageParam: (last) => (last.more ? last.items.at(-1)?.id : undefined),
   });
+  const history = pages.data?.pages.flatMap((p) => p.items);
   const done = async () => {
     setForm(undefined);
     await onChanged();
@@ -377,19 +384,19 @@ function ItemSheet({
         ) : null}
         <section className="flex flex-col gap-2">
           <h3 className="font-semibold">{s.history}</h3>
-          {history.error ? (
+          {pages.error ? (
             <ErrorState
               title={s.unreachable}
-              onRetry={() => void history.refetch()}
+              onRetry={() => void pages.refetch()}
               retryLabel={t.app.retry}
             />
-          ) : !history.data ? (
+          ) : !history ? (
             <LoadingList rows={3} label={s.loading} />
-          ) : history.data.length === 0 ? (
+          ) : history.length === 0 ? (
             <p className="text-sm text-text-muted">{s.noHistory}</p>
           ) : (
             <ul className="flex flex-col divide-y divide-border">
-              {history.data.map((e) => (
+              {history.map((e) => (
                 <li key={e.id} className="flex flex-col gap-1 py-2">
                   <span className="flex flex-wrap items-center justify-between gap-2">
                     <span className="flex items-center gap-2 font-semibold">
@@ -417,7 +424,8 @@ function ItemSheet({
                       .filter(Boolean)
                       .join(' · ')}
                   </span>
-                  {mine && e.kind !== 'correction' && e.kind !== 'used' && !e.corrected && !form ? (
+                  {/* What a practical used, and a count's share of it, follow its sheets. */}
+                  {mine && e.kind !== 'correction' && !e.practical && !e.corrected && !form ? (
                     <span>
                       <Button
                         variant="ghost"
@@ -433,6 +441,17 @@ function ItemSheet({
               ))}
             </ul>
           )}
+          {pages.hasNextPage ? (
+            <span>
+              <Button
+                variant="secondary"
+                loading={pages.isFetchingNextPage}
+                onClick={() => void pages.fetchNextPage()}
+              >
+                {s.olderHistory}
+              </Button>
+            </span>
+          ) : null}
         </section>
       </div>
     </Sheet>
@@ -783,6 +802,9 @@ interface WaitingLine {
   suggestion: number | null;
   /** More than a sheet could have used: not taken; the keeper counts the shelf. */
   tooMuch: boolean;
+  /** Its weight is set and its sheets are still being counted, a round at a time: `suggestion` is
+   * the weight set, and saving it again goes on. */
+  counting: boolean;
 }
 
 /**
@@ -805,10 +827,12 @@ function Waiting({
   const [notice, setNotice] = useState<string>();
   const waiting = useQuery({
     queryKey: ['stores', store.id, 'uncounted'],
-    queryFn: () => apiJson<WaitingLine[]>(`/api/stores/${store.id}/uncounted`),
+    queryFn: () =>
+      apiJson<{ items: WaitingLine[]; capped: boolean }>(`/api/stores/${store.id}/uncounted`),
   });
   // Quiet when it cannot load: the stock below still shows; the list returns with a refresh.
-  if (!waiting.data || waiting.data.length === 0) return notice ? <Notice>{notice}</Notice> : null;
+  if (!waiting.data || waiting.data.items.length === 0)
+    return notice ? <Notice>{notice}</Notice> : null;
   return (
     <section
       aria-label={s.waitingTitle}
@@ -816,10 +840,11 @@ function Waiting({
     >
       <h2 className="font-semibold">{s.waitingTitle}</h2>
       <p className="text-sm text-text-muted">{s.waitingLead}</p>
+      {waiting.data.capped ? <p className="text-sm text-text-muted">{s.waitingCapped}</p> : null}
       <Notice>{notice}</Notice>
       <Problem>{action.error}</Problem>
       <ul className="flex flex-col divide-y divide-border">
-        {waiting.data.map((w) => {
+        {waiting.data.items.map((w) => {
           const key = `${w.ingredientId ?? w.name}|${w.fromDimension ?? ''}|${w.tooMuch ? 'much' : ''}`;
           const value = factor[key] ?? (w.suggestion === null ? '' : String(w.suggestion));
           return (
@@ -829,13 +854,15 @@ function Waiting({
                 <span className="block text-sm text-text-muted">
                   {w.tooMuch
                     ? s.waitingTooMuch(w.sheets)
-                    : w.ingredientId && w.fromDimension && w.ownDimension
-                      ? s.waitingUsed(
-                          s.kindWord[w.fromDimension] ?? w.fromDimension,
-                          s.kindWord[w.ownDimension] ?? w.ownDimension,
-                          w.sheets,
-                        )
-                      : s.waitingFree(w.sheets)}
+                    : w.counting
+                      ? s.waitingCounting(w.sheets)
+                      : w.ingredientId && w.fromDimension && w.ownDimension
+                        ? s.waitingUsed(
+                            s.kindWord[w.fromDimension] ?? w.fromDimension,
+                            s.kindWord[w.ownDimension] ?? w.ownDimension,
+                            w.sheets,
+                          )
+                        : s.waitingFree(w.sheets)}
                 </span>
               </span>
               {mine && w.ingredientId && w.fromDimension && w.ownDimension ? (
@@ -845,12 +872,12 @@ function Waiting({
                     e.preventDefault();
                     const from = w.fromDimension ?? '';
                     void action.run(async () => {
-                      const done = await apiJson<{ counted: number }>(
+                      const done = await apiJson<{ counted: number; left: number }>(
                         `/api/ingredients/${w.ingredientId}/conversions`,
                         'PUT',
                         { fromDimension: from, factor: Number(value) },
                       );
-                      setNotice(s.countedFor(done.counted));
+                      setNotice(s.countedFor(done.counted, done.left));
                       await queryClient.invalidateQueries({
                         queryKey: ['stores', store.id, 'uncounted'],
                       });
@@ -870,7 +897,7 @@ function Waiting({
                   />
                   {w.suggestion === null ? null : (
                     <span className="pb-3 text-sm text-text-muted">
-                      {s.suggested(w.suggestion)}
+                      {w.counting ? s.setAt(w.suggestion) : s.suggested(w.suggestion)}
                     </span>
                   )}
                   <Button

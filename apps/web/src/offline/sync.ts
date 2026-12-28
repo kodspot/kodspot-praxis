@@ -53,8 +53,12 @@ export interface Pending {
   patch?: Record<string, unknown>;
   lines?: { lines: unknown[]; knownIds: string[] };
   submit?: boolean;
-  /** The server refused them (the record was submitted elsewhere): kept to read (rule 7). */
-  refused?: { patch?: Record<string, unknown>; lines?: unknown[]; at: string };
+  /** When the sheet the submit was asked on was last returned (null: never). The server refuses the
+   * submit if the sheet came back since (audit A21). Absent from an entry made before it. */
+  returnedAt?: string | null;
+  /** The server refused them (the record was submitted elsewhere, or taken off by a professor:
+   * `removed`): kept to read (rule 7). */
+  refused?: { patch?: Record<string, unknown>; lines?: unknown[]; at: string; removed?: true };
   /** The server turned the changes or the submit down: shown in the editor. */
   problem?: string;
 }
@@ -81,8 +85,17 @@ export async function pendingPhotos(recordId: string): Promise<PendingPhoto[]> {
   return (await readAll<PendingPhoto>('photos')).filter((p) => p.recordId === recordId);
 }
 
-/** What waits, for the chip: changes and photos still to send. */
-export async function waiting(): Promise<{ changes: number; photos: number }> {
+/**
+ * What waits, for the chip: changes and photos still to send, sheets whose submit the server
+ * turned down, so a student never takes one for submitted (audit A20), and sheets taken off by a
+ * professor whose changes are kept here to read (review of A8).
+ */
+export async function waiting(): Promise<{
+  changes: number;
+  photos: number;
+  notSent: number;
+  removed: string[];
+}> {
   const [entries, photos] = await Promise.all([
     readAll<Pending>('outbox'),
     readAll<PendingPhoto>('photos'),
@@ -90,7 +103,16 @@ export async function waiting(): Promise<{ changes: number; photos: number }> {
   return {
     changes: entries.filter((e) => e.patch || e.lines || e.submit).length,
     photos: photos.filter((p) => !p.problem).length,
+    notSent: entries.filter((e) => e.problem).length,
+    removed: entries.filter((e) => e.refused?.removed).map((e) => e.recordId),
   };
+}
+
+/** The student has read what could not be applied: it goes, with photos of a sheet taken off. */
+export async function dismissRefused(entry: Pending): Promise<void> {
+  if (entry.refused?.removed)
+    for (const photo of await pendingPhotos(entry.recordId)) await remove('photos', photo.clientId);
+  await savePending({ ...entry, refused: undefined });
 }
 
 /** Anything on the device that signing out would lose, sent or not. */
@@ -130,7 +152,8 @@ export async function sentBefore(patch: Record<string, unknown>): Promise<Record
 // Anything else (signed out, too many tries, server trouble) is tried again later.
 const FINAL = new Set([400, 404, 409, 413, 415]);
 const isFinal = (error: ApiError) =>
-  FINAL.has(error.status) || error.code === 'storage_unavailable';
+  (FINAL.has(error.status) && error.code !== 'unknown_host') ||
+  error.code === 'storage_unavailable';
 
 /** Sends one waiting photo. Call it holding the record's lock. */
 async function sendPhoto(photo: PendingPhoto): Promise<void> {
@@ -235,11 +258,17 @@ function syncRecord(id: string): Promise<void> {
       for (const photo of await pendingPhotos(id)) if (!photo.problem) await sendPhoto(photo);
       if (entry.submit) {
         try {
-          const done = await apiJson(`/api/records/${id}/submit`, 'POST');
+          const done = await apiJson(
+            `/api/records/${id}/submit`,
+            'POST',
+            entry.returnedAt === undefined ? undefined : { returnedAt: entry.returnedAt },
+          );
           void keep(`/api/records/${id}`, done);
         } catch (error) {
-          // Already submitted (the answer to an earlier try was lost): done.
-          if (!(error instanceof ApiError && error.status === 409)) throw error;
+          // Already submitted (the answer to an earlier try was lost): done. Returned since it was
+          // asked for: not the student's word on the corrected sheet; the editor says so (audit A21).
+          if (!(error instanceof ApiError && error.status === 409) || error.code === 'stale')
+            throw error;
         }
         await markSent(id, 'submit', true);
       }
@@ -248,21 +277,27 @@ function syncRecord(id: string): Promise<void> {
       if (isNetworkError(error)) return; // tried again when the network is back
       if (!(error instanceof ApiError)) throw error;
       const now = (await pendingFor(id)) ?? entry;
-      if (error.code === 'locked') {
-        // Submitted meanwhile: these changes cannot apply; kept for the student to read (rule 7).
+      const removed = error.status === 404 && error.code === 'not_found';
+      if (error.code === 'locked' || removed) {
+        // Submitted meanwhile, or the sheet was taken off by a professor (audit A8): these changes
+        // cannot apply; kept for the student to read (rule 7), and no longer sent.
         await savePending({
           recordId: id,
           refused: {
-            ...(now.patch ? { patch: now.patch } : {}),
+            ...now.refused,
+            ...(now.patch ? { patch: { ...now.refused?.patch, ...now.patch } } : {}),
             ...(now.lines ? { lines: now.lines.lines } : {}),
             at: new Date().toISOString(),
+            ...(removed ? { removed: true as const } : {}),
           },
         });
+        // No copy of it opens offline as if it could still be written.
+        if (removed) await remove('cache', `/api/records/${id}`).catch(() => undefined);
         return;
       }
       // Turned down (something missing or wrong): the editor shows why; the submit waits for the
       // student to try again. Anything else (signed out, too many tries, server trouble): later.
-      if (error.status === 400)
+      if (error.status === 400 || error.code === 'stale')
         await savePending({ ...now, submit: undefined, problem: error.message });
     }
   });

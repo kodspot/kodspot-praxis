@@ -129,6 +129,12 @@ function Board({
       await apiJson(`/api/records/${recordId}/team`, 'POST', { team });
       await queryClient.invalidateQueries({ queryKey: ['sessions', 'live', sessionId] });
     });
+  // Only a sheet with nothing on it goes; the server says so for any other (audit A8).
+  const takeOff = (recordId: string) =>
+    void action.run(async () => {
+      await apiJson(`/api/records/${recordId}`, 'DELETE');
+      await queryClient.invalidateQueries({ queryKey: ['sessions', 'live', sessionId] });
+    });
   const all = live.dishes.flatMap((d) => d.students);
   const placed = new Set(all.map((x) => x.studentId)).size;
   const handedIn = all.filter((x) => x.status !== 'draft').length;
@@ -249,6 +255,17 @@ function Board({
                               {p.live.change}
                             </Button>
                           </>
+                        ) : null}
+                        {x.status === 'draft' && x.photos === 0 ? (
+                          <Button
+                            variant="ghost"
+                            className="-my-2 text-xs"
+                            aria-label={p.live.removeFor(x.name)}
+                            disabled={action.busy}
+                            onClick={() => takeOff(x.recordId)}
+                          >
+                            {p.live.remove}
+                          </Button>
                         ) : null}
                         {x.unpriced > 0 ? (
                           <span className="text-warning">{p.live.unpriced(x.unpriced)}</span>

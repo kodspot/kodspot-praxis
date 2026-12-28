@@ -1,6 +1,15 @@
 // People and permissions (J1): list, add, edit, batch changes, invites, grants and CSV import.
 import { endResetLinks, setPassword } from '@praxis/auth';
-import { inTransaction, QUEUES, sql, writeAudit, type Db, type Queue } from '@praxis/db';
+import {
+  inTransaction,
+  QUEUES,
+  sql,
+  writeAudit,
+  writeAudits,
+  type AuditEntry,
+  type Db,
+  type Queue,
+} from '@praxis/db';
 import { AVATAR_KEYS, can, GRANTABLE, normalizeUrn, type RequestUser } from '@praxis/shared';
 import type { Storage } from '@praxis/storage';
 import { z } from 'zod';
@@ -23,6 +32,7 @@ import { pictureOf, picturesOf } from '../pictures.ts';
 import { isStudent, Modes, Profile, profileModes, readProfile, shown } from '../profiles.ts';
 import { sendPhoto } from './pictures.ts';
 import { HttpError, requireRecentCheck, uniqueOr409, type Router } from '../routes.ts';
+import { isPrincipal, principalRefused } from './removal.ts';
 
 const PersonView = z.object({
   id: z.string(),
@@ -268,6 +278,9 @@ export function registerPeople(
     handler: async ({ user, params, body, req }) => {
       const person = await findPerson(db, user, params.id);
       const emailChanges = body.email !== undefined && body.email !== person.email;
+      // A new email would let a reset link take another principal's account (audit A56).
+      if (emailChanges && params.id !== user.id && (await isPrincipal(db, params.id)))
+        throw principalRefused();
       // A new email decides where sign-in links go, and a date of birth decides the minor lock:
       // both are sensitive changes.
       if (emailChanges || body.dateOfBirth !== undefined) requireRecentCheck(user);
@@ -421,6 +434,7 @@ export function registerPeople(
     response: z.object({ ended: z.number() }),
     handler: async ({ user, params, req }) => {
       await findPerson(db, user, params.id);
+      if (params.id !== user.id && (await isPrincipal(db, params.id))) throw principalRefused();
       return db.transaction().execute(async (trx) => {
         const result = await trx
           .deleteFrom('auth_sessions')
@@ -450,6 +464,7 @@ export function registerPeople(
     response: z.object({ oneTimePassword: z.string() }),
     handler: async ({ user, params, req }) => {
       const person = await findPerson(db, user, params.id);
+      if (params.id !== user.id && (await isPrincipal(db, params.id))) throw principalRefused();
       if (person.status !== 'invited' && person.status !== 'active')
         throw new HttpError(409, 'inactive', 'This account is blocked or being deleted.');
       const password = oneTimePassword();
@@ -930,13 +945,16 @@ function registerImport(router: Router, db: Db, queue: Queue): void {
         // Checked again inside the transaction: a second run of the same file finds everyone.
         const rows = await checkImport(trx, body.csv);
         let created = 0;
+        // Written together at the end: the college's audit chain lock is held for moments, not
+        // for the whole import (audit A91).
+        const audits: AuditEntry[] = [];
         for (const row of rows) {
           if (!row.input) continue;
-          await onboard(trx, queue, user, row.input, req.id);
+          await onboard(trx, queue, user, row.input, req.id, undefined, audits);
           created++;
         }
         const report = summary(rows, created);
-        await writeAudit(trx, {
+        audits.push({
           actorId: user.id,
           action: 'people.imported',
           entityType: 'tenant',
@@ -944,6 +962,7 @@ function registerImport(router: Router, db: Db, queue: Queue): void {
           after: { created, existing: report.existing, errors: report.errors },
           requestId: req.id,
         });
+        await writeAudits(trx, audits);
         return report;
       }),
   });

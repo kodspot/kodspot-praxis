@@ -1,5 +1,5 @@
 // The signed-in frame shared by every screen: navigation shows only what the person may open.
-import { AppShell, OfflineBanner, type NavItem } from '@praxis/ui';
+import { AppShell, Button, OfflineBanner, type NavItem } from '@praxis/ui';
 import { useNavigate } from '@tanstack/react-router';
 import {
   CalendarDays,
@@ -21,6 +21,7 @@ import {
   Scale,
   UserRound,
   PartyPopper,
+  RefreshCw,
   Warehouse,
 } from 'lucide-react';
 import { useEffect, useState, type ReactNode } from 'react';
@@ -32,6 +33,7 @@ import { onChange } from './offline/store.ts';
 import { syncAll, waiting } from './offline/sync.ts';
 import { useOnline } from './online.ts';
 import { InstallMenuEntry } from './install-prompt.tsx';
+import { useNewRelease } from './release.ts';
 import { avatarProps, ownPhoto } from './picture.ts';
 import { SignOut } from './sign-out.tsx';
 
@@ -154,7 +156,12 @@ export function Shell({
         role: me.roles.map((r) => ROLE_NAMES[r] ?? r).join(', '),
         picture: avatarProps(me.picture, ownPhoto),
       }}
-      banner={<SyncBanner online={online} />}
+      banner={
+        <>
+          <UpdateBanner />
+          <SyncBanner online={online} />
+        </>
+      }
       onNavigate={(href) => void navigate({ to: href })}
       moreLabel={t.nav.more}
       account={{
@@ -179,12 +186,35 @@ export function Shell({
   );
 }
 
+/** A newer release is on the server (audit A85): one tap reloads into it. */
+function UpdateBanner() {
+  if (!useNewRelease()) return null;
+  return (
+    <div
+      role="status"
+      className="flex items-center gap-3 bg-accent-soft px-4 py-2 text-sm font-medium text-accent-ink"
+    >
+      <RefreshCw aria-hidden className="size-4 shrink-0" />
+      <span className="flex-1">{t.app.newRelease}</span>
+      <Button size="sm" onClick={() => location.reload()}>
+        {t.app.update}
+      </Button>
+    </div>
+  );
+}
+
 /**
  * Offline, and how many changes and photos wait on this device (J5.7). Sends them while someone
  * is signed in: on opening a screen and when the network is back.
  */
 function SyncBanner({ online }: { online: boolean }) {
-  const [count, setCount] = useState({ changes: 0, photos: 0 });
+  const navigate = useNavigate();
+  const [count, setCount] = useState<Awaited<ReturnType<typeof waiting>>>({
+    changes: 0,
+    photos: 0,
+    notSent: 0,
+    removed: [],
+  });
   useEffect(() => {
     const update = () =>
       void waiting()
@@ -201,6 +231,39 @@ function SyncBanner({ online }: { online: boolean }) {
     };
   }, []);
   const parts = t.app.waiting(count.changes, count.photos);
-  if (!online) return <OfflineBanner message={t.app.offline} waiting={parts || undefined} />;
-  return parts ? <OfflineBanner message={t.app.sending} waiting={parts} /> : null;
+  // A submit the server turned down stays in sight until the sheet is opened (audit A20).
+  const notSent = count.notSent > 0 ? t.app.notSent(count.notSent) : '';
+  // Changes to a sheet a professor took off: the sheet is gone, so the way to them is here (A8).
+  const [removed] = count.removed;
+  const removedNote = removed ? (
+    <div
+      role="status"
+      className="flex items-center gap-3 bg-warning-soft px-4 py-2 text-sm font-medium text-warning"
+    >
+      <span className="flex-1">{t.app.removed(count.removed.length)}</span>
+      <Button
+        size="sm"
+        variant="secondary"
+        onClick={() => void navigate({ to: `/records/${removed}` })}
+      >
+        {t.app.openRemoved}
+      </Button>
+    </div>
+  ) : null;
+  let banner = null;
+  if (!online)
+    banner = (
+      <OfflineBanner
+        message={notSent ? `${t.app.offline} ${notSent}` : t.app.offline}
+        waiting={parts || undefined}
+      />
+    );
+  else if (parts) banner = <OfflineBanner message={t.app.sending} waiting={parts} />;
+  else if (notSent) banner = <OfflineBanner message={notSent} />;
+  return removedNote || banner ? (
+    <>
+      {removedNote}
+      {banner}
+    </>
+  ) : null;
 }

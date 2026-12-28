@@ -51,6 +51,10 @@ export const fn = {
   team: {
     lead: 'Staff and students of any batch, each with a duty. Each person is told as soon as you put them on, take them off or change their duty.',
     leadOver: 'Who was on this function.',
+    leadCorrect:
+      'The function is completed. Put on someone who was left off, with what they did, or take off someone put on by mistake. It is kept as a correction and they are told.',
+    did: 'What they did',
+    chooseDid: 'Choose',
     none: 'No one is on this function yet.',
     student: 'Student',
     staff: 'Staff',
@@ -58,6 +62,8 @@ export const fn = {
     notSeen: 'Not read since the last change',
     dutyOf: (name: string) => `Duty of ${name}`,
     remove: 'Take off',
+    removeConfirm: (name: string) => `Take ${name} off and tell them`,
+    keep: 'Keep them on',
     addTitle: 'Put someone on',
     find: 'Name or URN',
     findHint: 'Two letters or more. Students of every batch and staff.',
@@ -111,6 +117,7 @@ export const fn = {
   },
   updates: {
     none: 'Nothing has changed yet.',
+    capped: 'Only the latest 200 are shown here.',
     note: 'Add a note',
     noteHint: 'What was agreed or must be done. Do not name the customer.',
     audience: 'Who reads it',
@@ -241,6 +248,8 @@ export const fn = {
     clashTitle: 'The lab is booked at that time',
     bookAnyway: 'Book anyway',
     notSaved: 'You have changes that are not saved.',
+    moved:
+      'This function changed since you began. It is shown as it is now, with your changes over it: check them and save.',
     badNumber: 'Write a number.',
   },
   detail: {
@@ -249,6 +258,7 @@ export const fn = {
     missing: (what: string) => `Before it goes to the principal, add ${what}.`,
     send: 'Send to the principal',
     sendAgain: 'Send to the principal again',
+    saveFirst: 'Save the changes before you send it.',
     sendAnyway: 'Send anyway',
     permit: 'Permit',
     refuse: 'Do not permit',
@@ -270,7 +280,7 @@ export const fn = {
           : status === 'awaiting'
             ? 'The principal has been asked. You can keep planning meanwhile.'
             : status === 'permitted'
-              ? 'The principal has permitted it. A change to the date, time, venue, price, kind of function or more guests goes back to the principal.'
+              ? 'The principal has permitted it. A change to the date, time, venue, price, kind of function, booking party or more guests goes back to the principal.'
               : status === 'refused'
                 ? 'The principal did not permit it. Change it and send it again.'
                 : status === 'withdrawn'

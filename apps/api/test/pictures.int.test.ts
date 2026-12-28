@@ -1,9 +1,11 @@
 // Pictures (Kishan, 9 Dec 2026): an avatar, or a photo with its own consent (a parent's letter
 // for a student under 18), as the principal allows; shown only to who may see the person.
-import { runWithTenant } from '@praxis/db';
+import { runWithTenant, sql } from '@praxis/db';
 import sharp from 'sharp';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { runRetention } from '../../worker/src/erasure.ts';
+import { todayIn } from '../src/modules/sessions.ts';
+import { readyProfilePhotos } from '../src/pictures.ts';
 import {
   closeDbs,
   db,
@@ -394,6 +396,35 @@ describe('pictures, review fixes', () => {
     ]);
   });
 
+  it('keeps a photo given at 18 on the college’s day, not a day behind it at night (audit A99)', async () => {
+    const { person, cookie } = await studentIn(batchId);
+    await consent(cookie, true);
+    const set = await call('PUT', '/api/me/picture/photo', cookie, { jpeg: await jpeg() });
+    const id = set.json<Picture>().shown.photoId ?? '';
+    // 18 today in India: the night runs at 03:00 there, still yesterday in UTC. Today's night, so
+    // no session ends with a moved clock.
+    const day = todayIn('Asia/Kolkata');
+    await runWithTenant(a.id, () =>
+      db
+        .updateTable('users')
+        .set({ date_of_birth: sql<string>`(${day}::date - interval '18 years')::date` })
+        .where('id', '=', person.id)
+        .execute(),
+    );
+    const night = new Date(`${day}T03:00:00+05:30`);
+    await runWithTenant(a.id, () => runRetention({ db, storage: app.storage }, night));
+    expect(await photoRow(id)).toMatchObject({ status: 'ready' });
+    // At 18 the date of birth goes the same night (PRIVACY.md 5.6).
+    const born = await runWithTenant(a.id, () =>
+      db
+        .selectFrom('users')
+        .select('date_of_birth')
+        .where('id', '=', person.id)
+        .executeTakeFirstOrThrow(),
+    );
+    expect(born.date_of_birth).toBeNull();
+  });
+
   it('leaves a file the store could not remove for the night, never without its row', async () => {
     const { cookie } = await studentIn(batchId);
     await consent(cookie, true);
@@ -425,5 +456,49 @@ describe('pictures, review fixes', () => {
     expect(sent.headers.etag).toBeUndefined();
     await consent(cookie, false);
     expect((await statusTrail(id)).at(-1)).toEqual({ from_status: 'ready', to_status: 'deleted' });
+  });
+});
+
+describe('consent switches (audit A88)', () => {
+  it('keeps one entry per change: the same switch again adds nothing', async () => {
+    const { person, cookie } = await studentIn(null);
+    const count = async () =>
+      Number(
+        (
+          await runWithTenant(a.id, () =>
+            db
+              .selectFrom('consent_entries')
+              .select((eb) => eb.fn.countAll<string>().as('n'))
+              .where('user_id', '=', person.id)
+              .where('purpose_key', '=', 'social_sharing')
+              .executeTakeFirstOrThrow(),
+          )
+        ).n,
+      );
+    const flip = (on: boolean) =>
+      call('POST', '/api/me/privacy/consents', cookie, { purpose: 'social_sharing', on });
+    for (const on of [true, true, true, false, false, true])
+      expect((await flip(on)).statusCode).toBe(200);
+    expect(await count()).toBe(3);
+    const state = (await call('GET', '/api/me/privacy', cookie)).json<{
+      purposes: { key: string; on: boolean }[];
+    }>();
+    expect(state.purposes.find((p) => p.key === 'social_sharing')?.on).toBe(true);
+  });
+});
+
+describe('the profile photo lookup (audit A98)', () => {
+  it('finds a person’s photo through the media index by entity, never by scanning every file', async () => {
+    const { person } = await studentIn(null);
+    const plan = await runWithTenant(a.id, () =>
+      db.transaction().execute(async (trx) => {
+        // The table is small here: the planner is told to avoid a scan, so the plan shows what
+        // index it can use.
+        await sql`set local enable_seqscan = off`.execute(trx);
+        const rows = await readyProfilePhotos(trx, [person.id]).explain();
+        return rows.map((r) => String(Object.values(r)[0])).join('\n');
+      }),
+    );
+    expect(plan).toMatch(/Index Cond: .*entity_id/);
   });
 });

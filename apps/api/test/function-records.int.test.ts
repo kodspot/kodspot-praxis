@@ -35,7 +35,7 @@ let foreignBoss: string;
 let fid: string;
 const duty: Record<string, string> = {};
 
-type Method = 'GET' | 'POST' | 'PUT';
+type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
 const call = (method: Method, url: string, cookie: string, payload?: object, college = a) =>
   app.inject(college.host, { method, url, cookie, ...(payload ? { payload } : {}) });
 const day = (plus = 0) =>
@@ -78,8 +78,21 @@ const permit = async (id: string) => {
     .updatedAt;
   return call('POST', `/api/functions/${id}/decide`, boss, { decision: 'permit', updatedAt });
 };
-const close = (people: object[], actualPax: number | null = 18, cookie = boss, id = fid) =>
-  call('POST', `/api/functions/${id}/close`, cookie, { actualPax, people });
+const updatedAt = async (id = fid) =>
+  (await call('GET', `/api/functions/${id}`, boss)).json<{ updatedAt: string }>().updatedAt;
+/** Completes or corrects a function from the copy now on the server, or from the one given. */
+const close = async (
+  people: object[],
+  actualPax: number | null = 18,
+  cookie = boss,
+  id = fid,
+  seen?: string,
+) =>
+  call('POST', `/api/functions/${id}/close`, cookie, {
+    actualPax,
+    people,
+    updatedAt: seen ?? (await updatedAt(id)),
+  });
 interface Log {
   enabled: boolean;
   hours: number;
@@ -211,6 +224,31 @@ describe('Phase 23d and 23e: what a function leaves behind', () => {
   });
 
   it('is corrected by saying it again, and tells only whoever is newly confirmed', async () => {
+    // A page read before someone else's correction corrects nothing (audit A44).
+    const stale = await updatedAt();
+    expect(
+      (
+        await close([
+          { userId: cook.id, outcome: 'worked', hours: 3 },
+          { userId: one.id, outcome: 'worked' },
+          { userId: two.id, outcome: 'absent' },
+        ])
+      ).statusCode,
+    ).toBe(200);
+    const late = await close(
+      [
+        { userId: cook.id, outcome: 'worked', hours: 3 },
+        { userId: one.id, outcome: 'absent' },
+        { userId: two.id, outcome: 'worked' },
+      ],
+      18,
+      boss,
+      fid,
+      stale,
+    );
+    expect(late.statusCode).toBe(409);
+    expect(late.json<{ error: string }>().error).toBe('stale');
+    expect(await inbox(two)).toHaveLength(0);
     expect(
       (
         await close([
@@ -222,6 +260,98 @@ describe('Phase 23d and 23e: what a function leaves behind', () => {
     ).toEqual({ status: 'completed' });
     expect(await inbox(one)).toHaveLength(1);
     expect(await inbox(two)).toHaveLength(1);
+  });
+
+  it('corrects a completed function’s team: someone left off is added with what they did, someone put on by mistake taken off (audit A43)', async () => {
+    const past = await make({ heldOn: day(-2) });
+    const [worker, forgotten, mistaken] = await Promise.all([
+      newPerson(a, 'student'),
+      newPerson(a, 'student'),
+      newPerson(a, 'student'),
+    ]);
+    const put = (id: string, body: object, cookie = boss) =>
+      call('PUT', `/api/functions/${past}/team/${id}`, cookie, body);
+    await put(worker.id, { dutyId: duty.Kitchen });
+    await put(mistaken.id, { dutyId: duty.Service });
+    // What someone did is said at completion, not when they are put on.
+    expect((await put(one.id, { dutyId: duty.Service, outcome: 'worked' })).statusCode).toBe(400);
+    await permit(past);
+    await close(
+      [
+        { userId: worker.id, outcome: 'worked' },
+        { userId: mistaken.id, outcome: 'absent' },
+      ],
+      12,
+      boss,
+      past,
+    );
+    const seen = await updatedAt(past);
+
+    // Added to a completed function only with what they did, and only by someone who plans.
+    expect((await put(forgotten.id, { dutyId: duty.Service })).statusCode).toBe(400);
+    expect(
+      (await put(forgotten.id, { dutyId: duty.Service, outcome: 'worked' }, chef)).statusCode,
+    ).toBe(403);
+    expect(
+      (await put(forgotten.id, { dutyId: duty.Service, outcome: 'worked', hours: 2 })).statusCode,
+    ).toBe(200);
+    expect(
+      (await call('DELETE', `/api/functions/${past}/team/${mistaken.id}`, boss)).statusCode,
+    ).toBe(200);
+    const page = (await call('GET', `/api/functions/${past}`, boss)).json<{
+      status: string;
+      team: { userId: string; outcome: string; hours: number | null }[];
+      updates: { body: string }[];
+    }>();
+    expect(page.status).toBe('completed');
+    expect(Object.fromEntries(page.team.map((m) => [m.userId, [m.outcome, m.hours]]))).toEqual({
+      [worker.id]: ['worked', 1.5],
+      [forgotten.id]: ['worked', 2],
+    });
+    expect(page.updates.slice(-2).map((u) => u.body)).toEqual([
+      'Corrected: 1 put on.',
+      'Corrected: 1 taken off.',
+    ]);
+    // Each is told, and the record of the one added has it.
+    expect(await inbox(forgotten)).toHaveLength(1);
+    const off = await runWithTenant(a.id, () =>
+      db
+        .selectFrom('notifications')
+        .select('title')
+        .where('user_id', '=', mistaken.id)
+        .orderBy('id', 'desc')
+        .executeTakeFirst(),
+    );
+    expect(off?.title).toBe('You are taken off a function');
+    expect((await log(boss, forgotten.id)).json<Log>().entries).toHaveLength(1);
+    // Audited as a correction.
+    const audited = await runWithTenant(a.id, () =>
+      db
+        .selectFrom('audit_log')
+        .select(['action', 'before'])
+        .where('entity_id', '=', past)
+        .where('action', '=', 'function.team_corrected')
+        .orderBy('at')
+        .execute(),
+    );
+    expect(audited).toHaveLength(2);
+    // What the correction took off someone's record is kept there.
+    expect(audited[1]?.before).toMatchObject({ dutyId: duty.Service, outcome: 'absent' });
+    // A completion from a page read before the correction is refused (audit A44).
+    expect(
+      (await close([{ userId: worker.id, outcome: 'worked' }], 12, boss, past, seen)).statusCode,
+    ).toBe(409);
+    // A cancelled function's team still stays as it is.
+    const off2 = await make({ heldOn: day(-2) });
+    await call('POST', `/api/functions/${off2}/cancel`, boss, { reason: 'Only for this test' });
+    expect(
+      (
+        await call('PUT', `/api/functions/${off2}/team/${forgotten.id}`, boss, {
+          dutyId: duty.Service,
+          outcome: 'worked',
+        })
+      ).statusCode,
+    ).toBe(409);
   });
 
   it('never touches attendance', async () => {
@@ -298,6 +428,49 @@ describe('Phase 23d and 23e: what a function leaves behind', () => {
     expect(isPdf(await call('GET', `/api/functions/log/paper?userId=${one.id}`, boss))).toBe(true);
     expect((await call('GET', `/api/functions/log/paper?userId=${two.id}`, first)).statusCode).toBe(
       404,
+    );
+  });
+
+  it('counts every function in a long record, and says when only the latest are listed (audit A70)', async () => {
+    const veteran = await newPerson(a, 'chef');
+    await runWithTenant(a.id, async () => {
+      const made = await db
+        .insertInto('functions')
+        .values(
+          Array.from({ length: 501 }, (_, i) => ({
+            number_year: 2020,
+            number_seq: i + 1,
+            nature: 'Dinner',
+            status: 'completed',
+            held_on: `2020-${String((i % 12) + 1).padStart(2, '0')}-01`,
+            in_charge_id: principal.id,
+            created_by: principal.id,
+          })),
+        )
+        .returning('id')
+        .execute();
+      await db
+        .insertInto('function_assignments')
+        .values(
+          made.map((f) => ({
+            function_id: f.id,
+            user_id: veteran.id,
+            duty_id: duty.Chef ?? '',
+            added_by: principal.id,
+            outcome: 'worked',
+            hours: '2',
+            confirmed_by: principal.id,
+            confirmed_at: new Date(),
+          })),
+        )
+        .execute();
+    });
+    const long = (await log(boss, veteran.id)).json<Log & { count: number; capped: boolean }>();
+    expect(long).toMatchObject({ count: 501, hours: 1002, capped: true });
+    expect(long.entries).toHaveLength(500);
+    expect((await log(boss, one.id)).json()).toMatchObject({ count: 1, capped: false });
+    expect(isPdf(await call('GET', `/api/functions/log/paper?userId=${veteran.id}`, boss))).toBe(
+      true,
     );
   });
 
@@ -396,13 +569,17 @@ describe('Phase 23d and 23e: what a function leaves behind', () => {
   it('shows the stores the permitted functions to come and what they need, never the customer', async () => {
     const coming = (cookie: string) => call('GET', '/api/stores/functions', cookie);
     // The stores are off: nothing.
-    expect((await coming(boss)).json()).toEqual([]);
+    expect((await coming(boss)).json()).toEqual({ functions: [], capped: false });
     await call('PUT', '/api/settings/stores', boss, { enabled: true });
     const seen = await coming(keeper);
     expect(seen.statusCode).toBe(200);
     // The function three days on, permitted in the first test, and the ones held in the last
     // week, so what came back from them can be taken in (Phase 24); never one not permitted.
-    const list = seen.json<{ on: string; held: boolean }[]>();
+    const { functions: list, capped } = seen.json<{
+      functions: { on: string; held: boolean }[];
+      capped: boolean;
+    }>();
+    expect(capped).toBe(false);
     expect(list).toContainEqual(
       expect.objectContaining({
         on: day(3),
@@ -418,11 +595,58 @@ describe('Phase 23d and 23e: what a function leaves behind', () => {
     expect((await coming(first)).statusCode).toBe(403);
   });
 
+  it('keeps the duty a person worked under when the duty is renamed afterwards (audit A65)', async () => {
+    const steward = (
+      await call('POST', '/api/functions/duties', boss, { name: `Steward ${Date.now()}` })
+    ).json<{ id: string }>().id;
+    const [worker, forgotten] = await Promise.all([
+      newPerson(a, 'student'),
+      newPerson(a, 'student'),
+    ]);
+    const past = await make({ heldOn: day(-5) });
+    await call('PUT', `/api/functions/${past}/team/${worker.id}`, boss, { dutyId: steward });
+    await permit(past);
+    expect(
+      (await close([{ userId: worker.id, outcome: 'worked' }], 12, boss, past)).statusCode,
+    ).toBe(200);
+    // Put on afterwards as a correction: kept the same way.
+    await call('PUT', `/api/functions/${past}/team/${forgotten.id}`, boss, {
+      dutyId: steward,
+      outcome: 'worked',
+    });
+    const was = (await call('GET', `/api/functions/${past}`, boss))
+      .json<{ team: { duty: string }[] }>()
+      .team.map((m) => m.duty);
+    await call('PATCH', `/api/functions/duties/${steward}`, boss, {
+      name: `Bar captain ${Date.now()}`,
+    });
+
+    for (const person of [worker, forgotten])
+      expect((await log(boss, person.id)).json<Log>().entries.map((e) => e.duty)).toEqual([was[0]]);
+    const team = (await call('GET', `/api/functions/${past}`, boss)).json<{
+      team: { duty: string }[];
+    }>().team;
+    expect(team.map((m) => m.duty)).toEqual(was);
+    const report = (
+      await call('GET', `/api/functions/contributions?from=${day(-5)}&to=${day(-5)}`, boss)
+    ).json<{ people: { userId: string; duties: { duty: string }[] }[] }>().people;
+    expect(report.find((p) => p.userId === worker.id)?.duties.map((d) => d.duty)).toEqual([was[0]]);
+  });
+
   it('answers with nothing while the college does not use Functions', async () => {
     await call('PUT', '/api/settings/functions', boss, { enabled: false });
-    expect((await log(first)).json()).toEqual({ enabled: false, hours: 0, entries: [] });
+    expect((await log(first)).json()).toEqual({
+      enabled: false,
+      count: 0,
+      hours: 0,
+      capped: false,
+      entries: [],
+    });
     expect((await call('GET', `/api/functions/register?${period}`, boss)).statusCode).toBe(404);
-    expect((await call('GET', '/api/stores/functions', keeper)).json()).toEqual([]);
+    expect((await call('GET', '/api/stores/functions', keeper)).json()).toEqual({
+      functions: [],
+      capped: false,
+    });
     expect((await call('GET', '/api/functions/log/paper', first)).statusCode).toBe(404);
   });
 });

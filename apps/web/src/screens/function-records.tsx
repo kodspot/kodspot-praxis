@@ -23,12 +23,15 @@ export function CloseCard({
   heldOn,
   team,
   actualPax,
+  updatedAt,
 }: {
   id: string;
   status: string;
   heldOn: string | null;
   team: Member[];
   actualPax: number | null;
+  /** The copy this card started from: the server refuses it once someone else has said more. */
+  updatedAt: string;
 }) {
   const c = fr.close;
   const queryClient = useQueryClient();
@@ -68,13 +71,18 @@ export function CloseCard({
     }
     setBad(undefined);
     void action.run(async () => {
-      await apiJson(`/api/functions/${id}/close`, 'POST', {
-        actualPax: pax,
-        people: typed.map((p) =>
-          p.outcome === 'worked' ? p : { userId: p.userId, outcome: p.outcome },
-        ),
-      });
-      await queryClient.invalidateQueries({ queryKey: ['functions'] });
+      // Refused as changed since: the card takes the team as it is now before the next try.
+      try {
+        await apiJson(`/api/functions/${id}/close`, 'POST', {
+          actualPax: pax,
+          updatedAt,
+          people: typed.map((p) =>
+            p.outcome === 'worked' ? p : { userId: p.userId, outcome: p.outcome },
+          ),
+        });
+      } finally {
+        await queryClient.invalidateQueries({ queryKey: ['functions'] });
+      }
     });
   };
   return (
@@ -144,7 +152,9 @@ export function CloseCard({
 
 interface Log {
   enabled: boolean;
+  count: number;
   hours: number;
+  capped: boolean;
   entries: {
     number: string;
     nature: string;
@@ -188,7 +198,7 @@ export function FunctionLog({ userId, quiet = false }: { userId?: string; quiet?
     );
   }
   if (!log.data.enabled || (quiet && log.data.entries.length === 0)) return null;
-  const { entries, hours } = log.data;
+  const { entries, count, hours, capped } = log.data;
   return (
     <section className="flex flex-col gap-3">
       <h2 className="font-display text-lg font-semibold">{l.title}</h2>
@@ -198,7 +208,8 @@ export function FunctionLog({ userId, quiet = false }: { userId?: string; quiet?
         <p className="text-text-muted">{l.none}</p>
       ) : (
         <>
-          <p className="font-medium">{l.total(entries.length, hours)}</p>
+          <p className="font-medium">{l.total(count, hours)}</p>
+          {capped ? <p className="text-sm text-text-muted">{l.capped(entries.length)}</p> : null}
           <Card className="px-4">
             <ul>
               {entries.map((e) => (

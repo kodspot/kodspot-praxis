@@ -2,6 +2,7 @@
 // (packages/render-templates/share), as a JPEG at the platform's size. Made on request, while the
 // student waits (about 0.3 s), and not kept: the student's phone holds it until they share it.
 import { execFile } from 'node:child_process';
+import type { ServerResponse } from 'node:http';
 import { copyFile, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -35,6 +36,18 @@ export class CardsBusy extends Error {
   constructor() {
     super('Too many pictures are being made right now.');
   }
+}
+
+/**
+ * Whether the asker has gone: the connection closed before an answer was sent (a newer choice, a
+ * closed page). Not req.raw.destroyed: a request is destroyed as soon as its body has been read.
+ */
+export function askerGone(reply: { raw: ServerResponse }): () => boolean {
+  let left = reply.raw.destroyed && !reply.raw.writableFinished;
+  reply.raw.on('close', () => {
+    if (!reply.raw.writableFinished) left = true;
+  });
+  return () => left;
 }
 
 /**

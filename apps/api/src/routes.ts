@@ -81,8 +81,12 @@ interface RouteBase<P, Q, B, R> {
   body?: B;
   /** When given, only the fields it declares leave the server. */
   response?: R;
-  /** A limit of its own on top of the app-wide one: per session, or per college. */
-  rateLimit?: { max: number; timeWindow: string; per: 'session' | 'college' | 'ip' };
+  /**
+   * A limit of its own in place of the app-wide one: per session (signed out, per IP), or per IP.
+   * Never per college: it runs before the caller is known, so anyone could use a college's up.
+   * `signedOutMax`: per session, a different allowance for an address without one.
+   */
+  rateLimit?: { max: number; signedOutMax?: number; timeWindow: string; per: 'session' | 'ip' };
 }
 
 export interface Input<P, Q, B> {
@@ -164,6 +168,15 @@ export function gateFor(
   return null;
 }
 
+/** A route's own allowance; the app-wide key generator (app.ts) starts a session's key with "s:". */
+function allowance({
+  max,
+  signedOutMax,
+}: NonNullable<RouteBase<unknown, unknown, unknown, unknown>['rateLimit']>) {
+  if (signedOutMax === undefined) return max;
+  return (_req: FastifyRequest, key: string) => (key.startsWith('s:') ? max : signedOutMax);
+}
+
 export function createRouter(
   app: FastifyInstance,
   getUser: (req: FastifyRequest, reply: FastifyReply) => Promise<RequestUser | null>,
@@ -195,13 +208,11 @@ export function createRouter(
         ...(def.rateLimit
           ? {
               rateLimit: {
-                max: def.rateLimit.max,
+                max: allowance(def.rateLimit),
                 timeWindow: def.rateLimit.timeWindow,
-                ...(def.rateLimit.per === 'college'
-                  ? { keyGenerator: (req: FastifyRequest) => `college:${req.tenant?.id ?? 'none'}` }
-                  : def.rateLimit.per === 'ip'
-                    ? { keyGenerator: (req: FastifyRequest) => `ip:${clientIp(req)}` }
-                    : {}),
+                ...(def.rateLimit.per === 'ip'
+                  ? { keyGenerator: (req: FastifyRequest) => `ip:${clientIp(req)}` }
+                  : {}),
               },
             }
           : {}),
@@ -290,3 +301,11 @@ export function createRouter(
     },
   };
 }
+
+/** The id a form made when it opened is taken: it was saved, with other values (audit A77). */
+export const alreadySaved = () =>
+  new HttpError(
+    409,
+    'already_saved',
+    'This was already saved, before your last change. Close it and look at what was saved.',
+  );

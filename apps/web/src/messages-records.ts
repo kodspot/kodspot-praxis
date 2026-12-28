@@ -72,7 +72,7 @@ export const r = {
     waiting: 'Not saved yet',
     offline: 'No connection: saved on this phone, and sent when you are back online.',
     conflict:
-      'This record was also changed on another device. Your latest text is kept; the other is saved as an earlier version.',
+      'This record was also changed on another device. Your latest text is kept; the other is under Earlier versions, below.',
     failed: 'Not saved.',
     retry: 'Try again',
     check: 'Fix the highlighted ingredient to save the ingredient table.',
@@ -188,6 +188,16 @@ export const r = {
       'This phone could not keep the photo. Its storage may be full: free some space, then add it again.',
     late: (names: string) => `Sent after the photo window closed: ${names}`,
   },
+  // Staff take a photo down (audit A35).
+  takeDown: {
+    title: 'Take a photo down',
+    lead: 'For a photo that should not be kept, such as one showing a classmate’s face. It goes from every screen, share card and journal, and cannot be brought back. The student reads your reason.',
+    photo: 'Photo',
+    reason: 'Reason',
+    reasonHint: 'At least 3 characters. The student sees it in their inbox.',
+    button: 'Take it down',
+    done: 'The photo was taken down, and the student told why.',
+  },
   grammar: {
     check: 'Check spelling and grammar',
     size: 'Spelling and grammar are checked on this phone. The first check downloads about 8 MB; after that it works offline too.',
@@ -214,9 +224,28 @@ export const r = {
     tooLong: (max: number) =>
       `"Improve my method" takes up to ${max.toLocaleString('en-IN')} characters. Shorten the method to use it.`,
   },
+  // A sheet opened by mistake, with nothing on it, gives its place back (audit A8).
+  giveBack: {
+    action: 'Not cooking this? Give the place back',
+    lead: 'Nothing is written on this sheet yet, so it can go and someone else can take the place.',
+  },
+  // Text replaced on the sheet, to read and put back (ADR-0004 rule 4, audit A22).
+  revisions: {
+    title: 'Earlier versions',
+    lead: 'Text replaced on this sheet is kept here. Put one back and the text it replaces is kept here too.',
+    reason: {
+      conflict: 'Replaced when another device saved',
+      returned: 'As it was when your professor sent the sheet back',
+      restored: 'Replaced when you put back an earlier version',
+    } as Record<string, string>,
+    use: 'Put this text back',
+    unsaved: 'Some changes are not saved yet. Wait until the page says Saved, then try again.',
+  },
   refused: {
     title: 'Changes not applied',
     lead: 'This record was submitted before these changes reached it, so they were not saved. Copy anything you need.',
+    removedLead:
+      'Your professor took this sheet off before these changes reached it, so they were not saved. Copy anything you need.',
     dismiss: 'Done',
   },
   submit: {
@@ -231,6 +260,13 @@ export const r = {
     done: (name: string, when: string) => `Signed off by ${name} on ${when}.`,
     late: 'Submitted after the photo window closed: your professor decides',
     queued: 'Submit waits on this phone and goes as soon as you are back online.',
+    // As the server says them (J5.5): checked on the phone before a submit waits offline.
+    missing: {
+      method: 'Write the method before submitting.',
+      procedure: 'Write the procedure you followed before submitting.',
+      lines: 'Add at least one ingredient.',
+      quantity: 'Give every ingredient a quantity.',
+    },
   },
   start: (dish: string) => `Open ${dish}`,
   continue: (dish: string) => `Continue ${dish}`,

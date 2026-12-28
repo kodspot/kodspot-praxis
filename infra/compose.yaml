@@ -69,6 +69,8 @@ services:
       db: { condition: service_healthy }
       migrate: { condition: service_completed_successfully }
     mem_limit: ${PRAXIS_API_MEM:-384m}
+    # Requests in flight finish before the old API is killed (Docker's default is 10 s).
+    stop_grace_period: 30s
 
   worker:
     <<: *app
@@ -79,9 +81,14 @@ services:
       db: { condition: service_healthy }
       migrate: { condition: service_completed_successfully }
     mem_limit: ${PRAXIS_WORKER_MEM:-384m}
+    # Running jobs get 80 s to finish (apps/worker/src/main.ts) before the container is killed: a
+    # deploy no longer cuts a push, an invite or a journal off half way (audit A86).
+    stop_grace_period: 90s
 
   cloudflared:
-    image: cloudflare/cloudflared:2026.12.0
+    # By digest, scanned in CI like the app image (audit A102). 2026.12.2 carries Go's fixed HTTP
+    # handling, which 2026.12.0 lacked.
+    image: cloudflare/cloudflared:2026.12.2@sha256:1984c699f48667554b8249e4f4953bf3d217ec20a9f6974a3770fb79712087e4
     restart: unless-stopped
     command: [tunnel, --no-autoupdate, run]
     cgroup_parent: praxis-${PRAXIS_ENV}.slice

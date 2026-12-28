@@ -34,47 +34,47 @@ export function qrMatrix(text: string): string[] {
   );
 }
 
-export async function renderPoster(typst: string, input: PosterInput): Promise<Buffer> {
-  const pdf = await posters(
-    async () => {
-      const work = await mkdtemp(join(tmpdir(), 'praxis-poster-'));
-      try {
-        await writeFile(
-          join(work, 'poster.json'),
-          JSON.stringify({
-            college: input.college,
-            lab: input.lab,
-            accent: /^#[0-9a-fA-F]{6}$/.test(input.accent) ? input.accent : '#a84b1c',
-            demo: input.demo,
-            printed: input.printed,
-            // The end of the code, so a printed poster can be told from a replaced one.
-            code_tail: input.url.slice(-4),
-            address: input.url.replace(/^https?:\/\//, ''),
-            matrix: qrMatrix(input.url),
-          }),
-        );
-        await copyFile(join(RENDER, 'poster', 'poster.typ'), join(work, 'poster.typ'));
-        await run(
-          typst,
-          [
-            'compile',
-            '--root',
-            work,
-            '--font-path',
-            join(RENDER, 'fonts'),
-            '--ignore-system-fonts',
-            join(work, 'poster.typ'),
-            join(work, 'poster.pdf'),
-          ],
-          { timeout: TIMEOUT_MS, maxBuffer: 1_048_576 },
-        );
-        return await readFile(join(work, 'poster.pdf'));
-      } finally {
-        await rm(work, { recursive: true, force: true });
-      }
-    },
-    () => false,
-  );
-  if (!pdf) throw new Error('poster not made');
-  return pdf;
+/** The poster, or null when its asker has gone by its turn (audit A71). */
+export function renderPoster(
+  typst: string,
+  input: PosterInput,
+  gone: () => boolean,
+): Promise<Buffer | null> {
+  return posters(async () => {
+    const work = await mkdtemp(join(tmpdir(), 'praxis-poster-'));
+    try {
+      await writeFile(
+        join(work, 'poster.json'),
+        JSON.stringify({
+          college: input.college,
+          lab: input.lab,
+          accent: /^#[0-9a-fA-F]{6}$/.test(input.accent) ? input.accent : '#a84b1c',
+          demo: input.demo,
+          printed: input.printed,
+          // The end of the code, so a printed poster can be told from a replaced one.
+          code_tail: input.url.slice(-4),
+          address: input.url.replace(/^https?:\/\//, ''),
+          matrix: qrMatrix(input.url),
+        }),
+      );
+      await copyFile(join(RENDER, 'poster', 'poster.typ'), join(work, 'poster.typ'));
+      await run(
+        typst,
+        [
+          'compile',
+          '--root',
+          work,
+          '--font-path',
+          join(RENDER, 'fonts'),
+          '--ignore-system-fonts',
+          join(work, 'poster.typ'),
+          join(work, 'poster.pdf'),
+        ],
+        { timeout: TIMEOUT_MS, maxBuffer: 1_048_576 },
+      );
+      return await readFile(join(work, 'poster.pdf'));
+    } finally {
+      await rm(work, { recursive: true, force: true });
+    }
+  }, gone);
 }

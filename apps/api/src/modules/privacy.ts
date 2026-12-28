@@ -13,7 +13,15 @@ const PrivacyView = z.object({
   noticeVersion: z.string(),
   noticeAccepted: z.boolean(),
   minor: z.boolean(),
-  purposes: z.array(z.object({ key: z.string(), on: z.boolean(), locked: z.boolean() })),
+  purposes: z.array(
+    z.object({
+      key: z.string(),
+      on: z.boolean(),
+      locked: z.boolean(),
+      /** What the latest parent letter said for it: the next letter starts from this (audit A55). */
+      parentGiven: z.boolean(),
+    }),
+  ),
 });
 
 /**
@@ -24,6 +32,8 @@ export async function expirePhotos(db: Db, userId: string, actorId?: string): Pr
   const due = await db
     .updateTable('media')
     .set({ status: 'deleted', delete_after: new Date() })
+    .where('entity_type', '=', 'user')
+    .where('entity_id', '=', userId)
     .where('kind', '=', 'profile_photo')
     .where('owner_user_id', '=', userId)
     .where('status', '=', 'ready')
@@ -71,17 +81,28 @@ async function expireWithdrawn(db: Db, userId: string): Promise<z.input<typeof P
   return state;
 }
 
+/**
+ * A person's newest entry per purpose from themselves and from a parent: all that purposeState
+ * reads, however long the ledger grows (audit A88).
+ */
+function newestConsents(db: Db, userId: string) {
+  return db
+    .selectFrom('consent_entries')
+    .distinctOn(['purpose_key', 'given_by'])
+    .select(['purpose_key', 'action', 'given_by'])
+    .where('user_id', '=', userId)
+    .orderBy('purpose_key')
+    .orderBy('given_by')
+    .orderBy('created_at', 'desc')
+    .orderBy('id', 'desc')
+    .execute();
+}
+
 /** Each purpose is on when its newest entry gives consent; for a minor, only once a parent has. */
 export async function privacyState(db: Db, userId: string): Promise<z.input<typeof PrivacyView>> {
   const [person, entries, accepted, day] = await Promise.all([
     db.selectFrom('users').select('minor_until').where('id', '=', userId).executeTakeFirstOrThrow(),
-    db
-      .selectFrom('consent_entries')
-      .select(['purpose_key', 'action', 'given_by'])
-      .where('user_id', '=', userId)
-      .orderBy('created_at')
-      .orderBy('id')
-      .execute(),
+    newestConsents(db, userId),
     noticeAccepted(db, userId),
     collegeToday(db),
   ]);
@@ -94,13 +115,14 @@ export async function privacyState(db: Db, userId: string): Promise<z.input<type
     noticeVersion: NOTICE_VERSION,
     noticeAccepted: accepted,
     minor,
-    purposes: OPTIONAL_PURPOSES.map((key) => ({
-      key,
-      ...purposeState(
-        entries.filter((e) => e.purpose_key === key),
-        minor,
-      ),
-    })),
+    purposes: OPTIONAL_PURPOSES.map((key) => {
+      const own = entries.filter((e) => e.purpose_key === key);
+      return {
+        key,
+        ...purposeState(own, minor),
+        parentGiven: own.filter((e) => e.given_by === 'parent').at(-1)?.action === 'given',
+      };
+    }),
   };
 }
 
@@ -161,17 +183,23 @@ export function registerPrivacy(router: Router, db: Db): void {
           'Your college needs a letter from your parent before this can be switched on.',
         );
       }
-      await db
-        .insertInto('consent_entries')
-        .values({
-          user_id: user.id,
-          purpose_key: body.purpose,
-          action: body.on ? 'given' : 'withdrawn',
-          given_by: 'self',
-          method: 'in_app',
-          notice_version: NOTICE_VERSION,
-        })
-        .execute();
+      const action = body.on ? 'given' : 'withdrawn';
+      const newest = (await newestConsents(db, user.id)).find(
+        (e) => e.purpose_key === body.purpose && e.given_by === 'self',
+      );
+      // The same switch again is no change: the ledger keeps changes only (audit A88).
+      if (newest?.action !== action)
+        await db
+          .insertInto('consent_entries')
+          .values({
+            user_id: user.id,
+            purpose_key: body.purpose,
+            action,
+            given_by: 'self',
+            method: 'in_app',
+            notice_version: NOTICE_VERSION,
+          })
+          .execute();
       return expireWithdrawn(db, user.id);
     },
   });

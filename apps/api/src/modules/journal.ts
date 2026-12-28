@@ -9,6 +9,13 @@ import { HttpError, type Router } from '../routes.ts';
 
 export const TEMPLATES = ['mise', 'pass', 'glasshouse'] as const;
 const MAX_RECORDS = 100;
+/**
+ * The most photos one journal takes (audit A33). Typst decodes every photo of a journal at once,
+ * about 3 MB each at print size: 120 photos measured about 410 MB (150 about 505 MB), and the
+ * worker's 768 MB also holds Node and the photos in /tmp. CI renders 120 inside 768 MB ("Render and
+ * grammar measurements"). The screen chooses within it.
+ */
+export const MAX_PHOTOS = 120;
 const LIST = 50;
 const IdParams = z.object({ id: z.uuid() });
 const notFound = () => new HttpError(404, 'not_found', 'There is no such export.');
@@ -46,6 +53,26 @@ const statusOf = (row: { status: string; expires_at: Date | null; updated_at: Da
     return 'failed';
   return STATUSES.find((s) => s === row.status) ?? 'failed';
 };
+
+/** Refuses records with more photos than one journal takes, saying how many they have. */
+async function withinPhotoBudget(db: Db, recordIds: string[]): Promise<void> {
+  if (recordIds.length === 0) return;
+  const { n } = await db
+    .selectFrom('media')
+    .select((eb) => eb.fn.countAll<string>().as('n'))
+    .where('entity_type', '=', 'work_record')
+    .where('entity_id', 'in', recordIds)
+    .where('kind', '=', 'dish_photo')
+    .where('status', '=', 'ready')
+    .executeTakeFirstOrThrow();
+  if (Number(n) > MAX_PHOTOS)
+    throw new HttpError(
+      400,
+      'too_many_photos',
+      `These records have ${n} photos, and one journal takes up to ${MAX_PHOTOS}. Choose fewer records.`,
+      [{ path: 'recordIds', message: `Up to ${MAX_PHOTOS} photos in one journal.` }],
+    );
+}
 
 /**
  * The route's own limit counts per session, and a person may sign in many times: this one counts
@@ -171,6 +198,7 @@ export function registerJournal(
           'Only your own submitted records go in a journal.',
           [{ path: `recordIds.${bad}`, message: 'Not one of your submitted records.' }],
         );
+      await withinPhotoBudget(db, body.recordIds);
       const created = await db.transaction().execute(async (trx) => {
         await withinHourlyLimit(trx, user);
         const row = await trx
@@ -259,8 +287,9 @@ export function registerJournal(
           'expired',
           'This file has expired. Make it again from your journal.',
         );
-      const bytes = await storage.get(row.object_key);
-      if (!bytes)
+      // Sent as it is read, never held whole (audit A32).
+      const file = await storage.stream(row.object_key);
+      if (!file)
         throw new HttpError(
           410,
           'expired',
@@ -269,9 +298,10 @@ export function registerJournal(
       const day = row.created_at.toISOString().slice(0, 10);
       return reply
         .header('content-type', 'application/pdf')
+        .header('content-length', file.size)
         .header('content-disposition', `attachment; filename="journal-${day}.pdf"`)
         .header('cache-control', 'private, no-store')
-        .send(bytes);
+        .send(file.body);
     },
   });
 
@@ -297,6 +327,15 @@ export function registerJournal(
         const status = statusOf(row);
         if (status !== 'failed' && status !== 'expired')
           throw new HttpError(409, 'not_needed', 'This journal is ready or still being made.');
+        const items = await trx
+          .selectFrom('pdf_export_items')
+          .select('record_id')
+          .where('export_id', '=', row.id)
+          .execute();
+        await withinPhotoBudget(
+          trx,
+          items.map((i) => i.record_id),
+        );
         const again = await trx
           .updateTable('pdf_exports')
           .set({ status: 'queued', error: null, media_id: null, expires_at: null })

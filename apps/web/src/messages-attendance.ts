@@ -99,6 +99,7 @@ export const at = {
     closed: 'Attendance is closed.',
     auto: (opens: string, closes: string) => `Opens by itself at ${opens} and closes at ${closes}.`,
     notYet: 'Not marked',
+    newDevice: (date: string) => `New device since ${date}`,
     statuses: { present: 'Present', absent: 'Absent', late: 'Late', excused: 'Excused' } as Record<
       string,
       string

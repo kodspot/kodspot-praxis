@@ -160,6 +160,9 @@ export const p = {
       'Students who cook a dish together are one team. The stores count a team’s ingredients once.',
     moveTo: (no: number, names: string) => `With ${names} (team ${no})`,
     moveAlone: 'Alone, separately',
+    // A sheet opened by mistake, with nothing on it, gives its place back (audit A8).
+    remove: 'Take off',
+    removeFor: (name: string) => `Take ${name} off this dish`,
     status: { draft: 'Writing', submitted: 'Handed in', reviewed: 'Reviewed' } as Record<
       string,
       string
@@ -185,7 +188,8 @@ export const p = {
     attendance: 'Take attendance',
     copy: 'Copy to another batch or day',
     cancel: 'Cancel this practical',
-    cancelNote: 'Students stop seeing it. A cancelled practical cannot be brought back.',
+    cancelNote:
+      'Students stop seeing it. A cancelled practical cannot be brought back. Before it starts, what its sheets took goes back to the stores; once it has started, the stores keep it as used.',
     cancelAsk: 'Cancel this practical for everyone?',
     cancelYes: 'Cancel it',
     keep: 'Keep it',

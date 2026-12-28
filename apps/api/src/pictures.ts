@@ -36,13 +36,17 @@ export interface Picture {
 async function photoConsents(db: Db, userIds: readonly string[]): Promise<Set<string>> {
   if (userIds.length === 0) return new Set();
   const [entries, people, day] = await Promise.all([
+    // Each person's newest entry from themselves and from a parent: all purposeState reads.
     db
       .selectFrom('consent_entries')
+      .distinctOn(['user_id', 'given_by'])
       .select(['user_id', 'action', 'given_by'])
       .where('purpose_key', '=', 'profile_photo')
       .where('user_id', 'in', userIds)
-      .orderBy('created_at')
-      .orderBy('id')
+      .orderBy('user_id')
+      .orderBy('given_by')
+      .orderBy('created_at', 'desc')
+      .orderBy('id', 'desc')
       .execute(),
     db.selectFrom('users').select(['id', 'minor_until']).where('id', 'in', userIds).execute(),
     collegeToday(db),
@@ -56,6 +60,18 @@ async function photoConsents(db: Db, userIds: readonly string[]): Promise<Set<st
   }
   return consenting;
 }
+
+/** The people's kept profile photos. A photo's row is about its person (entity 'user'), so the
+ * media index by entity finds it; by owner alone every file of the college was read (audit A98). */
+export const readyProfilePhotos = (db: Db, userIds: readonly string[]) =>
+  db
+    .selectFrom('media')
+    .select(['id', 'owner_user_id'])
+    .where('entity_type', '=', 'user')
+    .where('entity_id', 'in', userIds)
+    .where('kind', '=', 'profile_photo')
+    .where('status', '=', 'ready')
+    .where('owner_user_id', 'in', userIds);
 
 /** What each person shows: their photo where allowed and consented, else their avatar where
  * avatars are offered, else nothing (the screen shows initials). */
@@ -77,15 +93,7 @@ export async function picturesOf(
           .where('avatar', 'is not', null)
           .execute()
       : [],
-    photosOffered(mode)
-      ? db
-          .selectFrom('media')
-          .select(['id', 'owner_user_id'])
-          .where('kind', '=', 'profile_photo')
-          .where('status', '=', 'ready')
-          .where('owner_user_id', 'in', userIds)
-          .execute()
-      : [],
+    photosOffered(mode) ? readyProfilePhotos(db, userIds).execute() : [],
   ]);
   for (const a of avatars) {
     const picture = pictures.get(a.user_id);

@@ -16,11 +16,11 @@ import {
   toBase,
   valueOut,
   type RequestUser,
-  type StockLevel,
 } from '@praxis/shared';
 import { z } from 'zod';
 import { HttpError, type Router } from '../routes.ts';
 import { setting } from '../settings.ts';
+import { levelOf } from '../stock-usage.ts';
 import { todayIn } from './sessions.ts';
 import { managesStore } from './stores.ts';
 
@@ -133,49 +133,6 @@ async function inBase(
       `${item.name} is kept by ${DIMENSION_WORD[item.dimension] ?? item.dimension}: use one of those units.`,
     );
   return toBase(milli(quantity), unit.to_base_factor);
-}
-
-/** The stock of one ingredient in one store, read under the store's lock. */
-async function levelOf(trx: Db, storeId: string, ingredientId: string): Promise<StockLevel> {
-  const [sums, last] = await Promise.all([
-    trx
-      .selectFrom('stock_entries')
-      .select([
-        sql<string>`coalesce(sum(quantity), 0)::text`.as('quantity'),
-        sql<string>`coalesce(sum(value_paise), 0)::text`.as('value'),
-      ])
-      .where('store_id', '=', storeId)
-      .where('ingredient_id', '=', ingredientId)
-      .executeTakeFirstOrThrow(),
-    // The newest delivery not undone: its cost is the average when the store is empty.
-    trx
-      .selectFrom('stock_entries as e')
-      .select([sql<string>`e.quantity::text`.as('quantity'), 'e.price_paise'])
-      .where('e.store_id', '=', storeId)
-      .where('e.ingredient_id', '=', ingredientId)
-      .where('e.kind', '=', 'received')
-      .where((eb) =>
-        eb.not(
-          eb.exists(
-            eb
-              .selectFrom('stock_entries as c')
-              .select('c.id')
-              .whereRef('c.corrects_id', '=', 'e.id'),
-          ),
-        ),
-      )
-      .orderBy('e.created_at', 'desc')
-      .orderBy('e.id', 'desc')
-      .limit(1)
-      .executeTakeFirst(),
-  ]);
-  return {
-    quantity: milli(sums.quantity),
-    valuePaise: BigInt(sums.value),
-    ...(last && last.price_paise !== null
-      ? { lastReceipt: { quantity: milli(last.quantity), pricePaise: BigInt(last.price_paise) } }
-      : {}),
-  };
 }
 
 /**
@@ -338,14 +295,19 @@ export function registerStock(router: Router, db: Db): void {
     },
   });
 
-  // One ingredient's register in a store, newest first.
+  // One ingredient's register in a store, newest first, a page at a time: `more` says there are
+  // older entries, which come after the last one shown (`before`), so none is out of reach
+  // (audit A72).
   router.guarded({
     method: 'GET',
     url: '/api/stores/:id/stock/:ingredientId',
     permission: 'stores.read',
     params: z.object({ id: z.uuid(), ingredientId: z.uuid() }),
-    query: z.object({ limit: z.coerce.number().int().min(1).max(500).default(100) }),
-    response: z.array(EntryView),
+    query: z.object({
+      limit: z.coerce.number().int().min(1).max(500).default(100),
+      before: z.uuid().optional(),
+    }),
+    response: z.object({ items: z.array(EntryView), more: z.boolean() }),
     handler: async ({ user, params, query }) => {
       const store = await readableStore(db, params.id);
       if (store.status !== ITEM_STATUS.active && !can(user, 'settings.manage')) throw notFound();
@@ -388,11 +350,17 @@ export function registerStock(router: Router, db: Db): void {
         ])
         .where('e.store_id', '=', store.id)
         .where('e.ingredient_id', '=', params.ingredientId)
+        .$if(query.before !== undefined, (q) =>
+          q.where(
+            sql<boolean>`(e.created_at, e.id) < (select created_at, id from stock_entries where id = ${query.before ?? null})`,
+          ),
+        )
         .orderBy('e.created_at', 'desc')
         .orderBy('e.id', 'desc')
-        .limit(query.limit)
+        .limit(query.limit + 1)
         .execute();
-      return rows.map((r) => ({
+      const more = rows.length > query.limit;
+      const items = rows.slice(0, query.limit).map((r) => ({
         id: r.id,
         kind: r.kind,
         quantity: fromMilli(milli(r.quantity)),
@@ -415,6 +383,7 @@ export function registerStock(router: Router, db: Db): void {
         correctsId: r.corrects_id,
         corrected: Boolean(r.corrected),
       }));
+      return { items, more };
     },
   });
 
@@ -845,6 +814,7 @@ export function registerStock(router: Router, db: Db): void {
             'e.id',
             'e.kind',
             'e.ingredient_id',
+            'e.session_id',
             sql<string>`e.quantity::text`.as('quantity'),
             sql<string>`e.value_paise::text`.as('value'),
             eb
@@ -860,7 +830,8 @@ export function registerStock(router: Router, db: Db): void {
           .where('e.store_id', '=', store.id)
           .executeTakeFirst();
         if (!entry) throw new HttpError(404, 'not_found', 'There is no such entry.');
-        if (entry.kind === 'used')
+        // What a practical used, and a count's share of it (audit A7), follow its sheets.
+        if (entry.kind === 'used' || entry.session_id !== null)
           throw invalid(
             'entryId',
             'What a practical used follows its sheets. Count the stock to put it right instead.',
@@ -926,6 +897,9 @@ export function registerStock(router: Router, db: Db): void {
       if (base !== null && base <= 0n) throw invalid('quantity', 'Too small to keep.');
       await db.transaction().execute(async (trx) => {
         await lockStore(trx, user, store.id);
+        // A minimum is kept in the ingredient's kind: a change of it at the same moment waits for
+        // this, or this sees it (audit A62).
+        if (base !== null) await sameKind(trx, item.id, item.dimension, 'unitId');
         if (base === null)
           await trx
             .deleteFrom('store_items')

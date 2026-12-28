@@ -3,13 +3,28 @@
 // copy for lists, with no metadata at all (no EXIF, no GPS). The address is a signed route here, on the PC and on S3 alike: the
 // app writes the bytes to storage, and the browser never talks to S3 (ADR-0017 amendment).
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
-import { recordStatus, sql, writeAudit, type Db } from '@praxis/db';
-import { can, RECORD_STATUS, uuidv7, type RequestUser } from '@praxis/shared';
+import {
+  inTransaction,
+  QUEUES,
+  recordStatus,
+  sql,
+  writeAudit,
+  type Db,
+  type Queue,
+} from '@praxis/db';
+import {
+  can,
+  hasPermission,
+  RECORD_STATUS,
+  SESSION_STATUS,
+  uuidv7,
+  type RequestUser,
+} from '@praxis/shared';
 import { incomingKey, keyFor, mediaFileKeys, thumbKey, type Storage } from '@praxis/storage';
 import { z } from 'zod';
-import { PhotoBusy, preparePhotoFrom } from '../photo-prepare.ts';
+import { PhotoBusy, preparePhotoFrom, type Prepared } from '../photo-prepare.ts';
 import { HttpError, type Router } from '../routes.ts';
-import { uploadClosesAt } from './sessions.ts';
+import { batchMembers, uploadClosesAt } from './sessions.ts';
 
 // A phone that compresses (most) sends well under 2 MB; an old one that cannot sends the camera's
 // original, which the server compresses (photo-prepare.ts).
@@ -131,16 +146,44 @@ async function lockedDraft(trx: Db, recordId: string, sessionId: string) {
     .executeTakeFirstOrThrow();
   if (locked.status !== RECORD_STATUS.draft)
     throw new HttpError(409, 'locked', 'This record is submitted and can no longer be changed.');
-  return trx
+  const session = await trx
     .selectFrom('activity_sessions as s')
-    .select(uploadClosesAt.as('closes'))
+    .select([uploadClosesAt.as('closes'), 's.status'])
     .where('s.id', '=', sessionId)
     .executeTakeFirstOrThrow();
+  // A cancelled practical's sheets stay as they were, photos too (audit A15).
+  if (session.status === SESSION_STATUS.archived)
+    throw new HttpError(
+      409,
+      'locked',
+      'This practical was cancelled: its sheets stay as they were and can no longer be changed.',
+    );
+  return session;
 }
 
 /** A signature for a disk upload address: which media row, until when. */
 function sign(secret: string, mediaId: string, expires: number): string {
   return createHmac('sha256', secret).update(`upload:${mediaId}:${expires}`).digest('base64url');
+}
+
+/**
+ * Whether an upload address is ours and not expired. Checked before any byte of the body is read
+ * (app.ts), so a forged one holds none of the upload budget (audit A37), and again by the route.
+ */
+export function uploadAddressValid(
+  secret: string,
+  mediaId: string,
+  expires: number,
+  token: string,
+): boolean {
+  const expected = Buffer.from(sign(secret, mediaId, expires));
+  const given = Buffer.from(token);
+  return (
+    Number.isFinite(expires) &&
+    expires >= Date.now() &&
+    given.length === expected.length &&
+    timingSafeEqual(given, expected)
+  );
 }
 
 /**
@@ -184,6 +227,7 @@ export function registerPhotos(
   db: Db,
   storage: Storage | undefined,
   secret: string,
+  queue: Queue,
 ): void {
   // Asks for a place to put one photo. Counted against the dish's limit, and only while the
   // upload window is open, or for a photo taken while it was (then flagged late).
@@ -274,7 +318,9 @@ export function registerPhotos(
             owner_user_id: user.id,
             entity_type: 'work_record',
             entity_id: record.id,
-            object_key: keyFor('dish_photo', user.tenantId, id, 'screen'),
+            // From an id of the server's own, never the device's (audit A94): a reused id must not
+            // land on a file the erasure archive still lists.
+            object_key: keyFor('dish_photo', user.tenantId, uuidv7(), 'screen'),
             content_type: 'image/jpeg',
             byte_size: body.byteSize,
             credit_text: body.credit || null,
@@ -307,13 +353,7 @@ export function registerPhotos(
     query: z.object({ expires: z.coerce.number().int(), token: z.string().max(100) }),
     handler: async ({ params, query, req, reply }) => {
       if (!storage) throw unavailable();
-      const expected = Buffer.from(sign(secret, params.id, query.expires));
-      const given = Buffer.from(query.token);
-      if (
-        query.expires < Date.now() ||
-        given.length !== expected.length ||
-        !timingSafeEqual(given, expected)
-      )
+      if (!uploadAddressValid(secret, params.id, query.expires, query.token))
         return reply
           .code(403)
           .send({ error: 'bad_upload', message: 'This upload address is not valid.' });
@@ -362,7 +402,37 @@ export function registerPhotos(
         );
         if (!clean) return null;
         used = true;
-        return await db.transaction().execute(async (trx) => {
+        // Written before the transaction (audit A92): a slow store never holds the record's lock
+        // or a pool connection. Removed again below unless the photo is kept.
+        const small = thumbKey(media.object_key);
+        if (clean.ok) {
+          if (small) await storage.put(small, clean.thumb.bytes);
+          await storage.put(media.object_key, clean.photo.bytes);
+        }
+        let kept = false;
+        let answered = false;
+        try {
+          const outcome = await finish(clean);
+          answered = true;
+          kept = outcome === 'ready';
+          return outcome;
+        } finally {
+          // A commit that failed may still have been applied: a photo the database holds as ready
+          // keeps its files, and one that cannot be read now keeps them too (review of A92).
+          const held = answered
+            ? 'not kept'
+            : await mediaFor(db, media.id).then(
+                (row) => row?.status ?? 'gone',
+                () => 'unknown',
+              );
+          if (clean.ok && !kept && held !== 'ready' && held !== 'unknown')
+            for (const key of mediaFileKeys(media.object_key))
+              // The answer is about the save, not about this file.
+              await storage.remove(key).catch(() => undefined);
+        }
+      };
+      const finish = (clean: Prepared) =>
+        db.transaction().execute(async (trx) => {
           const session = await trx
             .selectFrom('work_records')
             .select('session_id')
@@ -403,9 +473,6 @@ export function registerPhotos(
             await reject('window_closed');
             return 'window_closed' as const;
           }
-          const small = thumbKey(media.object_key);
-          if (small) await storage.put(small, clean.thumb.bytes);
-          await storage.put(media.object_key, clean.photo.bytes);
           const { photo, thumb } = clean;
           await trx
             .updateTable('media')
@@ -439,7 +506,6 @@ export function registerPhotos(
           });
           return 'ready' as const;
         });
-      };
       let outcome: Awaited<ReturnType<typeof keep>>;
       try {
         outcome = await keep();
@@ -617,6 +683,123 @@ export function registerPhotos(
         });
       });
       for (const key of mediaFileKeys(media.object_key)) await storage.remove(key);
+      return { ok: true as const };
+    },
+  });
+
+  // Staff take a photo down (SECURITY.md section 7, audit A35): the batch's professor or the
+  // principal, on any record, signed off or not, with a reason the student reads. The files go;
+  // the row stays, taken down, for the history.
+  router.guarded({
+    method: 'POST',
+    url: '/api/media/:id/take-down',
+    // records.review on the batch, or academic.manage: no one key holds both (checked below).
+    permission: 'records.read',
+    rateLimit: { max: 30, timeWindow: '1 hour', per: 'session' },
+    params: IdParams,
+    body: z.object({ reason: z.string().trim().min(3).max(500) }),
+    response: z.object({ ok: z.literal(true) }),
+    handler: async ({ user, params, body, req }) => {
+      const principal = can(user, 'academic.manage');
+      if (!principal && !hasPermission(user, 'records.review'))
+        throw new HttpError(403, 'forbidden', 'You do not have permission to do this.');
+      if (!storage) throw unavailable();
+      const media = await mediaFor(db, params.id);
+      if (!media || !media.entity_id || media.status !== 'ready') throw notFound();
+      const recordId = media.entity_id;
+      const record = await db
+        .selectFrom('work_records as r')
+        .innerJoin('activity_sessions as s', 's.id', 'r.session_id')
+        .select(['r.student_id', 'r.dish_name', 's.batch_id'])
+        .where('r.id', '=', recordId)
+        .executeTakeFirst();
+      if (!record) throw notFound();
+      const { facultyIds } = await batchMembers(db, record.batch_id);
+      if (!principal && !can(user, 'records.review', { studentId: record.student_id, facultyIds }))
+        throw notFound();
+      // The files first: a failure leaves the photo up, to be taken down again.
+      for (const key of mediaFileKeys(media.object_key)) await storage.remove(key);
+      await db.transaction().execute(async (trx) => {
+        const taken = await trx
+          .updateTable('media')
+          .set({ status: 'taken_down' })
+          .where('id', '=', media.id)
+          .where('status', '=', 'ready')
+          .executeTakeFirst();
+        if (taken.numUpdatedRows === 0n) throw notFound();
+        await recordStatus(trx, {
+          entityType: 'media',
+          entityId: media.id,
+          from: 'ready',
+          to: 'taken_down',
+          actorId: user.id,
+          reason: body.reason,
+        });
+        await writeAudit(trx, {
+          actorId: user.id,
+          action: 'photo.taken_down',
+          entityType: 'media',
+          entityId: media.id,
+          after: { recordId, reason: body.reason },
+          requestId: req.id,
+        });
+        // A journal that printed it can no longer be downloaded; the student makes it again. One
+        // being made checks its photos under a lock before it is kept, and is made again (worker).
+        const now = new Date();
+        const journals = await trx
+          .updateTable('pdf_exports')
+          .set({ expires_at: now })
+          .where('status', '=', 'ready')
+          .where('expires_at', '>', now)
+          .where('id', 'in', (eb) =>
+            eb.selectFrom('pdf_export_items').select('export_id').where('record_id', '=', recordId),
+          )
+          .returning('media_id')
+          .execute();
+        // A bundle of the student's data, ready to download, is made again without it: they still
+        // get their copy, and an erasure still waits for it (retention.ts, asking).
+        const bundles = await trx
+          .selectFrom('rights_requests')
+          .select(['id', 'bundle_media_id'])
+          .where('user_id', '=', record.student_id)
+          .where('bundle_status', '=', 'ready')
+          .where('bundle_expires_at', '>', now)
+          .forUpdate()
+          .execute();
+        for (const bundle of bundles) {
+          await trx
+            .updateTable('rights_requests')
+            .set({ bundle_status: 'pending', bundle_media_id: null, bundle_expires_at: null })
+            .where('id', '=', bundle.id)
+            .execute();
+          await queue.send(
+            QUEUES.bundle,
+            { tenantId: user.tenantId, requestId: bundle.id },
+            { db: inTransaction(trx) },
+          );
+        }
+        // The old files are past their day: in no new bundle, and gone with the night's sweep.
+        const files = [
+          ...journals.map((j) => j.media_id),
+          ...bundles.map((b) => b.bundle_media_id),
+        ].filter((id) => id !== null);
+        if (files.length > 0)
+          await trx
+            .updateTable('media')
+            .set({ delete_after: now })
+            .where('id', 'in', files)
+            .execute();
+        await trx
+          .insertInto('notifications')
+          .values({
+            user_id: record.student_id,
+            type: 'photo_taken_down',
+            title: `A photo was taken off your ${record.dish_name} record`.slice(0, 200),
+            body: body.reason,
+            link: `/records/${recordId}`,
+          })
+          .execute();
+      });
       return { ok: true as const };
     },
   });

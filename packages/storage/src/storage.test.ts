@@ -116,3 +116,28 @@ describe('mediaFileKeys', () => {
     expect(mediaFileKeys(selfie)).toEqual([selfie]);
   });
 });
+
+describe('createDiskStorage, streamed (audit A32)', () => {
+  it('keeps a streamed file and reads it back as a stream, with its size', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'praxis-stream-'));
+    try {
+      const disk = createDiskStorage(root);
+      const key = keyFor('data_export', TENANT, MEDIA, 'bundle');
+      await disk.putStream(
+        key,
+        (async function* () {
+          yield new Uint8Array([1, 2]);
+          yield new Uint8Array([3]);
+        })(),
+      );
+      const file = await disk.stream(key);
+      expect(file?.size).toBe(3);
+      const chunks: Buffer[] = [];
+      for await (const chunk of file?.body ?? []) chunks.push(Buffer.from(chunk));
+      expect(Buffer.concat(chunks)).toEqual(Buffer.from([1, 2, 3]));
+      expect(await disk.stream(keyFor('data_export', TENANT, TENANT, 'bundle'))).toBeNull();
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+});

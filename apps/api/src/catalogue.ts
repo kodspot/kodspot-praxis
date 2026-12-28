@@ -38,10 +38,12 @@ const Line = z.object({
 
 export const DishInput = z
   .object({
+    // In capitals: "ind-01" and "IND-01" are one code (audit A52).
     code: z
       .string()
       .trim()
-      .regex(/^[A-Za-z0-9-]{1,20}$/, 'Letters, digits and dashes, up to 20'),
+      .regex(/^[A-Za-z0-9-]{1,20}$/, 'Letters, digits and dashes, up to 20')
+      .transform((code) => code.toUpperCase()),
     name: Name,
     basePax: z.number().int().min(1).max(500),
     cookingTimeMin: z.number().int().min(0).max(1440).nullable().optional(),
@@ -71,8 +73,9 @@ export function namesOf(name: string, aliases: readonly string[] = []): string[]
 }
 
 /**
- * One catalogue name change at a time per college: taken before the duplicate check, so two
- * people adding "jeera" at the same moment cannot both pass it. Held until the transaction ends.
+ * One catalogue name or dish code change at a time per college: taken before the duplicate check,
+ * so two people adding "jeera" at the same moment cannot both pass it, and an import never meets a
+ * dish being saved at that moment (audit A97). Held until the transaction ends.
  */
 export async function lockNames(trx: Db): Promise<void> {
   await sql`select pg_advisory_xact_lock(hashtextextended('catalogue:' || current_tenant_id()::text, 0))`.execute(
@@ -185,34 +188,64 @@ export async function updateIngredient(
       // Held, so a store's first delivery of it at the same moment sees the change, or this sees
       // the delivery (review, 21 Dec 2026).
       await trx.selectFrom('ingredients').select('id').where('id', '=', id).forUpdate().execute();
-      const stocked = await trx
-        .selectFrom('stock_entries')
-        .select('id')
-        .where('ingredient_id', '=', id)
-        .executeTakeFirst();
-      if (stocked)
+      // A store's minimum and what one of its pieces or spoons weighs are kept in the present
+      // kind too: 2 kg would read as 2000 pieces (audit A62).
+      const [stocked, minimum, weight] = await Promise.all([
+        trx
+          .selectFrom('stock_entries')
+          .select('id')
+          .where('ingredient_id', '=', id)
+          .executeTakeFirst(),
+        trx
+          .selectFrom('store_items')
+          .select('id')
+          .where('ingredient_id', '=', id)
+          .executeTakeFirst(),
+        trx
+          .selectFrom('ingredient_conversions')
+          .select('id')
+          .where('ingredient_id', '=', id)
+          .executeTakeFirst(),
+      ]);
+      const kept = stocked
+        ? 'A store has recorded stock of it'
+        : minimum
+          ? 'A store keeps a minimum of it'
+          : weight
+            ? 'A store has set what one of its pieces or spoons weighs'
+            : null;
+      if (kept)
         throw new HttpError(
           409,
           'in_stock',
-          'A store has recorded stock of it by its present unit: its unit cannot change to another kind.',
+          `${kept} by its present unit: its unit cannot change to another kind.`,
           [
             {
               path: kindChange ? 'kind' : 'defaultUnitId',
-              message: 'Use a unit of the same kind (g and kg, ml and l), or a new ingredient.',
+              message: minimum
+                ? 'Clear its minimum in Stores first, or use a unit of the same kind (g and kg, ml and l).'
+                : 'Use a unit of the same kind (g and kg, ml and l), or a new ingredient.',
             },
           ],
         );
     }
   }
+  const after = {
+    name,
+    aliases: names.slice(1),
+    kind: input.kind ?? current.kind,
+    defaultUnitId: input.defaultUnitId ?? current.default_unit_id,
+    category: input.category === undefined ? current.category : input.category,
+  };
   await trx
     .updateTable('ingredients')
     .set({
       name,
       normalized_name: names[0] ?? '',
-      aliases: names.slice(1),
-      default_unit_id: input.defaultUnitId ?? current.default_unit_id,
-      category: input.category === undefined ? current.category : input.category,
-      kind: input.kind ?? current.kind,
+      aliases: after.aliases,
+      default_unit_id: after.defaultUnitId,
+      category: after.category,
+      kind: after.kind,
     })
     .where('id', '=', id)
     .execute();
@@ -220,8 +253,15 @@ export async function updateIngredient(
     action: 'ingredient.updated',
     entityType: 'ingredient',
     entityId: id,
-    before: { name: current.name, aliases: current.aliases, kind: current.kind },
-    after: { name, aliases: names.slice(1), kind: input.kind ?? current.kind },
+    // The unit and the category too: a change of either is a change of the catalogue (audit A62).
+    before: {
+      name: current.name,
+      aliases: current.aliases,
+      kind: current.kind,
+      defaultUnitId: current.default_unit_id,
+      category: current.category,
+    },
+    after,
   });
 }
 
@@ -348,9 +388,14 @@ export async function saveDish(
   input: DishInput,
   dishId?: string,
 ): Promise<{ id: string }> {
+  await lockNames(trx);
   // The kind is set when the item is added and kept: its records are of that kind (ADR-0028).
   const stored = dishId
-    ? await trx.selectFrom('dishes').select('kind').where('id', '=', dishId).executeTakeFirst()
+    ? await trx
+        .selectFrom('dishes')
+        .select(['kind', 'code'])
+        .where('id', '=', dishId)
+        .executeTakeFirst()
     : undefined;
   const kind = stored?.kind === 'activity' ? 'activity' : stored ? 'dish' : (input.kind ?? 'dish');
   if (stored && input.kind && input.kind !== kind)
@@ -361,9 +406,24 @@ export async function saveDish(
       [{ path: 'kind', message: 'Add a new one of the other kind instead.' }],
     );
   await checkLines(trx, input, kind, dishId);
+  // A code kept before codes were in capitals, sent back as shown, is kept as it is: its twin in
+  // another case would refuse it in capitals (review of A52).
+  const code = stored && stored.code.toUpperCase() === input.code ? stored.code : input.code;
+  // Compared in one form: a code kept before codes were in capitals may differ only in case
+  // (audit A52). The unique key catches two new ones at once.
+  const taken = await trx
+    .selectFrom('dishes')
+    .select('id')
+    .where(sql<string>`upper(code)`, '=', input.code)
+    .$if(dishId !== undefined, (q) => q.where('id', '!=', dishId ?? ''))
+    .executeTakeFirst();
+  if (taken && code !== stored?.code)
+    throw new HttpError(409, 'conflict', 'A dish already has this code.', [
+      { path: 'code', message: 'A dish already has this code.' },
+    ]);
   const activity = kind === 'activity';
   const values = {
-    code: input.code,
+    code,
     name: input.name,
     base_pax: input.basePax,
     kind,
@@ -465,6 +525,8 @@ export async function dishView(db: Db, id: string) {
     courseId: dish.course_id,
     method: dish.method,
     prepTimeMin: dish.prep_time_min,
+    /** The version a save is made from (audit A23). */
+    updatedAt: new Date(dish.updated_at).toISOString(),
     lines: lines.map((l) => ({
       ingredientId: l.ingredient_id,
       ingredientName: l.name,

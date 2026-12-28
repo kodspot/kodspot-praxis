@@ -42,6 +42,7 @@ const MAX_LINES = 200;
 /** Conflict revisions kept per record and section. */
 const KEPT_REVISIONS = 20;
 const MAX_OPEN_REQUESTS = 20;
+const MAX_REQUESTS_A_DAY = 60;
 const QUEUE = 200;
 const IdParams = z.object({ id: z.uuid() });
 /** Which team of a dish a sheet joins (Phase 21a): a team's number, or one of their own. */
@@ -159,7 +160,7 @@ async function findRecord(
     .selectFrom('work_records as r')
     .innerJoin('activity_sessions as s', 's.id', 'r.session_id')
     .selectAll('r')
-    .select('s.batch_id')
+    .select(['s.batch_id', 's.status as session_status'])
     .where('r.id', '=', id)
     .executeTakeFirst();
   if (!record) throw notFound();
@@ -170,7 +171,9 @@ async function findRecord(
   if (!can(user, 'records.read', resource)) throw notFound();
   if (action === 'records.write' && !can(user, 'records.write', resource))
     throw new HttpError(403, 'forbidden', 'Only the student who owns a record changes it.');
-  return { record, canEdit: can(user, 'records.write', resource) };
+  // A cancelled practical's sheets stay as they were (audit A15).
+  const cancelled = record.session_status === SESSION_STATUS.archived;
+  return { record, canEdit: !cancelled && can(user, 'records.write', resource) };
 }
 
 async function linesOf(db: Db, recordId: string) {
@@ -391,7 +394,26 @@ async function resolveName(trx: Db, user: RequestUser, name: string, requestIt: 
       .executeTakeFirstOrThrow();
     // Over the limit the line still saves, as plain text, and the editor says why.
     if (Number(waiting) >= MAX_OPEN_REQUESTS)
-      return { ingredientId: null, ingredientName: name, requestId: null, capped: true };
+      return {
+        ingredientId: null,
+        ingredientName: name,
+        requestId: null,
+        capped: 'waiting' as const,
+      };
+    // And every request made in a day counts, used or not: removing lines does not reset it (audit A89).
+    const { today } = await trx
+      .selectFrom('ingredient_requests')
+      .select((eb) => eb.fn.countAll<string>().as('today'))
+      .where('requested_by', '=', user.id)
+      .where('created_at', '>', sql<Date>`now() - interval '1 day'`)
+      .executeTakeFirstOrThrow();
+    if (Number(today) >= MAX_REQUESTS_A_DAY)
+      return {
+        ingredientId: null,
+        ingredientName: name,
+        requestId: null,
+        capped: 'today' as const,
+      };
     await trx
       .insertInto('ingredient_requests')
       .values({ requested_by: user.id, name, normalized_name: normalized })
@@ -510,6 +532,42 @@ async function keptLink(
   return resolveName(trx, user, sent, requestIt);
 }
 
+/**
+ * Keeps text that another replaced, to read and put back (ADR-0004 rule 4, audit A22). The newest
+ * few are enough to recover from; a client that always sends an old version must not grow the table
+ * without end (review, 6 Dec 2026). Text as it was returned is kept apart, one per return.
+ */
+async function keepRevision(
+  trx: Db,
+  recordId: string,
+  section: 'method' | 'notes',
+  content: string,
+  reason: 'conflict' | 'restored',
+) {
+  await trx
+    .insertInto('record_revisions')
+    .values({ record_id: recordId, section, content, reason })
+    .execute();
+  await trx
+    .deleteFrom('record_revisions')
+    .where('record_id', '=', recordId)
+    .where('section', '=', section)
+    .where('reason', 'in', ['conflict', 'restored'])
+    .where(
+      'id',
+      'not in',
+      trx
+        .selectFrom('record_revisions')
+        .select('id')
+        .where('record_id', '=', recordId)
+        .where('section', '=', section)
+        .where('reason', 'in', ['conflict', 'restored'])
+        .orderBy('id', 'desc')
+        .limit(KEPT_REVISIONS),
+    )
+    .execute();
+}
+
 /** Locks the record for the change. Only a draft changes; submitting (Phase 5) locks it. */
 async function lockDraft(trx: Db, id: string) {
   const row = await trx
@@ -534,6 +592,19 @@ async function lockDraft(trx: Db, id: string) {
     .executeTakeFirstOrThrow();
   if (row.status !== RECORD_STATUS.draft)
     throw new HttpError(409, 'locked', 'This record is submitted and can no longer be changed.');
+  // A cancelled practical's sheets are neither changed nor submitted: nothing of it is cooked or
+  // taken from the stores (audit A15). A cancel at the same moment is put right by its own count.
+  const session = await trx
+    .selectFrom('activity_sessions')
+    .select('status')
+    .where('id', '=', row.session_id)
+    .executeTakeFirstOrThrow();
+  if (session.status === SESSION_STATUS.archived)
+    throw new HttpError(
+      409,
+      'locked',
+      'This practical was cancelled: its sheets stay as they were and can no longer be changed.',
+    );
   return { ...row, portion_size: row.portion_size === null ? null : Number(row.portion_size) };
 }
 
@@ -601,18 +672,45 @@ async function teamFor(
   team: number | 'alone' | 'ask' | undefined,
   exceptRecordId?: string,
 ): Promise<number> {
-  const rows = await trx
-    .selectFrom('work_records')
-    .select(['team_no', sql<number>`count(*)::int`.as('students')])
-    .where('session_id', '=', sessionId)
-    .where('dish_id', '=', dishId)
-    .$if(exceptRecordId !== undefined, (q) => q.where('id', '!=', exceptRecordId ?? ''))
-    .groupBy('team_no')
-    .orderBy('team_no')
-    .execute();
+  const [all, drew, kept] = await Promise.all([
+    trx
+      .selectFrom('work_records')
+      .select(['team_no', sql<number>`count(*)::int`.as('students')])
+      .where('session_id', '=', sessionId)
+      .where('dish_id', '=', dishId)
+      .$if(exceptRecordId !== undefined, (q) => q.where('id', '!=', exceptRecordId ?? ''))
+      .groupBy('team_no')
+      .orderBy('team_no')
+      .execute(),
+    trx
+      .selectFrom('stock_entries')
+      .select('team_no')
+      .distinct()
+      .where('kind', '=', 'used')
+      .where('session_id', '=', sessionId)
+      .where('dish_id', '=', dishId)
+      .execute(),
+    trx
+      .selectFrom('kept_team_usage')
+      .select('team_no')
+      .where('session_id', '=', sessionId)
+      .where('dish_id', '=', dishId)
+      .execute(),
+  ]);
+  // A team whose usage the stores keep as recorded takes no one new (audit A17).
+  const closed = new Set(kept.map((k) => k.team_no));
+  const rows = all.filter((r) => !closed.has(r.team_no));
   const teams = rows.map((r) => r.team_no);
+  // A new team takes the lowest number no team has and none drew from the stores with: a team
+  // that emptied gives its number back only if it drew nothing, so no new team's usage nets
+  // against an older one's (audit A17).
+  const taken = new Set([...all.map((r) => r.team_no), ...drew.map((d) => d.team_no), ...closed]);
+  const fresh = () => {
+    for (let no = 1; no <= MAX_TEAMS; no++) if (!taken.has(no)) return no;
+    throw new HttpError(409, 'teams_full', 'This dish has as many teams as it can have.');
+  };
   if (team === 'ask') {
-    if (rows.length === 0) return 1;
+    if (rows.length === 0) return fresh();
     // The teams go with the refusal, a count each and no names: `team.<number>` is its students.
     throw new HttpError(
       409,
@@ -621,16 +719,12 @@ async function teamFor(
       rows.map((r) => ({ path: `team.${r.team_no}`, message: String(r.students) })),
     );
   }
-  if (team === 'alone') {
-    // The lowest free number: a team that emptied gives its number back.
-    for (let no = 1; no <= MAX_TEAMS; no++) if (!teams.includes(no)) return no;
-    throw new HttpError(409, 'teams_full', 'This dish has as many teams as it can have.');
-  }
+  if (team === 'alone') return fresh();
   if (team !== undefined) {
     if (!teams.includes(team)) throw invalid('team', 'That team is no longer there. Choose again.');
     return team;
   }
-  return teams.length > 0 ? Math.min(...teams) : 1;
+  return teams.length > 0 ? Math.min(...teams) : fresh();
 }
 
 /**
@@ -757,7 +851,11 @@ async function startSheet(
       left join lateral (
         select x.price_paise, x.pack_quantity, x.pack_unit_id
         from ingredient_rates x
-        where x.ingredient_id = di.ingredient_id
+        join units pu on pu.id = x.pack_unit_id
+        join units du on du.id = i.default_unit_id
+        -- Of the kind of unit it is kept in: a rate per kg for what is now counted in pieces is
+        -- no rate (audit A62).
+        where x.ingredient_id = di.ingredient_id and pu.dimension = du.dimension
         order by x.created_at desc, x.id desc
         limit 1
       ) r on ${dish.kind !== 'activity' && rateMode !== 'none'}
@@ -771,12 +869,14 @@ async function startSheet(
                        / e.quantity)::bigint as price_paise,
                  own.dimension
           from stock_entries e
+          join stock_bills sb on sb.id = e.bill_id
           join units own on own.id = i.default_unit_id
           where e.store_id = ${rateStore}::uuid
             and e.ingredient_id = di.ingredient_id
             and e.kind = 'received'
             and not exists (select 1 from stock_entries c where c.corrects_id = e.id)
-          order by e.created_at desc, e.id desc
+          -- The latest bill by its date: one entered late is not the newest (audit A19).
+          order by sb.received_on desc, e.created_at desc, e.id desc
           limit 1
         ) x
         join lateral (
@@ -1042,6 +1142,21 @@ export function registerRecords(router: Router, db: Db): void {
           .where('id', '=', record.id)
           .forUpdate()
           .executeTakeFirstOrThrow();
+        // What a team the stores keep as recorded used is already in it with this sheet's share:
+        // counted again in another team, it would be taken twice (audit A17).
+        const kept = await trx
+          .selectFrom('kept_team_usage')
+          .select('team_no')
+          .where('session_id', '=', sessionId)
+          .where('dish_id', '=', dishId)
+          .where('team_no', '=', now.team_no)
+          .executeTakeFirst();
+        if (kept)
+          throw new HttpError(
+            409,
+            'kept',
+            'A student of this team was erased, so the stores keep what it used as recorded: its sheets stay in it.',
+          );
         const teamNo = await teamFor(trx, sessionId, dishId, body.team, record.id);
         if (teamNo !== now.team_no) {
           await trx
@@ -1068,6 +1183,116 @@ export function registerRecords(router: Router, db: Db): void {
           { sessionId, dishId, teamNo: moved.teamNo },
         ]);
       return { teamNo: moved.teamNo };
+    },
+  });
+
+  // A sheet opened by mistake gives its place back (audit A8): its student, while picking is open,
+  // or a professor of the batch removes a sheet nothing was done on: no change, no photo, never
+  // submitted. Under the dish's places lock, as picking takes one, and audited.
+  router.guarded({
+    method: 'DELETE',
+    url: '/api/records/:id',
+    permission: 'records.read',
+    params: IdParams,
+    response: z.object({ ok: z.literal(true) }),
+    handler: async ({ user, params, req }) => {
+      const { record } = await findRecord(db, user, params.id, 'records.read');
+      const staff = can(user, 'sessions.manage', { ...(await batchMembers(db, record.batch_id)) });
+      const own = can(user, 'records.write', { studentId: record.student_id });
+      // Someone else's sheet a professor of another batch, or a classmate, cannot see.
+      if (!staff && !own) throw notFound();
+      if (!staff) {
+        const session = await db
+          .selectFrom('activity_sessions')
+          .select('starts_at')
+          .where('id', '=', record.session_id)
+          .executeTakeFirstOrThrow();
+        const minutes = await setting(db, 'practical.picking_minutes');
+        if (minutes > 0 && Date.now() > session.starts_at.getTime() + minutes * 60_000)
+          throw new HttpError(
+            409,
+            'picking_closed',
+            'Picking dishes for this practical has closed. Ask your professor to take you off this dish.',
+          );
+      }
+      await db.transaction().execute(async (trx) => {
+        await sql`select pg_advisory_xact_lock(hashtext(${`places:${record.session_id}:${record.dish_id ?? ''}`}))`.execute(
+          trx,
+        );
+        const now = await trx
+          .selectFrom('work_records as r')
+          .innerJoin('activity_sessions as s', 's.id', 'r.session_id')
+          .select([
+            'r.status',
+            'r.submitted_at',
+            'r.returned_at',
+            'r.header_version',
+            'r.lines_version',
+            'r.method_version',
+            'r.notes_version',
+            'r.team_no',
+            'r.sheet_no',
+            's.status as session_status',
+          ])
+          .where('r.id', '=', record.id)
+          .forUpdate('r')
+          .executeTakeFirstOrThrow();
+        if (now.session_status === SESSION_STATUS.archived)
+          throw new HttpError(
+            409,
+            'locked',
+            'This practical was cancelled: its sheets stay as they were and can no longer be changed.',
+          );
+        const photo = await trx
+          .selectFrom('media')
+          .select('id')
+          .where('entity_type', '=', 'work_record')
+          .where('entity_id', '=', record.id)
+          .executeTakeFirst();
+        const touched =
+          now.status !== RECORD_STATUS.draft ||
+          now.submitted_at !== null ||
+          now.returned_at !== null ||
+          [now.header_version, now.lines_version, now.method_version, now.notes_version].some(
+            (v) => v !== 1,
+          ) ||
+          photo !== undefined;
+        if (touched)
+          throw new HttpError(
+            409,
+            'touched',
+            'Something was written or photographed on this sheet, so it stays.',
+          );
+        const kept = await trx
+          .selectFrom('kept_team_usage')
+          .select('team_no')
+          .where('session_id', '=', record.session_id)
+          .where('dish_id', '=', record.dish_id ?? '')
+          .where('team_no', '=', now.team_no)
+          .executeTakeFirst();
+        if (kept)
+          throw new HttpError(
+            409,
+            'kept',
+            'A student of this team was erased, so the stores keep what it used as recorded: its sheets stay in it.',
+          );
+        await trx.deleteFrom('work_records').where('id', '=', record.id).execute();
+        await writeAudit(trx, {
+          actorId: user.id,
+          action: 'record.removed',
+          entityType: 'work_record',
+          entityId: record.id,
+          before: {
+            sessionId: record.session_id,
+            dishId: record.dish_id,
+            studentId: record.student_id,
+            teamNo: now.team_no,
+            sheetNo: now.sheet_no,
+          },
+          requestId: req.id,
+        });
+      });
+      return { ok: true as const };
     },
   });
 
@@ -1248,30 +1473,7 @@ export function registerRecords(router: Router, db: Db): void {
             stored.trim() !== '' &&
             !(own && createHash('sha256').update(stored).digest('hex') === own)
           ) {
-            await trx
-              .insertInto('record_revisions')
-              .values({ record_id: record.id, section, content: stored, reason: 'conflict' })
-              .execute();
-            // The newest few are enough to recover from; a client that always sends an old
-            // version must not grow the table without end (review, 6 Dec 2026).
-            await trx
-              .deleteFrom('record_revisions')
-              .where('record_id', '=', record.id)
-              .where('section', '=', section)
-              .where('reason', '=', 'conflict')
-              .where(
-                'id',
-                'not in',
-                trx
-                  .selectFrom('record_revisions')
-                  .select('id')
-                  .where('record_id', '=', record.id)
-                  .where('section', '=', section)
-                  .where('reason', '=', 'conflict')
-                  .orderBy('id', 'desc')
-                  .limit(KEPT_REVISIONS),
-              )
-              .execute();
+            await keepRevision(trx, record.id, section, stored, 'conflict');
             conflicts.push(section);
           }
         }
@@ -1342,6 +1544,90 @@ export function registerRecords(router: Router, db: Db): void {
     },
   });
 
+  // Text replaced on the sheet (ADR-0004 rule 4, audit A22): kept when two devices saved at once,
+  // when the sheet was returned, or when an earlier one was put back. For whoever reads the sheet:
+  // the student and the professors of the batch. Newest first; a section keeps at most
+  // KEPT_REVISIONS besides one per return, so the list is never cut.
+  router.guarded({
+    method: 'GET',
+    url: '/api/records/:id/revisions',
+    permission: 'records.read',
+    params: IdParams,
+    response: z.array(
+      z.object({
+        id: z.string(),
+        /** method or notes */
+        section: z.string(),
+        /** conflict, returned or restored */
+        reason: z.string(),
+        content: z.string(),
+        createdAt: z.string(),
+      }),
+    ),
+    handler: async ({ user, params }) => {
+      const { record } = await findRecord(db, user, params.id, 'records.read');
+      const rows = await db
+        .selectFrom('record_revisions')
+        .select(['id', 'section', 'reason', 'content', 'created_at'])
+        .where('record_id', '=', record.id)
+        .orderBy('created_at', 'desc')
+        .orderBy('id', 'desc')
+        .execute();
+      return rows.map((r) => ({
+        id: r.id,
+        section: r.section,
+        reason: r.reason,
+        content: r.content,
+        createdAt: r.created_at.toISOString(),
+      }));
+    },
+  });
+
+  // The student puts an earlier text back (audit A22), from the text they see now: the one it
+  // replaces is kept in its turn, so nothing is lost either way.
+  router.guarded({
+    method: 'POST',
+    url: '/api/records/:id/revisions/:revisionId/restore',
+    permission: 'records.write',
+    params: z.object({ id: z.uuid(), revisionId: z.uuid() }),
+    body: z.object({ baseVersion: z.number().int().min(1) }),
+    response: RecordView,
+    handler: async ({ user, params, body }) => {
+      const { record } = await findRecord(db, user, params.id, 'records.write');
+      await db.transaction().execute(async (trx) => {
+        const current = await lockDraft(trx, record.id);
+        const revision = await trx
+          .selectFrom('record_revisions')
+          .select(['section', 'content'])
+          .where('id', '=', params.revisionId)
+          .where('record_id', '=', record.id)
+          .executeTakeFirst();
+        if (!revision) throw new HttpError(404, 'not_found', 'There is no such earlier version.');
+        const section = revision.section === 'notes' ? 'notes' : 'method';
+        const version = section === 'method' ? current.method_version : current.notes_version;
+        if (body.baseVersion !== version)
+          throw new HttpError(
+            409,
+            'stale',
+            'The text changed since you opened it. Look at it again, then put the earlier one back.',
+          );
+        if (current[section] === revision.content) return;
+        if (current[section].trim() !== '')
+          await keepRevision(trx, record.id, section, current[section], 'restored');
+        await trx
+          .updateTable('work_records')
+          .set((eb) =>
+            section === 'method'
+              ? { method: revision.content, method_version: eb('method_version', '+', 1) }
+              : { notes: revision.content, notes_version: eb('notes_version', '+', 1) },
+          )
+          .where('id', '=', record.id)
+          .execute();
+      });
+      return view(db, user, record.id);
+    },
+  });
+
   // The ingredient table as a whole, in order (J4.3). Lines keep their ids; a line left out is
   // removed (kept as a tombstone for the sync rules); a quantity changed by hand is marked.
   // Submit (J5.5): the required parts are checked, the student's sign-off (name and time) is
@@ -1351,11 +1637,31 @@ export function registerRecords(router: Router, db: Db): void {
     url: '/api/records/:id/submit',
     permission: 'records.write',
     params: IdParams,
+    body: z
+      .object({
+        /** When the sheet the device submits from was last returned; null if never. Left out
+         * (an app from before it), not checked. */
+        returnedAt: z.iso.datetime({ offset: true }).nullable().optional(),
+      })
+      .optional(),
     response: RecordView,
-    handler: async ({ user, params, req }) => {
+    handler: async ({ user, params, body, req }) => {
       const { record } = await findRecord(db, user, params.id, 'records.write');
       await db.transaction().execute(async (trx) => {
         const current = await lockDraft(trx, record.id);
+        // A submit made on the sheet before it was returned (an answer lost, the submit sent
+        // again later) is not a submit of the corrected sheet (audit A21).
+        const sent = body?.returnedAt;
+        if (
+          sent !== undefined &&
+          (sent === null ? null : new Date(sent).getTime()) !==
+            (current.returned_at?.getTime() ?? null)
+        )
+          throw new HttpError(
+            409,
+            'stale',
+            'This sheet came back to you for correction since. Read the note, then submit it again.',
+          );
         const lines = await linesOf(trx, record.id);
         const issues: { path: string; message: string }[] = [];
         // An activity needs its procedure; its materials are optional (ADR-0028).
@@ -1382,6 +1688,15 @@ export function registerRecords(router: Router, db: Db): void {
         // Lateness is about the first submission (ADR-0004): a correction the professor asked for
         // keeps the flag the work had.
         const late = current.returned_at ? current.is_late : afterWindow;
+        // The practical's menu as it is now, for the printed sheet: a dish put on it later is not
+        // on this sheet (audit A65).
+        const menu = await trx
+          .selectFrom('session_items as i')
+          .innerJoin('dishes as d', 'd.id', 'i.dish_id')
+          .select('d.name')
+          .where('i.session_id', '=', current.session_id)
+          .orderBy('i.position')
+          .execute();
         await trx
           .updateTable('work_records')
           .set({
@@ -1389,6 +1704,7 @@ export function registerRecords(router: Router, db: Db): void {
             submitted_at: new Date(),
             signoff_name: user.name.slice(0, 120),
             is_late: late,
+            menu_names: menu.map((m) => m.name),
           })
           .where('id', '=', record.id)
           .execute();
@@ -1438,7 +1754,7 @@ export function registerRecords(router: Router, db: Db): void {
     response: RecordView,
     handler: async ({ user, params, body }) => {
       const { record } = await findRecord(db, user, params.id, 'records.write');
-      let capped = false;
+      let capped: 'waiting' | 'today' | undefined;
       await db.transaction().execute(async (trx) => {
         const current = await lockDraft(trx, record.id);
         const existing = new Map((await linesOf(trx, record.id)).map((l) => [l.id, l]));
@@ -1523,17 +1839,27 @@ export function registerRecords(router: Router, db: Db): void {
             : old && sameWord(old, l.ingredientName)
               ? await keptLink(trx, user, old, l.ingredientName, l.requestIt)
               : await resolveName(trx, user, l.ingredientName, l.requestIt);
-          if ('capped' in named && named.capped) capped = true;
+          if ('capped' in named && named.capped) capped = named.capped;
           const follows = old !== undefined && l.followPax && old.base_quantity !== null;
           // Left out (an app from before costing, a replay of a table kept on a phone): the stored
           // rate stays as it is, checked when it was written. A rate sent as "college" stays so
-          // only if it is one of the college's rates for this ingredient; else it is the student's.
+          // only if it is the line's own college rate unchanged (a store's price the sheet started
+          // with is in no list, audit A53), or one of the college's rates for this ingredient;
+          // else it is the student's.
+          const keptAsStored = (r: { pricePaise: number; quantity: number; unitId: string }) =>
+            old?.rate_source === 'college' &&
+            old.ingredient_id === named.ingredientId &&
+            old.rate_price_paise === r.pricePaise &&
+            number(old.rate_quantity) === r.quantity &&
+            old.rate_unit_id === r.unitId;
           const rate =
             l.rate === undefined
               ? old
                 ? rateOf(old)
                 : null
-              : l.rate?.source === 'college' && !(await isCollegeRate(named.ingredientId, l.rate))
+              : l.rate?.source === 'college' &&
+                  !keptAsStored(l.rate) &&
+                  !(await isCollegeRate(named.ingredientId, l.rate))
                 ? { ...l.rate, source: 'other' as const }
                 : l.rate;
           const manual = follows ? false : old ? old.is_manual || l.isManual : true;
@@ -1644,7 +1970,10 @@ export function registerRecords(router: Router, db: Db): void {
       return capped
         ? {
             ...saved,
-            notice: `You have ${MAX_OPEN_REQUESTS} ingredient requests waiting, so a new name was kept as plain text. It can be requested once the catalogue catches up.`,
+            notice:
+              capped === 'today'
+                ? `You asked for ${MAX_REQUESTS_A_DAY} new ingredients today, so a new name was kept as plain text. It can be requested tomorrow.`
+                : `You have ${MAX_OPEN_REQUESTS} ingredient requests waiting, so a new name was kept as plain text. It can be requested once the catalogue catches up.`,
           }
         : saved;
     },

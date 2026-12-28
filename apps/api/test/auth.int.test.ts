@@ -13,6 +13,7 @@ import {
   platformDb,
   signIn,
   startApp,
+  strongSession,
   totp,
   type College,
   type Person,
@@ -881,13 +882,15 @@ describe('sessions', () => {
 
   it('counts a college’s shared address by fixed windows, so steady use never locks it out (found 10 Dec 2026)', async () => {
     const from = '203.0.113.77';
-    // Limited to 200 in 15 minutes per address, as sign-in is; refused at once without a session.
+    // Sign-in is limited to 200 in 15 minutes per address; what is no email is refused at once.
+    // Another each time: one email has a lower limit of its own.
+    let asked = 0;
     const ask = async () => {
       const { statusCode } = await app.inject(a.host, {
         method: 'POST',
-        url: '/api/auth/change-password',
+        url: '/api/auth/sign-in/email',
         remoteAddress: from,
-        payload: { currentPassword: 'x', newPassword: 'y' },
+        payload: { email: `x${(asked += 1)}`, password: 'y' },
       });
       return statusCode === 429 ? 'limited' : 'answered';
     };
@@ -1107,6 +1110,196 @@ describe('breach check', () => {
   });
 });
 
+const signInWith = (email: string, password: string, cookie?: string) =>
+  app.inject(a.host, {
+    method: 'POST',
+    url: '/api/auth/sign-in/email',
+    payload: { email, password },
+    ...(cookie ? { cookie } : {}),
+  });
+/** The known-device cookie a sign-in set, as a Cookie header. */
+const knownDeviceOf = (response: { cookies: { name: string; value: string }[] }) => {
+  const found = response.cookies.find((c) => c.name.endsWith('known_device'));
+  if (!found) throw new Error('no known-device cookie');
+  return `${found.name}=${found.value}`;
+};
+
+describe('limits a campus shares (audit A28)', () => {
+  it('lets no one use up the address’s code limit without a cookie we signed, and counts each holder on its own', async () => {
+    const from = '203.0.113.92';
+    const code = (cookie?: string) =>
+      app.inject(a.host, {
+        method: 'POST',
+        url: '/api/auth/two-factor/verify-totp',
+        remoteAddress: from,
+        payload: { code: '000000' },
+        ...(cookie ? { cookie } : {}),
+      });
+    for (let i = 0; i < 205; i++)
+      expect(
+        (await code(i % 2 ? 'praxis.two_factor=made-up.c2lnbmF0dXJl' : undefined)).statusCode,
+      ).toBe(401);
+    // A student looping wrong codes in their own session is stopped on their own.
+    const student = await newPerson(a, 'student');
+    const own = (await signIn(app, a, student)).cookie;
+    const answers = [];
+    for (let i = 0; i < 40; i++) answers.push((await code(own)).statusCode);
+    expect(answers.at(-1)).toBe(429);
+
+    const t0 = await freshStep();
+    const professor = await newPerson(a, 'professor');
+    const secret = await enrolTotp(professor, (await signIn(app, a, professor)).cookie);
+    const password = await app.inject(a.host, {
+      method: 'POST',
+      url: '/api/auth/sign-in/email',
+      remoteAddress: from,
+      payload: { email: professor.email, password: professor.password },
+    });
+    const second = await app.inject(a.host, {
+      method: 'POST',
+      url: '/api/auth/two-factor/verify-totp',
+      remoteAddress: from,
+      cookie: cookieFrom(password),
+      payload: { code: totp(secret, t0 + 30_000) },
+    });
+    expect(second.statusCode).toBe(200);
+  });
+
+  it('counts password changes per session, and no passkey, reset or sign-out request per address', async () => {
+    const from = '203.0.113.93';
+    const send = (method: 'GET' | 'POST', path: string, payload?: object, cookie?: string) =>
+      app.inject(a.host, {
+        method,
+        url: `/api/auth/${path}`,
+        remoteAddress: from,
+        ...(payload ? { payload } : {}),
+        ...(cookie ? { cookie } : {}),
+      });
+    const body = { currentPassword: 'x', newPassword: 'y' };
+    for (let i = 0; i < 205; i++)
+      expect((await send('POST', 'change-password', body)).statusCode).toBe(401);
+    const answers = new Set<number>();
+    for (let i = 0; i < 105; i++) {
+      answers.add((await send('GET', 'passkey/generate-authenticate-options')).statusCode);
+      answers.add((await send('GET', 'passkey/list-user-passkeys')).statusCode);
+      answers.add((await send('POST', 'sign-out', {})).statusCode);
+      answers.add(
+        (
+          await send('POST', 'reset-password', {
+            token: 'made-up',
+            newPassword: 'a-new-password-for-2026',
+          })
+        ).statusCode,
+      );
+    }
+    expect(answers).not.toContain(429);
+    // Someone else at the same address still changes their password; one session guessing stops.
+    const student = await newPerson(a, 'student');
+    const own = (await signIn(app, a, student)).cookie;
+    for (let i = 0; i < 30; i++) await send('POST', 'change-password', body, own);
+    expect((await send('POST', 'change-password', body, own)).statusCode).toBe(429);
+    const other = await newPerson(a, 'student');
+    const changed = await send(
+      'POST',
+      'change-password',
+      { currentPassword: other.password, newPassword: 'a-new-password-for-2026' },
+      (await signIn(app, a, other)).cookie,
+    );
+    expect(changed.statusCode).toBe(200);
+  });
+
+  it('gives the app’s start its own allowance per address, well above the API’s', async () => {
+    const from = '203.0.113.91';
+    const limited = [];
+    for (let i = 0; i < 1_210; i++) {
+      const boot = await app.inject(a.host, {
+        method: 'GET',
+        url: '/api/bootstrap',
+        remoteAddress: from,
+      });
+      if (boot.statusCode === 429) limited.push(i);
+    }
+    expect(limited).toEqual([]);
+  });
+});
+
+describe('a sign-in paused by someone else (audit A27)', () => {
+  const wrong = 'wrong-password-x';
+  const attempt = signInWith;
+  const pause = async (email: string) => {
+    for (let i = 0; i < 5; i++) await attempt(email, wrong);
+    expect((await attempt(email, wrong)).statusCode).toBe(429);
+  };
+
+  it('is lifted by a reset link and by a one-time password', async () => {
+    const student = await newPerson(a, 'student');
+    await pause(student.email);
+    expect((await requestReset(a, student.email)).statusCode).toBe(200);
+    expect((await reset(a, await tokenFor(student), 'a-new-password-2026')).statusCode).toBe(200);
+    expect((await attempt(student.email, 'a-new-password-2026')).statusCode).toBe(200);
+
+    await pause(student.email);
+    const boss = await strongSession(app, a, await newPerson(a, 'principal'));
+    const given = await app.inject(a.host, {
+      method: 'POST',
+      url: `/api/people/${student.id}/one-time-password`,
+      cookie: boss,
+    });
+    expect(given.statusCode).toBe(200);
+    const { oneTimePassword } = given.json<{ oneTimePassword: string }>();
+    expect((await attempt(student.email, oneTimePassword)).statusCode).toBe(200);
+  });
+
+  it('lets a device that signed in to the account before through, with a count of its own', async () => {
+    const professor = await newPerson(a, 'professor');
+    const own = knownDeviceOf(await attempt(professor.email, professor.password));
+    const student = await newPerson(a, 'student');
+    const theirs = knownDeviceOf(await attempt(student.email, student.password));
+    await pause(professor.email);
+
+    // A device known for another account is no way past the pause, even with the right password.
+    expect((await attempt(professor.email, professor.password, theirs)).statusCode).toBe(429);
+    // The professor's own device signs in.
+    expect((await attempt(professor.email, professor.password, own)).statusCode).toBe(200);
+    // Others are still paused.
+    expect((await attempt(professor.email, wrong)).statusCode).toBe(429);
+    // Wrong passwords from the known device are counted for it, and pause it too.
+    for (let i = 0; i < 5; i++)
+      expect((await attempt(professor.email, wrong, own)).statusCode).toBe(401);
+    expect((await attempt(professor.email, professor.password, own)).statusCode).toBe(429);
+  });
+
+  it('knows the device that reset the password, whatever is guessed elsewhere right after', async () => {
+    const student = await newPerson(a, 'student');
+    await requestReset(a, student.email);
+    const password = 'a-new-password-for-2026';
+    const done = await reset(a, await tokenFor(student), password);
+    expect(done.statusCode).toBe(200);
+    const own = knownDeviceOf(done);
+    await pause(student.email);
+    expect((await attempt(student.email, password)).statusCode).toBe(429);
+    expect((await attempt(student.email, password, own)).statusCode).toBe(200);
+  });
+
+  it('forgets the devices of a password that was replaced', async () => {
+    const student = await newPerson(a, 'student');
+    const first = await attempt(student.email, student.password);
+    const device = first.cookies.find((c) => c.name.endsWith('known_device'));
+    const boss = await strongSession(app, a, await newPerson(a, 'principal'));
+    const given = await app.inject(a.host, {
+      method: 'POST',
+      url: `/api/people/${student.id}/one-time-password`,
+      cookie: boss,
+    });
+    const { oneTimePassword } = given.json<{ oneTimePassword: string }>();
+    await pause(student.email);
+    expect(
+      (await attempt(student.email, oneTimePassword, `${device?.name}=${device?.value}`))
+        .statusCode,
+    ).toBe(429);
+  });
+});
+
 describe('Turnstile', () => {
   let stub: Server;
   let verifyUrl = '';
@@ -1185,6 +1378,32 @@ describe('Turnstile', () => {
       expect((await attempt('pass')).statusCode).toBe(200);
       // A token made on another site is refused, so it cannot be carried over from one.
       expect((await attempt('elsewhere')).statusCode).toBe(403);
+    } finally {
+      await guarded.close();
+    }
+  });
+
+  it('counts only requests whose token passed against the address’s sign-in limit (audit A28)', async () => {
+    const guarded = await startApp({
+      auth: { turnstile: { secretKey: 'test-secret', verifyUrl } },
+    });
+    try {
+      const from = '203.0.113.90';
+      const student = await newPerson(a, 'student');
+      const attempt = (token?: string) =>
+        guarded.inject(a.host, {
+          method: 'POST',
+          url: '/api/auth/sign-in/email',
+          remoteAddress: from,
+          payload: { email: student.email, password: student.password },
+          headers: token ? { 'x-captcha-response': token } : {},
+        });
+      // A flood with no token or a failing one, from the campus's one address.
+      for (let i = 0; i < 205; i++) {
+        const refused = await attempt(i % 5 === 0 ? 'fail' : undefined);
+        expect([400, 403]).toContain(refused.statusCode);
+      }
+      expect((await attempt('pass')).statusCode).toBe(200);
     } finally {
       await guarded.close();
     }

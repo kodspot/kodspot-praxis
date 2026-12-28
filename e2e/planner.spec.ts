@@ -58,13 +58,15 @@ test('a professor builds a menu course by course and publishes it later', async 
     lines: [],
   });
 
-  // The professor plans it: they see only their own batches' practicals.
-  const boss = await (await browser.newContext()).newPage();
+  // The professor plans it: they see only their own batches' practicals. Their laptop's clock is
+  // set to another zone: the publish time is the college's all the same (audit A60).
+  const boss = await (await browser.newContext({ timezoneId: 'America/New_York' })).newPage();
   await staff(boss, professor);
 
   await boss.goto('/sessions/new');
   await expect(boss.getByRole('heading', { name: 'When and where' })).toBeVisible();
-  await choose(boss.getByLabel('Batch'), { label: `P-${t} · Pastry ${t}` });
+  // A programme's code is kept in capitals (audit A52).
+  await choose(boss.getByLabel('Batch'), { label: `P-${t.toUpperCase()} · Pastry ${t}` });
   await boss.getByLabel('Day', { exact: true }).fill(dayIn(2));
   await boss.getByRole('radio', { name: `Pastry lab ${t}` }).click();
 
@@ -124,4 +126,31 @@ test('a professor builds a menu course by course and publishes it later', async 
     'aria-checked',
     'true',
   );
+  await expect(boss.getByLabel('Publish at')).toHaveValue(`${dayIn(1)}T08:00`);
+  const id = /\/sessions\/([0-9a-f-]{36})/.exec(boss.url())?.[1] ?? '';
+  const stored = await api(head, 'GET', `/api/sessions/${id}`);
+  // 08:00 in Kolkata, whatever the laptop's zone.
+  expect(Reflect.get(Object(stored), 'publishedAt')).toBe(`${dayIn(1)}T02:30:00.000Z`);
+
+  // Audit A24: the principal saves a change while the professor has it open. The professor's save
+  // is refused with what they typed kept, and taken when made again.
+  await api(head, 'PATCH', `/api/sessions/${id}`, {
+    scheduledOn: dayIn(2),
+    startTime: '09:30',
+    pax: 30,
+  });
+  // The professor's Wi-Fi drops and comes back: the app reads the practical again in the
+  // background, and the form's own copy still decides (review of A24).
+  const reread = boss.waitForResponse(
+    (r) => r.request().method() === 'GET' && r.url().endsWith(`/api/sessions/${id}`),
+  );
+  await boss.context().setOffline(true);
+  await boss.context().setOffline(false);
+  await reread;
+  await note.fill('Use full-cream milk, warmed.');
+  await boss.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(boss.getByText(/Someone else saved this practical/)).toBeVisible();
+  await expect(note).toHaveValue('Use full-cream milk, warmed.');
+  await boss.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(boss.getByText('Saved.')).toBeVisible();
 });

@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { runWithTenant } from '@praxis/db';
 import { uuidv7 } from '@praxis/shared';
 // By path: the worker depends on the API for its own tests, so the API cannot depend on it.
+import { runRetention } from '../../worker/src/erasure.ts';
 import { markExportFailed, renderExport } from '../../worker/src/journal.ts';
 import { extractText, getDocumentProxy } from 'unpdf';
 import sharp from 'sharp';
@@ -285,6 +286,46 @@ describe('J8: the printed journal', () => {
       items: { type: string; link: string }[];
     }>().items;
     expect(inbox.find((n) => n.type === 'export_ready')?.link).toBe('/journal');
+  });
+
+  it('prints the practical’s menu as it was when the sheet was submitted (audit A65)', async () => {
+    // A student of their own: the pupil's journals an hour are counted by the tests below.
+    const student = await newPerson(a, 'student');
+    await runWithTenant(a.id, () =>
+      db
+        .insertInto('batch_members')
+        .values({ batch_id: batchId, user_id: student.id, member_kind: 'student' })
+        .execute(),
+    );
+    const cookie = (await signIn(app, a, student)).cookie;
+    const id = await written(cookie, 'Simmer the milk.');
+    const later = `Kheer ${tag()}`;
+    const laterId = (
+      await call('POST', '/api/catalogue/dishes', boss, {
+        code: `K-${tag()}`,
+        name: later,
+        basePax: 4,
+        lines: [{ ingredientId: riceId, quantity: 100, unitId: grams }],
+      })
+    ).json<{ id: string }>().id;
+    const { dishName } = (await call('GET', `/api/records/${id}`, cookie)).json<{
+      dishName: string;
+    }>();
+    // A dish put on the practical's menu after the sheet went in.
+    await runWithTenant(a.id, async () => {
+      const { session_id } = await db
+        .selectFrom('work_records')
+        .select('session_id')
+        .where('id', '=', id)
+        .executeTakeFirstOrThrow();
+      await db
+        .insertInto('session_items')
+        .values({ session_id, dish_id: laterId, position: 9 })
+        .execute();
+    });
+    const { text } = await exported([id], 'mise', cookie);
+    expect(text.toLowerCase()).toContain(`menu ${dishName.toLowerCase()}`);
+    expect(text).not.toContain(later);
   });
 
   it('prints a student’s text as written, never as Typst markup (ASVS V1.3.7)', async () => {
@@ -607,5 +648,197 @@ describe('the journal limit per student (ASVS V2.4.1)', () => {
     const made = answers.find((r) => r.statusCode === 200)?.json<{ id: string }>().id ?? '';
     const again = await call('POST', `/api/journal/exports/${made}/again`, pupil);
     expect(again.statusCode).toBe(429);
+  });
+});
+
+describe('journal files (audit A93, A34)', () => {
+  // The limit test above leaves no room this hour.
+  beforeAll(() => setting('journal.per_hour', 100));
+
+  it('leaves no file behind when the finished journal cannot be recorded', async () => {
+    // A sign-in of its own: the route's limit per session is spent by the tests above.
+    const cookie = (await signIn(app, a, pupilPerson)).cookie;
+    const created = await call('POST', '/api/journal/exports', cookie, {
+      template: 'mise',
+      recordIds: [second],
+    });
+    expect(created.statusCode).toBe(200);
+    const exportId = created.json<{ id: string }>().id;
+    const put = app.storage.put.bind(app.storage);
+    const stored: string[] = [];
+    // The store takes the PDF; then the database refuses its row (its id is already taken).
+    const spy = vi.spyOn(app.storage, 'put').mockImplementation(async (key, bytes) => {
+      await put(key, bytes);
+      const id = /\/exports\/([^/]+)\//.exec(key)?.[1];
+      if (!id) return;
+      stored.push(key);
+      await runWithTenant(a.id, () =>
+        db
+          .insertInto('media')
+          .values({
+            id,
+            kind: 'pdf_export',
+            byte_size: 1,
+            object_key: `${key}.taken`,
+            content_type: 'application/pdf',
+            status: 'deleted',
+          })
+          .execute(),
+      );
+    });
+    try {
+      await expect(
+        runWithTenant(a.id, () =>
+          renderExport({ db, storage: app.storage, typst, tenantId: a.id }, exportId),
+        ),
+      ).rejects.toThrow(/duplicate key/);
+    } finally {
+      spy.mockRestore();
+    }
+    expect(stored).toHaveLength(1);
+    expect(await app.storage.get(stored[0] ?? '')).toBeNull();
+  });
+  it('makes a journal again without a photo taken down while it was being made (review of A35)', async () => {
+    const cookie = (await signIn(app, a, pupilPerson)).cookie;
+    const record = await written(cookie, 'Taken down while printing.');
+    const created = await call('POST', '/api/journal/exports', cookie, {
+      template: 'mise',
+      recordIds: [record],
+    });
+    expect(created.statusCode).toBe(200);
+    const exportId = created.json<{ id: string }>().id;
+    const get = app.storage.get.bind(app.storage);
+    let takenDown = false;
+    // The worker has read the photo when the professor takes it down.
+    const spy = vi.spyOn(app.storage, 'get').mockImplementation(async (key) => {
+      const bytes = await get(key);
+      if (!takenDown && key.includes('/photos/')) {
+        takenDown = true;
+        await runWithTenant(a.id, () =>
+          db
+            .updateTable('media')
+            .set({ status: 'taken_down' })
+            .where('object_key', '=', key)
+            .execute(),
+        );
+      }
+      return bytes;
+    });
+    try {
+      await runWithTenant(a.id, () =>
+        renderExport({ db, storage: app.storage, typst, tenantId: a.id }, exportId),
+      );
+    } finally {
+      spy.mockRestore();
+    }
+    expect(takenDown).toBe(true);
+    const file = await call('GET', `/api/journal/exports/${exportId}/file`, cookie);
+    expect(file.statusCode).toBe(200);
+    const { text } = await extractText(await getDocumentProxy(new Uint8Array(file.rawPayload)), {
+      mergePages: true,
+    });
+    expect(text).toContain('Taken down while printing.');
+    // The photo's credit is printed beside it: gone with it.
+    expect(text).not.toContain('Chef Asha');
+  });
+
+  it('removes the old file of a journal made again after it expired, the same night (audit A34)', async () => {
+    const cookie = (await signIn(app, a, pupilPerson)).cookie;
+    const { exportId } = await exported([second], 'mise', cookie);
+    const old = await runWithTenant(a.id, async () => {
+      const row = await db
+        .selectFrom('pdf_exports as e')
+        .innerJoin('media as m', 'm.id', 'e.media_id')
+        .select(['m.id', 'm.object_key'])
+        .where('e.id', '=', exportId)
+        .executeTakeFirstOrThrow();
+      // Its 30 days are over, and the night has not run yet.
+      const past = new Date(Date.now() - 1000);
+      await db
+        .updateTable('pdf_exports')
+        .set({ expires_at: past })
+        .where('id', '=', exportId)
+        .execute();
+      await db.updateTable('media').set({ delete_after: past }).where('id', '=', row.id).execute();
+      return row;
+    });
+    const again = await call('POST', `/api/journal/exports/${exportId}/again`, cookie);
+    expect(again.json<{ status: string }>().status).toBe('queued');
+    await runWithTenant(a.id, () => runRetention({ db, storage: app.storage }, new Date()));
+    const left = await runWithTenant(a.id, () =>
+      db.selectFrom('media').select('id').where('id', '=', old.id).executeTakeFirst(),
+    );
+    expect(left).toBeUndefined();
+    expect(await app.storage.get(old.object_key)).toBeNull();
+  });
+  it('refuses a journal with more photos than one render can hold, and says so (audit A33)', async () => {
+    const cookie = (await signIn(app, a, pupilPerson)).cookie;
+    const record = await written(cookie, 'Many photos.');
+    const made = await call('POST', '/api/journal/exports', cookie, {
+      template: 'mise',
+      recordIds: [record],
+    });
+    expect(made.statusCode).toBe(200);
+    const exportId = made.json<{ id: string }>().id;
+    await runWithTenant(a.id, async () => {
+      await db
+        .updateTable('pdf_exports')
+        .set({ status: 'failed' })
+        .where('id', '=', exportId)
+        .execute();
+      // 120 more photos on the record: 121 in all.
+      await db
+        .insertInto('media')
+        .values(
+          Array.from({ length: 120 }, () => {
+            const id = uuidv7();
+            return {
+              id,
+              kind: 'dish_photo',
+              entity_type: 'work_record',
+              entity_id: record,
+              object_key: `${a.id}/photos/${id}/screen.jpg`,
+              content_type: 'image/jpeg',
+              byte_size: 1,
+              status: 'ready',
+            };
+          }),
+        )
+        .execute();
+    });
+    const refused = await call('POST', '/api/journal/exports', cookie, {
+      template: 'mise',
+      recordIds: [record],
+    });
+    expect(refused.statusCode).toBe(400);
+    expect(refused.json()).toMatchObject({
+      error: 'too_many_photos',
+      message:
+        'These records have 121 photos, and one journal takes up to 120. Choose fewer records.',
+    });
+    const again = await call('POST', `/api/journal/exports/${exportId}/again`, cookie);
+    expect(again.statusCode).toBe(400);
+    expect(again.json<{ error: string }>().error).toBe('too_many_photos');
+    expect(
+      (await call('GET', '/api/journal/records', cookie))
+        .json<{ records: { id: string; photos: number }[] }>()
+        .records.find((r) => r.id === record)?.photos,
+    ).toBe(121);
+  });
+  it('sends the file as it is read from storage, never held whole (audit A32)', async () => {
+    const cookie = (await signIn(app, a, pupilPerson)).cookie;
+    const read: string[] = [];
+    const get = app.storage.get.bind(app.storage);
+    const spy = vi.spyOn(app.storage, 'get').mockImplementation(async (key) => {
+      if (key.includes('/exports/')) read.push(key);
+      return get(key);
+    });
+    try {
+      const { pages } = await exported([second], 'mise', cookie);
+      expect(pages).toBeGreaterThan(0);
+    } finally {
+      spy.mockRestore();
+    }
+    expect(read).toEqual([]);
   });
 });

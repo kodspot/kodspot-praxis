@@ -109,6 +109,26 @@ test('a professor reviews a class in one pass; the student sees only what the co
 
   // The first goes back to the student with a note; the next opens.
   await expect(teacher.getByRole('heading', { name: 'Your review' })).toBeVisible();
+  // What is typed while a draft is being saved stays, and the next save takes it.
+  const held = Promise.withResolvers<void>();
+  await teacher.route('**/review', async (route) => {
+    if (route.request().method() === 'PUT') await held.promise;
+    await route.continue();
+  });
+  const words = teacher.getByLabel("Chef's feedback");
+  await words.fill('Good');
+  await teacher.getByRole('button', { name: 'Save draft' }).click();
+  await words.fill('Good, and tidy');
+  held.resolve();
+  await expect(teacher.getByText('Saved as a draft.')).toBeVisible();
+  await expect(words).toHaveValue('Good, and tidy');
+  await teacher.unroute('**/review');
+  await teacher.getByRole('button', { name: 'Save draft' }).click();
+  await expect
+    .poll(async () =>
+      JSON.stringify(await api(teacher, 'GET', `/api/records/${records[0]}/review`)),
+    )
+    .toContain('Good, and tidy');
   await teacher.getByRole('button', { name: 'Return for correction' }).click();
   const sheet = teacher.getByRole('dialog');
   await sheet.getByLabel('Note for the student').fill('Add the tempering step.');

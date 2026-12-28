@@ -12,6 +12,11 @@ on:
 permissions:
   contents: read
 
+env:
+  # Third-party scanners are pinned by digest like the actions: a re-pointed tag cannot change
+  # what runs here (audit A50).
+  TRIVY: ghcr.io/aquasecurity/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
+
 concurrency:
   # The event too: the nightly run and a push to main share a ref, and must not cancel each other.
   group: ci-${{ github.event_name }}-${{ github.ref }}
@@ -58,7 +63,7 @@ jobs:
         run: >
           docker run --rm -v "$PWD:/repo"
           -e GIT_CONFIG_COUNT=1 -e GIT_CONFIG_KEY_0=safe.directory -e GIT_CONFIG_VALUE_0=/repo
-          ghcr.io/gitleaks/gitleaks:v8.30.1 git /repo --redact --no-banner
+          ghcr.io/gitleaks/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f git /repo --redact --no-banner
       # Each scan runs even when an earlier one fails, so one run shows every finding.
       - name: Risky code patterns (Semgrep)
         if: ${{ !cancelled() }}
@@ -69,7 +74,7 @@ jobs:
       - name: Risky config (Trivy)
         if: ${{ !cancelled() }}
         run: >
-          docker run --rm -v "$PWD:/repo" ghcr.io/aquasecurity/trivy:0.77.0
+          docker run --rm -v "$PWD:/repo" "$TRIVY"
           fs --scanners misconfig --severity HIGH,CRITICAL --exit-code 1 /repo
       # New flaws in what we already ship fail the nightly run and pull requests that change what we
       # ship; elsewhere they are reported and do not stop a release (ADR-0031).
@@ -85,7 +90,7 @@ jobs:
         env:
           CODE: ${{ steps.strict.outputs.code }}
         run: >
-          docker run --rm -v "$PWD:/repo" ghcr.io/aquasecurity/trivy:0.77.0
+          docker run --rm -v "$PWD:/repo" "$TRIVY"
           fs --scanners vuln --severity HIGH,CRITICAL --exit-code "${CODE:-1}" /repo
 
   integration:
@@ -153,6 +158,7 @@ jobs:
           --label org.opencontainers.image.source=https://github.com/kodspot/kodspot-praxis
           --label org.opencontainers.image.revision="$GITHUB_SHA"
           --tag praxis:ci .
+          && docker image inspect --format '{{.Id}}' praxis:ci >"$RUNNER_TEMP/image-id"
       - name: Starts and answers health checks
         run: |
           docker run --detach --name praxis --publish 127.0.0.1:3000:3000 \
@@ -168,21 +174,39 @@ jobs:
       - name: Show the logs if it did not start
         if: failure()
         run: docker logs praxis || true
-      - name: Vulnerabilities in the image (Trivy)
+      # The scanners read saved copies of the images and never get the Docker socket, so no
+      # third-party tool can change the image pushed below (audit A50).
+      - name: Save the images for the scanners
+        run: |
+          # The database image deploy.sh builds on the VM, from the same pinned Dockerfile.
+          docker build --quiet --tag praxis-db:ci infra/db
+          mkdir -p "$RUNNER_TEMP/img" "$RUNNER_TEMP/trivy"
+          docker save --output "$RUNNER_TEMP/img/praxis.tar" praxis:ci
+          docker save --output "$RUNNER_TEMP/img/db.tar" praxis-db:ci
+      # The app, the database and the Tunnel, as the VM runs them (audit A102). Each scan runs even
+      # when an earlier one fails, so one run shows every finding.
+      - name: Vulnerabilities in the images (Trivy)
         env:
           CODE: ${{ steps.strict.outputs.code }}
-        run: >
-          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v "$PWD:/repo:ro"
-          ghcr.io/aquasecurity/trivy:0.77.0
-          image --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --exit-code "${CODE:-1}"
-          --ignorefile /repo/.trivyignore.yaml praxis:ci
+        run: |
+          trivy() {
+            docker run --rm -v "$RUNNER_TEMP/img:/img:ro" -v "$RUNNER_TEMP/trivy:/root/.cache/trivy" -v "$PWD:/repo:ro" "$TRIVY" \
+              image --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --exit-code "${CODE:-1}" \
+              --ignorefile /repo/.trivyignore.yaml "$@"
+          }
+          tunnel="$(grep -oE 'cloudflare/cloudflared:[0-9.]+@sha256:[0-9a-f]{64}' infra/compose.yaml)"
+          rc=0
+          trivy --input /img/praxis.tar || rc=1
+          trivy --input /img/db.tar || rc=1
+          # Google's copy of Docker Hub, by the digest the VM pulls.
+          trivy --platform linux/arm64 "mirror.gcr.io/$tunnel" || rc=1
+          exit "$rc"
       # Everything in the image, by name and version (ASVS V15.1.2), kept with the run.
       - name: Software bill of materials (CycloneDX)
         if: ${{ !cancelled() }}
         run: >
-          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v "$PWD:/out"
-          ghcr.io/aquasecurity/trivy:0.77.0
-          image --format cyclonedx --output /out/sbom.cdx.json praxis:ci
+          docker run --rm -v "$RUNNER_TEMP/img:/img:ro" -v "$RUNNER_TEMP/trivy:/root/.cache/trivy" -v "$PWD:/out" "$TRIVY"
+          image --format cyclonedx --output /out/sbom.cdx.json --input /img/praxis.tar
           && test -s sbom.cdx.json
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() }}
@@ -197,6 +221,8 @@ jobs:
         env:
           TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          # Still the image built above.
+          test "$(docker image inspect --format '{{.Id}}' praxis:ci)" = "$(cat "$RUNNER_TEMP/image-id")"
           echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           docker tag praxis:ci "ghcr.io/kodspot/kodspot-praxis:$GITHUB_SHA"
           docker push --quiet "ghcr.io/kodspot/kodspot-praxis:$GITHUB_SHA"
@@ -227,14 +253,20 @@ jobs:
         include:
           - name: phone, half 1
             projects: --project=phone --shard=1/2
+            browsers: chromium
           - name: phone, half 2
             projects: --project=phone --shard=2/2
+            browsers: chromium
           - name: laptop, half 1
             projects: --project=laptop --shard=1/2
+            browsers: chromium
           - name: laptop, half 2
             projects: --project=laptop --shard=2/2
-          - name: offline and performance
-            projects: --project=offline --project=performance
+            browsers: chromium
+          # The iPhone projects (WebKit; audit A36) ride with the shortest job.
+          - name: offline, performance and iPhone
+            projects: --project=offline --project=performance --project=iphone --project=iphone-offline
+            browsers: chromium webkit
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
@@ -248,7 +280,7 @@ jobs:
           sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
           sudo apt-get install -y --no-install-recommends postgresql-18
       - run: pnpm install --frozen-lockfile
-      - run: pnpm exec playwright install --with-deps chromium
+      - run: pnpm exec playwright install --with-deps ${{ matrix.browsers }}
       - run: pnpm setup:local
       - run: pnpm stack:up
       - run: pnpm db:migrate
@@ -313,6 +345,13 @@ jobs:
           # Inside the worker's memory limit, as ADR-0006 sets: a design that needs more is killed.
           sudo systemd-run --scope --quiet -p MemoryMax=768M -p MemorySwapMax=0 --uid="$(id -u)" --gid="$(id -g)" \
             env "PATH=$PATH" "HOME=$HOME" TYPST_BIN=./typst node scripts/journal-samples.ts work/designs 30 --budget \
+            | sed 's/^/- /' | tee -a "$GITHUB_STEP_SUMMARY"
+          test "${PIPESTATUS[0]}" -eq 0
+      - name: The largest journal the API takes, 120 photos, inside the worker's 768 MB
+        run: |
+          { echo; echo '### The largest journal (audit A33: 120 photos, inside 768 MB)'; echo; } | tee -a "$GITHUB_STEP_SUMMARY"
+          sudo systemd-run --scope --quiet -p MemoryMax=768M -p MemorySwapMax=0 --uid="$(id -u)" --gid="$(id -g)" \
+            env "PATH=$PATH" "HOME=$HOME" TYPST_BIN=./typst node scripts/journal-samples.ts work/most 40 --most \
             | sed 's/^/- /' | tee -a "$GITHUB_STEP_SUMMARY"
           test "${PIPESTATUS[0]}" -eq 0
           { echo; echo '### Harper'; echo; sed 's/^/- /' harper.txt; } | tee -a "$GITHUB_STEP_SUMMARY"

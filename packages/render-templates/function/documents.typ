@@ -5,6 +5,8 @@
 #let data = json("data.json")
 #let ink = rgb("#1c1917")
 #let muted = rgb("#57534e")
+// Kannada and Devanagari come from the Noto fonts beside the others (audit A30).
+#let scripts = ("Noto Sans Kannada", "Noto Sans Devanagari")
 
 #set page(
   paper: "a4",
@@ -14,7 +16,7 @@
     #data.footer #h(1em) Page #counter(page).display() of #counter(page).final().first()
   ]),
 )
-#set text(font: "Instrument Sans", size: 9.5pt, fill: ink, lang: "en")
+#set text(font: ("Instrument Sans", ..scripts), size: 9.5pt, fill: ink, lang: "en")
 
 // The menu: under its courses when it has them (Phase 24), else line by line as written.
 #let menu(f) = {
@@ -36,7 +38,7 @@
     align: horizon,
     if data.college.logo != none { image(data.college.logo, height: 16mm) } else { [] },
     align(center)[
-      #text(font: "Fraunces", size: 13pt, weight: 700, upper(data.college.name))
+      #text(font: ("Fraunces", ..scripts), size: 13pt, weight: 700, upper(data.college.name))
       #if data.college.header != none [
         #linebreak()
         #text(8pt, fill: muted, data.college.header)
@@ -54,10 +56,6 @@
 // One function, as the paper "Banquet Event Order / Function Prospectus".
 #let prospectus(f) = {
   head()
-  // Across the page when the paper must not be taken for a standing permission.
-  if f.stamp != none {
-    place(center + horizon, rotate(-28deg, text(46pt, weight: 800, fill: rgb(190, 30, 30, 20%), f.stamp)))
-  }
   grid(
     columns: (1fr, auto),
     text(9.5pt, weight: 600, f.number),
@@ -138,10 +136,33 @@
   grid(columns: (1fr, 1fr), lab("Prepared by"), align(right, lab("Principal")))
 }
 
+// Every page of one function's paper: the stamp across it, and on a page after the first, its
+// number and stamp at the top, so a page that runs over never stands alone (audit A66).
+#let paper(f) = {
+  set page(
+    // Across the page when the paper must not be taken for a standing permission.
+    background: if f.stamp != none {
+      rotate(-28deg, text(46pt, weight: 800, fill: rgb(190, 30, 30, 20%), f.stamp))
+    },
+    header: context {
+      let start = query(<paper-start>).filter(m => m.location().page() <= here().page()).last()
+      if start.location().page() < here().page() {
+        grid(
+          columns: (1fr, auto),
+          text(8.5pt, weight: 600, f.number + " (continued)"),
+          text(8.5pt, weight: 700, if f.stamp != none { f.stamp } else { "" }),
+        )
+      }
+    },
+  )
+  [#metadata(none) <paper-start>]
+  prospectus(f)
+}
+
 #if data.kind == "prospectus" {
   for (i, f) in data.items.enumerate() {
     if i > 0 { pagebreak() }
-    prospectus(f)
+    paper(f)
   }
 } else {
   report()

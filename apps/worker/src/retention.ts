@@ -5,7 +5,9 @@
 // end must not erase anyone at short notice): through the same erasure as a deletion
 // (erasePerson). Not while their own request for their data is open, or its bundle is being made
 // or still to be downloaded: the warnings tell them to ask (Rule 8(2)). A course end moved later
-// starts the warnings over. Staff, and students in no batch, are not touched here.
+// starts the warnings over. Each step waits until the last warning's email was sent: a failed or
+// lost one is given again as a first warning, the erasure 30 days after it (audit A87). Staff, and
+// students in no batch, are not touched.
 import {
   inTransaction,
   log,
@@ -19,7 +21,8 @@ import {
 } from '@praxis/db';
 import { RIGHTS_STATUS, USER_STATUS } from '@praxis/shared';
 
-const DAY = 86_400_000;
+const HOUR = 3_600_000;
+const DAY = 24 * HOUR;
 /** Still in the college's hands: blocked people are kept to their date like anyone else. */
 const KEPT = [USER_STATUS.active, USER_STATUS.invited, USER_STATUS.blocked];
 
@@ -103,11 +106,46 @@ async function asking(db: Db, userId: string, now: Date): Promise<boolean> {
         eb('status', 'in', [RIGHTS_STATUS.open, RIGHTS_STATUS.inProgress]),
         eb('bundle_status', '=', 'pending'),
         eb.and([eb('bundle_status', '=', 'ready'), eb('bundle_expires_at', '>', now)]),
+        // Failed: the principal has 30 days to make it again; never held for ever.
+        eb.and([
+          eb('bundle_status', '=', 'failed'),
+          eb('updated_at', '>', new Date(now.getTime() - 30 * DAY)),
+        ]),
       ]),
     )
     .limit(1)
     .executeTakeFirst();
   return open !== undefined;
+}
+
+/** An email's retries last about half an hour: one still waiting after this was lost (review). */
+const EMAIL_LOST = 3 * DAY;
+
+/**
+ * What became of the person's latest warning email (audit A87): sent (a bounce or complaint means
+ * it went), still being sent, or not sent (failed after its retries, no longer there, or still
+ * waiting days on, its job lost). One that went less than two days ago counts as still being sent:
+ * the 48 hours are the student's from when it went, give or take the hour its retries take.
+ */
+async function lastWarning(
+  db: Db,
+  userId: string,
+  now: Date,
+): Promise<'sent' | 'sending' | 'not_sent'> {
+  const email = await db
+    .selectFrom('email_messages')
+    .select(['status', 'created_at', 'sent_at'])
+    .where('user_id', '=', userId)
+    .where('template', 'in', ['retention_first', 'retention_last'])
+    .orderBy('created_at', 'desc')
+    .orderBy('id', 'desc')
+    .limit(1)
+    .executeTakeFirst();
+  if (email?.status === 'queued')
+    return now.getTime() - email.created_at.getTime() > EMAIL_LOST ? 'not_sent' : 'sending';
+  if (!email || email.status === 'failed') return 'not_sent';
+  const went = (email.sent_at ?? email.created_at).getTime();
+  return now.getTime() - went < 2 * DAY - HOUR ? 'sending' : 'sent';
 }
 
 async function warn(
@@ -161,6 +199,7 @@ export async function courseEndNightly(
   const at = now.getTime();
   let warned = 0;
   let warnedFirst = 0;
+  let warnedAgain = 0;
   let due = 0;
   try {
     for (const person of await students(db)) {
@@ -182,6 +221,16 @@ export async function courseEndNightly(
         // The second 48 hours before the erasure, which is never sooner than 30 days after the first.
         const erasure = Math.max(person.end, (person.warnedAt ?? at) + NOTICE);
         if (at >= erasure - 2 * DAY) {
+          // Only once the first warning's email went: one that failed is given again, the 30 days
+          // from it (review of A87); one still being sent waits a night.
+          const sent = await lastWarning(db, person.id, now);
+          if (sent === 'sending') continue;
+          if (sent === 'not_sent') {
+            await warn(db, queue, tenantId, person, 1, erasureDay(person, at + NOTICE), now);
+            warned += 1;
+            warnedAgain += 1;
+            continue;
+          }
           await warn(db, queue, tenantId, person, 2, erasureDay(person, at + 2 * DAY), now);
           warned += 1;
         }
@@ -189,6 +238,16 @@ export async function courseEndNightly(
         at >= Math.max(person.end, (person.warnedAt ?? at) + 2 * DAY) &&
         !(await asking(db, person.id, now))
       ) {
+        // Only once the latest warning email went (audit A87): one still being sent waits a night;
+        // one that failed is given again as a first warning, the erasure 30 days after it.
+        const sent = await lastWarning(db, person.id, now);
+        if (sent === 'sending') continue;
+        if (sent === 'not_sent') {
+          await warn(db, queue, tenantId, person, 1, erasureDay(person, at + NOTICE), now);
+          warned += 1;
+          warnedAgain += 1;
+          continue;
+        }
         // Due: handed to the erasure, which runs later the same night.
         await db.transaction().execute(async (trx) => {
           await trx
@@ -219,31 +278,41 @@ export async function courseEndNightly(
     // end typed wrong would otherwise erase a batch with only its students told. Also when the night
     // stops part way: those already warned are not counted again (review).
     const firstWarned = warnedFirst;
+    const againWarned = warnedAgain;
     // A failure here is logged, never thrown: it must not hide why the night stopped (review).
-    if (firstWarned > 0)
-      await tellPrincipals(db, firstWarned).catch((error: unknown) =>
+    const tell = (count: number, note: Note) =>
+      tellPrincipals(db, count, note).catch((error: unknown) =>
         log.error(
-          `Retention: the principal was not told of ${firstWarned} warnings: ${error instanceof Error ? error.message : 'error'}`,
+          `Retention: the principal was not told of ${count} warnings: ${error instanceof Error ? error.message : 'error'}`,
         ),
       );
+    if (firstWarned > 0) await tell(firstWarned, 'first');
+    if (againWarned > 0) await tell(againWarned, 'again');
   }
   return { warned, due };
 }
 
-/** The principal's notice of a night's first warnings: a count, never a name. */
-async function tellPrincipals(db: Db, firstWarned: number): Promise<void> {
+type Note = 'first' | 'again';
+
+/** The principal's notice of a night's warnings: a count, never a name. */
+async function tellPrincipals(db: Db, count: number, note: Note): Promise<void> {
   const principals = await rightsManagers(db);
   if (principals.length === 0) return;
+  const one = count === 1;
+  const notice =
+    note === 'first'
+      ? {
+          title: 'Students were told their records will be erased',
+          body: `${count} ${one ? 'student was' : 'students were'} told tonight that a year after their course ended, their records go in 30 days. If a course end is wrong, correct it under Academic now.`,
+          link: '/academic',
+        }
+      : {
+          title: 'Warning emails could not be sent',
+          body: `${count} ${one ? 'student’s warning email' : 'students’ warning emails'} could not be sent: they were warned again, and their records go 30 days from now instead. Check their email addresses under People.`,
+          link: '/people',
+        };
   await db
     .insertInto('notifications')
-    .values(
-      principals.map((userId) => ({
-        user_id: userId,
-        type: 'retention_warning',
-        title: 'Students were told their records will be erased',
-        body: `${firstWarned} ${firstWarned === 1 ? 'student was' : 'students were'} told tonight that a year after their course ended, their records go in 30 days. If a course end is wrong, correct it under Academic now.`,
-        link: '/academic',
-      })),
-    )
+    .values(principals.map((userId) => ({ user_id: userId, type: 'retention_warning', ...notice })))
     .execute();
 }

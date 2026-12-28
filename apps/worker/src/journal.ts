@@ -217,7 +217,8 @@ export async function journalData(db: Db, exportId: string) {
           pax: r.pax,
           time: r.cooking_time_min,
           temperature: r.temperature_c,
-          menu: menus.filter((m) => m.record_id === id).map((m) => m.name),
+          // As it was at submission; a sheet submitted before that was kept prints today's (A65).
+          menu: r.menu_names ?? menus.filter((m) => m.record_id === id).map((m) => m.name),
           lines: lines
             .filter((l) => l.record_id === id)
             .map((l, n) => ({
@@ -348,47 +349,73 @@ export async function renderExport(deps: JournalDeps, exportId: string): Promise
     const sha256 = createHash('sha256').update(pdf).digest();
     const pages = pageCount(pdf);
     const expires = new Date(Date.now() + KEEP_MS);
-    await db.transaction().execute(async (trx) => {
-      await trx
-        .insertInto('media')
-        .values({
-          id: mediaId,
-          kind: 'pdf_export',
-          owner_user_id: userId,
-          entity_type: 'pdf_export',
-          entity_id: exportId,
-          object_key: key,
-          content_type: 'application/pdf',
-          byte_size: pdf.length,
-          sha256,
-          status: 'ready',
-          delete_after: expires,
-        })
-        .execute();
-      await trx
-        .updateTable('pdf_exports')
-        .set({
-          status: 'ready',
-          media_id: mediaId,
-          sha256,
-          page_count: pages,
-          byte_size: pdf.length,
-          expires_at: expires,
-          error: null,
-        })
-        .where('id', '=', exportId)
-        .execute();
-      await trx
-        .insertInto('notifications')
-        .values({
-          user_id: userId,
-          type: 'export_ready',
-          title: 'Your journal is ready to download',
-          body: `${data.records.length} records${pages ? `, ${pages} pages` : ''}. It is kept for 30 days.`,
-          link: '/journal',
-        })
-        .execute();
-    });
+    // The photos it printed (the college's logo apart).
+    const printed = files.filter((f) => f.file !== 'logo.jpg').map((f) => f.key);
+    const recorded = await db
+      .transaction()
+      .execute(async (trx) => {
+        // A photo taken down while this was made (audit A35): the take-down waits on these locks,
+        // then expires the journal; one taken down first sends this back to be made again.
+        if (printed.length > 0) {
+          const still = await trx
+            .selectFrom('media')
+            .select('id')
+            .where('object_key', 'in', printed)
+            .where('status', '=', 'ready')
+            .forShare()
+            .execute();
+          if (still.length < printed.length) return false;
+        }
+        await trx
+          .insertInto('media')
+          .values({
+            id: mediaId,
+            kind: 'pdf_export',
+            owner_user_id: userId,
+            entity_type: 'pdf_export',
+            entity_id: exportId,
+            object_key: key,
+            content_type: 'application/pdf',
+            byte_size: pdf.length,
+            sha256,
+            status: 'ready',
+            delete_after: expires,
+          })
+          .execute();
+        await trx
+          .updateTable('pdf_exports')
+          .set({
+            status: 'ready',
+            media_id: mediaId,
+            sha256,
+            page_count: pages,
+            byte_size: pdf.length,
+            expires_at: expires,
+            error: null,
+          })
+          .where('id', '=', exportId)
+          .execute();
+        await trx
+          .insertInto('notifications')
+          .values({
+            user_id: userId,
+            type: 'export_ready',
+            title: 'Your journal is ready to download',
+            body: `${data.records.length} records${pages ? `, ${pages} pages` : ''}. It is kept for 30 days.`,
+            link: '/journal',
+          })
+          .execute();
+        return true;
+      })
+      .catch(async (error: unknown) => {
+        // Not recorded: nothing else would find the file, so it goes now (audit A93).
+        await storage.remove(key).catch(() => undefined);
+        throw error;
+      });
+    if (!recorded) {
+      await storage.remove(key);
+      return await renderExport(deps, exportId);
+    }
     return true;
   } finally {
     await rm(work, { recursive: true, force: true });

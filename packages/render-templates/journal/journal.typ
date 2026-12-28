@@ -5,7 +5,8 @@
 #let muted = luma(95)
 
 #set document(title: data.title, author: data.student.name)
-#set text(font: "Libertinus Serif", size: 10.5pt, lang: "en")
+// Kannada and Devanagari come from the Noto fonts beside the others (audit A30).
+#set text(font: ("Libertinus Serif", "Noto Sans Kannada", "Noto Sans Devanagari"), size: 10.5pt, lang: "en")
 #set par(justify: true, leading: 0.62em)
 #set page(
   paper: "a4",

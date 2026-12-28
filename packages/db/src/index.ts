@@ -56,6 +56,31 @@ function joinResults(result: unknown): unknown {
   return { rows: result.flatMap((one: unknown) => Reflect.get(Object(one), 'rows') ?? []) };
 }
 
+/** The app's connection skips row-level security: nothing may run on it. */
+export class RlsRoleError extends Error {
+  constructor() {
+    super(
+      'The app connection skips row-level security (a superuser or BYPASSRLS role): refusing to run. Connect as the app role (RUNBOOK).',
+    );
+  }
+}
+
+/**
+ * Refuses a connection whose role skips row-level security, a superuser's or one with BYPASSRLS:
+ * tenant isolation rests on the API, the worker and the admin commands connecting as the app role,
+ * and an owner's address pasted into the wrong setting would show every college to everyone, or
+ * let a demo reset delete another college's records (audit A79). Run before serving or changing
+ * anything.
+ */
+export async function requireRlsRole(db: Db): Promise<void> {
+  const { rows } = await sql<{
+    skips: boolean;
+  }>`select rolsuper or rolbypassrls as skips from pg_roles where rolname = current_user`.execute(
+    db,
+  );
+  if (rows[0]?.skips !== false) throw new RlsRoleError();
+}
+
 /**
  * The tenant-aware database (ADR-0002). Every connection checkout sets app.tenant_id from the
  * context, or clears it, so row-level security applies to every query. With no tenant in
@@ -264,19 +289,29 @@ export async function syncDefaultCourses(
 }
 
 /**
- * Adds any default permission a built-in role is missing, in every college. Never removes one, so a
- * principal's own changes stay. Runs as the owner after migrations, with syncPermissions().
+ * Makes each built-in role hold exactly its default permissions, in every college: what is missing
+ * is added and what the default no longer lists is removed, so taking a permission away in code
+ * takes it away everywhere (audit A82). No route changes a built-in role; one person's exceptions
+ * are grants (user_permission_grants), which this leaves alone. Runs as the owner after
+ * migrations, with syncPermissions(). It runs before the new API starts, and a failed start goes
+ * back to the version before: a key that version still asks for leaves the defaults one release
+ * after the code stops using it, unless taking the right away is the point (ADR-0016).
  */
 export async function syncSystemRoles(
   db: Db,
   defaults: Record<string, { permissions: readonly string[] }>,
 ): Promise<void> {
   for (const [key, role] of Object.entries(defaults)) {
-    if (role.permissions.length === 0) continue;
+    const keys = [...role.permissions];
+    await sql`
+      delete from role_permissions rp using roles r
+      where rp.tenant_id = r.tenant_id and rp.role_id = r.id and r.key = ${key} and r.is_system
+        and rp.permission_key <> all(${keys}::text[])`.execute(db);
+    if (keys.length === 0) continue;
     await sql`
       insert into role_permissions (tenant_id, role_id, permission_key)
       select r.tenant_id, r.id, p.key
-      from roles r cross join unnest(${[...role.permissions]}::text[]) as p(key)
+      from roles r cross join unnest(${keys}::text[]) as p(key)
       where r.key = ${key} and r.is_system
       on conflict do nothing`.execute(db);
   }

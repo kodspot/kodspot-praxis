@@ -31,7 +31,7 @@ const functionLog = (db: Db, userId: string) =>
       'f.nature',
       'f.held_on',
       'f.status',
-      'd.name as duty',
+      sql<string>`coalesce(a.duty_name, d.name)`.as('duty'),
       'a.outcome',
       'a.hours',
       'a.confirmed_at',
@@ -162,6 +162,23 @@ export async function erasePerson(
     // What hangs off their records first (assessments do not cascade); the records take their
     // lines, revisions, export items, share events and showcase picks with them.
     if (recordIds.length) {
+      // A team whose usage the stores counted with one of these sheets keeps what was recorded:
+      // without the sheet it can no longer be worked out again (audit A17). No person in it. Each
+      // team's own lock first, as the API's count of a team takes it, so no count of it at the same
+      // moment sees the sheet gone and the team not yet kept.
+      await sql`
+        select pg_advisory_xact_lock(hashtext('usage:' || t.session_id || ':' || t.dish_id || ':' || t.team_no))
+        from (select distinct session_id, dish_id, team_no from work_records
+              where student_id = ${userId} and kind = 'food_production' and submitted_at is not null
+              order by 1, 2, 3) t`.execute(trx);
+      await sql`
+        insert into kept_team_usage (session_id, dish_id, team_no)
+        select distinct r.session_id, r.dish_id, r.team_no from work_records r
+        where r.student_id = ${userId} and r.kind = 'food_production' and r.submitted_at is not null
+          and exists (select 1 from stock_entries e
+                      where e.kind = 'used' and e.session_id = r.session_id
+                        and e.dish_id = r.dish_id and e.team_no = r.team_no)
+        on conflict do nothing`.execute(trx);
       await trx.deleteFrom('assessments').where('record_id', 'in', recordIds).execute();
       await trx.deleteFrom('work_records').where('id', 'in', recordIds).execute();
     }
@@ -188,6 +205,12 @@ export async function erasePerson(
       .execute();
     await trx.deleteFrom('attendance_entries').where('student_id', '=', userId).execute();
     await trx.deleteFrom('function_assignments').where('user_id', '=', userId).execute();
+    // A planner's note naming them, by name or URN, is blanked through its one narrow function: the
+    // updates are append-only for the app (audit A48). Before the tombstone takes their name.
+    await sql`select erase_function_notes(${userId})`.execute(trx);
+    // A staff member's name leaves the prospectus versions issued with it (audit A65), through its
+    // one narrow function: versions are written once by the app. The paper keeps its date.
+    await sql`select erase_function_version_names(${userId})`.execute(trx);
     await trx.deleteFrom('pdf_exports').where('user_id', '=', userId).execute();
     // The ledger is append-only for the app; erasure goes through its one narrow function. Before
     // the media: an entry may point at a parent-letter scan.
@@ -364,6 +387,11 @@ export async function runRetention(deps: RetentionDeps, now: Date): Promise<Rete
       report.archivePurged += 1;
     });
 
+  // The college's own day, as the API counts it (collegeToday): the night runs at 03:00 in India,
+  // still yesterday in UTC (audit A99).
+  const { timezone } = await db.selectFrom('tenants').select('timezone').executeTakeFirstOrThrow();
+  const today = new Intl.DateTimeFormat('en-CA', { timeZone: timezone }).format(now);
+
   // Profile photos whose consent no longer holds (an 18th birthday on a parent's letter alone, a
   // corrected date of birth, a withdrawal that raced an upload): they stopped showing at once, and
   // are due now, for the purge below (PRIVACY.md section 7).
@@ -378,15 +406,18 @@ export async function runRetention(deps: RetentionDeps, now: Date): Promise<Rete
     const owners = [
       ...new Set(shownPhotos.flatMap((p) => (p.owner_user_id ? [p.owner_user_id] : []))),
     ];
+    // Each owner's newest entry from themselves and from a parent: all purposeState reads.
     const entries = await db
       .selectFrom('consent_entries')
+      .distinctOn(['user_id', 'given_by'])
       .select(['user_id', 'action', 'given_by'])
       .where('purpose_key', '=', 'profile_photo')
       .where('user_id', 'in', owners)
-      .orderBy('created_at')
-      .orderBy('id')
+      .orderBy('user_id')
+      .orderBy('given_by')
+      .orderBy('created_at', 'desc')
+      .orderBy('id', 'desc')
       .execute();
-    const today = now.toISOString().slice(0, 10);
     const letterNeeded = await setting(db, 'privacy.minor_parent_letter');
     for (const photo of shownPhotos) {
       const minor = letterNeeded && photo.minor_until !== null && photo.minor_until > today;
@@ -441,9 +472,41 @@ export async function runRetention(deps: RetentionDeps, now: Date): Promise<Rete
           .updateTable('pdf_exports')
           .set({ status: 'expired', media_id: null })
           .where('id', '=', row.id)
+          // Made again since it was listed: the new file stays.
+          .where('media_id', '=', row.mediaId)
           .execute();
         await trx.deleteFrom('media').where('id', '=', row.mediaId).execute();
       });
+      report.exports += 1;
+    });
+
+  // A journal or bundle file no export or request points to any more, past its day: one made
+  // again after it expired, before this sweep found it (audit A34). The file, then the row.
+  const orphans = await db
+    .selectFrom('media as m')
+    .select(['m.id', 'm.object_key'])
+    .where('m.kind', 'in', ['pdf_export', 'data_export'])
+    .where('m.delete_after', '<=', now)
+    .where((eb) =>
+      eb.not(
+        eb.or([
+          eb.exists(
+            eb.selectFrom('pdf_exports as e').select('e.id').whereRef('e.media_id', '=', 'm.id'),
+          ),
+          eb.exists(
+            eb
+              .selectFrom('rights_requests as r')
+              .select('r.id')
+              .whereRef('r.bundle_media_id', '=', 'm.id'),
+          ),
+        ]),
+      ),
+    )
+    .execute();
+  for (const orphan of orphans)
+    await keepGoing(async () => {
+      await removeFiles(deps.storage, [orphan.object_key]);
+      await db.deleteFrom('media').where('id', '=', orphan.id).execute();
       report.exports += 1;
     });
 
@@ -482,7 +545,7 @@ export async function runRetention(deps: RetentionDeps, now: Date): Promise<Rete
   await db
     .updateTable('users')
     .set({ date_of_birth: null })
-    .where('minor_until', '<=', sql<string>`${now}::date`)
+    .where('minor_until', '<=', today)
     .execute();
   await db
     .deleteFrom('invites')

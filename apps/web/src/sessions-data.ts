@@ -33,6 +33,10 @@ export interface Session {
   pax: number | null;
   publishState: 'draft' | 'scheduled' | 'published';
   publishedAt: string | null;
+  /** publishedAt in the college's time, "2026-11-30T18:00" (audit A60). Absent in a copy kept from before. */
+  publishAtLocal?: string | null;
+  /** The version the planner sends back with a change (audit A24). */
+  updatedAt?: string;
   labClashAccepted: boolean;
   /** Until when students pick their dishes (Phase 15e); null, picking never closes. */
   pickingClosesAt: string | null;

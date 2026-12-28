@@ -2,14 +2,15 @@
 // bundle of the person's data, after a fresh check; the person (or the principal) downloads it for
 // 7 days, each download audited; it holds their own data and files, no one else's and no sign-in
 // secrets; it expires, and goes when the person is erased.
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { QUEUES, runWithTenant, type BundleJob } from '@praxis/db';
 import { uuidv7 } from '@praxis/shared';
+import { keyFor } from '@praxis/storage';
 import { strFromU8, unzipSync } from 'fflate';
 import sharp from 'sharp';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
-import { buildBundle, expireBundles } from '../../worker/src/bundle.ts';
+import { buildBundle, collect, expireBundles } from '../../worker/src/bundle.ts';
 import { erasePerson } from '../../worker/src/erasure.ts';
 import { todayIn } from '../src/modules/sessions.ts';
 import {
@@ -90,8 +91,25 @@ async function studentWithWork() {
     feedback: `Good work, ${marks.name}.`,
   });
   await call('POST', '/api/me/privacy/consents', cookie, { purpose: 'social_sharing', on: true });
-  return { person: { ...person, ...marks }, cookie, mediaId: asked.mediaId };
+  return { person: { ...person, ...marks }, cookie, recordId, mediaId: asked.mediaId };
 }
+
+/** A function made in the database, in the college's context: its id. */
+const functionOf = async (inCharge: string, by: string, nature: string) =>
+  (
+    await db
+      .insertInto('functions')
+      .values({
+        number_year: 2026,
+        number_seq: Number.parseInt(randomBytes(3).toString('hex'), 16) + 1,
+        nature,
+        party_name: 'Synthetic Party',
+        in_charge_id: inCharge,
+        created_by: by,
+      })
+      .returning('id')
+      .executeTakeFirstOrThrow()
+  ).id;
 
 /** The person asks to see their data; returns the request id. */
 const askForData = async (cookie: string) =>
@@ -463,6 +481,45 @@ describe('the access bundle', () => {
     }
   });
 
+  it('holds a staff member’s stores, the functions they ran or planned, and the notes they wrote (audit A100)', async () => {
+    const chef = await newPerson(a, 'professor');
+    const other = await newPerson(a, 'professor');
+    const data = await runWithTenant(a.id, async () => {
+      const store = await db
+        .insertInto('stores')
+        .values({ name: `Main store ${tag()}` })
+        .returning('id')
+        .executeTakeFirstOrThrow();
+      await db
+        .insertInto('store_managers')
+        .values({ store_id: store.id, user_id: chef.id, added_by: other.id })
+        .execute();
+      const ran = await functionOf(chef.id, other.id, 'Wedding lunch');
+      await functionOf(other.id, chef.id, 'Board dinner');
+      await functionOf(other.id, other.id, 'Not theirs');
+      await db
+        .insertInto('function_updates')
+        .values({
+          function_id: ran,
+          kind: 'note',
+          body: 'Twelve tables, two buffets.',
+          author_id: chef.id,
+        })
+        .execute();
+      return (await collect(db, chef.id, new Date())).data;
+    });
+    expect(data.stores.map((x) => x.name)).toEqual([expect.stringMatching(/^Main store /)]);
+    expect(data.functionsRun.map((f) => [f.nature, f.in_charge, f.planned])).toEqual([
+      ['Wedding lunch', true, false],
+      ['Board dinner', false, true],
+    ]);
+    expect(data.functionNotes.map((n) => [n.nature, n.body])).toEqual([
+      ['Wedding lunch', 'Twelve tables, two buffets.'],
+    ]);
+    // Nothing of the customer who booked.
+    expect(JSON.stringify([data.functionsRun, data.functionNotes])).not.toContain('Synthetic');
+  });
+
   it('lets a request stuck being made be asked again, and the night marks it failed (review, 6 Dec 2026)', async () => {
     const { person, cookie } = await studentWithWork();
     const id = await askForData(cookie);
@@ -500,6 +557,14 @@ describe('the access bundle', () => {
       expireBundles({ db, storage: app.storage }, new Date(Date.now() + 31 * 60_000)),
     );
     expect((await bundleState(id)).bundle_status).toBe('failed');
+    // Even once the request is answered: the person is still owed it.
+    const maker = await strongSession(app, a, await newPerson(a, 'principal'));
+    await platformDb
+      .updateTable('rights_requests')
+      .set({ status: 'resolved', resolution: 'Sent.', resolved_at: new Date() })
+      .where('id', '=', id)
+      .execute();
+    expect((await call('POST', `/api/rights/${id}/bundle`, maker)).statusCode).toBe(200);
   });
 
   it("asks the principal for a fresh check to download someone else's bundle (review, 6 Dec 2026)", async () => {
@@ -521,5 +586,113 @@ describe('the access bundle', () => {
     expect(refused.json().error).toBe('recent_check_required');
     // The person's own needs none.
     expect((await call('GET', `/api/rights/${id}/bundle`, cookie)).statusCode).toBe(200);
+  });
+  it('is made again without a photo taken down while it was being made (review of A35)', async () => {
+    const mine = await studentWithWork();
+    const id = await askForData(mine.cookie);
+    const principal = await strongSession(app, a, await newPerson(a, 'principal'));
+    expect((await call('POST', `/api/rights/${id}/bundle`, principal)).statusCode).toBe(200);
+    // A journal that printed the photo is among their files.
+    await runWithTenant(a.id, async () => {
+      const fileId = uuidv7();
+      const key = keyFor('pdf_export', a.id, fileId, 'journal');
+      await app.storage.put(key, Buffer.from('%PDF'));
+      const { student_id: owner } = await db
+        .selectFrom('work_records')
+        .select('student_id')
+        .where('id', '=', mine.recordId)
+        .executeTakeFirstOrThrow();
+      const expires = new Date(Date.now() + 30 * DAY);
+      await db
+        .insertInto('media')
+        .values({
+          id: fileId,
+          kind: 'pdf_export',
+          owner_user_id: owner,
+          object_key: key,
+          content_type: 'application/pdf',
+          byte_size: 4,
+          status: 'ready',
+          delete_after: expires,
+        })
+        .execute();
+      const made = await db
+        .insertInto('pdf_exports')
+        .values({
+          user_id: owner,
+          template_key: 'mise',
+          status: 'ready',
+          media_id: fileId,
+          expires_at: expires,
+        })
+        .returning('id')
+        .executeTakeFirstOrThrow();
+      await db
+        .insertInto('pdf_export_items')
+        .values({ export_id: made.id, record_id: mine.recordId, position: 0 })
+        .execute();
+    });
+    const get = app.storage.get.bind(app.storage);
+    let takenDown = 0;
+    const spy = vi.spyOn(app.storage, 'get').mockImplementation(async (key) => {
+      const bytes = await get(key);
+      if (takenDown === 0 && key.includes('/photos/')) {
+        const answer = await call('POST', `/api/media/${mine.mediaId}/take-down`, principal, {
+          reason: 'A face in the picture.',
+        });
+        takenDown = answer.statusCode;
+      }
+      return bytes;
+    });
+    try {
+      expect(await make(id)).toBe('ready');
+    } finally {
+      spy.mockRestore();
+    }
+    expect(takenDown).toBe(200);
+    const download = await call('GET', `/api/rights/${id}/bundle`, mine.cookie);
+    expect(download.statusCode).toBe(200);
+    expect(Object.keys(unzipSync(new Uint8Array(download.rawPayload)))).toEqual(['data.json']);
+  });
+  it('is written and downloaded as a stream, never held whole in memory (audit A32)', async () => {
+    const mine = await studentWithWork();
+    const id = await askForData(mine.cookie);
+    // A principal of their own: the tests above spent the route's limit for the first.
+    const principal = await strongSession(app, a, await newPerson(a, 'principal'));
+    expect((await call('POST', `/api/rights/${id}/bundle`, principal)).statusCode).toBe(200);
+    const whole: string[] = [];
+    const put = app.storage.put.bind(app.storage);
+    const get = app.storage.get.bind(app.storage);
+    const puts = vi.spyOn(app.storage, 'put').mockImplementation(async (key, bytes) => {
+      if (key.includes('/data-exports/')) whole.push(`put ${key}`);
+      await put(key, bytes);
+    });
+    const gets = vi.spyOn(app.storage, 'get').mockImplementation(async (key) => {
+      if (key.includes('/data-exports/')) whole.push(`get ${key}`);
+      return get(key);
+    });
+    try {
+      expect(await make(id)).toBe('ready');
+      const download = await call('GET', `/api/rights/${id}/bundle`, mine.cookie);
+      expect(download.statusCode).toBe(200);
+      expect(Number(download.headers['content-length'])).toBe(download.rawPayload.length);
+      const files = unzipSync(new Uint8Array(download.rawPayload));
+      expect(Object.keys(files).toSorted()).toEqual(['data.json', `photos/${mine.mediaId}.jpg`]);
+      // The kept size and hash are the file's.
+      const media = await platformDb
+        .selectFrom('rights_requests as r')
+        .innerJoin('media as m', 'm.id', 'r.bundle_media_id')
+        .select(['m.byte_size', 'm.sha256'])
+        .where('r.id', '=', id)
+        .executeTakeFirstOrThrow();
+      expect(Number(media.byte_size)).toBe(download.rawPayload.length);
+      expect(Buffer.from(media.sha256 ?? []).toString('hex')).toBe(
+        createHash('sha256').update(download.rawPayload).digest('hex'),
+      );
+    } finally {
+      puts.mockRestore();
+      gets.mockRestore();
+    }
+    expect(whole).toEqual([]);
   });
 });

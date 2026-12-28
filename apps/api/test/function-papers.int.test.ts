@@ -2,6 +2,7 @@
 // tick on the version that was signed, the prospectus as a PDF, and a period's prospectuses as
 // one paper (Kishan, 24 Dec 2026), through the API.
 import { runWithTenant } from '@praxis/db';
+import { extractText, getDocumentProxy } from 'unpdf';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   closeDbs,
@@ -206,6 +207,30 @@ describe('Phase 23c: a function’s prospectus', () => {
     );
   });
 
+  it('carries the number and the stamp onto every page of a prospectus that runs over (audit A66)', async () => {
+    const long = (
+      await call('POST', '/api/functions', boss, {
+        ...lunch,
+        heldOn: '2031-09-01',
+        menu: Array.from({ length: 80 }, (_, i) => `Synthetic dish ${i + 1}`),
+      })
+    ).json<{ id: string }>().id;
+    const { number } = (await call('GET', `/api/functions/${long}`, boss)).json<{
+      number: string;
+    }>();
+    const pdf = await call('GET', `/api/functions/${long}/prospectus`, boss);
+    expect(pdf.statusCode).toBe(200);
+    const { text } = await extractText(await getDocumentProxy(new Uint8Array(pdf.rawPayload)), {
+      mergePages: false,
+    });
+    expect(text.length).toBeGreaterThan(1);
+    // The page with the Registrar's box is no unnamed permission.
+    for (const page of text) {
+      expect(page).toContain(number);
+      expect(page).toContain('DRAFT');
+    }
+  });
+
   it('prints a period’s prospectuses as one paper, one function a page, without the drafts', async () => {
     // A second function in the month, permitted but never issued; and a draft, which is left out.
     const second = (
@@ -310,5 +335,58 @@ describe('Phase 23c: a function’s prospectus', () => {
     const legacy = await call('GET', `/api/functions/${fid}/prospectus?version=99`, boss);
     expect(legacy.statusCode).toBe(200);
     expect(pages(legacy.rawPayload)).toBe(1);
+  });
+
+  it('prints an issued version with the names it was issued under, and the working plan with today’s (audit A65)', async () => {
+    const text = async (url: string) =>
+      (
+        await extractText(
+          await getDocumentProxy(new Uint8Array((await call('GET', url, boss)).rawPayload)),
+          { mergePages: true },
+        )
+      ).text.replaceAll(/\s+/g, ' ');
+    const { inChargeId } = (await call('GET', `/api/functions/${fid}`, boss)).json<{
+      inChargeId: string;
+    }>();
+    const { name } = await platformDb
+      .selectFrom('users')
+      .select('name')
+      .where('id', '=', inChargeId)
+      .executeTakeFirstOrThrow();
+    // In charge, permitted and issued by the principal, whose name is corrected afterwards.
+    await platformDb
+      .updateTable('users')
+      .set({ name: 'Corrected Principal' })
+      .where('id', '=', inChargeId)
+      .execute();
+    const issued = await text(`/api/functions/${fid}/prospectus?version=4`);
+    expect(issued).toContain(`In charge ${name}`);
+    expect(issued).toContain(`Permitted in Praxis by ${name}`);
+    expect(issued).toContain(`by ${name}.`);
+    expect(issued).not.toContain('Corrected Principal');
+    expect(await text(`/api/functions/${fid}/prospectus`)).toContain('Corrected Principal');
+    // A version issued before names were kept prints with the names of today.
+    const four = await platformDb
+      .selectFrom('function_versions')
+      .select(['snapshot', 'issued_by'])
+      .where('function_id', '=', fid)
+      .where('version_no', '=', 4)
+      .executeTakeFirstOrThrow();
+    const nameless: unknown = JSON.parse(JSON.stringify(four.snapshot), (key, value: unknown) =>
+      ['inChargeName', 'permittedByName', 'issuedByName'].includes(key) ? undefined : value,
+    );
+    await platformDb
+      .insertInto('function_versions')
+      .values({
+        tenant_id: a.id,
+        function_id: fid,
+        version_no: 98,
+        snapshot: JSON.stringify(nameless),
+        issued_by: four.issued_by,
+      })
+      .execute();
+    const old = await text(`/api/functions/${fid}/prospectus?version=98`);
+    expect(old).toContain('In charge Corrected Principal');
+    expect(old).toContain('by Corrected Principal.');
   });
 });

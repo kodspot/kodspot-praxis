@@ -1,10 +1,17 @@
 // The college's academic structure (J1): programmes, batches, terms, subjects, and who teaches
 // which batch. Everyone with academic.read sees it; academic.manage changes it.
-import { sql, writeAudit, type Db, type JsonObject } from '@praxis/db';
-import { can, ITEM_STATUS, setResourceRule, type RequestUser } from '@praxis/shared';
+import { recordStatus, sql, writeAudit, type Db, type JsonObject } from '@praxis/db';
+import {
+  can,
+  ITEM_STATUS,
+  SESSION_STATUS,
+  setResourceRule,
+  type RequestUser,
+} from '@praxis/shared';
 import { z } from 'zod';
 import { HttpError, requireRecentCheck, type Router } from '../routes.ts';
 import { collegeToday, erasureNear } from '../people.ts';
+import { syncAfter, teamsOf } from '../stock-usage.ts';
 
 // A professor sees the batches they teach; academic.manage (the principal) sees every batch.
 setResourceRule(
@@ -14,10 +21,12 @@ setResourceRule(
     (Array.isArray(batch.facultyIds) && batch.facultyIds.includes(user.id)),
 );
 
+/** A programme's or subject's code, in capitals: "bhm" and "BHM" are one code (audit A52). */
 const Code = z
   .string()
   .trim()
-  .regex(/^[A-Za-z0-9-]{1,20}$/, 'Letters, digits and dashes, up to 20');
+  .regex(/^[A-Za-z0-9-]{1,20}$/, 'Letters, digits and dashes, up to 20')
+  .transform((code) => code.toUpperCase());
 const Semester = z.number().int().min(1).max(12);
 /** A day from 2000 to 2100: `z.iso.date()` alone lets year 0000 through to a 500 from Postgres. */
 const Day = z.iso
@@ -63,6 +72,50 @@ async function unique<T>(work: Promise<T>, message: string, path: string): Promi
   } catch (error) {
     if (Reflect.get(Object(error), 'code') === '23505')
       throw new HttpError(409, 'conflict', message, [{ path, message }]);
+    throw error;
+  }
+}
+
+/**
+ * Refuses a code another programme, or another subject of the programme, holds in any case: one
+ * kept before codes were in capitals may differ only in case (audit A52). The unique key catches
+ * two new ones at once.
+ */
+async function refuseTakenCode(
+  trx: Db,
+  message: string,
+  code: string,
+  exceptId?: string,
+  programmeId?: string,
+): Promise<void> {
+  const other = exceptId ?? '00000000-0000-0000-0000-000000000000';
+  const taken =
+    programmeId === undefined
+      ? await trx
+          .selectFrom('programmes')
+          .select('id')
+          .where(sql<string>`upper(code)`, '=', code)
+          .where('id', '!=', other)
+          .executeTakeFirst()
+      : await trx
+          .selectFrom('subjects')
+          .select('id')
+          .where('programme_id', '=', programmeId)
+          .where(sql<string>`upper(code)`, '=', code)
+          .where('id', '!=', other)
+          .executeTakeFirst();
+  if (taken) throw new HttpError(409, 'conflict', message, [{ path: 'code', message }]);
+}
+
+/** A code sent back as shown (the form shows the stored one, the API reads capitals) while another
+ * holds its capital form, both kept before codes were in capitals: it stays (review of A52). */
+async function codeToKeep(trx: Db, id: string, stored: string, programmeId?: string) {
+  const capitals = stored.toUpperCase();
+  try {
+    await refuseTakenCode(trx, '', capitals, id, programmeId);
+    return capitals;
+  } catch (error) {
+    if (error instanceof HttpError) return stored;
     throw error;
   }
 }
@@ -176,6 +229,11 @@ export function registerAcademic(router: Router, db: Db): void {
     response: Created,
     handler: async ({ user, body, req }) =>
       db.transaction().execute(async (trx) => {
+        await refuseTakenCode(
+          trx,
+          'A programme, perhaps one removed earlier, already has this code.',
+          body.code,
+        );
         const row = await unique(
           trx
             .insertInto('programmes')
@@ -265,6 +323,7 @@ export function registerAcademic(router: Router, db: Db): void {
           .select('programme_id')
           .where('id', '=', body.batchId)
           .where('status', '=', 'active')
+          .forUpdate()
           .executeTakeFirst();
         if (!batch) throw new HttpError(404, 'not_found', 'There is no such batch.');
         await checkSemester(trx, batch.programme_id, body.semesterNo);
@@ -282,6 +341,7 @@ export function registerAcademic(router: Router, db: Db): void {
           'This batch already has this semester.',
           'semesterNo',
         );
+        await refuseOverlap(trx, body.batchId, body.startsOn, body.endsOn, row.id);
         await refile(trx, row.id, body.batchId, body.startsOn, body.endsOn);
         await created(trx, user, 'term.created', 'term', row.id, req.id);
         return row;
@@ -302,6 +362,13 @@ export function registerAcademic(router: Router, db: Db): void {
     handler: async ({ user, body, req }) =>
       db.transaction().execute(async (trx) => {
         await checkSemester(trx, body.programmeId, body.semesterNo);
+        await refuseTakenCode(
+          trx,
+          'A subject of this programme, perhaps one removed earlier, already has this code.',
+          body.code,
+          undefined,
+          body.programmeId,
+        );
         const row = await unique(
           trx
             .insertInto('subjects')
@@ -424,6 +491,8 @@ export function registerAcademic(router: Router, db: Db): void {
         .array(z.uuid())
         .max(500)
         .refine((list) => new Set(list).size === list.length, 'A dish is listed twice'),
+      /** The list as the principal read it, in order (audit A64): one changed since is not undone. */
+      was: z.array(z.uuid()).max(500).optional(),
     }),
     response: z.object({ ok: z.literal(true) }),
     handler: async ({ user, params, body, req }) => {
@@ -441,6 +510,12 @@ export function registerAcademic(router: Router, db: Db): void {
           .where('subject_id', '=', subject.id)
           .orderBy('position')
           .execute();
+        if (body.was && body.was.join() !== before.map((r) => r.dish_id).join())
+          throw new HttpError(
+            409,
+            'stale',
+            'Someone else changed this syllabus while you had it open. Save again to put your list in its place, or close it and open it again to see theirs.',
+          );
         const had = new Set(before.map((r) => r.dish_id));
         if (body.dishIds.length > 0) {
           const dishes = await trx
@@ -550,12 +625,46 @@ async function refile(db: Db, termId: string, batchId: string, startsOn: string,
     .execute();
   // Every practical of the batch with no semester goes to whichever of its semesters holds the day,
   // so one taken out of this semester lands in a neighbour whose dates cover it.
+  // Semesters written before overlaps were refused may share a day: the later one has it, as the
+  // planner decides (audit A29).
   await sql`
-    update activity_sessions s set term_id = t.id
-    from terms t
+    update activity_sessions s set term_id = (
+      select t.id from terms t
+      where t.batch_id = s.batch_id and s.scheduled_on between t.starts_on and t.ends_on
+      order by t.starts_on desc limit 1)
     where s.batch_id = ${batchId} and s.term_id is null
-      and t.batch_id = s.batch_id
-      and s.scheduled_on between t.starts_on and t.ends_on`.execute(db);
+      and exists (select 1 from terms t
+        where t.batch_id = s.batch_id and s.scheduled_on between t.starts_on and t.ends_on)`.execute(
+    db,
+  );
+}
+
+/**
+ * A day belongs to one semester (audit A29): dates sharing a day with another semester of the
+ * batch are refused, so a practical and its sheets never get an arbitrary one. The caller holds
+ * the batch's row, so two semesters dated at once cannot both pass.
+ */
+async function refuseOverlap(
+  db: Db,
+  batchId: string,
+  startsOn: string,
+  endsOn: string,
+  exceptId?: string,
+): Promise<void> {
+  const other = await db
+    .selectFrom('terms')
+    .select(['semester_no', 'starts_on', 'ends_on'])
+    .where('batch_id', '=', batchId)
+    .where('starts_on', '<=', endsOn)
+    .where('ends_on', '>=', startsOn)
+    .$if(exceptId !== undefined, (q) => q.where('id', '!=', exceptId ?? ''))
+    .orderBy('starts_on')
+    .executeTakeFirst();
+  if (!other) return;
+  const message = `Semester ${other.semester_no} runs from ${other.starts_on} to ${other.ends_on}, and a day belongs to one semester. Start a semester the day after the one before ends.`;
+  throw new HttpError(400, 'invalid_request', message, [
+    { path: other.starts_on <= startsOn ? 'startsOn' : 'endsOn', message },
+  ]);
 }
 
 /**
@@ -667,12 +776,21 @@ function registerChanges(router: Router, db: Db): void {
               },
             ]);
         }
+        const asShown = body.code === before.code.toUpperCase();
+        const code = asShown ? await codeToKeep(trx, params.id, before.code) : body.code;
+        if (code !== undefined && !asShown)
+          await refuseTakenCode(
+            trx,
+            'A programme, perhaps one removed earlier, already has this code.',
+            code,
+            params.id,
+          );
         await unique(
           trx
             .updateTable('programmes')
             .set({
               ...(body.name !== undefined ? { name: body.name } : {}),
-              ...(body.code !== undefined ? { code: body.code } : {}),
+              ...(code !== undefined ? { code } : {}),
               ...(body.durationSemesters !== undefined
                 ? { duration_semesters: body.durationSemesters }
                 : {}),
@@ -816,8 +934,8 @@ function registerChanges(router: Router, db: Db): void {
     permission: 'academic.manage',
     params: Id,
     response: Ok,
-    handler: async ({ user, params, req }) =>
-      db.transaction().execute(async (trx) => {
+    handler: async ({ user, params, req }) => {
+      const cancelled = await db.transaction().execute(async (trx) => {
         const student = await trx
           .selectFrom('batch_members')
           .select('id')
@@ -841,6 +959,39 @@ function registerChanges(router: Router, db: Db): void {
           .where('batch_id', '=', params.id)
           .where('left_on', 'is', null)
           .execute();
+        // Its practicals still to come are cancelled, as a planner would: they would hold labs and
+        // count in the stores' estimate with no teacher left to cancel them (audit A58).
+        const sessions = await trx
+          .selectFrom('activity_sessions')
+          .select(['id', 'status'])
+          .where('batch_id', '=', params.id)
+          .where('status', '!=', SESSION_STATUS.archived)
+          .where('starts_at', '>', sql<Date>`now()`)
+          .forUpdate()
+          .execute();
+        for (const s of sessions)
+          await recordStatus(trx, {
+            entityType: 'activity_session',
+            entityId: s.id,
+            from: s.status,
+            to: SESSION_STATUS.archived,
+            actorId: user.id,
+            reason: 'batch_removed',
+          });
+        if (sessions.length > 0) {
+          const ids = sessions.map((s) => s.id);
+          await trx
+            .updateTable('activity_sessions')
+            .set({ status: SESSION_STATUS.archived })
+            .where('id', 'in', ids)
+            .execute();
+          await trx
+            .updateTable('attendance_windows')
+            .set({ closed_at: new Date(), secret_encrypted: null })
+            .where('session_id', 'in', ids)
+            .where('closed_at', 'is', null)
+            .execute();
+        }
         await changed(
           trx,
           user,
@@ -848,11 +999,14 @@ function registerChanges(router: Router, db: Db): void {
           'batch',
           params.id,
           undefined,
-          undefined,
+          sessions.length > 0 ? { cancelledSessionIds: sessions.map((s) => s.id) } : undefined,
           req.id,
         );
-        return ok;
-      }),
+        return sessions;
+      });
+      for (const s of cancelled) await syncAfter(db, await teamsOf(db, s.id));
+      return ok;
+    },
   });
 
   router.guarded({
@@ -864,6 +1018,19 @@ function registerChanges(router: Router, db: Db): void {
     response: Ok,
     handler: async ({ user, params, body, req }) =>
       db.transaction().execute(async (trx) => {
+        const found = await trx
+          .selectFrom('terms')
+          .select('batch_id')
+          .where('id', '=', params.id)
+          .executeTakeFirst();
+        if (!found) throw new HttpError(404, 'not_found', 'There is no such semester.');
+        // The batch's row first, as adding a semester takes it, then this semester's dates.
+        await trx
+          .selectFrom('batches')
+          .select('id')
+          .where('id', '=', found.batch_id)
+          .forUpdate()
+          .execute();
         const before = await trx
           .selectFrom('terms')
           .select(['starts_on', 'ends_on'])
@@ -876,6 +1043,7 @@ function registerChanges(router: Router, db: Db): void {
           throw new HttpError(400, 'invalid_request', 'Ends after it starts.', [
             { path: 'endsOn', message: 'Ends after it starts.' },
           ]);
+        await refuseOverlap(trx, found.batch_id, startsOn, endsOn, params.id);
         const term = await trx
           .updateTable('terms')
           .set({ starts_on: startsOn, ends_on: endsOn })
@@ -957,12 +1125,24 @@ function registerChanges(router: Router, db: Db): void {
         if (Object.keys(body).length === 0) throw nothingToChange();
         if (body.semesterNo !== undefined)
           await checkSemester(trx, before.programme_id, body.semesterNo);
+        const asShown = body.code === before.code.toUpperCase();
+        const code = asShown
+          ? await codeToKeep(trx, params.id, before.code, before.programme_id)
+          : body.code;
+        if (code !== undefined && !asShown)
+          await refuseTakenCode(
+            trx,
+            'A subject of this programme, perhaps one removed earlier, already has this code.',
+            code,
+            params.id,
+            before.programme_id,
+          );
         await unique(
           trx
             .updateTable('subjects')
             .set({
               ...(body.name !== undefined ? { name: body.name } : {}),
-              ...(body.code !== undefined ? { code: body.code } : {}),
+              ...(code !== undefined ? { code } : {}),
               ...(body.semesterNo !== undefined ? { semester_no: body.semesterNo } : {}),
             })
             .where('id', '=', params.id)

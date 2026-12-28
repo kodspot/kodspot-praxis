@@ -1,6 +1,7 @@
 // Phase 23b, a function's team: the college's duties, staff and students of any batch put on a
 // function with a duty, what each of them reads (never the customer), what the menu needs and
 // costs, the updates, and who is told of what (Kishan, 24 Dec 2026), through the API.
+import { randomUUID } from 'node:crypto';
 import { runWithTenant } from '@praxis/db';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { collect } from '../../worker/src/bundle.ts';
@@ -82,6 +83,7 @@ interface Planner {
   inCatalogue: boolean[];
   team: Member[];
   updates: { kind: string; body: string }[];
+  updatesCapped: boolean;
   needs: {
     pax: number;
     lines: { name: string; need: string }[];
@@ -350,9 +352,13 @@ describe('Phase 23b: a function’s team', () => {
   });
 
   it('tells the team of a new date, the kitchen of a new menu, and asks them to read it again', async () => {
-    await call('POST', `/api/functions/${fid}/seen`, chef);
+    const shown = (await call('GET', `/api/functions/${fid}`, chef)).json<{ changedAt: string }>()
+      .changedAt;
+    await call('POST', `/api/functions/${fid}/seen`, chef, { changedAt: shown });
     expect((await plan()).team.find((m) => m.userId === cook.id)?.seen).toBe(true);
-    expect((await call('POST', `/api/functions/${fid}/seen`, stranger)).statusCode).toBe(404);
+    expect(
+      (await call('POST', `/api/functions/${fid}/seen`, stranger, { changedAt: shown })).statusCode,
+    ).toBe(404);
 
     const before = {
       cook: (await inbox(cook, 'function_changed')).length,
@@ -377,6 +383,15 @@ describe('Phase 23b: a function’s team', () => {
     }>();
     expect(page.updates.map((u) => u.kind)).toEqual(['menu', 'terms']);
     expect(page.updates.at(-1)?.body).toContain('24-May-2031');
+
+    // "I have read it" from a page shown before the change reads nothing (audit A68).
+    const old = await call('POST', `/api/functions/${fid}/seen`, chef, { changedAt: shown });
+    expect(old.statusCode).toBe(409);
+    expect(old.json<{ error: string }>().error).toBe('stale');
+    expect((await plan()).team.find((m) => m.userId === cook.id)?.seen).toBe(false);
+    const now = (await call('GET', `/api/functions/${fid}`, chef)).json<{ changedAt: string }>();
+    await call('POST', `/api/functions/${fid}/seen`, chef, { changedAt: now.changedAt });
+    expect((await plan()).team.find((m) => m.userId === cook.id)?.seen).toBe(true);
   });
 
   it('keeps a note to the planners, the kitchen or the whole team, as it is addressed', async () => {
@@ -402,6 +417,48 @@ describe('Phase 23b: a function’s team', () => {
     // Told that there is a note; the words stay on the function.
     expect((await inbox(waiter, 'function_changed')).at(-1)?.title).toBe('A note on your function');
     expect(JSON.stringify(await inbox(waiter, 'function_changed'))).not.toContain('uniform');
+    // The same note sent again after a lost answer is added, and told, once (audit A77).
+    const told = (await inbox(waiter, 'function_changed')).length;
+    const clientId = randomUUID();
+    const send = (body: string) =>
+      call('POST', `/api/functions/${fid}/updates`, boss, { body, audience: 'team', clientId });
+    expect(
+      (await Promise.all([send('Be early'), send('Be early')])).map((r) => r.statusCode),
+    ).toEqual([200, 200]);
+    expect((await notes(pupil)).filter((n) => n === 'Be early')).toHaveLength(1);
+    expect(await inbox(waiter, 'function_changed')).toHaveLength(told + 1);
+    expect((await send('Be late')).statusCode).toBe(409);
+  });
+
+  it('shows the newest updates of a long thread, and says the oldest are left out (audit A47)', async () => {
+    const long = (
+      await call('POST', '/api/functions', boss, { ...lunch, heldOn: '2031-10-01' })
+    ).json<{ id: string }>().id;
+    await runWithTenant(a.id, () =>
+      db
+        .insertInto('function_updates')
+        .values(
+          Array.from({ length: 205 }, (_, i) => ({
+            function_id: long,
+            kind: 'team',
+            body: `Team: 1 put on (${i}).`,
+            audience: 'team',
+            created_at: new Date(Date.UTC(2026, 0, 1, 0, i)),
+          })),
+        )
+        .execute(),
+    );
+    await call('POST', `/api/functions/${long}/updates`, boss, { body: 'The newest note' });
+    const seen = (await call('GET', `/api/functions/${long}`, boss)).json<{
+      updates: { body: string }[];
+      updatesCapped: boolean;
+    }>();
+    expect(seen.updates).toHaveLength(200);
+    // Oldest first, as before, ending with the newest.
+    expect(seen.updates.at(-1)?.body).toBe('The newest note');
+    expect(seen.updates[0]?.body).toBe('Team: 1 put on (6).');
+    expect(seen.updatesCapped).toBe(true);
+    expect((await plan()).updatesCapped).toBe(false);
   });
 
   it('confirms the team when the principal permits, and tells them when it is withdrawn or they are taken off', async () => {

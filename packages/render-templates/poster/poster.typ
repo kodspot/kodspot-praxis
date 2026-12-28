@@ -5,9 +5,11 @@
 #let ink = rgb("#1c1917")
 #let muted = rgb("#57534e")
 #let accent = rgb(data.accent)
+// Kannada and Devanagari come from the Noto fonts beside the others (audit A30).
+#let scripts = ("Noto Sans Kannada", "Noto Sans Devanagari")
 
 #set page(paper: "a4", margin: (x: 20mm, top: 16mm, bottom: 22mm))
-#set text(font: "Instrument Sans", size: 12pt, fill: ink, lang: "en")
+#set text(font: ("Instrument Sans", ..scripts), size: 12pt, fill: ink, lang: "en")
 
 #align(center)[
   #block(width: 100%, below: 0pt)[
@@ -16,14 +18,14 @@
   #v(5mm)
   #text(size: 10pt, weight: 600, tracking: 0.22em, fill: accent, upper("Attendance"))
   #v(3mm)
-  #text(font: "Fraunces", size: 19pt, weight: 600, data.college)
+  #text(font: ("Fraunces", ..scripts), size: 19pt, weight: 600, data.college)
   #if data.demo [
     #v(1mm)
     #text(size: 9pt, weight: 700, tracking: 0.2em, fill: muted, "DEMO")
   ]
   #v(6mm)
   // A long name takes two lines at a smaller size, so the poster stays one page.
-  #text(font: "Fraunces", size: if data.lab.len() > 22 { 30pt } else { 40pt }, weight: 700, data.lab)
+  #text(font: ("Fraunces", ..scripts), size: if data.lab.len() > 22 { 30pt } else { 40pt }, weight: 700, data.lab)
   #v(6mm)
 
   #let n = data.matrix.len()

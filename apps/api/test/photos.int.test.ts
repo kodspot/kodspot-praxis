@@ -1,20 +1,22 @@
 // Dish photos on a record (J5.3, J5.4): upload, checking, no EXIF or GPS kept, the limit per dish,
 // the upload window, who sees and changes them.
 import { randomBytes } from 'node:crypto';
-import { runWithTenant } from '@praxis/db';
+import { PassThrough } from 'node:stream';
+import { QUEUES, runWithTenant, sql } from '@praxis/db';
 import { uuidv7 } from '@praxis/shared';
-import { incomingKey } from '@praxis/storage';
+import { incomingKey, keyFor } from '@praxis/storage';
 import { syntheticJpeg } from '@praxis/storage/fixtures';
 import sharp from 'sharp';
 import { realJpeg } from './real-jpeg.ts';
 import { MAX_UPLOAD_BYTES } from '../src/modules/photos.ts';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { todayIn } from '../src/modules/sessions.ts';
 import {
   closeDbs,
   db,
   newCollege,
   newPerson,
+  platformDb,
   signIn,
   startApp,
   strongSession,
@@ -248,6 +250,34 @@ describe('J5.3: photos', () => {
       });
       expect(sent.statusCode).toBe(403);
     }
+  });
+
+  it('refuses a forged address before reading a byte, so it holds none of the upload budget (audit A37)', async () => {
+    const id = await recordFor(classmate, openSession);
+    const asked = await call('POST', `/api/records/${id}/photos`, classmate, { byteSize: 100 });
+    const { upload } = asked.json<{ upload: { url: string } }>();
+    // A body that never ends, as a script sending slowly: answered at once all the same.
+    const endless = new PassThrough();
+    endless.write(Buffer.alloc(1024, 0xff));
+    const sent = await Promise.race([
+      app.inject(a.host, {
+        method: 'PUT',
+        url: upload.url.replace(/token=[^&]+/, 'token=AAAA'),
+        payload: endless,
+        headers: { 'content-type': 'image/jpeg' },
+      }),
+      new Promise<'still reading'>((done) => setTimeout(() => done('still reading'), 3_000)),
+    ]);
+    endless.destroy();
+    expect(sent === 'still reading' ? sent : sent.statusCode).toBe(403);
+    // Declared too large: refused before reading too.
+    const big = await app.inject(a.host, {
+      method: 'PUT',
+      url: upload.url,
+      payload: Buffer.alloc(16),
+      headers: { 'content-type': 'image/jpeg', 'content-length': String(MAX_UPLOAD_BYTES + 1) },
+    });
+    expect(big.statusCode).toBe(413);
   });
 
   it('refuses a photo over the upload limit (25 MB), asked for or sent (ASVS V5.2.1)', async () => {
@@ -504,5 +534,248 @@ describe('review fixes', () => {
       headers: { 'content-type': 'image/jpeg' },
     });
     expect(sent.statusCode).toBe(415);
+  });
+});
+
+describe('files and locks (audit A92, A94)', () => {
+  it('keeps a photo under a key the server made, never one built from the device’s id', async () => {
+    const id = await recordFor(pupil, openSession);
+    const clientId = uuidv7();
+    const { mediaId, done } = await addPhoto(pupil, id, cameraJpeg, { clientId });
+    expect(mediaId).toBe(clientId);
+    expect(done?.statusCode).toBe(200);
+    const row = await runWithTenant(a.id, () =>
+      db
+        .selectFrom('media')
+        .select('object_key')
+        .where('id', '=', clientId)
+        .executeTakeFirstOrThrow(),
+    );
+    expect(row.object_key).not.toContain(clientId);
+    expect(await app.storage.get(row.object_key)).not.toBeNull();
+    // Asked again with the same id after a lost answer: the same photo, already kept.
+    const again = await call('POST', `/api/records/${id}/photos`, pupil, {
+      byteSize: cameraJpeg.length,
+      clientId,
+    });
+    expect(again.json()).toMatchObject({ mediaId: clientId, ready: true });
+  });
+
+  it('writes the finished photo to storage before locking the record and the photo', async () => {
+    const id = await recordFor(pupil, openSession);
+    const locked: boolean[] = [];
+    const put = app.storage.put.bind(app.storage);
+    const spy = vi.spyOn(app.storage, 'put').mockImplementation(async (key, bytes) => {
+      const media = /\/photos\/[^/]+\/screen\.jpg$/.test(key)
+        ? await platformDb
+            .selectFrom('media')
+            .select('id')
+            .where('object_key', '=', key)
+            .executeTakeFirst()
+        : undefined;
+      if (media)
+        locked.push(
+          await sql`select id from media where id = ${media.id} for update nowait`
+            .execute(platformDb)
+            .then(() => false)
+            .catch(() => true),
+        );
+      await put(key, bytes);
+    });
+    try {
+      const { done } = await addPhoto(pupil, id);
+      expect(done?.statusCode).toBe(200);
+    } finally {
+      spy.mockRestore();
+    }
+    expect(locked).toEqual([false]);
+  });
+  it('keeps the files of a photo whose save the database applied though its answer was lost (review of A92)', async () => {
+    const id = await recordFor(pupil, await freshSession());
+    const transaction = db.transaction.bind(db);
+    let lost = false;
+    const spy = vi.spyOn(db, 'transaction').mockImplementation(() => {
+      const builder = transaction();
+      const execute = builder.execute.bind(builder);
+      return Object.assign(builder, {
+        execute: async (work: Parameters<typeof execute>[0]) => {
+          const result = await execute(work);
+          if (!lost && result === 'ready') {
+            lost = true;
+            throw new Error('The connection dropped after the commit.');
+          }
+          return result;
+        },
+      });
+    });
+    let added: Awaited<ReturnType<typeof addPhoto>> | undefined;
+    try {
+      added = await addPhoto(pupil, id);
+    } finally {
+      spy.mockRestore();
+    }
+    const { done, mediaId } = added ?? {};
+    expect(lost).toBe(true);
+    expect(done?.statusCode).toBe(500);
+    const row = await runWithTenant(a.id, () =>
+      db
+        .selectFrom('media')
+        .select(['status', 'object_key'])
+        .where('id', '=', mediaId ?? '')
+        .executeTakeFirstOrThrow(),
+    );
+    expect(row.status).toBe('ready');
+    expect(await app.storage.get(row.object_key)).not.toBeNull();
+    // The phone's retry finds it kept.
+    expect((await call('POST', `/api/media/${mediaId}/uploaded`, pupil)).statusCode).toBe(200);
+  });
+});
+
+describe('take-down (SECURITY.md section 7, audit A35)', () => {
+  it('lets the batch’s professor or the principal take down a photo on a signed-off record, with a reason: files gone, journals made again, audited, the student told', async () => {
+    const id = await recordFor(classmate, await freshSession());
+    const { mediaId = '' } = await addPhoto(classmate, id);
+    const other = (await addPhoto(classmate, id)).mediaId ?? '';
+    const media = await runWithTenant(a.id, async () => {
+      await db
+        .updateTable('work_records')
+        .set({ status: 'reviewed' })
+        .where('id', '=', id)
+        .execute();
+      return await db
+        .selectFrom('media')
+        .select('object_key')
+        .where('id', '=', mediaId)
+        .executeTakeFirstOrThrow();
+    });
+    // A journal already made with the record in it.
+    const journal = await runWithTenant(a.id, async () => {
+      const fileId = uuidv7();
+      const key = keyFor('pdf_export', a.id, fileId, 'journal');
+      await app.storage.put(key, Buffer.from('%PDF'));
+      await db
+        .insertInto('media')
+        .values({
+          id: fileId,
+          kind: 'pdf_export',
+          object_key: key,
+          content_type: 'application/pdf',
+          byte_size: 4,
+          status: 'ready',
+        })
+        .execute();
+      const owner = (
+        await db
+          .selectFrom('work_records')
+          .select('student_id')
+          .where('id', '=', id)
+          .executeTakeFirstOrThrow()
+      ).student_id;
+      const made = await db
+        .insertInto('pdf_exports')
+        .values({
+          user_id: owner,
+          template_key: 'mise',
+          status: 'ready',
+          media_id: fileId,
+          expires_at: new Date(Date.now() + 30 * DAY),
+        })
+        .returning('id')
+        .executeTakeFirstOrThrow();
+      // And a bundle of the student's data, ready to download.
+      await db
+        .insertInto('rights_requests')
+        .values({
+          user_id: owner,
+          raised_by: owner,
+          type: 'access',
+          details: 'A copy of my data, please.',
+          due_at: new Date(Date.now() + 90 * DAY),
+          bundle_status: 'ready',
+          bundle_media_id: fileId,
+          bundle_expires_at: new Date(Date.now() + 7 * DAY),
+        })
+        .execute();
+      await db
+        .insertInto('pdf_export_items')
+        .values({ export_id: made.id, record_id: id, position: 0 })
+        .execute();
+      return made.id;
+    });
+    const takeDown = (cookie: string, photo: string, reason?: string) =>
+      call('POST', `/api/media/${photo}/take-down`, cookie, reason === undefined ? {} : { reason });
+    const reason = 'A classmate’s face is in the picture.';
+    // Not the student (theirs or not), not a professor of another batch, never without a reason.
+    expect((await takeDown(classmate, mediaId, reason)).statusCode).toBe(403);
+    expect((await takeDown(pupil, mediaId, reason)).statusCode).toBe(403);
+    const stranger = await strongSession(app, a, await newPerson(a, 'professor'));
+    expect((await takeDown(stranger, mediaId, reason)).statusCode).toBe(404);
+    expect((await takeDown(teacher, mediaId)).statusCode).toBe(400);
+    expect((await takeDown(teacher, mediaId, reason)).statusCode).toBe(200);
+    // Gone from every screen, its files removed, the row kept as taken down.
+    expect((await call('GET', `/api/media/${mediaId}`, teacher)).statusCode).toBe(404);
+    expect((await photosOn(classmate, id)).map((p) => p.id)).toEqual([other]);
+    expect(await app.storage.get(media.object_key)).toBeNull();
+    expect(await app.storage.get(media.object_key.replace(/screen\.jpg$/, 'thumb.jpg'))).toBeNull();
+    const after = await runWithTenant(a.id, async () => ({
+      media: await db
+        .selectFrom('media')
+        .select('status')
+        .where('id', '=', mediaId)
+        .executeTakeFirstOrThrow(),
+      history: await db
+        .selectFrom('status_events')
+        .select(['from_status', 'to_status', 'reason'])
+        .where('entity_id', '=', mediaId)
+        .where('to_status', '=', 'taken_down')
+        .execute(),
+      audit: await db
+        .selectFrom('audit_log')
+        .select(['after'])
+        .where('entity_id', '=', mediaId)
+        .where('action', '=', 'photo.taken_down')
+        .execute(),
+      told: await db
+        .selectFrom('notifications as n')
+        .innerJoin('work_records as r', 'r.student_id', 'n.user_id')
+        .select(['n.type', 'n.body', 'n.link'])
+        .where('r.id', '=', id)
+        .where('n.type', '=', 'photo_taken_down')
+        .execute(),
+      journal: await db
+        .selectFrom('pdf_exports')
+        .select('expires_at')
+        .where('id', '=', journal)
+        .executeTakeFirstOrThrow(),
+    }));
+    expect(after.media.status).toBe('taken_down');
+    expect(after.history).toEqual([{ from_status: 'ready', to_status: 'taken_down', reason }]);
+    expect(after.audit).toEqual([{ after: { recordId: id, reason } }]);
+    expect(after.told).toEqual([
+      { type: 'photo_taken_down', body: reason, link: `/records/${id}` },
+    ]);
+    // The journal that printed it can no longer be downloaded: it is made again without it.
+    expect(after.journal.expires_at?.getTime()).toBeLessThanOrEqual(Date.now());
+    // Nor does its file, or a bundle of the student's data already made, hand the photo out: the
+    // bundle is being made again.
+    const kept = await runWithTenant(a.id, () =>
+      db
+        .selectFrom('pdf_exports as e')
+        .innerJoin('media as m', 'm.id', 'e.media_id')
+        .innerJoin('rights_requests as r', 'r.user_id', 'e.user_id')
+        .select(['m.delete_after', 'r.id', 'r.bundle_status', 'r.bundle_media_id'])
+        .where('e.id', '=', journal)
+        .where('r.type', '=', 'access')
+        .executeTakeFirstOrThrow(),
+    );
+    expect(kept.delete_after?.getTime()).toBeLessThanOrEqual(Date.now());
+    expect(kept).toMatchObject({ bundle_status: 'pending', bundle_media_id: null });
+    expect(await app.queue.findJobs(QUEUES.bundle, { data: { requestId: kept.id } })).toHaveLength(
+      1,
+    );
+    // Once: it is no longer there to take down. The principal may take down any photo.
+    expect((await takeDown(teacher, mediaId, reason)).statusCode).toBe(404);
+    expect((await takeDown(boss, other, reason)).statusCode).toBe(200);
+    expect(await photosOn(classmate, id)).toEqual([]);
   });
 });

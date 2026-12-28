@@ -89,6 +89,7 @@ export const st = {
     inStock: 'In stock',
     history: 'History',
     noHistory: 'Nothing recorded for it in this store yet.',
+    olderHistory: 'Show older entries',
     kinds: {
       received: 'Received',
       wastage: 'Wastage',
@@ -107,12 +108,16 @@ export const st = {
     waitingTitle: 'Not counted yet',
     waitingLead:
       'Submitted sheets use these in a way the store cannot count by itself. Set how much one piece or spoon weighs, and they are counted at once.',
+    waitingCapped:
+      'More are waiting than this list shows: those that need a weight come first, then the most used. Set the weights, and the rest come up.',
     waitingTooMuch: (sheets: number) =>
       `More than ${sheets === 1 ? 'a sheet' : `${sheets} sheets`} could have used for its guests (perhaps kg written for g): not taken from the store. Ask the professor to return the sheet for correction; once it is submitted again, what it used is taken.`,
     waitingFree: (sheets: number) =>
       `Typed in, not in the catalogue · ${sheets} ${sheets === 1 ? 'sheet' : 'sheets'}. Such lines are not counted; add it to the Catalogue so later practicals are.`,
     waitingUsed: (kind: string, own: string, sheets: number) =>
       `Used by the ${kind}, kept by ${own} · ${sheets} ${sheets === 1 ? 'sheet' : 'sheets'}`,
+    waitingCounting: (sheets: number) =>
+      `Its weight is set; ${sheets} ${sheets === 1 ? 'sheet is' : 'sheets are'} still to count. Count them to go on.`,
     kindWord: {
       mass: 'weight',
       volume: 'volume',
@@ -139,14 +144,17 @@ export const st = {
     } as Record<string, string>,
     conversionLabel: (from: string, to: string) => `${from} is how many ${to}`,
     suggested: (n: number) => `Usual: ${n}`,
+    setAt: (n: number) => `Set: ${n}`,
     setConversion: 'Count them',
     setConversionOf: (name: string) => `Count ${name}`,
-    countedFor: (n: number) =>
-      n === 0
-        ? 'Saved.'
-        : n === 1
-          ? 'Saved, and counted for 1 practical.'
-          : `Saved, and counted for ${n} practicals.`,
+    countedFor: (n: number, left = 0) =>
+      `${
+        n === 0
+          ? 'Saved.'
+          : n === 1
+            ? 'Saved, and counted for 1 practical.'
+            : `Saved, and counted for ${n} practicals.`
+      }${left > 0 ? ` ${left} more wait: press Count them again.` : ''}`,
     undone: 'Undone',
     by: (name: string, when: string) => `${name}, ${when}`,
     bill: (supplier: string | null, billNo: string | null) =>

@@ -82,6 +82,8 @@ export const p = {
     resend: 'Send a new invite link',
     resent: 'A new invite link is on its way. Earlier links stop working.',
     newPassword: 'Make a one-time password',
+    byOperator:
+      "Another principal's sign-in, email, blocking and deletion are changed only by KodSpot support. Write to them if this account needs it.",
     grantsTitle: 'Extra permissions',
     catalogue: 'Edit recipes, ingredients and college rates',
     catalogueHint: 'Professors can by default. Turn it off to take it away from this person only.',
@@ -256,7 +258,7 @@ export const p = {
       'It disappears from lists. Remove its batches first. Its practicals and records stay.',
     removeBatch: 'Remove this batch',
     removeBatchNote:
-      'It disappears from lists and its teachers stop teaching it. Move its students to another batch first. Its practicals and records stay.',
+      'It disappears from lists and its teachers stop teaching it. Move its students to another batch first. Its practicals still to come are cancelled; past practicals and records stay.',
     removeTerm: 'Remove these dates',
     removeTermNote: 'Only while no practical belongs to this semester.',
     removeSubject: 'Remove this subject',

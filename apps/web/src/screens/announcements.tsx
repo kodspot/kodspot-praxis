@@ -1,5 +1,6 @@
 // Announcements, for the principal (J10.1, J10.3): publish to everyone, a role or a batch, then see
 // how many have read each and who. Recipients read them in their inbox.
+import { uuidv7 } from '@praxis/shared';
 import {
   Button,
   Card,
@@ -123,6 +124,8 @@ function Compose({ onClose }: { onClose: () => void }) {
   const [type, setType] = useState<'everyone' | 'role' | 'batch'>('everyone');
   const [pick, setPick] = useState('');
   const [done, setDone] = useState<string>();
+  // Made when the form opens: Publish pressed again after a lost answer publishes once (A77).
+  const [clientId] = useState(() => uuidv7());
   const audiences = useQuery({
     queryKey: ['announcements', 'audiences'],
     queryFn: () =>
@@ -200,6 +203,7 @@ function Compose({ onClose }: { onClose: () => void }) {
               onClick={() =>
                 void action.run(async () => {
                   const published = await apiJson<Announcement>('/api/announcements', 'POST', {
+                    clientId,
                     title,
                     body,
                     audience:

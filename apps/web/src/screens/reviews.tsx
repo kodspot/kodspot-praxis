@@ -79,7 +79,7 @@ const queuePath = (status: Status, filters: Partial<Filters>, cursor?: string) =
 export default function ReviewsScreen({ data, me, id }: { data: Bootstrap; me: Me; id?: string }) {
   return (
     <Shell data={data} me={me} active="reviews">
-      {id ? <Panel id={id} /> : <Queue />}
+      {id ? <Panel key={id} id={id} /> : <Queue />}
     </Shell>
   );
 }
@@ -233,6 +233,10 @@ function Panel({ id }: { id: string }) {
     queryKey: ['review', id],
     queryFn: () => apiJson<ReviewData>(`/api/records/${id}/review`),
   });
+  // Kept here: the form starts again when someone else changed the review, and a notice outlives it.
+  // Its own save does not start it again: what is typed meanwhile stays.
+  const [notice, setNotice] = useState<string>();
+  const [round, setRound] = useState(0);
   const failed = record.error ?? review.error ?? units.error;
   let body;
   if (failed instanceof ApiError && failed.status === 404)
@@ -255,9 +259,12 @@ function Panel({ id }: { id: string }) {
         <ReadOnly record={record.data} units={units.data} showReview={false} />
         <div className="flex flex-col gap-5">
           <ReviewForm
-            key={review.data.review?.version ?? 0}
+            key={`${record.data.id}:${round}`}
             record={record.data}
             data={review.data}
+            notice={notice}
+            setNotice={setNotice}
+            startAgain={() => setRound((n) => n + 1)}
           />
           {/* J11.1: a reviewed record can join the showcase. */}
           <ShowcaseCard key={record.data.status} recordId={record.data.id} />
@@ -278,7 +285,29 @@ function Panel({ id }: { id: string }) {
   );
 }
 
-function ReviewForm({ record, data }: { record: RecordData; data: ReviewData }) {
+/** A review's values as its form holds them. */
+const typed = (review: Review | null) => ({
+  rating: review?.rating ? String(review.rating) : '',
+  marks:
+    review?.marksAwarded === null || review?.marksAwarded === undefined
+      ? ''
+      : String(review.marksAwarded),
+  feedback: review?.feedback ?? '',
+});
+
+function ReviewForm({
+  record,
+  data,
+  notice,
+  setNotice,
+  startAgain,
+}: {
+  record: RecordData;
+  data: ReviewData;
+  notice: string | undefined;
+  setNotice: (notice: string | undefined) => void;
+  startAgain: () => void;
+}) {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const existing = data.review;
@@ -287,23 +316,39 @@ function ReviewForm({ record, data }: { record: RecordData; data: ReviewData }) 
   const recheck = useRecheck(signedOff ? undefined : m.panel.recheck);
   const action = useAction(recheck);
   const [changing, setChanging] = useState(false);
-  const [rating, setRating] = useState(existing?.rating ? String(existing.rating) : '');
-  const [marks, setMarks] = useState(
-    existing?.marksAwarded === null || existing?.marksAwarded === undefined
-      ? ''
-      : String(existing.marksAwarded),
-  );
-  const [feedback, setFeedback] = useState(existing?.feedback ?? '');
+  // The review this form started from or last saved, not the newest one read in the background: a
+  // colleague's change since is not overwritten (audit A25).
+  const [base, setBase] = useState(existing);
+  const [rating, setRating] = useState(typed(existing).rating);
+  const [marks, setMarks] = useState(typed(existing).marks);
+  const [feedback, setFeedback] = useState(typed(existing).feedback);
+  const from = typed(base);
+  // Nothing typed yet: a newer review simply shows.
+  if (
+    existing &&
+    existing.version > (base?.version ?? 0) &&
+    rating === from.rating &&
+    marks === from.marks &&
+    feedback === from.feedback
+  ) {
+    const now = typed(existing);
+    setBase(existing);
+    setRating(now.rating);
+    setMarks(now.marks);
+    setFeedback(now.feedback);
+  }
   const [reason, setReason] = useState('');
-  const [notice, setNotice] = useState<string>();
   const [returning, setReturning] = useState(false);
   const [note, setNote] = useState('');
   const marking = data.marking;
+  // A review already marked keeps the scale it was marked on (audit A9).
+  const marksMax = existing?.marksMax ?? marking.marksMax;
 
   const values = () => ({
     rating: marking.enabled && rating ? Number(rating) : null,
     marksAwarded: marking.enabled && marks !== '' ? Number(marks) : null,
     feedback,
+    version: base?.version ?? null,
   });
   const refresh = () =>
     Promise.all([
@@ -318,10 +363,26 @@ function ReviewForm({ record, data }: { record: RecordData; data: ReviewData }) 
     const following = waiting.items.find((i) => i.id !== record.id);
     await navigate({ to: following ? `/reviews/${following.id}` : '/reviews' });
   };
+  /** Sends a save; changed by someone else since, the panel shows the review as it is now. */
+  const send = async (path: string, method: 'PUT' | 'POST', body: object) => {
+    setNotice(undefined);
+    try {
+      setBase(await apiJson<Review>(path, method, body));
+      return true;
+    } catch (error) {
+      if (!(error instanceof ApiError && error.code === 'stale')) throw error;
+      setNotice(error.message);
+      await refresh();
+      startAgain();
+      return false;
+    }
+  };
   const save = (signOff: boolean) =>
     action.run(async () => {
-      if (signOff) await apiJson(`/api/records/${record.id}/review/sign-off`, 'POST', values());
-      else await apiJson(`/api/records/${record.id}/review`, 'PUT', values());
+      const done = signOff
+        ? await send(`/api/records/${record.id}/review/sign-off`, 'POST', values())
+        : await send(`/api/records/${record.id}/review`, 'PUT', values());
+      if (!done) return;
       if (signOff) await next();
       else {
         setNotice(m.panel.saved);
@@ -330,7 +391,8 @@ function ReviewForm({ record, data }: { record: RecordData; data: ReviewData }) 
     });
   const amend = () =>
     action.run(async () => {
-      await apiJson(`/api/records/${record.id}/review/amend`, 'POST', { ...values(), reason });
+      if (!(await send(`/api/records/${record.id}/review/amend`, 'POST', { ...values(), reason })))
+        return;
       setChanging(false);
       await refresh();
     });
@@ -376,12 +438,12 @@ function ReviewForm({ record, data }: { record: RecordData; data: ReviewData }) 
             ]}
           />
           <TextField
-            label={m.panel.marks(marking.marksMax)}
+            label={m.panel.marks(marksMax)}
             description={m.panel.marksHint}
             type="number"
             inputMode="decimal"
             min={0}
-            max={marking.marksMax}
+            max={marksMax}
             step={0.5}
             value={marks}
             error={action.issues.marksAwarded}

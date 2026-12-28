@@ -16,8 +16,9 @@ import {
 } from '@praxis/shared';
 import type { Storage } from '@praxis/storage';
 import { z } from 'zod';
+import { collegeToday } from '../people.ts';
 import { HttpError, type Router } from '../routes.ts';
-import { CardsBusy, renderCard } from '../share-card.ts';
+import { askerGone, CardsBusy, renderCard } from '../share-card.ts';
 import { privacyState } from './privacy.ts';
 
 const IdParams = z.object({ id: z.uuid() });
@@ -25,8 +26,13 @@ const IdParams = z.object({ id: z.uuid() });
 // A student shares their own records only.
 setResourceRule('records.share', (user, record) => record.studentId === user.id);
 
-const NAME_MINOR =
-  'Your name stays off the picture: the letter from your parent does not cover it.';
+const NAME_MINOR = 'Your name stays off the picture until you are 18.';
+
+/** The line above the dish on the card: a dish's sheet or an activity's (ADR-0028). */
+const KIND_LABEL: Record<string, string> = {
+  food_production: 'Food production',
+  activity: 'Activity',
+};
 
 /** Why a record cannot be shared, or null when it can. The screen explains each. */
 const BLOCKS = ['consent', 'parent_letter', 'not_submitted', 'not_reviewed', 'no_photo'] as const;
@@ -48,13 +54,19 @@ const dateOf = (day: string) =>
 async function shareable(db: Db, user: RequestUser, id: string) {
   const record = await db
     .selectFrom('work_records')
-    .select(['id', 'student_id', 'dish_name', 'record_on', 'status'])
+    .select(['id', 'student_id', 'dish_name', 'record_on', 'status', 'kind'])
     .where('id', '=', id)
     .executeTakeFirst();
   if (!record || !can(user, 'records.share', { studentId: record.student_id }))
     throw new HttpError(404, 'not_found', 'There is no such record.');
-  const [privacy, reviewedOnly, photos] = await Promise.all([
+  const [privacy, person, today, reviewedOnly, photos] = await Promise.all([
     privacyState(db, user.id),
+    db
+      .selectFrom('users')
+      .select(['minor_until', 'age_confirmed_at'])
+      .where('id', '=', user.id)
+      .executeTakeFirstOrThrow(),
+    collegeToday(db),
     setting(db, 'sharing.reviewed_only'),
     db
       .selectFrom('media')
@@ -74,8 +86,12 @@ async function shareable(db: Db, user: RequestUser, id: string) {
   else if (record.status === RECORD_STATUS.draft) block = 'not_submitted';
   else if (reviewedOnly && !reviewed) block = 'not_reviewed';
   else if (photos.length === 0) block = 'no_photo';
-  // A parent's letter agrees to the dish and the college on the picture, not the student's name.
-  return { record, reviewed, photos, block, nameAllowed: !privacy.minor };
+  // Never the name of a student under 18, whether or not the college asks for a parent's letter:
+  // a letter agrees to the dish and the college on the picture, not the name (audit A78).
+  // Nor before the age question is answered: until then nobody knows.
+  const minor =
+    person.age_confirmed_at === null || (person.minor_until !== null && person.minor_until > today);
+  return { record, reviewed, photos, block, nameAllowed: !minor };
 }
 
 function refuse(block: Block): HttpError {
@@ -173,11 +189,7 @@ export function registerSharing(
       if (!storage || !typst)
         throw new HttpError(503, 'unavailable', 'Sharing is not set up on this server yet.');
       // The connection closed before an answer: a newer choice in the composer cancelled this one.
-      // (Not req.raw.destroyed: a request is destroyed as soon as its body has been read.)
-      let left = false;
-      reply.raw.on('close', () => {
-        if (!reply.raw.writableFinished) left = true;
-      });
+      const gone = askerGone(reply);
       const { record, reviewed, photos, block, nameAllowed } = await shareable(db, user, params.id);
       if (block) throw refuse(block);
       if (body.withName && !nameAllowed) throw new HttpError(403, 'share_name_minor', NAME_MINOR);
@@ -191,7 +203,7 @@ export function registerSharing(
             template: body.template,
             size: SHARE_PLATFORMS[body.platform].size,
             dish: record.dish_name,
-            kind: 'Food production',
+            kind: KIND_LABEL[record.kind] ?? 'Food production',
             date: dateOf(record.record_on),
             college: reviewed ? (req.tenant?.name ?? null) : null,
             student: body.withName ? user.name : null,
@@ -201,7 +213,7 @@ export function registerSharing(
             if (!bytes) throw new HttpError(409, 'gone', 'This photo is no longer here.');
             return bytes;
           },
-          () => left,
+          gone,
         );
       } catch (error) {
         if (error instanceof CardsBusy)

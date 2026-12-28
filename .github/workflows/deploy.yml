@@ -40,8 +40,12 @@ jobs:
           RUN_ID: ${{ github.event.workflow_run.id }}
           ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
         run: |
-          gh run download "$RUN_ID" --repo "$GITHUB_REPOSITORY" --name "image-digest-$ATTEMPT" --dir digest
-          image="$(tr -d '\r\n' <digest/image-digest.txt)"
+          gh run download "$RUN_ID" --repo "$GITHUB_REPOSITORY" --pattern 'image-digest-*' --dir digest
+          # "Re-run failed jobs" keeps the image an earlier attempt built: take the newest attempt
+          # that has one, up to the attempt that triggered this deploy.
+          n="$(ls digest | sed -n 's/^image-digest-\([0-9][0-9]*\)$/\1/p' | awk -v max="$ATTEMPT" '$1 <= max' | sort -n | tail -n 1)"
+          [[ -n "$n" ]] || { echo "no image digest in run $RUN_ID" >&2; exit 1; }
+          image="$(tr -d '\r\n' <"digest/image-digest-$n/image-digest.txt")"
           [[ "$image" =~ ^ghcr\.io/kodspot/kodspot-praxis@sha256:[0-9a-f]{64}$ ]] || { echo "not an image digest" >&2; exit 1; }
           echo "image=$image" | tee -a "$GITHUB_OUTPUT"
 

@@ -788,7 +788,7 @@
     },
     "V14.3.1": {
       "status": "Met",
-      "note": "Sign-out empties IndexedDB and clears the device owner once the server has ended the session; another person signing in starts from empty stores; and when the signed-in person changes, every answer kept in memory but 'who is signed in' is dropped (apps/web/src/main.tsx, offline/store.ts, sign-out.tsx). Proved by rights.spec.ts 'the next person at a shared computer never sees the last one’s screens, even for a moment (ASVS V14.3.1)'. No Clear-Site-Data header is sent; the app clears its own stores."
+      "note": "Sign-out empties IndexedDB and clears the device owner once the server has ended the session; another person signing in starts from empty stores; and when the signed-in person changes, every answer kept in memory but 'who is signed in' is dropped; a sign-out also tells the app's other tabs on the device, which drop it at once (apps/web/src/main.tsx, auth-client.ts, offline/store.ts, sign-out.tsx). Proved by rights.spec.ts 'the next person at a shared computer never sees the last one’s screens, even for a moment (ASVS V14.3.1)' and auth.spec.ts 'signing out in one tab clears the app's other tabs at once, without a reload (audit A84)'. No Clear-Site-Data header is sent; the app clears its own stores."
     },
     "V14.3.2": {
       "status": "Met",

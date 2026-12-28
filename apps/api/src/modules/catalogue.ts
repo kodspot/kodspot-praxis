@@ -9,6 +9,7 @@ import {
   DishInput,
   dishView,
   IngredientInput,
+  lockNames,
   saveDish,
   updateIngredient,
 } from '../catalogue.ts';
@@ -100,6 +101,8 @@ const DishView = z.object({
   courseId: z.string().nullable(),
   method: z.string(),
   prepTimeMin: z.number().nullable(),
+  /** The version a save is made from: one changed since is refused (audit A23). */
+  updatedAt: z.string(),
   lines: z.array(
     z.object({
       ingredientId: z.string(),
@@ -167,12 +170,22 @@ const CatalogueExport = z.object({
 const invalid = (path: string, message: string) =>
   new HttpError(400, 'invalid_request', message, [{ path, message }]);
 
-/** Each ingredient's current college rate: the newest one set. */
+/**
+ * The college's rates in the kind of unit each ingredient is kept in: one set before its unit
+ * changed to another kind (per kg, now counted in pieces) is no rate (audit A62).
+ */
+const sameKindRate = sql<boolean>`exists (
+  select 1 from units pu, ingredients ri join units du on du.id = ri.default_unit_id
+  where pu.id = ingredient_rates.pack_unit_id and ri.id = ingredient_rates.ingredient_id
+    and pu.dimension = du.dimension)`;
+
+/** Each ingredient's current college rate: the newest one set, of its kind of unit. */
 export async function currentRates(db: Db): Promise<Map<string, z.infer<typeof RateView>>> {
   const rows = await db
     .selectFrom('ingredient_rates')
     .distinctOn('ingredient_id')
     .select(['ingredient_id', 'price_paise', 'pack_quantity', 'pack_unit_id', 'created_at'])
+    .where(sameKindRate)
     .orderBy('ingredient_id')
     .orderBy('created_at', 'desc')
     .orderBy('id', 'desc')
@@ -407,11 +420,8 @@ export function registerCatalogue(router: Router, db: Db): void {
                 e
                   .selectFrom('ingredient_rates')
                   .select('ingredient_rates.id')
-                  .whereRef(
-                    'ingredient_rates.ingredient_id',
-                    '=',
-                    'dish_ingredients.ingredient_id',
-                  ),
+                  .whereRef('ingredient_rates.ingredient_id', '=', 'dish_ingredients.ingredient_id')
+                  .where(sameKindRate),
               ),
             ),
           )
@@ -537,18 +547,42 @@ export function registerCatalogue(router: Router, db: Db): void {
         .execute((trx) => saveDish(trx, { actorId: user.id, requestId: req.id }, body)),
   });
 
+  // The whole recipe, saved. `updatedAt` is the copy the person was looking at: a save by someone
+  // else since is never overwritten unseen (audit A23). The answer is the new version.
   router.guarded({
     method: 'PATCH',
     url: '/api/catalogue/dishes/:id',
     permission: 'catalogue.edit',
     params: IdParams,
-    body: DishInput,
-    response: Ok,
+    body: DishInput.safeExtend({ updatedAt: z.iso.datetime() }),
+    response: z.object({ ok: z.literal(true), updatedAt: z.string() }),
     handler: async ({ user, params, body, req }) => {
-      await db
-        .transaction()
-        .execute((trx) => saveDish(trx, { actorId: user.id, requestId: req.id }, body, params.id));
-      return { ok: true as const };
+      const { updatedAt, ...dish } = body;
+      const saved = await db.transaction().execute(async (trx) => {
+        // The catalogue's lock before the dish's row, as an import takes them, so a save and an
+        // import never wait on each other in a circle.
+        await lockNames(trx);
+        const before = await trx
+          .selectFrom('dishes')
+          .select('updated_at')
+          .where('id', '=', params.id)
+          .forUpdate()
+          .executeTakeFirst();
+        if (!before) throw new HttpError(404, 'not_found', 'There is no such dish.');
+        if (new Date(before.updated_at).toISOString() !== updatedAt)
+          throw new HttpError(
+            409,
+            'stale',
+            'Someone else changed this recipe while you had it open. Close it and open it again, then make your change.',
+          );
+        await saveDish(trx, { actorId: user.id, requestId: req.id }, dish, params.id);
+        return trx
+          .selectFrom('dishes')
+          .select('updated_at')
+          .where('id', '=', params.id)
+          .executeTakeFirstOrThrow();
+      });
+      return { ok: true as const, updatedAt: new Date(saved.updated_at).toISOString() };
     },
   });
 

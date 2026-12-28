@@ -361,6 +361,26 @@ CREATE FUNCTION public.audit_row_text(r public.audit_log) RETURNS text
 
 
 --
+-- Name: clear_demo_functions(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.clear_demo_functions() RETURNS integer
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public', 'pg_temp'
+    AS $$
+declare
+  removed integer;
+begin
+  if not exists (select 1 from tenants where id = current_tenant_id() and slug like '%demo') then
+    raise exception 'clear_demo_functions: only a demo college';
+  end if;
+  delete from functions where tenant_id = current_tenant_id();
+  get diagnostics removed = row_count;
+  return removed;
+end $$;
+
+
+--
 -- Name: clear_demo_stock(); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -413,6 +433,75 @@ begin
   delete from consent_entries where user_id = person and tenant_id = current_tenant_id();
   get diagnostics removed = row_count;
   return removed;
+end $$;
+
+
+--
+-- Name: erase_function_notes(uuid); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.erase_function_notes(person uuid) RETURNS integer
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public', 'pg_temp'
+    AS $$
+declare
+  who record;
+  blanked integer;
+begin
+  select name, urn into who from users
+  where id = person and tenant_id = current_tenant_id() and status = 'deletion_pending';
+  if not found then
+    raise exception 'erase_function_notes: not a person being deleted in this college';
+  end if;
+  -- Words only, spaced, lower case: so 'Asha Rao,' matches 'asha  rao' and 'Ashar' does not.
+  update function_updates u set body = 'Erased with the person.'
+  where u.tenant_id = current_tenant_id() and u.kind = 'note'
+    and exists (
+      select 1 from unnest(array[
+        case when btrim(who.name) ~ '[[:alnum:]][^[:alnum:]]+[[:alnum:]]' then who.name end,
+        case when length(regexp_replace(who.urn, '[^[:alnum:]]+', '', 'g')) >= 4
+          or who.urn ~ '[[:alpha:]]' then who.urn end
+      ]) as n(v)
+      where btrim(regexp_replace(lower(coalesce(n.v, '')), '[^[:alnum:]]+', ' ', 'g')) <> ''
+        and position(
+          ' ' || btrim(regexp_replace(lower(n.v), '[^[:alnum:]]+', ' ', 'g')) || ' '
+          in ' ' || regexp_replace(lower(u.body), '[^[:alnum:]]+', ' ', 'g') || ' '
+        ) > 0
+    );
+  get diagnostics blanked = row_count;
+  return blanked;
+end $$;
+
+
+--
+-- Name: erase_function_version_names(uuid); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.erase_function_version_names(person uuid) RETURNS integer
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public', 'pg_temp'
+    AS $$
+declare
+  renamed integer;
+begin
+  perform 1 from users
+  where id = person and tenant_id = current_tenant_id() and status = 'deletion_pending';
+  if not found then
+    raise exception 'erase_function_version_names: not a person being deleted in this college';
+  end if;
+  update function_versions v set snapshot = v.snapshot
+    || case when v.snapshot ->> 'inChargeId' = person::text
+         then '{"inChargeName": "Erased person"}'::jsonb else '{}'::jsonb end
+    || case when v.snapshot ->> 'permittedBy' = person::text
+         then '{"permittedByName": "Erased person"}'::jsonb else '{}'::jsonb end
+    || case when v.issued_by = person
+         then '{"issuedByName": "Erased person"}'::jsonb else '{}'::jsonb end
+  where v.tenant_id = current_tenant_id()
+    and (v.issued_by = person
+      or v.snapshot ->> 'inChargeId' = person::text
+      or v.snapshot ->> 'permittedBy' = person::text);
+  get diagnostics renamed = row_count;
+  return renamed;
 end $$;
 
 
@@ -1052,7 +1141,8 @@ CREATE TABLE public.auth_sessions (
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
     last_seen_at timestamp with time zone DEFAULT now() NOT NULL,
-    last_strong_auth_at timestamp with time zone
+    last_strong_auth_at timestamp with time zone,
+    last_passkey_auth_at timestamp with time zone
 );
 
 ALTER TABLE ONLY public.auth_sessions FORCE ROW LEVEL SECURITY;
@@ -1361,7 +1451,9 @@ CREATE TABLE public.function_assignments (
     confirmed_at timestamp with time zone,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    duty_name text,
     CONSTRAINT function_assignments_check CHECK (((outcome IS NULL) = (confirmed_at IS NULL))),
+    CONSTRAINT function_assignments_duty_name_check CHECK (((length(duty_name) >= 1) AND (length(duty_name) <= 60))),
     CONSTRAINT function_assignments_hours_check CHECK (((hours >= (0)::numeric) AND (hours <= (24)::numeric))),
     CONSTRAINT function_assignments_outcome_check CHECK ((outcome = ANY (ARRAY['worked'::text, 'absent'::text])))
 );
@@ -1564,6 +1656,7 @@ CREATE TABLE public.ingredient_conversions (
     factor numeric(14,6) NOT NULL,
     set_by uuid NOT NULL,
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    pending_before date,
     CONSTRAINT ingredient_conversions_factor_check CHECK (((factor > (0)::numeric) AND (factor <= (100000)::numeric))),
     CONSTRAINT ingredient_conversions_from_dimension_check CHECK ((from_dimension = ANY (ARRAY['mass'::text, 'volume'::text, 'count'::text, 'bunch'::text, 'sprig'::text, 'pinch'::text])))
 );
@@ -1664,6 +1757,21 @@ ALTER TABLE ONLY public.invites FORCE ROW LEVEL SECURITY;
 
 
 --
+-- Name: kept_team_usage; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.kept_team_usage (
+    tenant_id uuid DEFAULT public.current_tenant_id() NOT NULL,
+    session_id uuid NOT NULL,
+    dish_id uuid NOT NULL,
+    team_no smallint NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+ALTER TABLE ONLY public.kept_team_usage FORCE ROW LEVEL SECURITY;
+
+
+--
 -- Name: lab_screens; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -1687,6 +1795,7 @@ CREATE TABLE public.lab_screens (
     last_seen_at timestamp with time zone,
     revoked_at timestamp with time zone,
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    pair_failures integer DEFAULT 0 NOT NULL,
     CONSTRAINT lab_screens_check CHECK (((revoked_at IS NULL) OR ((token_hash IS NULL) AND (prev_token_hash IS NULL) AND (next_token_hash IS NULL)))),
     CONSTRAINT lab_screens_name_check CHECK (((length(name) >= 1) AND (length(name) <= 80)))
 );
@@ -1770,7 +1879,7 @@ CREATE TABLE public.notifications (
     CONSTRAINT notifications_body_check CHECK ((length(body) <= 2000)),
     CONSTRAINT notifications_link_check CHECK ((link ~ '^/[A-Za-z0-9/_-]{0,200}$'::text)),
     CONSTRAINT notifications_title_check CHECK (((length(title) >= 1) AND (length(title) <= 200))),
-    CONSTRAINT notifications_type_check CHECK ((type = ANY (ARRAY['record_reviewed'::text, 'record_returned'::text, 'export_ready'::text, 'export_failed'::text, 'announcement'::text, 'rights_raised'::text, 'rights_updated'::text, 'rights_due'::text, 'retention_warning'::text, 'device_change_requested'::text, 'device_change_decided'::text, 'function_awaiting'::text, 'function_decided'::text, 'function_assigned'::text, 'function_changed'::text])))
+    CONSTRAINT notifications_type_check CHECK ((type = ANY (ARRAY['record_reviewed'::text, 'record_returned'::text, 'export_ready'::text, 'export_failed'::text, 'announcement'::text, 'rights_raised'::text, 'rights_updated'::text, 'rights_due'::text, 'retention_warning'::text, 'device_change_requested'::text, 'device_change_decided'::text, 'function_awaiting'::text, 'function_decided'::text, 'function_assigned'::text, 'function_changed'::text, 'photo_taken_down'::text])))
 );
 
 ALTER TABLE ONLY public.notifications FORCE ROW LEVEL SECURITY;
@@ -1934,7 +2043,7 @@ CREATE TABLE public.record_revisions (
     reason text NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     CONSTRAINT record_revisions_content_check CHECK ((length(content) <= 20000)),
-    CONSTRAINT record_revisions_reason_check CHECK ((reason = ANY (ARRAY['conflict'::text, 'returned'::text]))),
+    CONSTRAINT record_revisions_reason_check CHECK ((reason = ANY (ARRAY['conflict'::text, 'returned'::text, 'restored'::text]))),
     CONSTRAINT record_revisions_section_check CHECK ((section = ANY (ARRAY['method'::text, 'notes'::text])))
 );
 
@@ -2150,7 +2259,7 @@ CREATE TABLE public.stock_entries (
     team_no smallint,
     function_id uuid,
     client_id uuid,
-    CONSTRAINT stock_entries_by_check CHECK (((kind = 'used'::text) = (created_by IS NULL))),
+    CONSTRAINT stock_entries_by_check CHECK (((created_by IS NULL) = (session_id IS NOT NULL))),
     CONSTRAINT stock_entries_check CHECK (((kind <> 'received'::text) OR ((quantity > (0)::numeric) AND (price_paise IS NOT NULL) AND (bill_id IS NOT NULL)))),
     CONSTRAINT stock_entries_check1 CHECK (((kind <> 'wastage'::text) OR ((quantity < (0)::numeric) AND (reason IS NOT NULL)))),
     CONSTRAINT stock_entries_check2 CHECK (((kind <> 'correction'::text) OR ((corrects_id IS NOT NULL) AND (reason IS NOT NULL)))),
@@ -2158,9 +2267,10 @@ CREATE TABLE public.stock_entries (
     CONSTRAINT stock_entries_function_check CHECK (((kind = ANY (ARRAY['issued'::text, 'returned'::text])) = (function_id IS NOT NULL))),
     CONSTRAINT stock_entries_issue_check CHECK ((((kind <> 'issued'::text) OR (quantity < (0)::numeric)) AND ((kind <> 'returned'::text) OR (quantity > (0)::numeric)))),
     CONSTRAINT stock_entries_kind_check CHECK ((kind = ANY (ARRAY['received'::text, 'wastage'::text, 'count'::text, 'correction'::text, 'used'::text, 'issued'::text, 'returned'::text]))),
+    CONSTRAINT stock_entries_practical_check CHECK ((((session_id IS NULL) = (dish_id IS NULL)) AND ((session_id IS NULL) = (team_no IS NULL)))),
     CONSTRAINT stock_entries_price_paise_check CHECK (((price_paise >= 0) AND (price_paise <= 1000000000))),
     CONSTRAINT stock_entries_reason_check CHECK (((length(reason) >= 1) AND (length(reason) <= 300))),
-    CONSTRAINT stock_entries_used_check CHECK (((kind = 'used'::text) = ((session_id IS NOT NULL) AND (dish_id IS NOT NULL) AND (team_no IS NOT NULL))))
+    CONSTRAINT stock_entries_used_check CHECK ((((kind = 'used'::text) AND (session_id IS NOT NULL)) OR ((kind = 'count'::text) AND ((session_id IS NULL) OR (reason IS NOT NULL))) OR ((kind <> ALL (ARRAY['used'::text, 'count'::text])) AND (session_id IS NULL))))
 );
 
 ALTER TABLE ONLY public.stock_entries FORCE ROW LEVEL SECURITY;
@@ -2535,6 +2645,7 @@ CREATE TABLE public.work_records (
     costing_version smallint DEFAULT 1 NOT NULL,
     reference_method text DEFAULT ''::text NOT NULL,
     team_no smallint DEFAULT 1 NOT NULL,
+    menu_names text[],
     CONSTRAINT work_records_base_pax_check CHECK (((base_pax >= 1) AND (base_pax <= 500))),
     CONSTRAINT work_records_check CHECK (((portion_size IS NULL) = (portion_unit_id IS NULL))),
     CONSTRAINT work_records_cooking_time_min_check CHECK (((cooking_time_min >= 0) AND (cooking_time_min <= 1440))),
@@ -3371,6 +3482,14 @@ ALTER TABLE ONLY public.invites
 
 ALTER TABLE ONLY public.invites
     ADD CONSTRAINT invites_token_hash_key UNIQUE (token_hash);
+
+
+--
+-- Name: kept_team_usage kept_team_usage_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.kept_team_usage
+    ADD CONSTRAINT kept_team_usage_pkey PRIMARY KEY (tenant_id, session_id, dish_id, team_no);
 
 
 --
@@ -4403,6 +4522,13 @@ CREATE INDEX functions_lab ON public.functions USING btree (tenant_id, lab_id, s
 --
 
 CREATE INDEX ingredient_rates_newest ON public.ingredient_rates USING btree (tenant_id, ingredient_id, created_at DESC);
+
+
+--
+-- Name: ingredient_requests_by_student; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ingredient_requests_by_student ON public.ingredient_requests USING btree (tenant_id, requested_by, created_at);
 
 
 --
@@ -5842,6 +5968,30 @@ ALTER TABLE ONLY public.invites
 
 
 --
+-- Name: kept_team_usage kept_team_usage_tenant_id_dish_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.kept_team_usage
+    ADD CONSTRAINT kept_team_usage_tenant_id_dish_id_fkey FOREIGN KEY (tenant_id, dish_id) REFERENCES public.dishes(tenant_id, id);
+
+
+--
+-- Name: kept_team_usage kept_team_usage_tenant_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.kept_team_usage
+    ADD CONSTRAINT kept_team_usage_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES public.tenants(id);
+
+
+--
+-- Name: kept_team_usage kept_team_usage_tenant_id_session_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.kept_team_usage
+    ADD CONSTRAINT kept_team_usage_tenant_id_session_id_fkey FOREIGN KEY (tenant_id, session_id) REFERENCES public.activity_sessions(tenant_id, id);
+
+
+--
 -- Name: lab_screens lab_screens_tenant_id_created_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -6918,6 +7068,12 @@ ALTER TABLE public.ingredients ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.invites ENABLE ROW LEVEL SECURITY;
 
 --
+-- Name: kept_team_usage; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.kept_team_usage ENABLE ROW LEVEL SECURITY;
+
+--
 -- Name: lab_screens; Type: ROW SECURITY; Schema: public; Owner: -
 --
 
@@ -7340,6 +7496,13 @@ CREATE POLICY tenant_isolation ON public.invites TO praxis_app USING ((tenant_id
 
 
 --
+-- Name: kept_team_usage tenant_isolation; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY tenant_isolation ON public.kept_team_usage TO praxis_app USING ((tenant_id = public.current_tenant_id())) WITH CHECK ((tenant_id = public.current_tenant_id()));
+
+
+--
 -- Name: lab_screens tenant_isolation; Type: POLICY; Schema: public; Owner: -
 --
 
@@ -7718,4 +7881,16 @@ INSERT INTO public.schema_migrations (version) VALUES
     ('20261225100000'),
     ('20261225110000'),
     ('20261225120000'),
-    ('20261225130000');
+    ('20261225130000'),
+    ('20261226010000'),
+    ('20261226010100'),
+    ('20261226020000'),
+    ('20261226030000'),
+    ('20261226030100'),
+    ('20261226050000'),
+    ('20261226050100'),
+    ('20261226060000'),
+    ('20261226070000'),
+    ('20261226100000'),
+    ('20261226110000'),
+    ('20261226120000');

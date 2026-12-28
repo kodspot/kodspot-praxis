@@ -2,7 +2,7 @@
 
 How KodSpot Praxis is tested with no human tester. One person owns this product, so every layer is automated and "done" needs evidence. Last updated 3 Dec 2026.
 
-All the commands below exist (Phase 0A). Browser tests run on phone and laptop projects in Chromium, plus an offline project against the production build; WebKit joins in CI in Phase 0B.
+All the commands below exist (Phase 0A). Browser tests run on phone and laptop projects in Chromium, plus an offline project against the production build. Since 28 Dec 2026 (audit A36) two iPhone projects run in WebKit, in CI on every pull request: `iphone` (iPhone 15) runs the student journeys `e2e/attendance.spec.ts` (setting up the phone and marking present with the code; not the passkey test), `e2e/records.spec.ts`, `e2e/my-records.spec.ts` and `e2e/two-phones.spec.ts`; `iphone-offline` runs `e2e/offline-records.spec.ts` on the production build with its service worker. Their staff sign in with an authenticator code through the page (Chromium's virtual passkey does not exist in WebKit). Playwright's WebKit contexts are private sessions, which cannot keep a photo (a Blob) in IndexedDB, so adding a photo is tested in Chromium only. That leaves open in WebKit the third case audit A36 named, the photo prepared on the phone (shrunk and re-encoded with EXIF and GPS removed) and its upload, online or queued offline: a persistent WebKit context, which can keep the Blob, was tried on 28 Dec 2026 and on this Windows PC its first page load hung in most runs (it passed in some), so it was not added to CI. Until it runs in WebKit, a photo is checked by hand on a real iPhone before go-live (below). Every other spec stays Chromium only.
 
 ## 1. Layers
 
@@ -11,8 +11,8 @@ All the commands below exist (Phase 0A). Browser tests run on phone and laptop p
 | Static | tsc 7 (strict), Oxlint type-aware, Prettier | Stop hook, every PR | No errors |
 | Unit | Vitest 5.1 | Every PR | All green |
 | Integration | Vitest against a real local PostgreSQL 18 | Every PR | Migrations go up and down; the RLS catalog test passes; the tenant pool keeps tenants apart under concurrency |
-| Authorisation matrix | Generated from the route registry | Every PR | Every guarded route refuses a signed-out caller and another college's session. Another college's or student's ids are asked for in each module's integration tests |
-| End to end | Playwright 1.65 | After each dev deploy | Every journey passes for every role, on phone and desktop projects, in Chromium and WebKit |
+| Authorisation matrix | Generated from the route registry | Every PR | Every guarded route refuses a signed-out caller and another college's session (401), and each role of the same college that lacks its permission (403; audit A83). Another college's or student's ids are asked for in each module's integration tests |
+| End to end | Playwright 1.65 | After each dev deploy | Every journey passes for every role, on phone and desktop projects, in Chromium; the student journeys named above in WebKit (iPhone) too |
 | Offline | Playwright with the network off | After each dev deploy | Drafts, photos and submit sync once on reconnect |
 | Accessibility | @axe-core/playwright 4.14 | After each dev deploy | No violations on any screen state: `e2e/accessibility.spec.ts` visits every address for each role as it opens (phone and laptop), while it loads and when the server fails (phone; the same components on both layouts), and signed out; `e2e/offline-states.spec.ts` does every address offline on the build with the service worker |
 | Visual | Playwright screenshots | After each dev deploy | No unexpected difference from the baseline |
@@ -76,7 +76,7 @@ Each acceptance criterion in `docs/SPEC.md` has at least one test that names it.
 | Rights requests (PRIVACY.md section 6) | `e2e/rights.spec.ts` (a student asks to see their data, the principal handles and answers it, the student reads the answer; the principal raises one for a student; the principal makes the data bundle and the student downloads it) | `apps/api/test/bundle.int.test.ts` (the bundle holds the person's own data and files, no one else's, no sign-in secret; who may download, audited; the fresh check; one at a time, access only; 7 days; gone on erasure), `apps/api/test/rights.int.test.ts` (raise, follow, answer, the inbox entries without names, the status history and audit without the words, only the principal raises for someone or answers, each person sees their own, never across colleges, the warnings at 60 and 80 once each, kept a year after closing, kept after erasure) |
 | J12 Block and delete | `e2e/removal.spec.ts` (a signed-in student blocked and signed out on their next tap, unblocked, deleted and undone, six at once with the typed phrase) | `apps/api/test/removal.int.test.ts` (sessions end and sign-in refused, the 15 days, the notice, undo, erasure with the clock moved past the grace at both hold values and a scan of every table for the person, the archive unreadable to the app, the bulk gate, audit; selfies past their date) |
 | Themes (ADR-0024) | `e2e/appearance.spec.ts` (choose, reload, follow the device, axe in every look, a tap while a screen arrives), `e2e/offline.spec.ts` (the chosen look offline) | `scripts/themes.test.ts` (contrast of every theme, the lists of names match); `apps/api/src/design-preview.test.ts` |
-| Isolation | `e2e/auth.spec.ts` (one college's session cookie does nothing at another's host), `e2e/records.spec.ts` (another student cannot open a record) | `apps/api/test/platform.int.test.ts` (the authorisation matrix: every guarded route refuses a signed-out caller and another college's session); the integration tests of each module (another college's and another student's ids), `packages/db/test/tenancy.int.test.ts`, `catalog.int.test.ts` and `pool.int.test.ts` (row-level security); on live dev by hand, 10 Dec 2026 (`docs/qa/phase-0c.md`) |
+| Isolation | `e2e/auth.spec.ts` (one college's session cookie does nothing at another's host), `e2e/records.spec.ts` (another student cannot open a record) | `apps/api/test/platform.int.test.ts` (the authorisation matrix: every guarded route refuses a signed-out caller, another college's session, and each same-college role without its permission); the integration tests of each module (another college's and another student's ids), `packages/db/test/tenancy.int.test.ts`, `catalog.int.test.ts` and `pool.int.test.ts` (row-level security); on live dev by hand, 10 Dec 2026 (`docs/qa/phase-0c.md`) |
 
 ## 6. The AI test loop
 
@@ -118,6 +118,6 @@ Kishan reviews the diffs.
 
 ## 9. Known limits
 
-- iOS Safari is approximated by Playwright's WebKit. Push, Add to Home Screen and the camera need a manual check on a real iPhone before go-live.
+- iOS Safari is approximated by Playwright's WebKit. Push, Add to Home Screen, the camera, and a dish photo added and uploaded (online, and queued offline) need a manual check on a real iPhone before go-live (audit A36: the photo is not yet tested in WebKit).
 - A real mid-range Android phone is needed once per phase for the performance and camera checks.
 - Email deliverability is checked by hand with seed inboxes in Phase 0.

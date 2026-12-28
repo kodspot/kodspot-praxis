@@ -5,7 +5,7 @@
 import { Button } from '@praxis/ui';
 import { useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
-import { auth } from './auth-client.ts';
+import { auth, sessionTabs } from './auth-client.ts';
 import { t } from './messages.ts';
 import { releaseDevice } from './offline/store.ts';
 import { anythingKept, syncAll } from './offline/sync.ts';
@@ -35,6 +35,10 @@ export function SignOut() {
         return;
       }
       setWarn(false);
+      // The app's other tabs on this device ask again who is signed in (audit A84). A channel's
+      // postMessage takes no target origin; the rule is for window.postMessage.
+      // oxlint-disable-next-line unicorn/require-post-message-target-origin
+      sessionTabs.postMessage('signed-out');
       await releaseDevice().catch(() => undefined);
       await queryClient.invalidateQueries({ queryKey: ['bootstrap'] });
     } catch {

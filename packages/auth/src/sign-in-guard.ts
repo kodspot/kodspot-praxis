@@ -1,6 +1,6 @@
 // Progressive delays and the temporary lock for email sign-in (SECURITY.md section 6).
 // Counted per email, whether or not the account exists, so the lock reveals nothing.
-import { createHash } from 'node:crypto';
+import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import type { Db } from '@praxis/db';
 
 const MINUTE = 60_000;
@@ -50,7 +50,65 @@ export function emailHash(email: string): Buffer {
   return createHash('sha256').update(email.trim().toLowerCase()).digest();
 }
 
+/**
+ * Whose count an attempt goes to: the email's, or, from a device that signed in to the account
+ * before, that device's own. Someone else's failures then never pause the owner on their own
+ * phone (audit A27); the device's guesses are counted and paused the same way.
+ */
+function attemptsKey(email: string, device: string | null): Buffer {
+  if (device === null) return emailHash(email);
+  return createHash('sha256').update(`device:${device}:${email.trim().toLowerCase()}`).digest();
+}
+
 // The functions below run inside the request's tenant context.
+
+const KNOWN_DEVICE_TAG = 'known-device';
+
+/** The account's password hash, which a known device is bound to: a new password forgets them. */
+async function passwordHashOf(db: Db, email: string): Promise<string | null> {
+  const row = await db
+    .selectFrom('users as u')
+    .innerJoin('auth_accounts as a', 'a.user_id', 'u.id')
+    .select('a.password')
+    .where('u.email', '=', email.trim().toLowerCase())
+    .where('a.provider_id', '=', 'credential')
+    .executeTakeFirst();
+  return row?.password ?? null;
+}
+
+function deviceTag(secret: string, device: string, email: string, passwordHash: string): string {
+  return createHmac('sha256', secret)
+    .update(`${KNOWN_DEVICE_TAG}\n${device}\n${email.trim().toLowerCase()}\n${passwordHash}`)
+    .digest('base64url');
+}
+
+/** The cookie that marks this device as having signed in to the account with its password. */
+export async function knownDeviceCookie(
+  db: Db,
+  secret: string,
+  email: string,
+): Promise<string | null> {
+  const passwordHash = await passwordHashOf(db, email);
+  if (!passwordHash) return null;
+  const device = randomBytes(16).toString('base64url');
+  return `${device}.${deviceTag(secret, device, email, passwordHash)}`;
+}
+
+/** The device's id, if the cookie was made for this email and its current password. */
+export async function knownDevice(
+  db: Db,
+  secret: string,
+  cookie: string | null,
+  email: string,
+): Promise<string | null> {
+  const [device, tag, extra] = (cookie ?? '').split('.');
+  if (!device || !tag || extra !== undefined) return null;
+  const passwordHash = await passwordHashOf(db, email);
+  if (!passwordHash) return null;
+  const given = Buffer.from(tag);
+  const expected = Buffer.from(deviceTag(secret, device, email, passwordHash));
+  return given.length === expected.length && timingSafeEqual(given, expected) ? device : null;
+}
 
 /**
  * Counts a sign-in as failed before its password is checked; a success clears the count. Parallel
@@ -61,8 +119,9 @@ export function reserveAttempt(
   db: Db,
   email: string,
   now: Date,
+  device: string | null = null,
 ): Promise<{ locked: boolean; previous: Attempts }> {
-  const hash = emailHash(email);
+  const hash = attemptsKey(email, device);
   return db.transaction().execute(async (trx) => {
     // One statement makes the row if needed, locks it until the transaction ends and returns it:
     // there is no moment in between when another request could delete it.
@@ -91,8 +150,33 @@ export function reserveAttempt(
   });
 }
 
-export async function clearAttempts(db: Db, email: string): Promise<void> {
-  await db.deleteFrom('auth_sign_in_attempts').where('email_hash', '=', emailHash(email)).execute();
+/**
+ * A success clears its own count only: one on a known device leaves the email's count alone, so
+ * the owner signing in gives whoever is guessing no fresh tries.
+ */
+export async function clearAttempts(
+  db: Db,
+  email: string,
+  device: string | null = null,
+): Promise<void> {
+  await db
+    .deleteFrom('auth_sign_in_attempts')
+    .where('email_hash', '=', attemptsKey(email, device))
+    .execute();
+}
+
+/**
+ * Lifts a pause on a person's email: they were given a new way in (a reset, a one-time password,
+ * an accepted invite, a reopened or unblocked account), which someone else's failures must not
+ * keep shut (audit A27).
+ */
+export async function clearAttemptsOf(db: Db, userId: string): Promise<void> {
+  const person = await db
+    .selectFrom('users')
+    .select('email')
+    .where('id', '=', userId)
+    .executeTakeFirst();
+  if (person) await clearAttempts(db, person.email);
 }
 
 const CODE_LIMIT = 5;

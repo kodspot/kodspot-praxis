@@ -53,6 +53,7 @@ describe.skipIf(process.platform === 'win32')('scans-block.sh', () => {
     [['apps/api/package.json']],
     [['Dockerfile']],
     [['infra/db/Dockerfile']],
+    [['infra/compose.yaml']],
     [['pnpm-workspace.yaml', 'docs/a.md']],
     [['.trivyignore.yaml']],
     [['.dockerignore']],

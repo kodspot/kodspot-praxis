@@ -8,6 +8,7 @@ import { join } from 'node:path';
 import { runWithTenant } from '@praxis/db';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
+import { DEFAULT_ROLES } from '@praxis/shared';
 import { loggedUrl } from '../src/app.ts';
 import { HttpError } from '../src/routes.ts';
 import { createCollege } from '../src/colleges.ts';
@@ -63,6 +64,22 @@ describe('platform', () => {
     expect((await app.inject('localhost', { method: 'GET', url: '/readyz' })).json()).toEqual({
       ok: true,
     });
+  });
+
+  it('serves no college until the database role is checked, but answers health checks (audit A79)', async () => {
+    let checked = false;
+    const early = await startApp({ roleChecked: () => checked });
+    try {
+      const boot = () => early.inject(a.host, { method: 'GET', url: '/api/bootstrap' });
+      expect((await boot()).statusCode).toBe(503);
+      expect((await early.inject('localhost', { method: 'GET', url: '/healthz' })).statusCode).toBe(
+        200,
+      );
+      checked = true;
+      expect((await boot()).statusCode).toBe(200);
+    } finally {
+      await early.close();
+    }
   });
 
   it('refuses hosts that belong to no college', async () => {
@@ -394,6 +411,29 @@ describe('web app', () => {
     }
   });
 
+  it('puts a "$" in the app name into the page as typed, not as a replacement pattern', async () => {
+    const c = await newCollege();
+    await platformDb
+      .updateTable('tenant_branding')
+      .set({ app_name: "Chef$'s $& Kitchen", accent_color: '#123456' })
+      .where('tenant_id', '=', c.id)
+      .executeTakeFirstOrThrow();
+    const dist = join(mkdtempSync(join(tmpdir(), 'praxis-web-')), 'dist');
+    mkdirSync(join(dist, 'assets'), { recursive: true });
+    writeFileSync(
+      join(dist, 'index.html'),
+      '<html><head><meta name="theme-color" content="#f6f1e7" /><title>Praxis</title></head></html>',
+    );
+    const web = await startApp({ webDist: dist });
+    try {
+      const page = await web.inject(c.host, { method: 'GET', url: '/' });
+      expect(page.body).toContain('<title>Chef$&#39;s $&amp; Kitchen</title>');
+      expect(page.body).toContain('content="#123456"');
+    } finally {
+      await web.close();
+    }
+  });
+
   it('sends build files compressed, as the browser takes them (Phase 13 performance)', async () => {
     const dist = join(mkdtempSync(join(tmpdir(), 'praxis-web-')), 'dist');
     mkdirSync(join(dist, 'assets'), { recursive: true });
@@ -463,8 +503,9 @@ describe('web app', () => {
         Array.from({ length: 60 }, () => phone.map((url) => get(url))).flat(),
       );
       expect(sixty.filter((r) => r.statusCode !== 200).map((r) => r.statusCode)).toEqual([]);
-      // The API keeps a limit for an address that is not signed in: 1,200 a minute.
-      const many = await Promise.all(Array.from({ length: 1150 }, () => get('/api/bootstrap')));
+      // The API keeps a limit for an address that is not signed in: 1,200 a minute (the app's
+      // start, /api/bootstrap, has its own since audit A28).
+      const many = await Promise.all(Array.from({ length: 1150 }, () => get('/api/me')));
       expect(many.some((r) => r.statusCode === 429)).toBe(true);
     } finally {
       await web.close();
@@ -485,6 +526,52 @@ describe('authorisation matrix', () => {
           expect(response.statusCode, `${method} ${route.url}`).toBe(401);
         }
       }
+    }
+  });
+
+  // Each role of the same college, staff past their second factor: a route whose permission the
+  // role does not hold answers 403 before its handler runs (audit A83). Record-level rules and
+  // checks inside handlers are each module's own tests.
+  it('refuses every guarded route to a role of the same college that lacks its permission', async () => {
+    const guarded = app.router.registered.flatMap((r) =>
+      'permission' in r.access ? [{ ...r, permission: r.access.permission }] : [],
+    );
+    for (const role of ['principal', 'professor', 'student', 'stores_manager', 'chef'] as const) {
+      const person = await newPerson(a, role);
+      const cookie =
+        role === 'student'
+          ? (await signIn(app, a, person)).cookie
+          : await strongSession(app, a, person);
+      const held = new Set<string>(DEFAULT_ROLES[role].permissions);
+      const refused: string[] = [];
+      for (const route of guarded) {
+        if (held.has(route.permission)) continue;
+        for (const method of [route.method].flat()) {
+          const response = await app.inject(a.host, { method, url: route.url, cookie });
+          if (
+            response.statusCode !== 403 ||
+            response.json<{ error: string }>().error !== 'forbidden'
+          )
+            refused.push(`${role} ${method} ${route.url}: ${response.statusCode}`);
+        }
+      }
+      expect(refused).toEqual([]);
+    }
+  }, 180_000);
+
+  it('asks a Stores Manager and a chef for a second factor before anything else', async () => {
+    for (const role of ['stores_manager', 'chef'] as const) {
+      const { cookie } = await signIn(app, a, await newPerson(a, role));
+      const response = await app.inject(a.host, {
+        method: 'GET',
+        url: '/api/catalogue/units',
+        cookie,
+      });
+      expect({ role, status: response.statusCode, ...response.json<object>() }).toMatchObject({
+        role,
+        status: 403,
+        error: 'mfa_enrolment_required',
+      });
     }
   });
 });

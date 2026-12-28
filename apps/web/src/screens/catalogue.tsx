@@ -119,6 +119,8 @@ interface Dish {
   courseId: string | null;
   method: string;
   prepTimeMin: number | null;
+  /** The version a save is made from (audit A23). */
+  updatedAt: string;
 }
 
 const unitsQuery = {
@@ -533,10 +535,20 @@ function IngredientSheet({
       category: field(form, 'category').trim() || null,
       kind: field(form, 'kind') || 'ingredient',
     };
+    // Only what was changed here is sent: the list may be older than a colleague's change to
+    // the rest, which a whole copy would undo (audit A63).
+    const was: Record<string, unknown> = ingredient
+      ? { ...ingredient, kind: ingredient.kind ?? 'ingredient' }
+      : {};
+    const changed = Object.fromEntries(
+      Object.entries(body).filter(
+        ([key, value]) => JSON.stringify(value) !== JSON.stringify(was[key]),
+      ),
+    );
     void action.run(async () => {
-      await (ingredient
-        ? apiJson(`/api/catalogue/ingredients/${ingredient.id}`, 'PATCH', body)
-        : apiJson('/api/catalogue/ingredients', 'POST', body));
+      if (ingredient && Object.keys(changed).length > 0)
+        await apiJson(`/api/catalogue/ingredients/${ingredient.id}`, 'PATCH', changed);
+      else if (!ingredient) await apiJson('/api/catalogue/ingredients', 'POST', body);
       await refresh();
       onClose();
     });
@@ -919,10 +931,16 @@ export function DishSheet({
   edit: boolean;
   onClose: () => void;
 }) {
+  const [opened] = useState(() => Date.now());
   const dish = useQuery({
     queryKey: ['catalogue', 'dish', id],
     queryFn: () => apiJson<Dish>(`/api/catalogue/dishes/${id}`),
     enabled: !!id,
+    // Read afresh each time it opens: the form starts from the recipe as it is now, never a copy
+    // kept from earlier (audit A23).
+    refetchOnMount: 'always',
+    // Offline it fails and says so, instead of waiting for ever for the fresh copy.
+    networkMode: 'always',
   });
   const units = useQuery(unitsQuery);
   // The form waits for the courses too: opened before them, it would save a dish with none.
@@ -931,7 +949,12 @@ export function DishSheet({
     queryKey: ['catalogue', 'ingredients', '', false],
     queryFn: () => apiJson<Ingredient[]>(listUrl('ingredients', '', false)),
   });
-  const ready = (!id || dish.data) && units.data && ingredients.data && courses.data;
+  const ready =
+    // Read since it opened: a copy kept from before never stands in when that read fails.
+    (!id || (dish.data && dish.dataUpdatedAt >= opened)) &&
+    units.data &&
+    ingredients.data &&
+    courses.data;
   const failed = dish.error ?? units.error ?? ingredients.error ?? courses.error;
   // Escape or the close button with changes not saved asks first (16f acceptance).
   const [dirty, setDirty] = useState(false);
@@ -1031,6 +1054,9 @@ function DishForm({
     (i) => (i.kind ?? 'ingredient') === (activity ? 'material' : 'ingredient'),
   );
   const [notice, setNotice] = useState<string>();
+  // The version this form started from, then the one its own save made: a change by someone
+  // else in between is refused, never overwritten unseen (audit A23).
+  const [version, setVersion] = useState(dish?.updatedAt);
   const [lines, setLines] = useState<(DishLine & { key: number })[]>(() =>
     (dish?.lines ?? []).map((line, key) => ({ ...line, key })),
   );
@@ -1123,9 +1149,16 @@ function DishForm({
         body.code = await freeCode(
           courseName(courses.data, body.courseId) ?? (activity ? 'Activity' : 'Dish'),
         );
-      await (dish
-        ? apiJson(`/api/catalogue/dishes/${dish.id}`, 'PATCH', body)
-        : apiJson('/api/catalogue/dishes', 'POST', body));
+      if (dish)
+        setVersion(
+          (
+            await apiJson<{ updatedAt: string }>(`/api/catalogue/dishes/${dish.id}`, 'PATCH', {
+              ...body,
+              updatedAt: version,
+            })
+          ).updatedAt,
+        );
+      else await apiJson('/api/catalogue/dishes', 'POST', body);
       await refresh();
       onDirty(false);
       if (dish) setNotice(c.saved);

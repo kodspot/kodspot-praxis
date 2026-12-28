@@ -2,7 +2,7 @@
 // 2026), through the API: lines that are dishes with a course and their own guests, what they
 // need against what a store has, what a store gives out for a function and takes back, and what
 // that makes the function cost.
-import { runWithTenant } from '@praxis/db';
+import { runWithTenant, sql } from '@praxis/db';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   closeDbs,
@@ -108,9 +108,9 @@ interface StoreLine {
   short: boolean;
 }
 const coming = async (cookie = keeper) =>
-  (await call('GET', `/api/stores/functions?store=${main}`, cookie)).json<
-    { id: string; open: boolean; menu: string[]; lines: StoreLine[] }[]
-  >();
+  (await call('GET', `/api/stores/functions?store=${main}`, cookie)).json<{
+    functions: { id: string; open: boolean; menu: string[]; lines: StoreLine[] }[];
+  }>().functions;
 const issue = (kind: 'issued' | 'returned', lines: object[], cookie = keeper, id = fid) =>
   call('POST', `/api/stores/${main}/issues`, cookie, { functionId: id, kind, lines });
 const stock = async (ingredientId: string) =>
@@ -481,7 +481,9 @@ describe('Phase 24: a function and the stores', () => {
     expect(line).toMatchObject({ need: '1000.000', out: '1000.000', short: false });
     // The ingredient's history names the function by its kind and day, never the customer.
     const history = await call('GET', `/api/stores/${main}/stock/${rice}`, keeper);
-    expect(history.json<{ kind: string; function: object | null }[]>().slice(0, 2)).toEqual([
+    expect(
+      history.json<{ items: { kind: string; function: object | null }[] }>().items.slice(0, 2),
+    ).toEqual([
       expect.objectContaining({ kind: 'returned', function: { nature: 'Lunch', on: day(2) } }),
       expect.objectContaining({ kind: 'issued', function: { nature: 'Lunch', on: day(2) } }),
     ]);
@@ -495,9 +497,9 @@ describe('Phase 24: a function and the stores', () => {
         .rows.find((r) => r.id === fid);
     expect(await register()).toMatchObject({ issuedPaise: 10_100 });
     // The salt was a mistake: undone, with the reason.
-    const entry = (await call('GET', `/api/stores/${main}/stock/${salt}`, keeper)).json<
-      { id: string; kind: string }[]
-    >()[0];
+    const entry = (await call('GET', `/api/stores/${main}/stock/${salt}`, keeper)).json<{
+      items: { id: string; kind: string }[];
+    }>().items[0];
     expect(entry?.kind).toBe('issued');
     expect(
       (
@@ -558,8 +560,8 @@ describe('Phase 24: a function and the stores', () => {
     }>().id;
     expect(
       (await call('GET', `/api/stores/functions?store=${other}`, keeper))
-        .json<{ id: string }[]>()
-        .map((f) => f.id),
+        .json<{ functions: { id: string }[] }>()
+        .functions.map((f) => f.id),
     ).not.toContain(fid);
     await call('PATCH', `/api/stores/${other}`, boss, { archived: true });
     expect((await call('GET', `/api/stores/functions?store=${other}`, keeper)).statusCode).toBe(
@@ -590,5 +592,47 @@ describe('Phase 24: a function and the stores', () => {
         )
       ).statusCode,
     ).toBe(404);
+  });
+});
+
+/** A new function of that day, sent and permitted. */
+const permitted = async (heldOn: string) => {
+  const id = (await call('POST', '/api/functions', boss, { ...lunch, heldOn })).json<{
+    id: string;
+  }>().id;
+  await call('POST', `/api/functions/${id}/send`, boss);
+  const read = (await call('GET', `/api/functions/${id}`, boss)).json<{ updatedAt: string }>();
+  await call('POST', `/api/functions/${id}/decide`, boss, {
+    decision: 'permit',
+    updatedAt: read.updatedAt,
+  });
+  return id;
+};
+
+describe('Audit A46: the stores’ functions after months of use', () => {
+  it('keeps the coming functions listed, however many past ones had food given out', async () => {
+    // 81 functions held a month ago, permitted, whose food was given out and eaten: never back.
+    // One through the screens, the rest copies of it (a person's requests are limited a minute).
+    const first = await permitted(day(-30));
+    const copies = await runWithTenant(a.id, () =>
+      sql<{ id: string }>`
+        insert into functions
+        select (jsonb_populate_record(null::functions, to_jsonb(f) || jsonb_build_object(
+          'id', uuidv7(), 'number_seq', f.number_seq + 1000 + g))).*
+        from functions f, generate_series(1, 80) g
+        where f.id = ${first}
+        returning id`.execute(db),
+    );
+    const past = [first, ...copies.rows.map((r) => r.id)];
+    for (const id of past)
+      expect(
+        (await issue('issued', [{ ingredientId: salt, quantity: 1, unitId: units.g }], keeper, id))
+          .statusCode,
+      ).toBe(200);
+    const next = await permitted(day(4));
+    const listed = (await coming()).map((f) => f.id);
+    expect(listed).toContain(next);
+    // What is out a week after a function's day was used: it is the stores' business no more.
+    expect(listed.filter((id) => past.includes(id))).toEqual([]);
   });
 });

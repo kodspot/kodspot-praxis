@@ -551,3 +551,96 @@ describe('the dashboard’s weeks, on a fixed clock', () => {
     expect(records.submittedThisWeek).toBe(1);
   });
 });
+
+// Audit A61: a poster scan opens no window, so a practical in a lab with a poster is not held
+// until its time is over; those not yet scanned are not absent yet.
+describe('the dashboard while a lab’s poster is in use', () => {
+  it('counts a practical only once its poster time is over, or once attendance is closed by hand', async () => {
+    const c = await newCollege();
+    const [here, notYet, teacher] = await Promise.all([
+      newPerson(c, 'student'),
+      newPerson(c, 'student'),
+      newPerson(c, 'professor'),
+    ]);
+    // Wednesday 9 Dec 2026: the practical began at 09:00 in India and runs three hours.
+    const starts = new Date('2026-12-09T03:30:00Z');
+    const sessionId = await runWithTenant(c.id, async () => {
+      const programmeId = await one(
+        db
+          .insertInto('programmes')
+          .values({ name: 'BHM', code: 'BHM', duration_semesters: 8 })
+          .returning('id'),
+      );
+      const batchId = await one(
+        db
+          .insertInto('batches')
+          .values({
+            programme_id: programmeId,
+            name: '2026',
+            start_year: 2026,
+            course_ends_on: '2030-05-31',
+          })
+          .returning('id'),
+      );
+      await db
+        .insertInto('batch_members')
+        .values(
+          [here, notYet].map((s) => ({
+            batch_id: batchId,
+            user_id: s.id,
+            member_kind: 'student',
+            joined_on: '2026-01-01',
+          })),
+        )
+        .execute();
+      const labId = await one(
+        db
+          .insertInto('labs')
+          .values({ name: 'Kitchen 1', poster_code: randomBytes(16).toString('base64url') })
+          .returning('id'),
+      );
+      const id = await one(
+        db
+          .insertInto('activity_sessions')
+          .values({
+            kind: 'kitchen_lab',
+            batch_id: batchId,
+            lab_id: labId,
+            scheduled_on: '2026-12-09',
+            starts_at: starts,
+            upload_window_minutes: 180,
+            created_by: teacher.id,
+          })
+          .returning('id'),
+      );
+      await db
+        .insertInto('attendance_entries')
+        .values({ session_id: id, student_id: here.id, status: 'present', method: 'poster' })
+        .execute();
+      return id;
+    });
+    const at = (iso: string) => runWithTenant(c.id, () => dashboard(db, new Date(iso)));
+    // 09:10, one scan in: nobody is absent yet.
+    const during = (await at('2026-12-09T03:40:00Z')).attendance;
+    expect(during.rate).toBeNull();
+    expect(during.lowTotal).toBe(0);
+    // After its end, the student who never scanned was not there.
+    const after = (await at('2026-12-09T07:00:00Z')).attendance;
+    expect(after.rate).toBe(0.5);
+    // Closed by the professor's hand: the poster no longer marks anyone, so it counts at once.
+    await runWithTenant(c.id, () =>
+      db
+        .insertInto('attendance_windows')
+        .values({
+          session_id: sessionId,
+          opened_by: teacher.id,
+          opened_at: new Date('2026-12-09T03:35:00Z'),
+          closes_at: new Date('2026-12-09T03:45:00Z'),
+          closed_at: new Date('2026-12-09T03:38:00Z'),
+          secret_encrypted: null,
+        })
+        .execute(),
+    );
+    expect((await at('2026-12-09T03:40:00Z')).attendance.rate).toBe(0.5);
+  });
+});

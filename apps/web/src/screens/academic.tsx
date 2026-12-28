@@ -16,7 +16,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Pencil, Plus } from 'lucide-react';
 import { useRef, useState, type FormEvent } from 'react';
 import { Problem, useAction, useRecheck } from '../action.tsx';
-import { ApiError, apiJson, can, field, type Bootstrap, type Me } from '../api.ts';
+import { ApiError, apiJson, can, changedOnly, field, type Bootstrap, type Me } from '../api.ts';
 import { p } from '../messages-people.ts';
 import { s as sy } from '../messages-sessions.ts';
 import { t } from '../messages.ts';
@@ -267,7 +267,7 @@ export default function AcademicScreen({ data, me }: { data: Bootstrap; me: Me }
   );
 }
 
-/** What the form sends: the address, the method and the fields. */
+/** What the form sends: the address, the method and the fields; a change sends only what changed. */
 function request(form: Form, f: FormData): [string, 'POST' | 'PATCH', object] {
   const n = (name: string) => Number(field(f, name));
   if (form.kind === 'programme') {
@@ -277,7 +277,11 @@ function request(form: Form, f: FormData): [string, 'POST' | 'PATCH', object] {
       durationSemesters: n('semesters'),
     };
     return form.programme
-      ? [`/api/academic/programmes/${form.programme.id}`, 'PATCH', body]
+      ? [
+          `/api/academic/programmes/${form.programme.id}`,
+          'PATCH',
+          changedOnly(body, form.programme),
+        ]
       : ['/api/academic/programmes', 'POST', body];
   }
   if (form.kind === 'batch') {
@@ -287,19 +291,19 @@ function request(form: Form, f: FormData): [string, 'POST' | 'PATCH', object] {
       courseEndsOn: field(f, 'endsOn'),
     };
     return form.batch
-      ? [`/api/academic/batches/${form.batch.id}`, 'PATCH', body]
+      ? [`/api/academic/batches/${form.batch.id}`, 'PATCH', changedOnly(body, form.batch)]
       : ['/api/academic/batches', 'POST', { programmeId: form.programme.id, ...body }];
   }
   if (form.kind === 'subject') {
     const body = { semesterNo: n('semester'), code: field(f, 'code'), name: field(f, 'name') };
     return form.subject
-      ? [`/api/academic/subjects/${form.subject.id}`, 'PATCH', body]
+      ? [`/api/academic/subjects/${form.subject.id}`, 'PATCH', changedOnly(body, form.subject)]
       : ['/api/academic/subjects', 'POST', { programmeId: form.programme.id, ...body }];
   }
   if (form.kind === 'term') {
     const dates = { startsOn: field(f, 'startsOn'), endsOn: field(f, 'endsOn') };
     return form.term
-      ? [`/api/academic/terms/${form.term.id}`, 'PATCH', dates]
+      ? [`/api/academic/terms/${form.term.id}`, 'PATCH', changedOnly(dates, form.term)]
       : [
           '/api/academic/terms',
           'POST',
@@ -365,6 +369,8 @@ function FormSheet({ form, onClose }: { form: Form; onClose: () => void }) {
     const [url, method, body] = request(form, new FormData(element));
     setRetention(false);
     void action.run(async () => {
+      // Nothing changed: nothing to send.
+      if (method === 'PATCH' && Object.keys(body).length === 0) return done();
       try {
         await apiJson(url, method, confirmRetention ? { ...body, confirmRetention: true } : body);
       } catch (failure) {

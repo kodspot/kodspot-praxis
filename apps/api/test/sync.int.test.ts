@@ -373,3 +373,100 @@ describe('review fixes: resends and lost answers', () => {
     expect(again.method).toBe('First words, and more.');
   });
 });
+
+describe('a submit replayed after the sheet came back (audit A21)', () => {
+  it('refuses a submit sent from before the sheet was returned, and takes one sent after', async () => {
+    const professor = await newPerson(a, 'professor');
+    const teacher = await strongSession(app, a, professor);
+    await call('POST', `/api/academic/batches/${batchOf}/faculty`, boss, { userId: professor.id });
+    const id = await freshRecord();
+    await call('PATCH', `/api/records/${id}`, pupil, { method: 'Wash, soak, cook.' });
+    // Submitted, but the phone never heard back: it keeps the submit, made on a sheet never returned.
+    const first = await call('POST', `/api/records/${id}/submit`, pupil, { returnedAt: null });
+    expect(first.statusCode).toBe(200);
+    expect(
+      (await call('POST', `/api/records/${id}/return`, teacher, { note: 'Add the soaking time.' }))
+        .statusCode,
+    ).toBe(200);
+    // The next morning the phone sends the submit again: the returned sheet stays with the student.
+    const replay = await call('POST', `/api/records/${id}/submit`, pupil, { returnedAt: null });
+    expect(replay.statusCode).toBe(409);
+    expect(replay.json<{ error: string }>().error).toBe('stale');
+    const now = (await call('GET', `/api/records/${id}`, pupil)).json<{
+      status: string;
+      returnedAt: string;
+    }>();
+    expect(now.status).toBe('draft');
+    // Submitted from the returned sheet the student sees: taken.
+    const again = await call('POST', `/api/records/${id}/submit`, pupil, {
+      returnedAt: now.returnedAt,
+    });
+    expect(again.statusCode).toBe(200);
+  });
+});
+
+describe('rule 4: the replaced text can be read and put back (audit A22)', () => {
+  interface Revision {
+    id: string;
+    section: string;
+    reason: string;
+    content: string;
+    createdAt: string;
+  }
+  it('lists the earlier text to the student and their professor, and puts one back keeping the other', async () => {
+    const id = await freshRecord();
+    const start = await read(id);
+    await call('PATCH', `/api/records/${id}`, pupil, {
+      method: 'The full method, from the tablet.',
+      baseVersions: { method: start.methodVersion },
+    });
+    const phone = (
+      await call('PATCH', `/api/records/${id}`, pupil, {
+        method: 'Short.',
+        baseVersions: { method: start.methodVersion },
+      })
+    ).json<RecordCopy>();
+    expect(phone.conflicts).toEqual(['method']);
+    const listed = await call('GET', `/api/records/${id}/revisions`, pupil);
+    expect(listed.statusCode).toBe(200);
+    const [kept] = listed.json<Revision[]>();
+    expect(kept).toMatchObject({
+      section: 'method',
+      reason: 'conflict',
+      content: 'The full method, from the tablet.',
+    });
+    // Their professor reads them; another student does not, nor a professor of another batch.
+    const professor = await newPerson(a, 'professor');
+    const teacher = await strongSession(app, a, professor);
+    await call('POST', `/api/academic/batches/${batchOf}/faculty`, boss, { userId: professor.id });
+    expect((await call('GET', `/api/records/${id}/revisions`, teacher)).statusCode).toBe(200);
+    const other = await newPerson(a, 'student');
+    const stranger = (await signIn(app, a, other)).cookie;
+    expect((await call('GET', `/api/records/${id}/revisions`, stranger)).statusCode).toBe(404);
+    const elsewhere = await strongSession(app, a, await newPerson(a, 'professor'));
+    expect((await call('GET', `/api/records/${id}/revisions`, elsewhere)).statusCode).toBe(404);
+    // Only the student puts one back, and only from the text they see now.
+    const restore = (cookie: string, baseVersion: number) =>
+      call('POST', `/api/records/${id}/revisions/${kept?.id}/restore`, cookie, { baseVersion });
+    expect((await restore(teacher, phone.methodVersion)).statusCode).toBe(403);
+    expect((await restore(pupil, start.methodVersion)).statusCode).toBe(409);
+    const back = await restore(pupil, phone.methodVersion);
+    expect(back.statusCode).toBe(200);
+    expect(back.json<RecordCopy>()).toMatchObject({
+      method: 'The full method, from the tablet.',
+      methodVersion: phone.methodVersion + 1,
+    });
+    // The text it replaced is kept in its turn.
+    const after = (await call('GET', `/api/records/${id}/revisions`, pupil)).json<Revision[]>();
+    expect(after[0]).toMatchObject({ section: 'method', reason: 'restored', content: 'Short.' });
+    // Another sheet's revision is not this sheet's to restore.
+    const theirs = await freshRecord();
+    expect(
+      (
+        await call('POST', `/api/records/${theirs}/revisions/${kept?.id}/restore`, pupil, {
+          baseVersion: 1,
+        })
+      ).statusCode,
+    ).toBe(404);
+  });
+});

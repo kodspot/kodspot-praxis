@@ -2,6 +2,7 @@
 // with each dish's pax, team size and note, dishes added from the recipes or created by name, a
 // pasted menu read on this device, a past practical copied, and published now, later or kept a
 // draft. On a laptop two columns; on a phone one.
+import { uuidv7 } from '@praxis/shared';
 import {
   Badge,
   Button,
@@ -189,6 +190,11 @@ function Planner({
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const editing = mode === 'edit' ? session : undefined;
+  // The copy this form was made from (audit A24): a background refetch does not move it, only
+  // this form's own save or a refused one, whose message asks to check and save again.
+  const [version, setVersion] = useState(editing?.updatedAt);
+  const latestVersion = () =>
+    queryClient.getQueryData<Session>(['sessions', 'one', editing?.id])?.updatedAt;
   const batches = structure.programmes.flatMap((pr) =>
     pr.batches.map((b) => ({
       id: b.id,
@@ -214,10 +220,9 @@ function Planner({
         ? 'at'
         : 'now';
   const [publish, setPublish] = useState<Publish>(initialPublish);
+  // The college's clock, never this device's (audit A60).
   const [publishAt, setPublishAt] = useState(
-    editing?.publishState === 'scheduled' && editing.publishedAt
-      ? toLocalInput(editing.publishedAt)
-      : '',
+    editing?.publishState === 'scheduled' ? (editing.publishAtLocal ?? '') : '',
   );
   const [items, setItems] = useState<Item[]>(() =>
     (
@@ -247,6 +252,8 @@ function Planner({
   const [notice, setNotice] = useState<string>();
   const [busy, setBusy] = useState(false);
   const [cancelling, setCancelling] = useState(false);
+  // Made when the planner opens: Save pressed again after a lost answer plans it once (A77).
+  const [clientId] = useState(() => uuidv7());
 
   const dishById = useMemo(() => new Map(dishes.map((d) => [d.id, d])), [dishes]);
   const name = (dishId: string) =>
@@ -313,25 +320,40 @@ function Planner({
       labId: labId || null,
       pax,
       publish,
-      ...(publish === 'at' && publishAt ? { publishAt: new Date(publishAt).toISOString() } : {}),
+      // As typed: the server reads it on the college's clock (audit A60).
+      ...(publish === 'at' && publishAt ? { publishAt } : {}),
       bookAnyway,
     };
     try {
-      if (editing) await apiJson(`/api/sessions/${editing.id}`, 'PATCH', body);
+      // The copy this form was made from: a save someone made since is not undone unseen (A24).
+      if (editing)
+        await apiJson(`/api/sessions/${editing.id}`, 'PATCH', {
+          ...body,
+          ...(version ? { updatedAt: version } : {}),
+        });
       else
         await apiJson('/api/sessions', 'POST', {
           ...body,
+          clientId,
           kind,
           batchId,
           ...(mode === 'copy' && session ? { copiedFromSessionId: session.id } : {}),
         });
       setClash(null);
       await queryClient.invalidateQueries({ queryKey: ['sessions'] });
+      // shortcut: the version is read back after the save, so a save by someone else in that
+      // moment is taken in; the PATCH answering with its version would close it.
+      if (editing) setVersion(latestVersion());
       if (editing) setNotice(p.publish.saved);
       else void navigate({ to: '/sessions' });
     } catch (error) {
       if (error instanceof ApiError && error.code === 'clash') setClash(error.message);
-      else if (error instanceof ApiError) {
+      else if (error instanceof ApiError && error.code === 'stale') {
+        // What was typed stays; the next save is made over the copy read now.
+        setProblem(error.message);
+        await queryClient.invalidateQueries({ queryKey: ['sessions', 'one', editing?.id] });
+        setVersion(latestVersion());
+      } else if (error instanceof ApiError) {
         setProblem(error.message);
         setIssues(error.issues);
       } else setProblem(navigator.onLine ? t.app.unreachable : t.app.offlineAction);
@@ -756,13 +778,6 @@ function Planner({
       ) : null}
     </>
   );
-}
-
-/** "2026-11-30T18:00" in this device's time, as datetime-local takes it. */
-const pad = (n: number) => String(n).padStart(2, '0');
-function toLocalInput(iso: string): string {
-  const at = new Date(iso);
-  return `${at.getFullYear()}-${pad(at.getMonth() + 1)}-${pad(at.getDate())}T${pad(at.getHours())}:${pad(at.getMinutes())}`;
 }
 
 function MenuRow({

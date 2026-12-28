@@ -3,6 +3,7 @@ import { randomBytes } from 'node:crypto';
 import { runWithTenant, verifyAuditChain } from '@praxis/db';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { importCatalogue } from '../src/catalogue-import.ts';
+import { DishInput, lockNames, saveDish } from '../src/catalogue.ts';
 import {
   closeDbs,
   db,
@@ -28,6 +29,9 @@ const call = (method: 'GET' | 'POST' | 'PATCH', url: string, cookie: string, pay
   app.inject(a.host, { method, url, cookie, ...(payload ? { payload } : {}) });
 
 const tag = () => randomBytes(4).toString('hex');
+/** The version of a dish a save is made from (audit A23). */
+const versionOf = async (id: string) =>
+  (await call('GET', `/api/catalogue/dishes/${id}`, boss)).json<{ updatedAt: string }>().updatedAt;
 
 const auditActions = (entityId: string) =>
   runWithTenant(a.id, () =>
@@ -125,7 +129,8 @@ describe('J2.2 to J2.5: dishes', () => {
     const { id } = made.json<{ id: string }>();
     const read = (await call('GET', `/api/catalogue/dishes/${id}`, boss)).json();
     expect(read).toMatchObject({
-      code,
+      // Kept in capitals (audit A52).
+      code: code.toUpperCase(),
       basePax: 4,
       portionSize: 150,
       lines: [
@@ -153,6 +158,7 @@ describe('J2.2 to J2.5: dishes', () => {
     const edited = await call('PATCH', `/api/catalogue/dishes/${id}`, boss, {
       ...dish,
       basePax: 6,
+      updatedAt: await versionOf(id),
     });
     expect(edited.statusCode).toBe(200);
     const fresh = await call('POST', '/api/catalogue/dishes', boss, {
@@ -305,7 +311,11 @@ describe('J2.6: bulk import', () => {
           await db.selectFrom('ingredients').select('id').where('name', 'like', `% ${t}`).execute()
         ).length,
         dishes: (
-          await db.selectFrom('dishes').select('id').where('code', 'like', `%-${t}`).execute()
+          await db
+            .selectFrom('dishes')
+            .select('id')
+            .where('code', 'like', `%-${t.toUpperCase()}`)
+            .execute()
         ).length,
       }));
     const run = (dryRun: boolean) =>
@@ -476,9 +486,9 @@ describe('the catalogue in Excel (Kishan, 9 Dec 2026)', () => {
 
     // The export holds what was imported, in the same columns, so it goes back in unchanged.
     const exported = (await call('GET', '/api/catalogue/export', boss)).json<Export>();
-    const rice = exported.dishes.find((d) => d.code === `JR-${t}`);
+    const rice = exported.dishes.find((d) => d.code === `JR-${t.toUpperCase()}`);
     expect(rice).toEqual({
-      code: `JR-${t}`,
+      code: `JR-${t.toUpperCase()}`,
       name: `Jeera rice ${t}`,
       basePax: 4,
       cookingTimeMin: 20,
@@ -508,7 +518,7 @@ describe('the catalogue in Excel (Kishan, 9 Dec 2026)', () => {
         i.name === `Rice ${t}` ? { ...i, aliases: [...i.aliases, `basmati ${t}`] } : i,
       ),
       dishes: exported.dishes.map((d) =>
-        d.code === `JR-${t}`
+        d.code === `JR-${t.toUpperCase()}`
           ? { ...d, basePax: 8, lines: d.lines.map((l) => ({ ...l, quantity: l.quantity * 2 })) }
           : d,
       ),
@@ -531,7 +541,7 @@ describe('the catalogue in Excel (Kishan, 9 Dec 2026)', () => {
       problems: [],
     });
     const after = (await call('GET', '/api/catalogue/export', boss)).json<Export>();
-    expect(after.dishes.find((d) => d.code === `JR-${t}`)).toMatchObject({
+    expect(after.dishes.find((d) => d.code === `JR-${t.toUpperCase()}`)).toMatchObject({
       basePax: 8,
       lines: [{ quantity: 600 }, { quantity: 40 }],
     });
@@ -605,7 +615,7 @@ DAL-${t},Dal ${t},6,250,g`,
     expect(dishesOnly.statusCode).toBe(400);
     expect(dishesOnly.json<{ message: string }>().message).toContain('ingredient');
     const after = (await call('GET', '/api/catalogue/export', boss)).json<Export>();
-    expect(after.dishes.find((d) => d.code === `DAL-${t}`)).toMatchObject({
+    expect(after.dishes.find((d) => d.code === `DAL-${t.toUpperCase()}`)).toMatchObject({
       basePax: 4,
       lines: [{ ingredient: `Lentils ${t}`, quantity: 250, miseEnPlace: 'washed' }],
     });
@@ -772,7 +782,14 @@ describe('Phase 15c: recipes', () => {
     const { id } = created.json<{ id: string }>();
     expect(await summary(id)).toMatchObject({ recipe: 'no_lines', courseId: soup?.id });
     const base = { code: `CT-${tag()}`, name: `Cream of tomato ${tag()}`, basePax: 10, lines };
-    expect((await call('PATCH', `/api/catalogue/dishes/${id}`, boss, base)).statusCode).toBe(200);
+    expect(
+      (
+        await call('PATCH', `/api/catalogue/dishes/${id}`, boss, {
+          ...base,
+          updatedAt: await versionOf(id),
+        })
+      ).statusCode,
+    ).toBe(200);
     // Saved without a course or method (as the Excel import does): what the dish had stays.
     expect(await summary(id)).toMatchObject({
       recipe: 'no_method',
@@ -781,7 +798,13 @@ describe('Phase 15c: recipes', () => {
     });
     const method = 'Roast the tomatoes. Blend, strain, finish with cream.';
     expect(
-      (await call('PATCH', `/api/catalogue/dishes/${id}`, boss, { ...base, method })).statusCode,
+      (
+        await call('PATCH', `/api/catalogue/dishes/${id}`, boss, {
+          ...base,
+          method,
+          updatedAt: await versionOf(id),
+        })
+      ).statusCode,
     ).toBe(200);
     await call('POST', `/api/catalogue/ingredients/${tomato.id}/rates`, boss, {
       pricePaise: 4000,
@@ -807,6 +830,7 @@ describe('Phase 15c: recipes', () => {
     const other = await call('PATCH', `/api/catalogue/dishes/${id}`, boss, {
       ...base,
       courseId: '00000000-0000-7000-8000-000000000000',
+      updatedAt: await versionOf(id),
     });
     expect(other.statusCode).toBe(400);
   });
@@ -900,6 +924,7 @@ describe('Phase 16b: activities and materials (Kishan, 14 Dec 2026; ADR-0028)', 
       name: `Kheer ${t}`,
       basePax: 4,
       lines: [],
+      updatedAt: await versionOf(dish),
     });
     expect(changed.statusCode).toBe(409);
   });
@@ -920,7 +945,7 @@ describe('Phase 16b: activities and materials (Kishan, 14 Dec 2026; ADR-0028)', 
       dishes: { code: string; kind: string }[];
     }>();
     expect(exported.ingredients.find((i) => i.name === `Napkin ${t}`)?.kind).toBe('material');
-    expect(exported.dishes.find((d) => d.code === `NF-${t}`)?.kind).toBe('activity');
+    expect(exported.dishes.find((d) => d.code === `NF-${t.toUpperCase()}`)?.kind).toBe('activity');
     // The same code as a dish: a problem row, never a silent change of kind.
     const asDish = await call('POST', '/api/catalogue/import/check', boss, {
       dishes: files.dishes.replace(',activity', ',dish'),
@@ -952,5 +977,314 @@ describe('Phase 16b: activities and materials (Kishan, 14 Dec 2026; ADR-0028)', 
       (await call('PATCH', `/api/catalogue/ingredients/${wrong}`, boss, { kind: 'ingredient' }))
         .statusCode,
     ).toBe(409);
+  });
+});
+
+describe('Audit A52: a code in one form', () => {
+  it('keeps a dish code in capitals: another case is the same dish, on the screen and in an import', async () => {
+    const t = tag();
+    const oil = await addIngredient(`Mustard oil ${t}`, [], 'ml');
+    const dish = {
+      code: `ind-${t}`,
+      name: `Sarson saag ${t}`,
+      basePax: 4,
+      lines: [{ ingredientId: oil.id, quantity: 20, unitId: units.ml }],
+    };
+    const made = await call('POST', '/api/catalogue/dishes', boss, dish);
+    expect(made.statusCode).toBe(200);
+    const id = made.json<{ id: string }>().id;
+    expect((await call('GET', `/api/catalogue/dishes/${id}`, boss)).json()).toMatchObject({
+      code: `IND-${t.toUpperCase()}`,
+    });
+    const twin = await call('POST', '/api/catalogue/dishes', boss, {
+      ...dish,
+      code: `IND-${t.toUpperCase()}`,
+    });
+    expect(twin.statusCode).toBe(409);
+    // A file with the code in small letters finds the dish: no second one.
+    const report = await runWithTenant(a.id, () =>
+      importCatalogue(
+        db,
+        {
+          dishes: `dish_code,dish_name,base_pax,ingredient,quantity,unit\nind-${t},Sarson saag ${t},4,Mustard oil ${t},20,ml`,
+        },
+        false,
+      ),
+    );
+    expect(report.dishes).toEqual({ created: 0, updated: 0, existing: 1 });
+  });
+
+  it('refuses a code that matches, in any case, one kept before the rule', async () => {
+    // A code kept as typed before codes were in capitals, beside a twin the change of 26 Dec could
+    // not put in capitals: both stay, and no third is let in.
+    const t = tag();
+    await runWithTenant(a.id, () =>
+      db
+        .insertInto('dishes')
+        .values({ code: `old-${t}`, name: `Old ${t}`, base_pax: 2 })
+        .execute(),
+    );
+    const third = await call('POST', '/api/catalogue/dishes', boss, {
+      code: `OLD-${t}`,
+      name: `Third ${t}`,
+      basePax: 2,
+      lines: [],
+    });
+    expect(third.statusCode).toBe(409);
+  });
+
+  it('saves a dish, programme or subject of a case-only pair kept before the rule, its code untouched (review)', async () => {
+    const t = tag();
+    const [low] = await runWithTenant(a.id, () =>
+      db
+        .insertInto('dishes')
+        .values([
+          { code: `pair-${t}`, name: `Low ${t}`, base_pax: 2 },
+          { code: `PAIR-${t.toUpperCase()}`, name: `High ${t}`, base_pax: 2 },
+        ])
+        .returning('id')
+        .execute(),
+    );
+    const dishId = low?.id ?? '';
+    // The form sends the code it shows, which the API puts in capitals.
+    const saved = await call('PATCH', `/api/catalogue/dishes/${dishId}`, boss, {
+      code: `pair-${t}`,
+      name: `Low ${t}`,
+      basePax: 3,
+      lines: [],
+      updatedAt: await versionOf(dishId),
+    });
+    expect(saved.statusCode).toBe(200);
+    expect((await call('GET', `/api/catalogue/dishes/${dishId}`, boss)).json()).toMatchObject({
+      code: `pair-${t}`,
+      basePax: 3,
+    });
+    // A programme and a subject of such a pair, saved with their code as shown.
+    const made = await call('POST', '/api/academic/programmes', boss, {
+      name: `Pair programme ${t}`,
+      code: `PP-${t}`,
+      durationSemesters: 4,
+    });
+    const programmeId = made.json<{ id: string }>().id;
+    const subjects = await runWithTenant(a.id, async () => {
+      await db
+        .insertInto('programmes')
+        .values({ name: `Twin programme ${t}`, code: `pp-${t}`, duration_semesters: 4 })
+        .execute();
+      return db
+        .insertInto('subjects')
+        .values([
+          { programme_id: programmeId, semester_no: 1, code: `sb-${t}`, name: `Low ${t}` },
+          {
+            programme_id: programmeId,
+            semester_no: 1,
+            code: `SB-${t.toUpperCase()}`,
+            name: `High ${t}`,
+          },
+        ])
+        .returning('id')
+        .execute();
+    });
+    expect(
+      (
+        await call('PATCH', `/api/academic/programmes/${programmeId}`, boss, {
+          name: `Pair programme ${t} renamed`,
+          code: `PP-${t}`,
+        })
+      ).statusCode,
+    ).toBe(200);
+    expect(
+      (
+        await call('PATCH', `/api/academic/subjects/${subjects[0]?.id ?? ''}`, boss, {
+          name: `Low ${t} renamed`,
+          code: `sb-${t}`,
+        })
+      ).statusCode,
+    ).toBe(200);
+  });
+
+  it('puts a code kept before the rule in capitals once no other holds them, a change of case alone included (review of A52)', async () => {
+    const t = tag();
+    const { id } = await runWithTenant(a.id, () =>
+      db
+        .insertInto('programmes')
+        .values({ name: `Lone ${t}`, code: `lone-${t}`, duration_semesters: 4 })
+        .returning('id')
+        .executeTakeFirstOrThrow(),
+    );
+    const save = () => call('PATCH', `/api/academic/programmes/${id}`, boss, { code: `lone-${t}` });
+    expect((await save()).statusCode).toBe(200);
+    const { code } = await runWithTenant(a.id, () =>
+      db.selectFrom('programmes').select('code').where('id', '=', id).executeTakeFirstOrThrow(),
+    );
+    expect(code).toBe(`LONE-${t}`.toUpperCase());
+    expect((await save()).statusCode).toBe(200);
+  });
+
+  it('keeps programme and subject codes in capitals, and refuses another case of one', async () => {
+    const t = tag();
+    const made = await call('POST', '/api/academic/programmes', boss, {
+      name: `Diploma ${t}`,
+      code: `dip-${t}`,
+      durationSemesters: 4,
+    });
+    expect(made.statusCode).toBe(200);
+    const programmeId = made.json<{ id: string }>().id;
+    const again = await call('POST', '/api/academic/programmes', boss, {
+      name: `Another ${t}`,
+      code: `DIP-${t}`,
+      durationSemesters: 4,
+    });
+    expect(again.statusCode).toBe(409);
+    const subject = { programmeId, semesterNo: 1, code: `fp-${t}`, name: `Food production ${t}` };
+    expect((await call('POST', '/api/academic/subjects', boss, subject)).statusCode).toBe(200);
+    expect(
+      (
+        await call('POST', '/api/academic/subjects', boss, {
+          ...subject,
+          code: `FP-${t}`,
+          name: `Twin ${t}`,
+        })
+      ).statusCode,
+    ).toBe(409);
+    const programme = (await call('GET', '/api/academic', boss))
+      .json<{ programmes: { id: string; code: string; subjects: { code: string }[] }[] }>()
+      .programmes.find((p) => p.id === programmeId);
+    expect(programme).toMatchObject({
+      code: `DIP-${t.toUpperCase()}`,
+      subjects: [{ code: `FP-${t.toUpperCase()}` }],
+    });
+  });
+});
+
+describe('Audit A97: an import while a dish is being saved', () => {
+  it('waits for the dish with a code in the file, then finds it there, instead of failing whole', async () => {
+    const t = tag();
+    const salt = await addIngredient(`Rock salt ${t}`);
+    const held = Promise.withResolvers<void>();
+    const saving = Promise.withResolvers<void>();
+    // A dish saved on the screen, its transaction still open when the import comes.
+    const screen = runWithTenant(a.id, () =>
+      db.transaction().execute(async (trx) => {
+        await saveDish(
+          trx,
+          { actorId: principal.id },
+          DishInput.parse({
+            code: `RACE-${t}`,
+            name: `Race dish ${t}`,
+            basePax: 2,
+            lines: [{ ingredientId: salt.id, quantity: 5, unitId: units.g }],
+          }),
+        );
+        saving.resolve();
+        await held.promise;
+      }),
+    );
+    await saving.promise;
+    const importing = runWithTenant(a.id, () =>
+      importCatalogue(
+        db,
+        {
+          dishes: [
+            'dish_code,dish_name,base_pax,ingredient,quantity,unit',
+            `RACE-${t},Race dish ${t},2,Rock salt ${t},5,g`,
+            `NEXT-${t},Next dish ${t},2,Rock salt ${t},5,g`,
+          ].join('\n'),
+        },
+        false,
+      ),
+    );
+    // The import reaches the dish; then the screen's save ends.
+    await new Promise((done) => setTimeout(done, 500));
+    held.resolve();
+    await screen;
+    const report = await importing;
+    expect(report.dishes).toEqual({ created: 1, updated: 0, existing: 1 });
+    expect(report.problems).toEqual([]);
+  });
+
+  it('refuses a file with a stray quote mark, naming its row, rather than read the rest as one cell', async () => {
+    const t = tag();
+    const answer = await call('POST', '/api/catalogue/import/check', boss, {
+      ingredients: `Name,Unit\n"Clove ${t},g\nCinnamon ${t},g`,
+      update: false,
+    });
+    expect(answer.statusCode).toBe(400);
+    expect(answer.json<{ message: string }>().message).toMatch(/^Row 2: /);
+  });
+});
+
+describe('Audit A23: two people on one recipe', () => {
+  it('refuses a save made from a copy someone has changed since, and answers the new version', async () => {
+    const t = tag();
+    const rice = await addIngredient(`Sona rice ${t}`);
+    const body = {
+      code: `SR-${t}`,
+      name: `Steamed rice ${t}`,
+      basePax: 4,
+      lines: [{ ingredientId: rice.id, quantity: 250, unitId: units.g }],
+    };
+    const id = (await call('POST', '/api/catalogue/dishes', boss, body)).json<{ id: string }>().id;
+    const read = (await call('GET', `/api/catalogue/dishes/${id}`, boss)).json<{
+      updatedAt: string;
+    }>();
+    // One professor corrects the quantity from the copy both opened.
+    const corrected = await call('PATCH', `/api/catalogue/dishes/${id}`, boss, {
+      ...body,
+      lines: [{ ingredientId: rice.id, quantity: 300, unitId: units.g }],
+      updatedAt: read.updatedAt,
+    });
+    expect(corrected.statusCode).toBe(200);
+    // The other saves a typo fix from the same, older copy: refused, the correction stands.
+    const stale = await call('PATCH', `/api/catalogue/dishes/${id}`, boss, {
+      ...body,
+      name: `Steamed rice ${t}.`,
+      updatedAt: read.updatedAt,
+    });
+    expect(stale.statusCode).toBe(409);
+    expect(stale.json<{ error: string }>().error).toBe('stale');
+    expect((await call('GET', `/api/catalogue/dishes/${id}`, boss)).json()).toMatchObject({
+      name: `Steamed rice ${t}`,
+      lines: [{ quantity: 300 }],
+    });
+    // A save answers the new version, so the form that made it can save again.
+    const again = await call('PATCH', `/api/catalogue/dishes/${id}`, boss, {
+      ...body,
+      lines: [{ ingredientId: rice.id, quantity: 300, unitId: units.g }],
+      name: `Steamed rice ${t}.`,
+      updatedAt: corrected.json<{ updatedAt: string }>().updatedAt,
+    });
+    expect(again.statusCode).toBe(200);
+  });
+
+  it('waits for an import that holds the catalogue, never locking the dish first (no deadlock)', async () => {
+    const t = tag();
+    const rice = await addIngredient(`Kolam rice ${t}`);
+    const body = {
+      code: `KR-${t}`,
+      name: `Kolam rice ${t}`,
+      basePax: 4,
+      lines: [{ ingredientId: rice.id, quantity: 250, unitId: units.g }],
+    };
+    const id = (await call('POST', '/api/catalogue/dishes', boss, body)).json<{ id: string }>().id;
+    const updatedAt = await versionOf(id);
+    // As an import does: the catalogue's lock first, then the dish.
+    const held = Promise.withResolvers<void>();
+    const locked = Promise.withResolvers<void>();
+    const importing = runWithTenant(a.id, () =>
+      db.transaction().execute(async (trx) => {
+        await lockNames(trx);
+        locked.resolve();
+        await held.promise;
+        await trx.updateTable('dishes').set({ base_pax: 8 }).where('id', '=', id).execute();
+      }),
+    );
+    await locked.promise;
+    const saving = call('PATCH', `/api/catalogue/dishes/${id}`, boss, { ...body, updatedAt });
+    await new Promise((done) => setTimeout(done, 300));
+    held.resolve();
+    await importing;
+    // The import changed the dish first: this copy is stale, said as such, and nothing failed.
+    expect((await saving).statusCode).toBe(409);
   });
 });

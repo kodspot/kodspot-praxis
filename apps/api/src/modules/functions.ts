@@ -11,6 +11,7 @@ import {
   changedTerms,
   FUNCTION_STATUS,
   functionNumber,
+  ITEM_STATUS,
   SESSION_STATUS,
   type PermissionKey,
   type PermittedTerms,
@@ -149,6 +150,7 @@ const Terms = z.object({
   pricePaise: z.number().nullable(),
   nature: z.string(),
   paxMax: z.number().nullable(),
+  partyName: z.string().nullable().optional(),
 });
 
 const Summary = z.object({
@@ -195,6 +197,8 @@ const MemberView = z.object({
   inCharge: z.string(),
   myDuty: z.string(),
   seen: z.boolean(),
+  /** When the date, time, venue or menu last changed: what "I have read it" answers to. */
+  changedAt: z.string(),
   arrangements: z
     .object({
       special: z.string().nullable(),
@@ -206,6 +210,8 @@ const MemberView = z.object({
     .nullable(),
   team: z.array(z.object({ name: z.string(), duty: z.string(), student: z.boolean() })),
   updates: z.array(Update),
+  /** Older updates were left out: only the newest are shown (audit A47). */
+  updatesCapped: z.boolean(),
   needs: Needs.nullable(),
 });
 
@@ -219,7 +225,11 @@ const View = Summary.extend({
   team: z.array(TeamMember),
   /** The reader is on the team themselves: whether they have read it as it is now. */
   mySeen: z.boolean().nullable(),
+  /** When the date, time, venue or menu last changed: what "I have read it" answers to. */
+  changedAt: z.string(),
   updates: z.array(Update),
+  /** Older updates were left out: only the newest are shown (audit A47). */
+  updatesCapped: z.boolean(),
   needs: Needs.nullable(),
   /** How many guests came: said when the function is completed (Phase 23d). */
   actualPax: z.number().nullable(),
@@ -268,6 +278,8 @@ const View = Summary.extend({
     decide: z.boolean(),
     withdraw: z.boolean(),
     cancel: z.boolean(),
+    /** Completed: someone left off can be put on with what they did, or taken off (audit A43). */
+    correct: z.boolean(),
   }),
 });
 
@@ -310,6 +322,7 @@ const termsOf = (r: Row): PermittedTerms => ({
   pricePaise: r.price_paise,
   nature: r.nature,
   paxMax: r.pax_max,
+  partyName: r.party_name,
 });
 const permittedOf = (r: Row): PermittedTerms | null => Terms.safeParse(r.permitted).data ?? null;
 
@@ -366,6 +379,7 @@ async function clashesWith(
         ),
       ])
       .where('s.status', '!=', SESSION_STATUS.archived)
+      .where('b.status', '=', ITEM_STATUS.active)
       .where('s.lab_id', '=', f.labId)
       .where(sql<boolean>`s.starts_at < ${end}`)
       .where(
@@ -487,6 +501,17 @@ const dayShort = (day: string): string => {
   return `${d}-${MONTHS[Number(m) - 1]}-${y}`;
 };
 
+/** A function's length in hours, to the half hour: what a person worked unless said otherwise. */
+export const lengthOf = (r: Row): number =>
+  r.starts_at && r.ends_at
+    ? Math.min(
+        24,
+        Math.round(
+          ((new Date(r.ends_at).getTime() - new Date(r.starts_at).getTime()) / 3_600_000) * 2,
+        ) / 2,
+      )
+    : 0;
+
 /** "Lunch on 23-May-2031 (KLE/2026/004)": what an inbox entry says of a function. */
 export const named = (r: Row) =>
   `${r.nature}${r.held_on ? ` on ${dayShort(r.held_on)}` : ''} (${functionNumber(r.number_prefix, r.number_year, r.number_seq)})`;
@@ -537,7 +562,7 @@ const memberView = async (
   prefix: string,
   me: { duty: string; is_kitchen: boolean; seen_at: Date | null; is_student: boolean },
 ) => {
-  const [items, team, updates, needs] = await Promise.all([
+  const [items, team, { updates, capped }, needs] = await Promise.all([
     menuOf(db, r.id),
     teamOf(db, r.id, new Date(r.changed_at)),
     updatesOf(db, r.id, me.is_kitchen ? 'kitchen' : 'team'),
@@ -563,6 +588,7 @@ const memberView = async (
     inCharge: r.in_charge_name,
     myDuty: me.duty,
     seen: me.seen_at !== null && new Date(me.seen_at) >= new Date(r.changed_at),
+    changedAt: new Date(r.changed_at).toISOString(),
     // Free text that may name a guest: for staff, not for students.
     arrangements: me.is_student
       ? null
@@ -575,12 +601,13 @@ const memberView = async (
         },
     team: team.map((m) => ({ name: m.name, duty: m.duty, student: m.student })),
     updates,
+    updatesCapped: capped,
     needs,
   };
 };
 
 const view = async (trx: Db, user: RequestUser, r: Row, prefix: string) => {
-  const [items, history, team, updates, needs, issuedPaise] = await Promise.all([
+  const [items, history, team, { updates, capped }, needs, issuedPaise] = await Promise.all([
     menuOf(trx, r.id),
     trx
       .selectFrom('status_events as e')
@@ -608,7 +635,9 @@ const view = async (trx: Db, user: RequestUser, r: Row, prefix: string) => {
     issuedPaise,
     team: team.map(({ kitchen: _kitchen, ...m }) => m),
     mySeen: team.find((m) => m.userId === user.id)?.seen ?? null,
+    changedAt: new Date(r.changed_at).toISOString(),
     updates,
+    updatesCapped: capped,
     needs,
     actualPax: r.actual_pax,
     billTo: r.bill_to,
@@ -651,6 +680,7 @@ const view = async (trx: Db, user: RequestUser, r: Row, prefix: string) => {
       decide: permit && r.status === S.awaiting,
       withdraw: permit && (r.status === S.permitted || (r.status === S.awaiting && !!permitted)),
       cancel: manage && open,
+      correct: manage && r.status === S.completed,
     },
   };
 };
@@ -821,6 +851,7 @@ export function registerFunctions(router: Router, db: Db, queue: Queue): void {
         status: row.status,
         label: named(row),
         standing: standingOf(row),
+        length: lengthOf(row),
       };
     },
   });
@@ -1228,6 +1259,30 @@ export function registerFunctions(router: Router, db: Db, queue: Queue): void {
             },
           );
         }
+        // Who is billed, how to reach them, how they pay and who is in charge keep the permission,
+        // but the principal hears of it (audit A42): by name of the field, never its value.
+        const booking = (
+          [
+            ['bill_to', 'who is billed'],
+            ['party_mobile', 'the mobile number'],
+            ['payment_mode', 'the payment mode'],
+            ['in_charge_id', 'who is in charge'],
+          ] as const
+        )
+          .filter(([k]) => fields.includes(k))
+          .map(([, words]) => words);
+        if (permitted && booking.length > 0)
+          await tell(
+            trx,
+            user.tenantId,
+            (await permitters(trx)).filter((p) => p !== user.id),
+            {
+              type: 'function_changed',
+              title: 'A permitted function’s booking details have changed',
+              body: `${named(after)}: ${booking.join(', ')}. The permission stands.`,
+              link: `/functions/${after.id}`,
+            },
+          );
         // The stores hear of what changes their part: the menu or the guests of a function whose
         // permission stands. Never the customer.
         if (permitted && (menuMoved || fields.includes('pax_max')))
@@ -1521,6 +1576,15 @@ export function registerFunctions(router: Router, db: Db, queue: Queue): void {
           .select(sql<number>`coalesce(max(number_seq), 0) + 1`.as('next'))
           .where('number_year', '=', year)
           .executeTakeFirstOrThrow();
+        // A lab since archived is not offered again: the planner chooses the venue (audit A67).
+        const labInUse =
+          from.lab_id !== null &&
+          (await trx
+            .selectFrom('labs')
+            .select('id')
+            .where('id', '=', from.lab_id)
+            .where('status', '=', 'active')
+            .executeTakeFirst()) !== undefined;
         const { id } = await trx
           .insertInto('functions')
           .values({
@@ -1535,7 +1599,7 @@ export function registerFunctions(router: Router, db: Db, queue: Queue): void {
             party_mobile: from.party_mobile,
             payment_mode: from.payment_mode,
             price_paise: from.price_paise,
-            lab_id: from.lab_id,
+            lab_id: labInUse ? from.lab_id : null,
             venue: from.venue,
             seating: from.seating,
             pax_min: from.pax_min,

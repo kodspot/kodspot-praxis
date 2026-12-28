@@ -7,7 +7,7 @@ import { createHash, generateKeyPairSync, randomBytes } from 'node:crypto';
 import { createDb, runWithTenant, sql, type Db } from '@praxis/db';
 import { uuidv7 } from '@praxis/shared';
 import sharp from 'sharp';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { collegeIds, erasePerson, runRetention } from '../../worker/src/erasure.ts';
 import { todayIn } from '../src/modules/sessions.ts';
 import {
@@ -137,8 +137,52 @@ async function studentWithWork() {
   });
   // Without it, the search below would find nothing because nothing was stored.
   expect(profiled.statusCode).toBe(200);
-  return { person: { ...person, ...marks, guardian }, cookie, recordId, key };
+  // A function they were put on, with planners' notes naming them by name and by URN, and one that
+  // does not (audit A48): the notes that name them are blanked at erasure.
+  const functionId = await runWithTenant(a.id, async () => {
+    const fn = await db
+      .insertInto('functions')
+      .values({
+        number_year: 2019,
+        number_seq: (functionSeq += 1),
+        nature: 'Lunch',
+        in_charge_id: bossId,
+        created_by: bossId,
+      })
+      .returning('id')
+      .executeTakeFirstOrThrow();
+    const duty = await db
+      .insertInto('function_duties')
+      .values({ name: `Duty ${tag()}` })
+      .returning('id')
+      .executeTakeFirstOrThrow();
+    await db
+      .insertInto('function_assignments')
+      .values({ function_id: fn.id, user_id: person.id, duty_id: duty.id, added_by: bossId })
+      .execute();
+    await db
+      .insertInto('function_updates')
+      .values([
+        {
+          function_id: fn.id,
+          kind: 'note',
+          body: `${marks.name} on welcome drinks.`,
+          author_id: bossId,
+        },
+        {
+          function_id: fn.id,
+          kind: 'note',
+          body: `${marks.urn.toLowerCase()} brings the menus`,
+          author_id: bossId,
+        },
+        { function_id: fn.id, kind: 'note', body: 'Start the dal by ten.', author_id: bossId },
+      ])
+      .execute();
+    return fn.id;
+  });
+  return { person: { ...person, ...marks, guardian }, cookie, recordId, key, functionId };
 }
+let functionSeq = 0;
 
 /** A profile photo for the person, with its consent; its file's key. Erased with the rest. */
 async function addPhoto(cookie: string, personId: string): Promise<string> {
@@ -374,7 +418,7 @@ describe('J12: block and delete', () => {
 
   it('erases at once after the grace when there is no hold: no trace in any table (J12.3)', async () => {
     await setting('erasure.statutory_hold_days', 0);
-    const { person, recordId, key, cookie } = await studentWithWork();
+    const { person, recordId, key, cookie, functionId } = await studentWithWork();
     const photoKey = await addPhoto(cookie, person.id);
     // A sign-in counter keyed by the hash of their address, locked past the erasure, so only the
     // erasure can remove it (review, 6 Dec 2026).
@@ -419,6 +463,19 @@ describe('J12: block and delete', () => {
     expect(
       await traces([person.name, person.email, person.urn, person.guardian], person.id),
     ).toEqual([]);
+    // The notes that named them say so; the others stand (audit A48).
+    expect(
+      (
+        await runWithTenant(a.id, () =>
+          db
+            .selectFrom('function_updates')
+            .select('body')
+            .where('function_id', '=', functionId)
+            .orderBy('id')
+            .execute(),
+        )
+      ).map((u) => u.body),
+    ).toEqual(['Erased with the person.', 'Erased with the person.', 'Start the dal by ten.']);
     const attempts = await runWithTenant(a.id, () =>
       db
         .selectFrom('auth_sign_in_attempts')
@@ -557,6 +614,55 @@ describe('J12: block and delete', () => {
       'people.bulk_blocked',
       'people.bulk_deletion_requested',
     ]);
+  });
+
+  it('leaves another principal to the operator: no block, delete, sign-out, new password or email (audit A56)', async () => {
+    // A principal of their own, signed in now (a test above moved the clock on), and the other.
+    const head = await strongSession(app, a, await newPerson(a, 'principal'));
+    const other = await newPerson(a, 'principal');
+    const otherCookie = (await signIn(app, a, other)).cookie;
+    const refused = async (url: string, payload: object = {}, method: Method = 'POST') => {
+      const answer = await call(method, url, head, payload);
+      expect({
+        url,
+        status: answer.statusCode,
+        error: answer.json<{ error: string }>().error,
+      }).toEqual({
+        url,
+        status: 409,
+        error: 'principal',
+      });
+    };
+    await refused(`/api/people/${other.id}/block`, { reason: 'Testing' });
+    await refused(`/api/people/${other.id}/delete`, { reason: 'Testing' });
+    await refused(`/api/people/${other.id}/sessions/end`);
+    await refused(`/api/people/${other.id}/one-time-password`);
+    await refused(`/api/people/${other.id}`, { email: `taken-${tag()}@example.com` }, 'PATCH');
+    // In bulk, skipped.
+    expect(
+      (
+        await call('POST', '/api/people/bulk', head, {
+          action: 'delete',
+          ids: [other.id],
+          reason: 'Testing',
+        })
+      ).json(),
+    ).toEqual({ done: 0, skipped: 1 });
+    // Blocked by the operator: a principal does not undo it either.
+    await runWithTenant(a.id, () =>
+      db.updateTable('users').set({ status: 'blocked' }).where('id', '=', other.id).execute(),
+    );
+    await refused(`/api/people/${other.id}/unblock`);
+    await runWithTenant(a.id, () =>
+      db.updateTable('users').set({ status: 'active' }).where('id', '=', other.id).execute(),
+    );
+    expect(await statusOf(other.id)).toBe('active');
+    expect(await me(otherCookie)).toBe(200);
+    // Their name can still be put right.
+    expect(
+      (await call('PATCH', `/api/people/${other.id}`, head, { name: 'Dr Synthetic Head' }))
+        .statusCode,
+    ).toBe(200);
   });
 
   it('deletes selfies past their date and journal files past their 30 days', async () => {
@@ -699,6 +805,70 @@ describe('J12: block and delete', () => {
     expect(await traces([name, prof.email], prof.id)).toEqual([]);
   });
 
+  it('takes a staff member’s name off the prospectus versions that name them when they are erased (audit A65)', async () => {
+    const prof = await newPerson(a, 'professor');
+    const name = `Planner ${tag()}`;
+    await runWithTenant(a.id, async () => {
+      await db.updateTable('users').set({ name }).where('id', '=', prof.id).execute();
+      const fn = await db
+        .insertInto('functions')
+        .values({
+          number_year: 2018,
+          number_seq: (functionSeq += 1),
+          nature: 'Dinner',
+          in_charge_id: prof.id,
+          created_by: prof.id,
+        })
+        .returning('id')
+        .executeTakeFirstOrThrow();
+      // In charge of one, permitted and issued another's: each frozen with the name of the day.
+      await db
+        .insertInto('function_versions')
+        .values([
+          {
+            function_id: fn.id,
+            version_no: 1,
+            issued_by: prof.id,
+            snapshot: JSON.stringify({
+              inChargeId: prof.id,
+              inChargeName: name,
+              permittedBy: prof.id,
+              permittedByName: name,
+              issuedByName: name,
+            }),
+          },
+          {
+            function_id: fn.id,
+            version_no: 2,
+            issued_by: bossId,
+            snapshot: JSON.stringify({
+              inChargeId: bossId,
+              inChargeName: 'Synthetic Principal',
+              permittedBy: bossId,
+              permittedByName: 'Synthetic Principal',
+              issuedByName: 'Synthetic Principal',
+            }),
+          },
+        ])
+        .execute();
+    });
+    await call('POST', `/api/people/${prof.id}/delete`, boss, { reason: 'Left the college' });
+    await runWithTenant(a.id, () =>
+      runRetention({ db, storage: app.storage }, new Date(Date.now() + 16 * DAY)),
+    );
+    expect(await traces([name, prof.email], prof.id)).toEqual([]);
+    // Someone else's names stay as they were issued.
+    const kept = await platformDb
+      .selectFrom('function_versions')
+      .select('snapshot')
+      .where('issued_by', '=', bossId)
+      .where('version_no', '=', 2)
+      .execute();
+    expect(
+      kept.some((v) => Reflect.get(Object(v.snapshot), 'inChargeName') === 'Synthetic Principal'),
+    ).toBe(true);
+  });
+
   it('asks for a fresh check from the sixth block or deletion in 10 minutes, one at a time too', async () => {
     const principal = await newPerson(a, 'principal');
     const cookie = await strongSession(app, a, principal);
@@ -795,5 +965,105 @@ describe('J12: block and delete', () => {
       db.selectFrom('auth_code_uses').select('used_at').where('user_id', '=', someone.id).execute(),
     );
     expect(codes).toHaveLength(1);
+  });
+});
+
+describe('the notes erased with a person', () => {
+  it('leaves notes that only hold a one-word name or a two-digit URN as a word of their own', async () => {
+    const [short, full] = await Promise.all([newPerson(a, 'student'), newPerson(a, 'student')]);
+    const urn = String(Date.now()).slice(-9);
+    const bodies = await runWithTenant(a.id, async () => {
+      await db
+        .updateTable('users')
+        .set({ name: 'Rose', urn: '12', status: 'deletion_pending' })
+        .where('id', '=', short.id)
+        .execute();
+      await db
+        .updateTable('users')
+        .set({ name: 'Rose Synthetic', urn, status: 'deletion_pending' })
+        .where('id', '=', full.id)
+        .execute();
+      const fn = await db
+        .insertInto('functions')
+        .values({
+          number_year: 2018,
+          number_seq: (functionSeq += 1),
+          nature: 'Lunch',
+          in_charge_id: bossId,
+          created_by: bossId,
+        })
+        .returning('id')
+        .executeTakeFirstOrThrow();
+      await db
+        .insertInto('function_updates')
+        .values(
+          ['Rose water, 12 litres.', 'Ask rose  synthetic for the keys.', `Seat ${urn} first.`].map(
+            (body) => ({ function_id: fn.id, kind: 'note', body, author_id: bossId }),
+          ),
+        )
+        .execute();
+      const read = async () =>
+        (
+          await db
+            .selectFrom('function_updates')
+            .select('body')
+            .where('function_id', '=', fn.id)
+            .orderBy('id')
+            .execute()
+        ).map((u) => u.body);
+      await sql`select erase_function_notes(${short.id})`.execute(db);
+      const first = await read();
+      await sql`select erase_function_notes(${full.id})`.execute(db);
+      return [first, await read()];
+    });
+    expect(bodies[0]?.[0]).toBe('Rose water, 12 litres.');
+    expect(bodies[0]?.[1]).toBe('Ask rose  synthetic for the keys.');
+    expect(bodies[1]).toEqual([
+      'Rose water, 12 litres.',
+      'Erased with the person.',
+      'Erased with the person.',
+    ]);
+  });
+});
+
+describe('a bulk removal and the audit chain (audit A91)', () => {
+  it('puts everyone up for deletion before taking the college’s audit lock, and audits each', async () => {
+    const principal = await newPerson(a, 'principal');
+    const cookie = await strongSession(app, a, principal);
+    const two = await Promise.all([newPerson(a, 'student'), newPerson(a, 'student')]);
+    // Each person's notice is queued as they are put up for deletion: is the lock held then?
+    const held: boolean[] = [];
+    const send = app.queue.send.bind(app.queue);
+    const tryLock = sql<{
+      got: boolean;
+    }>`select pg_try_advisory_xact_lock(hashtextextended(${`audit_log:${a.id}`}, 0)) as got`;
+    const spy = vi.spyOn(app.queue, 'send').mockImplementation(async (...args) => {
+      const tried = await platformDb.transaction().execute((trx) => tryLock.execute(trx));
+      const free = tried.rows[0]?.got;
+      held.push(!free);
+      return send(...args);
+    });
+    try {
+      const done = await call('POST', '/api/people/bulk', cookie, {
+        action: 'delete',
+        ids: two.map((p) => p.id),
+        reason: 'Left the college',
+      });
+      expect(done.json()).toEqual({ done: 2, skipped: 0 });
+    } finally {
+      spy.mockRestore();
+    }
+    expect(held).toEqual([false, false]);
+    for (const person of two) {
+      const actions = await runWithTenant(a.id, () =>
+        db
+          .selectFrom('audit_log')
+          .select('action')
+          .where('entity_id', '=', person.id)
+          .where('action', '=', 'person.deletion_requested')
+          .execute(),
+      );
+      expect(actions).toHaveLength(1);
+    }
   });
 });

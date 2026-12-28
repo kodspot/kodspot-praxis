@@ -2,7 +2,11 @@ import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import { defineConfig, type Plugin } from 'vite';
 
-/** Lists the built shell files for the service worker to cache (public/sw.js). */
+// Each release's own number: names its service-worker cache (main.tsx), and precache.json carries it
+// so an open app can tell a newer release is on the server (release.ts).
+const BUILD_ID = Date.now().toString(36);
+
+/** Lists the built shell files for the service worker to cache (public/sw.js), and the release. */
 function precacheManifest(): Plugin {
   return {
     name: 'praxis-precache',
@@ -21,7 +25,7 @@ function precacheManifest(): Plugin {
       this.emitFile({
         type: 'asset',
         fileName: 'precache.json',
-        source: JSON.stringify({ assets }),
+        source: JSON.stringify({ build: BUILD_ID, assets }),
       });
     },
   };
@@ -31,7 +35,7 @@ const api = { target: 'http://127.0.0.1:3000', changeOrigin: false };
 
 export default defineConfig({
   plugins: [react(), tailwindcss(), precacheManifest()],
-  define: { PRAXIS_BUILD_ID: JSON.stringify(Date.now().toString(36)) },
+  define: { PRAXIS_BUILD_ID: JSON.stringify(BUILD_ID) },
   server: {
     host: '127.0.0.1',
     port: 5173,

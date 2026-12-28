@@ -36,6 +36,7 @@ import { r } from '../messages-records.ts';
 import { t } from '../messages.ts';
 import { remove as removeStored, onChange, write } from '../offline/store.ts';
 import {
+  dismissRefused,
   isNetworkError,
   keep,
   offlineFirst,
@@ -56,7 +57,14 @@ import { wordDiff } from '../word-diff.ts';
 import { ShowcaseCard, ShowcaseStrip } from '../showcase.tsx';
 import { BackLink } from '../back-link.tsx';
 import { Shell } from '../shell.tsx';
-import { fromServer, linesFrom, mergeAnswer, type Line, type ServerLine } from './record-lines.ts';
+import {
+  fromServer,
+  linesFrom,
+  mergeAnswer,
+  missingForSubmit,
+  type Line,
+  type ServerLine,
+} from './record-lines.ts';
 import {
   amountOf,
   costLine,
@@ -291,7 +299,9 @@ function NotApplied({
   return (
     <Card className="mb-5 flex flex-col gap-3 border-warning p-5">
       <h2 className="font-display text-lg font-semibold">{r.refused.title}</h2>
-      <p className="text-sm text-text-muted">{r.refused.lead}</p>
+      <p className="text-sm text-text-muted">
+        {refused.removed ? r.refused.removedLead : r.refused.lead}
+      </p>
       {values.length > 0 ? <p className="text-sm">{values.join(' · ')}</p> : null}
       {lines.length > 0 ? (
         <div className="text-sm">
@@ -367,8 +377,17 @@ export default function RecordScreen({ data, me, id }: { data: Bootstrap; me: Me
     staleTime: Infinity,
     gcTime: 0,
   });
+  // A submit turned down for a sheet that can no longer change (submitted elsewhere): nothing is
+  // left to fix here, so it stops being "not submitted" (audit A20). The editor clears its own.
+  const leftOver = record.data?.canEdit === false && pending.data?.problem ? pending.data : null;
+  useEffect(() => {
+    if (leftOver) void savePending({ ...leftOver, problem: undefined }).catch(() => undefined);
+  }, [leftOver]);
   let body;
-  if (record.error instanceof ApiError && record.error.status === 404) {
+  if (
+    (record.error instanceof ApiError && record.error.status === 404) ||
+    pending.data?.refused?.removed
+  ) {
     body = <EmptyState title={r.notFound} />;
   } else if (record.error || units.error || ingredients.error) {
     body = (
@@ -418,7 +437,11 @@ export default function RecordScreen({ data, me, id }: { data: Bootstrap; me: Me
         <NotApplied
           refused={pending.data.refused}
           units={units.data ?? []}
-          onDismiss={() => void savePending({ recordId: id }).then(() => pending.refetch())}
+          onDismiss={() =>
+            void pendingFor(id)
+              .then((entry) => entry && dismissRefused(entry))
+              .then(() => pending.refetch())
+          }
         />
       ) : null}
       {body}
@@ -430,7 +453,66 @@ export default function RecordScreen({ data, me, id }: { data: Bootstrap; me: Me
           <ShowcaseCard recordId={id} />
         </div>
       ) : null}
+      {record.data &&
+      !record.data.canEdit &&
+      (can(me, 'records.review') || can(me, 'academic.manage')) ? (
+        <TakeDownCard recordId={id} photos={record.data.photos} />
+      ) : null}
     </Shell>
+  );
+}
+
+/** Staff take a dish photo down, with the reason the student reads (audit A35). */
+function TakeDownCard({ recordId, photos }: { recordId: string; photos: Photo[] }) {
+  const queryClient = useQueryClient();
+  const action = useAction();
+  const [photoId, setPhotoId] = useState('');
+  const [reason, setReason] = useState('');
+  const [notice, setNotice] = useState<string>();
+  if (photos.length === 0 && !notice) return null;
+  const chosen = photos.some((p) => p.id === photoId) ? photoId : (photos[0]?.id ?? '');
+  return (
+    <Card className="mt-5 flex max-w-xl flex-col gap-4 p-5">
+      <h2 className="font-display text-lg font-semibold">{r.takeDown.title}</h2>
+      <p className="text-sm text-text-muted">{r.takeDown.lead}</p>
+      <Notice>{notice}</Notice>
+      <Problem>{action.error}</Problem>
+      {photos.length > 0 ? (
+        <>
+          <SelectField
+            label={r.takeDown.photo}
+            value={chosen}
+            onChange={(e) => setPhotoId(e.target.value)}
+            options={photos.map((p, i) => ({ value: p.id, label: r.photos.name(i + 1) }))}
+          />
+          <TextAreaField
+            mono={false}
+            label={r.takeDown.reason}
+            description={r.takeDown.reasonHint}
+            value={reason}
+            rows={2}
+            maxLength={500}
+            error={action.issues.reason}
+            onChange={(e) => setReason(e.target.value)}
+          />
+          <Button
+            variant="danger"
+            loading={action.busy}
+            disabled={reason.trim().length < 3}
+            onClick={() =>
+              void action.run(async () => {
+                await apiJson(`/api/media/${chosen}/take-down`, 'POST', { reason: reason.trim() });
+                setReason('');
+                setNotice(r.takeDown.done);
+                await queryClient.invalidateQueries({ queryKey: ['record', recordId] });
+              })
+            }
+          >
+            {r.takeDown.button}
+          </Button>
+        </>
+      ) : null}
+    </Card>
   );
 }
 
@@ -516,6 +598,10 @@ function Editor({
   const unanswered = useRef<unknown>(pending?.patch?.sentBefore);
   // A submit asked for without network: sent once everything else is.
   const submitQueued = useRef(pending?.submit === true);
+  // The sheet a submit was asked on: when it was last returned. A return since refuses it (audit A21).
+  const submitFrom = useRef<string | null | undefined>(
+    pending?.submit ? pending.returnedAt : undefined,
+  );
   // What a save under way is sending: kept on the device until the server has it.
   const inFlight = useRef<{ patch?: Record<string, unknown>; lines?: Pending['lines'] }>({});
   // Set while a change is not yet written to the device, with when the first such change came.
@@ -614,6 +700,8 @@ function Editor({
     };
   }
 
+  const refusedNow = useRef(pending?.refused);
+  refusedNow.current = pending?.refused;
   /** Keeps every change not yet on the server on the device, so nothing is lost offline. */
   function persistNow() {
     clearTimeout(persistTimer.current);
@@ -627,9 +715,16 @@ function Editor({
     const table = dirtyLines.current ? linesBody(latest.current) : inFlight.current.lines;
     const writing = savePending({
       recordId: record.id,
+      // What was refused stays until the student has read it, whatever opens meanwhile.
+      ...(refusedNow.current ? { refused: refusedNow.current } : {}),
       ...(patch ? { patch } : {}),
       ...(table ? { lines: table } : {}),
-      ...(submitQueued.current ? { submit: true } : {}),
+      ...(submitQueued.current
+        ? {
+            submit: true,
+            ...(submitFrom.current === undefined ? {} : { returnedAt: submitFrom.current }),
+          }
+        : {}),
     }).then(
       () => true,
       () => false,
@@ -678,7 +773,10 @@ function Editor({
         void keep(`/api/records/${record.id}`, saved);
         textVersions.current = { method: saved.methodVersion, notes: saved.notesVersion };
         unanswered.current = undefined;
-        if (saved.conflicts?.length) setNotice(r.save.conflict);
+        if (saved.conflicts?.length) {
+          setNotice(r.save.conflict);
+          void queryClient.invalidateQueries({ queryKey: ['revisions', record.id] });
+        }
         setFieldErrors((errors) => withoutKeys(errors, Object.keys(patch)));
         // The server rescaled the lines with this pax; a newer pax still waits for its own save.
         if ('pax' in patch && dirtyHeader.current.pax === undefined) setPaxWaiting(false);
@@ -832,11 +930,62 @@ function Editor({
     withResolver: true,
   });
 
+  // The method and notes as their fields start: put back from an earlier version, they start again.
+  const [texts, setTexts] = useState(() => ({
+    key: 0,
+    method: waitingPatch.method ?? record.method,
+    notes: waitingPatch.notes ?? record.notes,
+  }));
+  // The method as last typed or put back: the offline submit checks it (review of A20).
+  const methodNow = useRef(texts.method);
+  // A sheet opened by mistake gives its place back while nothing is on it (audit A8); the server
+  // decides, under the dish's places lock.
+  const navigate = useNavigate();
+  const givingBack = useAction();
+  const untouched =
+    record.methodVersion === 1 &&
+    record.notesVersion === 1 &&
+    record.photos.length === 0 &&
+    record.returnedAt === null;
+  const giveBack = () =>
+    void givingBack.run(async () => {
+      await apiJson(`/api/records/${record.id}`, 'DELETE');
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['records', record.sessionId] }),
+        queryClient.invalidateQueries({ queryKey: ['records', 'mine'] }),
+      ]);
+      await navigate({ to: '/' });
+    });
+
+  /** Puts an earlier text back (audit A22), once everything typed is on the server. */
+  async function restore(revision: Revision): Promise<void> {
+    if (!(await flush()) || Object.keys(dirtyHeader.current).length > 0)
+      throw new ApiError(0, 'unsaved', r.revisions.unsaved);
+    await oneAtATime(record.id, async () => {
+      const saved = await apiJson<RecordData>(
+        `/api/records/${record.id}/revisions/${revision.id}/restore`,
+        'POST',
+        { baseVersion: textVersions.current[revision.section] },
+      );
+      void keep(`/api/records/${record.id}`, saved);
+      textVersions.current = { method: saved.methodVersion, notes: saved.notesVersion };
+      // Typed while it was on its way: that is what will be saved, so that is what is shown.
+      const { method = saved.method, notes = saved.notes } = dirtyHeader.current;
+      setTexts((now) => ({ key: now.key + 1, method, notes }));
+      methodNow.current = method;
+    });
+    await queryClient.invalidateQueries({ queryKey: ['revisions', record.id] });
+  }
+
   /** Signs the record off (J5.5). Offline, it waits on the device and goes when online. */
   async function submitNow(): Promise<void> {
     try {
       const done = await oneAtATime(record.id, () =>
-        apiJson<RecordData>(`/api/records/${record.id}/submit`, 'POST'),
+        apiJson<RecordData>(
+          `/api/records/${record.id}/submit`,
+          'POST',
+          submitFrom.current === undefined ? undefined : { returnedAt: submitFrom.current },
+        ),
       );
       submitQueued.current = false;
       persistNow();
@@ -850,6 +999,14 @@ function Editor({
         // Neither sent nor kept: the student must know, and try again.
         if (!(await persisted.current)) throw new ApiError(0, 'unreachable', t.app.unreachable);
         setNotice(r.submit.queued);
+        return;
+      }
+      if (error instanceof ApiError && error.code === 'stale') {
+        // Returned since the submit was asked for: the student reads the note and submits again.
+        submitQueued.current = false;
+        persistNow();
+        setNotice(error.message);
+        await queryClient.invalidateQueries({ queryKey: ['record', record.id] });
         return;
       }
       if (error instanceof ApiError && error.status === 409) {
@@ -906,6 +1063,7 @@ function Editor({
       set,
       // The method and notes keep their own text while typed; only the save needs it.
       text: (key, value) => {
+        if (key === 'method') methodNow.current = value;
         dirtyHeader.current = { ...dirtyHeader.current, [key]: value };
         scheduleRef.current();
       },
@@ -1094,8 +1252,9 @@ function Editor({
         activity={record.kind === 'activity'}
         recordId={record.id}
         reference={record.referenceMethod ?? ''}
-        method={waitingPatch.method ?? record.method}
-        notes={waitingPatch.notes ?? record.notes}
+        textKey={texts.key}
+        method={texts.method}
+        notes={texts.notes}
         yieldPortions={header.yieldPortions}
         portionSize={header.portionSize}
         portionUnitId={header.portionUnitId}
@@ -1103,11 +1262,21 @@ function Editor({
         units={units}
         actions={fieldActions}
       />
+      <EarlierVersions recordId={record.id} onRestore={restore} />
       <Photos recordId={record.id} initial={record.photos} />
       <Button size="lg" wide onClick={() => setConfirming(true)}>
         <Send aria-hidden className="size-4" />
         {r.submit.action}
       </Button>
+      {untouched ? (
+        <div className="flex flex-col gap-2">
+          <Problem>{givingBack.error}</Problem>
+          <Button variant="ghost" loading={givingBack.busy} onClick={giveBack}>
+            {r.giveBack.action}
+          </Button>
+          <p className="text-sm text-text-muted">{r.giveBack.lead}</p>
+        </div>
+      ) : null}
       <Sheet
         open={confirming}
         onOpenChange={setConfirming}
@@ -1135,7 +1304,24 @@ function Editor({
             onClick={() =>
               void submitting.run(async () => {
                 // Offline, the submit waits on the device with the changes, and goes when online.
+                // Asked on the sheet as the student sees it now (audit A21).
+                submitFrom.current = record.returnedAt;
                 if (!navigator.onLine) {
+                  // What the server would refuse is said now, not after the phone said queued.
+                  // The method as typed, saved or not: the header state keeps the one it opened with.
+                  const missing = missingForSubmit(record.kind, methodNow.current, latest.current);
+                  if (missing.length > 0) {
+                    submitting.setError(
+                      missing
+                        .map((k) =>
+                          k === 'method' && record.kind === 'activity'
+                            ? r.submit.missing.procedure
+                            : r.submit.missing[k],
+                        )
+                        .join(' '),
+                    );
+                    return;
+                  }
                   submitQueued.current = true;
                   persistNow();
                   setConfirming(false);
@@ -1273,6 +1459,7 @@ const DishCard = memo(function DishCard({
   activity,
   recordId,
   reference,
+  textKey,
   method,
   notes,
   yieldPortions,
@@ -1285,6 +1472,8 @@ const DishCard = memo(function DishCard({
   activity: boolean;
   recordId: string;
   reference: string;
+  /** Changes when an earlier text is put back, so the fields start again from it. */
+  textKey: number;
   method: string;
   notes: string;
   yieldPortions: number | null;
@@ -1297,6 +1486,7 @@ const DishCard = memo(function DishCard({
   return (
     <Card className="flex flex-col gap-4 p-5">
       <MethodField
+        textKey={textKey}
         activity={activity}
         recordId={recordId}
         initial={method}
@@ -1339,6 +1529,7 @@ const DishCard = memo(function DishCard({
         </div>
       )}
       <OwnText
+        textKey={textKey}
         label={activity ? r.activity.notes : r.notes}
         initial={notes}
         maxLength={4000}
@@ -1356,18 +1547,26 @@ const DishCard = memo(function DishCard({
 function MethodField({
   activity,
   recordId,
+  textKey,
   initial,
   reference,
   onType,
 }: {
   activity: boolean;
   recordId: string;
+  /** Changes when an earlier text is put back: the field takes `initial` again. */
+  textKey: number;
   initial: string;
   /** The college's standard method, as it was when the sheet was made (Phase 15c). */
   reference: string;
   onType: (value: string) => void;
 }) {
   const [value, setValue] = useState(initial);
+  const [shown, setShown] = useState(textKey);
+  if (shown !== textKey) {
+    setShown(textKey);
+    setValue(initial);
+  }
   // Asking before the reference replaces text the student has written.
   const [replacing, setReplacing] = useState(false);
   // Open at first while nothing is written; then as the student leaves it (typing never shuts it).
@@ -1585,13 +1784,70 @@ function MethodField({
 }
 
 /** A long text that keeps its own value while typed, so typing redraws only this field. */
+/** One text replaced on the sheet (audit A22). */
+interface Revision {
+  id: string;
+  section: 'method' | 'notes';
+  reason: string;
+  content: string;
+  createdAt: string;
+}
+
+/**
+ * Earlier versions of the method and notes, newest first: kept when two devices saved at once, when
+ * the sheet was returned, or when one was put back (ADR-0004 rule 4). Shown only when there are any,
+ * and only online; the student puts one back.
+ */
+function EarlierVersions({
+  recordId,
+  onRestore,
+}: {
+  recordId: string;
+  onRestore: (revision: Revision) => Promise<void>;
+}) {
+  const revisions = useQuery({
+    queryKey: ['revisions', recordId],
+    queryFn: () => apiJson<Revision[]>(`/api/records/${recordId}/revisions`),
+    retry: false,
+  });
+  const action = useAction();
+  if (!revisions.data?.length) return null;
+  return (
+    <Card className="flex flex-col gap-3 p-5">
+      <h2 className="font-display text-lg font-semibold">{r.revisions.title}</h2>
+      <p className="text-sm text-text-muted">{r.revisions.lead}</p>
+      <Problem>{action.error}</Problem>
+      {revisions.data.map((v) => (
+        <details key={v.id} className="rounded-md border border-border p-3 text-sm">
+          <summary className="cursor-pointer">
+            {v.section === 'notes' ? r.notes : r.method} · {r.revisions.reason[v.reason] ?? ''} ·{' '}
+            {dateTime(v.createdAt)}
+          </summary>
+          <p className="mt-2 whitespace-pre-wrap">{v.content}</p>
+          <Button
+            className="mt-2"
+            variant="secondary"
+            loading={action.busy}
+            onClick={() => void action.run(() => onRestore(v))}
+          >
+            {r.revisions.use}
+          </Button>
+        </details>
+      ))}
+    </Card>
+  );
+}
+
 function OwnText({
+  textKey,
   label,
   description,
   initial,
   maxLength,
   onType,
 }: {
+  /** Changes when an earlier text is put back: the field takes `initial` again. */
+  textKey: number;
   label: string;
   description?: string;
   initial: string;
@@ -1599,6 +1855,11 @@ function OwnText({
   onType: (value: string) => void;
 }) {
   const [value, setValue] = useState(initial);
+  const [shown, setShown] = useState(textKey);
+  if (shown !== textKey) {
+    setShown(textKey);
+    setValue(initial);
+  }
   return (
     <TextAreaField
       mono={false}

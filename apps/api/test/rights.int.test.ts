@@ -459,3 +459,37 @@ describe('rights requests', () => {
     expect(mine.capped).toBe(false);
   });
 });
+
+describe('requests raised (audit A88)', () => {
+  it('counts a person’s requests however often they sign in again', async () => {
+    const student = await newPerson(a, 'student');
+    const first = (await signIn(app, a, student)).cookie;
+    const ask = (cookie: string) =>
+      raise(cookie, { type: 'access', details: 'Please send me everything you hold on me.' });
+    for (let i = 0; i < 10; i++) expect((await ask(first)).statusCode).toBe(200);
+    const again = (await signIn(app, a, student)).cookie;
+    const refused = await ask(again);
+    expect(refused.statusCode).toBe(429);
+    // The principal recording requests made on paper is not held to it.
+    await runWithTenant(a.id, () =>
+      db
+        .insertInto('rights_requests')
+        .values(
+          Array.from({ length: 10 }, () => ({
+            user_id: student.id,
+            raised_by: principal.id,
+            type: 'access' as const,
+            details: 'Asked on paper at the office.',
+            due_at: new Date(Date.now() + 90 * DAY),
+          })),
+        )
+        .execute(),
+    );
+    const paper = await raise(boss, {
+      type: 'access',
+      details: 'Asked on paper at the office.',
+      personId: student.id,
+    });
+    expect(paper.statusCode).toBe(200);
+  });
+});

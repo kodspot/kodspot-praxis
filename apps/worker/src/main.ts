@@ -1,6 +1,7 @@
 // The background worker (ADR-0014): runs queued jobs, each inside its college's tenant context.
 import {
   createDb,
+  requireRlsRole,
   createQueue,
   ensureQueues,
   QUEUES,
@@ -40,6 +41,8 @@ const BundleJobData = z.object({ tenantId: z.uuid(), requestId: z.uuid() });
 
 const env = parseWorkerEnv(process.env);
 const db = createDb(env.DATABASE_URL_APP, { max: 4 });
+// Every job runs inside one college by row-level security: never on a role that skips it (audit A79).
+await requireRlsRole(db);
 const transport = createTransport(transportOptions(env));
 const mailer: Mailer = {
   db,
@@ -189,10 +192,12 @@ await queue.work(QUEUES.retention, async () => {
 });
 log.info('Worker running.');
 
+// A deploy stops the worker: jobs running get 80 s to finish, inside the 90 s compose gives the
+// container before it kills it (infra/compose.yaml stop_grace_period; audit A86).
 for (const signal of ['SIGINT', 'SIGTERM'] as const) {
   process.once(signal, () => {
     void queue
-      .stop({ graceful: true })
+      .stop({ graceful: true, timeout: 80_000 })
       .then(() => transport.close())
       .then(() => db.destroy());
   });
