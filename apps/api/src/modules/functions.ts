@@ -11,6 +11,7 @@ import {
   changedTerms,
   FUNCTION_STATUS,
   functionNumber,
+  ITEM_STATUS,
   SESSION_STATUS,
   type PermissionKey,
   type PermittedTerms,
@@ -378,6 +379,7 @@ async function clashesWith(
         ),
       ])
       .where('s.status', '!=', SESSION_STATUS.archived)
+      .where('b.status', '=', ITEM_STATUS.active)
       .where('s.lab_id', '=', f.labId)
       .where(sql<boolean>`s.starts_at < ${end}`)
       .where(

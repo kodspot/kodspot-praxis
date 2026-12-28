@@ -428,6 +428,48 @@ describe('Phase 21e: minimums, the coming practicals, and the price a sheet star
     expect(again.notEstimated).toEqual(['Butter']);
   });
 
+  it('leaves out the practicals of a batch archived before its practicals were cancelled (review of A58)', async () => {
+    const programmeId = (
+      await runWithTenant(a.id, () =>
+        db
+          .selectFrom('batches')
+          .select('programme_id')
+          .where('id', '=', batchId)
+          .executeTakeFirstOrThrow(),
+      )
+    ).programme_id;
+    const gone = (
+      await ok(
+        call('POST', '/api/academic/batches', boss, {
+          programmeId,
+          name: 'Archived usage batch',
+          startYear: 2026,
+          courseEndsOn: '2029-05-31',
+        }),
+      )
+    ).json<{ id: string }>().id;
+    const inTwo = todayIn('Asia/Kolkata', new Date(Date.now() + 2 * 86_400_000));
+    await ok(
+      call('POST', '/api/sessions', boss, {
+        kind: 'kitchen_lab',
+        batchId: gone,
+        labId: lab,
+        scheduledOn: inTwo,
+        startTime: '15:00',
+        pax: 40,
+        items: [{ dishId: dish, teamSize: 4 }],
+      }),
+    );
+    // Archived as a batch was before the archive cancelled its practicals.
+    await runWithTenant(a.id, () =>
+      db.updateTable('batches').set({ status: 'archived' }).where('id', '=', gone).execute(),
+    );
+    const coming = (await call('GET', `/api/stores/${bakery}/upcoming`, keeper)).json<{
+      practicals: { batch: string }[];
+    }>();
+    expect(coming.practicals.map((p) => p.batch)).not.toContain('Archived usage batch');
+  });
+
   it('starts a student’s sheet with the price the principal chose: the Catalogue’s, the store’s, or none', async () => {
     let ahead = 2;
     const rateOn = async (mode: string) => {

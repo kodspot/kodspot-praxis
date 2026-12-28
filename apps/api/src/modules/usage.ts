@@ -469,6 +469,7 @@ export function registerUsage(router: Router, db: Db): void {
         join batches b on b.id = s.batch_id
         left join labs l on l.id = s.lab_id
         where s.status <> 'archived'
+          and b.status = 'active'
           and s.kind = 'kitchen_lab'
           and s.scheduled_on between ${from}::date and ${to}::date
           and ${drawsFrom(store.id, store.is_default)}

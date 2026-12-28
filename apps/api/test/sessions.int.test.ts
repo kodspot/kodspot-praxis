@@ -1635,13 +1635,57 @@ describe('audit A24, A41, A58, A60: the planner', () => {
       startTime: '14:00',
       endTime: '15:00',
     });
+    const later = await plan(boss, {
+      ...at,
+      batchId: oldStyle,
+      startTime: '16:00',
+      endTime: '17:00',
+    });
     await runWithTenant(a.id, () =>
       db.updateTable('batches').set({ status: 'archived' }).where('id', '=', oldStyle).execute(),
     );
     expect(left.response.statusCode).toBe(200);
+    expect(later.response.statusCode).toBe(200);
     expect(
       (await plan(teacher, { ...at, startTime: '14:00', endTime: '15:00' })).response.statusCode,
     ).toBe(200);
+    // Nor does a function planned in the lab at that time hear of it (review).
+    expect((await call('PUT', '/api/settings/functions', boss, { enabled: true })).statusCode).toBe(
+      200,
+    );
+    const fn = await call('POST', '/api/functions', boss, {
+      ...Object.fromEntries(
+        [
+          'partyName',
+          'billTo',
+          'bookedBy',
+          'partyMobile',
+          'paymentMode',
+          'pricePaise',
+          'bookedOn',
+          'venue',
+          'seating',
+          'paxMin',
+          'paxMax',
+          'service',
+          'vips',
+          'specialArrangements',
+          'entranceExit',
+          'visitorBook',
+          'flowers',
+          'otherArrangements',
+          'note',
+        ].map((k) => [k, null]),
+      ),
+      nature: 'Meeting',
+      idCopyCollected: false,
+      menu: [],
+      labId: kitchen,
+      heldOn: day(8),
+      startTime: '16:00',
+      endTime: '17:00',
+    });
+    expect(fn.statusCode).toBe(200);
   });
 
   it('A60: reads a publish time on the college’s clock, and refuses one after the start', async () => {
