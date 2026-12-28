@@ -228,7 +228,7 @@ async function compose(
       text: [
         greeting,
         '',
-        `Your principal reset the second step of your account on ${app} on ${atIst(row.createdAt)}: your passkeys, authenticator app and backup codes no longer work. Your password is the same. At your next sign-in you set up a new one.`,
+        `Your principal reset the second step of your account on ${app} on ${atIst(row.createdAt)}: your passkeys, authenticator app and backup codes no longer work. Your password is the same. Staff set up a new second step at their next sign-in; anyone can add one under Security.`,
         '',
         `If you did not ask for this, choose a new password at ${forgot} and tell your college at once.`,
         '',

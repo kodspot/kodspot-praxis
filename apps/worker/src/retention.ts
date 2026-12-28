@@ -122,9 +122,6 @@ async function asking(db: Db, userId: string, now: Date): Promise<boolean> {
 /** An email's retries last about half an hour: one still waiting after this was lost (review). */
 const EMAIL_LOST = 3 * DAY;
 
-/** Two rounds of warnings, 30 days each: how far back this course end's emails are looked for. */
-const ROUNDS = 62 * DAY;
-
 /**
  * What became of the person's latest warning email (audit A87): sent (a bounce or complaint means
  * it went), still being sent, given up on (not sent, in the second round already: an address that
@@ -134,7 +131,7 @@ const ROUNDS = 62 * DAY;
  */
 async function lastWarning(
   db: Db,
-  userId: string,
+  { id: userId, end }: { id: string; end: number },
   now: Date,
 ): Promise<'sent' | 'sending' | 'not_sent' | 'given_up'> {
   const email = await db
@@ -149,12 +146,14 @@ async function lastWarning(
   if (email?.status === 'queued')
     if (now.getTime() - email.created_at.getTime() <= EMAIL_LOST) return 'sending';
   if (!email || email.status === 'failed' || email.status === 'queued') {
+    // Only this course end's rounds, which begin 30 days before it: a warning given for an earlier
+    // date, since corrected, is not one of them (review of Phase 26).
     const rounds = await db
       .selectFrom('email_messages')
       .select((eb) => eb.fn.countAll<string>().as('n'))
       .where('user_id', '=', userId)
       .where('template', '=', 'retention_first')
-      .where('created_at', '>', new Date(now.getTime() - ROUNDS))
+      .where('created_at', '>=', new Date(end - 30 * DAY))
       .executeTakeFirstOrThrow();
     return Number(rounds.n) >= 2 ? 'given_up' : 'not_sent';
   }
@@ -237,7 +236,7 @@ export async function courseEndNightly(
         if (at >= erasure - 2 * DAY) {
           // Only once the first warning's email went: one that failed is given again, the 30 days
           // from it (review of A87); one still being sent waits a night.
-          const sent = await lastWarning(db, person.id, now);
+          const sent = await lastWarning(db, person, now);
           if (sent === 'sending') continue;
           if (sent === 'not_sent') {
             await warn(db, queue, tenantId, person, 1, erasureDay(person, at + NOTICE), now);
@@ -254,7 +253,7 @@ export async function courseEndNightly(
       ) {
         // Only once the latest warning email went (audit A87): one still being sent waits a night;
         // one that failed is given again as a first warning, the erasure 30 days after it.
-        const sent = await lastWarning(db, person.id, now);
+        const sent = await lastWarning(db, person, now);
         if (sent === 'sending') continue;
         if (sent === 'not_sent') {
           await warn(db, queue, tenantId, person, 1, erasureDay(person, at + NOTICE), now);

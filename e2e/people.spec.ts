@@ -281,7 +281,7 @@ test('a professor who lost their second step is let back in by the principal, an
     await found.click();
     const sheet = page.getByRole('dialog');
     await sheet.getByRole('button', { name: 'Reset their second step' }).click();
-    await expect(sheet.getByText(/^Reset\. They set up a new second step/)).toBeVisible();
+    await expect(sheet.getByText(/^Reset\. They can sign in/)).toBeVisible();
     await expectAccessible(page);
 
     // A new phone, with nothing of the old one: the same password, then a new second step.

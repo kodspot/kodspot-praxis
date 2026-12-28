@@ -16,7 +16,7 @@ Kishan's answers after v0.12.0. No migration.
 |---|---|
 | Type-check, lint, format | clean |
 | Unit | 256 passed |
-| Integration (people, removal, retention, email, functions, sessions, bundle) | 207 passed. New: the reset ends only that person's second step and sessions, tells them and is audited; a professor cannot do it; refused for oneself, another principal and another college; an address that takes no email gets two rounds of warnings, then the erasure |
+| Integration (people, removal, retention, email, functions, sessions, bundle) | 208 passed. New: the reset ends only that person's second step and sessions, tells them and is audited; a professor cannot do it; refused for oneself, another principal and another college; an address that takes no email gets two rounds of warnings, then the erasure; a warning given for an earlier course end is not one of them (review) |
 | Browser | `functions.spec.ts` and `people.spec.ts`; new: a professor with a new phone is let back in and sets up a new second step |
 
 ## Known limits

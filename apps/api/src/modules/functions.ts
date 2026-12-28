@@ -132,10 +132,10 @@ const Changes = z
       ctx.addIssue({ code: 'custom', path: [path], message });
     if (f.labId && f.venue) issue('venue', 'Choose a lab or write a place, not both.');
     if (f.startTime && !f.heldOn) issue('heldOn', 'Give the date of the function with its time.');
-    if (f.endTime && !f.startTime) issue('startTime', 'Give the time the function starts.');
+    if (f.endTime && !f.startTime) issue('startTime', 'Give the time the banquet order starts.');
     // shortcut: a function ends on the day it starts; one past midnight needs a second date field.
     if (f.startTime && f.endTime && f.endTime <= f.startTime)
-      issue('endTime', 'The function ends after it starts.');
+      issue('endTime', 'The end time must be after the start time.');
     if (f.paxMin !== null && f.paxMax !== null && f.paxMin > f.paxMax)
       issue('paxMax', 'The most guests cannot be fewer than the least.');
   });

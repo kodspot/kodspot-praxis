@@ -84,8 +84,8 @@ export const p = {
     newPassword: 'Make a one-time password',
     secondStep: 'Reset their second step',
     secondStepHint:
-      'For a lost phone, passkey or authenticator app. Do it only when you are sure it is them. They are signed out and set up a new one at their next sign-in; their password stays.',
-    secondStepDone: 'Reset. They set up a new second step at their next sign-in.',
+      'For a lost phone, passkey or authenticator app. Do it only when you are sure it is them. They are signed out; their password stays. Staff set up a new one at their next sign-in, a student under Security if they want one.',
+    secondStepDone: 'Reset. They can sign in with their password now.',
     byOperator:
       "Another principal's sign-in, email, blocking and deletion are changed only by KodSpot support. Write to them if this account needs it.",
     grantsTitle: 'Extra permissions',
