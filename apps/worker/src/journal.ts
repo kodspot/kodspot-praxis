@@ -409,7 +409,7 @@ export async function renderExport(deps: JournalDeps, exportId: string): Promise
       })
       .catch(async (error: unknown) => {
         // Not recorded: nothing else would find the file, so it goes now (audit A93).
-        await storage.remove(key);
+        await storage.remove(key).catch(() => undefined);
         throw error;
       });
     if (!recorded) {

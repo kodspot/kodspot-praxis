@@ -578,6 +578,37 @@ describe('the access bundle', () => {
     // The person's own needs none.
     expect((await call('GET', `/api/rights/${id}/bundle`, cookie)).statusCode).toBe(200);
   });
+  it('is made again without a photo taken down while it was being made (review of A35)', async () => {
+    const mine = await studentWithWork();
+    const id = await askForData(mine.cookie);
+    const principal = await strongSession(app, a, await newPerson(a, 'principal'));
+    expect((await call('POST', `/api/rights/${id}/bundle`, principal)).statusCode).toBe(200);
+    const get = app.storage.get.bind(app.storage);
+    let takenDown = false;
+    const spy = vi.spyOn(app.storage, 'get').mockImplementation(async (key) => {
+      const bytes = await get(key);
+      if (!takenDown && key.includes('/photos/')) {
+        takenDown = true;
+        await runWithTenant(a.id, () =>
+          db
+            .updateTable('media')
+            .set({ status: 'taken_down' })
+            .where('id', '=', mine.mediaId)
+            .execute(),
+        );
+      }
+      return bytes;
+    });
+    try {
+      expect(await make(id)).toBe('ready');
+    } finally {
+      spy.mockRestore();
+    }
+    expect(takenDown).toBe(true);
+    const download = await call('GET', `/api/rights/${id}/bundle`, mine.cookie);
+    expect(download.statusCode).toBe(200);
+    expect(Object.keys(unzipSync(new Uint8Array(download.rawPayload)))).toEqual(['data.json']);
+  });
   it('is written and downloaded as a stream, never held whole in memory (audit A32)', async () => {
     const mine = await studentWithWork();
     const id = await askForData(mine.cookie);

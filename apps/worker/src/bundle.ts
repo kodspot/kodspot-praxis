@@ -495,6 +495,19 @@ export async function buildBundle(
   const kept = await db
     .transaction()
     .execute(async (trx) => {
+      // A photo taken down while this was made: the take-down waits on these locks, then ends the
+      // bundle; one taken down first sends this back to be made again (audit A35), as a journal is.
+      const photos = files.filter((f) => f.kind === 'dish_photo').map((f) => f.id);
+      if (photos.length > 0) {
+        const still = await trx
+          .selectFrom('media')
+          .select('id')
+          .where('id', 'in', photos)
+          .where('status', '=', 'ready')
+          .forShare()
+          .execute();
+        if (still.length < photos.length) throw new Error('photo gone');
+      }
       await trx
         .insertInto('media')
         .values({
@@ -540,10 +553,12 @@ export async function buildBundle(
     })
     .catch(async (error: unknown) => {
       // Not kept (called off while it was made, or the write failed): its file goes too.
-      await storage.remove(key);
+      await storage.remove(key).catch(() => undefined);
       if (error instanceof Error && error.message === 'called off') return false;
+      if (error instanceof Error && error.message === 'photo gone') return 'again' as const;
       throw error;
     });
+  if (kept === 'again') return await buildBundle(deps, tenantId, requestId, now);
   return kept ? 'ready' : 'skipped';
 }
 

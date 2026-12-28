@@ -21,7 +21,8 @@ import {
 } from '@praxis/db';
 import { RIGHTS_STATUS, USER_STATUS } from '@praxis/shared';
 
-const DAY = 86_400_000;
+const HOUR = 3_600_000;
+const DAY = 24 * HOUR;
 /** Still in the college's hands: blocked people are kept to their date like anyone else. */
 const KEPT = [USER_STATUS.active, USER_STATUS.invited, USER_STATUS.blocked];
 
@@ -118,7 +119,8 @@ const EMAIL_LOST = 3 * DAY;
 /**
  * What became of the person's latest warning email (audit A87): sent (a bounce or complaint means
  * it went), still being sent, or not sent (failed after its retries, no longer there, or still
- * waiting days on, its job lost).
+ * waiting days on, its job lost). One that went less than two days ago counts as still being sent:
+ * the 48 hours are the student's from when it went, give or take the hour its retries take.
  */
 async function lastWarning(
   db: Db,
@@ -127,7 +129,7 @@ async function lastWarning(
 ): Promise<'sent' | 'sending' | 'not_sent'> {
   const email = await db
     .selectFrom('email_messages')
-    .select(['status', 'created_at'])
+    .select(['status', 'created_at', 'sent_at'])
     .where('user_id', '=', userId)
     .where('template', 'in', ['retention_first', 'retention_last'])
     .orderBy('created_at', 'desc')
@@ -136,7 +138,9 @@ async function lastWarning(
     .executeTakeFirst();
   if (email?.status === 'queued')
     return now.getTime() - email.created_at.getTime() > EMAIL_LOST ? 'not_sent' : 'sending';
-  return email && email.status !== 'failed' ? 'sent' : 'not_sent';
+  if (!email || email.status === 'failed') return 'not_sent';
+  const went = (email.sent_at ?? email.created_at).getTime();
+  return now.getTime() - went < 2 * DAY - HOUR ? 'sending' : 'sent';
 }
 
 async function warn(

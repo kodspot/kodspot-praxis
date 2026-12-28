@@ -682,6 +682,20 @@ describe('take-down (SECURITY.md section 7, audit A35)', () => {
         })
         .returning('id')
         .executeTakeFirstOrThrow();
+      // And a bundle of the student's data, ready to download.
+      await db
+        .insertInto('rights_requests')
+        .values({
+          user_id: owner,
+          raised_by: owner,
+          type: 'access',
+          details: 'A copy of my data, please.',
+          due_at: new Date(Date.now() + 90 * DAY),
+          bundle_status: 'ready',
+          bundle_media_id: fileId,
+          bundle_expires_at: new Date(Date.now() + 7 * DAY),
+        })
+        .execute();
       await db
         .insertInto('pdf_export_items')
         .values({ export_id: made.id, record_id: id, position: 0 })
@@ -742,6 +756,19 @@ describe('take-down (SECURITY.md section 7, audit A35)', () => {
     ]);
     // The journal that printed it can no longer be downloaded: it is made again without it.
     expect(after.journal.expires_at?.getTime()).toBeLessThanOrEqual(Date.now());
+    // Nor does its file, or a bundle of the student's data already made, hand the photo out.
+    const kept = await runWithTenant(a.id, () =>
+      db
+        .selectFrom('pdf_exports as e')
+        .innerJoin('media as m', 'm.id', 'e.media_id')
+        .innerJoin('rights_requests as r', 'r.user_id', 'e.user_id')
+        .select(['m.delete_after', 'r.bundle_expires_at'])
+        .where('e.id', '=', journal)
+        .where('r.bundle_status', '=', 'ready')
+        .executeTakeFirstOrThrow(),
+    );
+    expect(kept.delete_after?.getTime()).toBeLessThanOrEqual(Date.now());
+    expect(kept.bundle_expires_at?.getTime()).toBeLessThanOrEqual(Date.now());
     // Once: it is no longer there to take down. The principal may take down any photo.
     expect((await takeDown(teacher, mediaId, reason)).statusCode).toBe(404);
     expect((await takeDown(boss, other, reason)).statusCode).toBe(200);

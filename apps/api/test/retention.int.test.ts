@@ -281,6 +281,25 @@ describe('retention at course end', () => {
     ]);
   });
 
+  it('counts the 48 hours from when the warning email went, not from when it was asked for (review of A87)', async () => {
+    const { student } = await studentOfBatch('2026-06-30');
+    const end = Date.parse('2027-06-30T00:00:00Z');
+    await night(new Date(end - 30 * DAY));
+    await emailed(student.id, 'sent');
+    await night(new Date(end - 1 * DAY));
+    // The queue stood still for a day and a half.
+    await platformDb
+      .updateTable('email_messages')
+      .set({ status: 'sent', sent_at: new Date(end + 0.5 * DAY) })
+      .where('user_id', '=', student.id)
+      .where('status', '=', 'queued')
+      .execute();
+    await night(new Date(end + 1 * DAY + 60_000));
+    expect(await statusOf(student.id)).toBe('active');
+    await night(new Date(end + 3 * DAY));
+    expect(await statusOf(student.id)).toBe('erased');
+  });
+
   it('tells the principal, once, how many students of the college were warned (audit A1)', async () => {
     const principals = await runWithTenant(a.id, () =>
       db

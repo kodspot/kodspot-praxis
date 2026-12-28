@@ -417,7 +417,9 @@ export function registerPhotos(
                 () => 'unknown',
               );
           if (clean.ok && !kept && held !== 'ready' && held !== 'unknown')
-            for (const key of mediaFileKeys(media.object_key)) await storage.remove(key);
+            for (const key of mediaFileKeys(media.object_key))
+              // The answer is about the save, not about this file.
+              await storage.remove(key).catch(() => undefined);
         }
       };
       const finish = (clean: Prepared) =>
@@ -684,6 +686,7 @@ export function registerPhotos(
     url: '/api/media/:id/take-down',
     // records.review on the batch, or academic.manage: no one key holds both (checked below).
     permission: 'records.read',
+    rateLimit: { max: 30, timeWindow: '1 hour', per: 'session' },
     params: IdParams,
     body: z.object({ reason: z.string().trim().min(3).max(500) }),
     response: z.object({ ok: z.literal(true) }),
@@ -734,7 +737,7 @@ export function registerPhotos(
         // A journal that printed it can no longer be downloaded; the student makes it again. One
         // being made checks its photos under a lock before it is kept, and is made again (worker).
         const now = new Date();
-        await trx
+        const journals = await trx
           .updateTable('pdf_exports')
           .set({ expires_at: now })
           .where('status', '=', 'ready')
@@ -742,6 +745,22 @@ export function registerPhotos(
           .where('id', 'in', (eb) =>
             eb.selectFrom('pdf_export_items').select('export_id').where('record_id', '=', recordId),
           )
+          .returning('media_id')
+          .execute();
+        // Nor does the journal's file go into a bundle of the student's data, or stay in one.
+        const files = journals.flatMap((j) => (j.media_id ? [j.media_id] : []));
+        if (files.length > 0)
+          await trx
+            .updateTable('media')
+            .set({ delete_after: now })
+            .where('id', 'in', files)
+            .execute();
+        await trx
+          .updateTable('rights_requests')
+          .set({ bundle_expires_at: now })
+          .where('user_id', '=', record.student_id)
+          .where('bundle_status', '=', 'ready')
+          .where('bundle_expires_at', '>', now)
           .execute();
         await trx
           .insertInto('notifications')
