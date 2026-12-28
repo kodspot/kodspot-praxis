@@ -191,7 +191,7 @@ Criteria are numbered `J<journey>.<n>` and referenced from tests.
 
 - J9.1 From an eligible record the student opens the share composer: photo, template, platform. The preview shows the exact image and a caption with hashtags that fit the platform's rules.
 - J9.2 Where the browser can share files, the native share sheet opens and the caption is on the clipboard. Otherwise the image downloads and the caption is copied.
-- J9.3 Sharing needs recorded consent. A minor needs the recorded parent letter. Without it the feature is locked with an explanation.
+- J9.3 Sharing needs recorded consent. A minor needs the recorded parent letter. Without it the feature is locked with an explanation. The card never names a student under 18, letter or not (ADR-0029 amendment).
 - J9.4 By default only faculty-reviewed records can be shared (tenant setting).
 - J9.5 Each share is logged with platform and template. The caption text is not stored.
 

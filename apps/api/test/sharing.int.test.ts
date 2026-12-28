@@ -50,6 +50,8 @@ const share = async (id: string, cookie = pupil) =>
   (await call('GET', `/api/records/${id}/share`, cookie)).json<Share>();
 const consent = (cookie: string, on: boolean) =>
   call('POST', '/api/me/privacy/consents', cookie, { purpose: 'social_sharing', on });
+/** The principal's parent-letter rule for students under 18 (ADR-0029). */
+const letterRule = (on: boolean) => call('PUT', '/api/settings/minors', boss, { parentLetter: on });
 /** The principal's own switch on the settings screen. */
 const setReviewedOnly = async (on: boolean) => {
   const saved = await call('PUT', '/api/settings/sharing', boss, { reviewedOnly: on });
@@ -259,6 +261,84 @@ describe('J9: sharing a dish', () => {
     ).toBe(403);
     // An adult may choose.
     expect((await share(reviewed)).nameAllowed).toBe(true);
+  });
+
+  it('never names a student under 18 on a card, with or without the parent-letter rule (audit A78)', async () => {
+    expect((await letterRule(false)).statusCode).toBe(200);
+    try {
+      const minor = await newPerson(a, 'student');
+      await runWithTenant(a.id, async () => {
+        await db
+          .updateTable('users')
+          // 17 years old: under 18 until next year.
+          .set({ date_of_birth: `${new Date().getFullYear() - 17}-01-01` })
+          .where('id', '=', minor.id)
+          .execute();
+        await db
+          .insertInto('batch_members')
+          .values({ batch_id: batchId, user_id: minor.id, member_kind: 'student' })
+          .execute();
+      });
+      const cookie = (await signIn(app, a, minor)).cookie;
+      const record = await written(cookie);
+      await call('POST', `/api/records/${record}/review/sign-off`, teacher, {
+        rating: 3,
+        marksAwarded: 7,
+        feedback: 'Good.',
+      });
+      // Their own consent is enough to share, without a letter: the dish, never their name.
+      expect((await consent(cookie, true)).statusCode).toBe(200);
+      const facts = await share(record, cookie);
+      expect(facts).toMatchObject({ block: null, nameAllowed: false });
+      const card = (withName: boolean) =>
+        call('POST', `/api/records/${record}/share/card`, cookie, {
+          photoId: facts.photos[0]?.id,
+          template: 'mise',
+          platform: 'instagram_feed',
+          withName,
+        });
+      const named = await card(true);
+      expect(named.statusCode).toBe(403);
+      expect(named.json<{ error: string }>().error).toBe('share_name_minor');
+      expect((await card(false)).statusCode).toBe(200);
+      const logged = await call('POST', `/api/records/${record}/share/log`, cookie, {
+        platform: 'x',
+        template: 'mise',
+        method: 'native',
+        withName: true,
+      });
+      expect(logged.statusCode).toBe(403);
+    } finally {
+      expect((await letterRule(true)).statusCode).toBe(200);
+    }
+  });
+
+  it('says what kind of work an activity’s card shows, not food production (audit A78)', async () => {
+    await consent(pupil, true);
+    const photoId = (await share(reviewed)).photos[0]?.id;
+    const card = async () => {
+      const made = await call('POST', `/api/records/${reviewed}/share/card`, pupil, {
+        photoId,
+        template: 'glasshouse',
+        platform: 'instagram_feed',
+        withName: false,
+      });
+      expect(made.statusCode).toBe(200);
+      return made.rawPayload;
+    };
+    const kindOf = (kind: 'food_production' | 'activity') =>
+      runWithTenant(a.id, () =>
+        db.updateTable('work_records').set({ kind }).where('id', '=', reviewed).execute(),
+      );
+    const asDish = await card();
+    // The same card again is the same picture: only the label can make the next one differ.
+    expect((await card()).equals(asDish)).toBe(true);
+    await kindOf('activity');
+    try {
+      expect((await card()).equals(asDish)).toBe(false);
+    } finally {
+      await kindOf('food_production');
+    }
   });
 
   it('shares only reviewed work by default; when allowed, unreviewed work never names the college (J9.4)', async () => {
