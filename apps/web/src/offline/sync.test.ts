@@ -11,6 +11,8 @@ let full = false;
 let refused = '';
 /** A call the server turns down with a 409 of this code. */
 let conflict: { path: string; code: string } | null = null;
+/** A record the server no longer has (taken off by a professor). */
+let gone = '';
 const bodies: unknown[] = [];
 
 const { ApiError } = vi.hoisted(() => ({
@@ -44,6 +46,7 @@ vi.mock('../api.ts', () => ({
     bodies.push(payload);
     if (path === refused) throw new ApiError(400);
     if (path === conflict?.path) throw new ApiError(409, conflict.code);
+    if (gone && path.startsWith(`/api/records/${gone}`)) throw new ApiError(404, 'not_found');
     return {};
   },
 }));
@@ -71,6 +74,7 @@ afterEach(() => {
   full = false;
   refused = '';
   conflict = null;
+  gone = '';
   bodies.length = 0;
 });
 
@@ -121,6 +125,21 @@ describe('syncAll', () => {
     outbox.set('a', waits('a'));
     refused = '/api/records/a/submit';
     await syncAll();
-    expect(await waiting()).toEqual({ changes: 0, photos: 0, notSent: 1 });
+    expect(await waiting()).toEqual({ changes: 0, photos: 0, notSent: 1, removed: [] });
+  });
+
+  it('keeps to read, and stops sending, changes for a sheet the professor took off (review of A8)', async () => {
+    outbox.set('a', waits('a'));
+    gone = 'a';
+    await syncAll();
+    expect(outbox.get('a')).toMatchObject({
+      refused: { patch: { pax: 6 }, lines: [], removed: true },
+    });
+    expect(outbox.get('a')?.patch).toBeUndefined();
+    expect(outbox.get('a')?.submit).toBeUndefined();
+    expect(await waiting()).toEqual({ changes: 0, photos: 0, notSent: 0, removed: ['a'] });
+    calls.length = 0;
+    await syncAll();
+    expect(calls).toEqual([]);
   });
 });

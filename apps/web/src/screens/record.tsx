@@ -298,7 +298,9 @@ function NotApplied({
   return (
     <Card className="mb-5 flex flex-col gap-3 border-warning p-5">
       <h2 className="font-display text-lg font-semibold">{r.refused.title}</h2>
-      <p className="text-sm text-text-muted">{r.refused.lead}</p>
+      <p className="text-sm text-text-muted">
+        {refused.removed ? r.refused.removedLead : r.refused.lead}
+      </p>
       {values.length > 0 ? <p className="text-sm">{values.join(' · ')}</p> : null}
       {lines.length > 0 ? (
         <div className="text-sm">

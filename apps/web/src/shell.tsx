@@ -208,7 +208,13 @@ function UpdateBanner() {
  * is signed in: on opening a screen and when the network is back.
  */
 function SyncBanner({ online }: { online: boolean }) {
-  const [count, setCount] = useState({ changes: 0, photos: 0, notSent: 0 });
+  const navigate = useNavigate();
+  const [count, setCount] = useState<Awaited<ReturnType<typeof waiting>>>({
+    changes: 0,
+    photos: 0,
+    notSent: 0,
+    removed: [],
+  });
   useEffect(() => {
     const update = () =>
       void waiting()
@@ -227,13 +233,37 @@ function SyncBanner({ online }: { online: boolean }) {
   const parts = t.app.waiting(count.changes, count.photos);
   // A submit the server turned down stays in sight until the sheet is opened (audit A20).
   const notSent = count.notSent > 0 ? t.app.notSent(count.notSent) : '';
+  // Changes to a sheet a professor took off: the sheet is gone, so the way to them is here (A8).
+  const [removed] = count.removed;
+  const removedNote = removed ? (
+    <div
+      role="status"
+      className="flex items-center gap-3 bg-warning-soft px-4 py-2 text-sm font-medium text-warning"
+    >
+      <span className="flex-1">{t.app.removed(count.removed.length)}</span>
+      <Button
+        size="sm"
+        variant="secondary"
+        onClick={() => void navigate({ to: `/records/${removed}` })}
+      >
+        {t.app.openRemoved}
+      </Button>
+    </div>
+  ) : null;
+  let banner = null;
   if (!online)
-    return (
+    banner = (
       <OfflineBanner
         message={notSent ? `${t.app.offline} ${notSent}` : t.app.offline}
         waiting={parts || undefined}
       />
     );
-  if (parts) return <OfflineBanner message={t.app.sending} waiting={parts} />;
-  return notSent ? <OfflineBanner message={notSent} /> : null;
+  else if (parts) banner = <OfflineBanner message={t.app.sending} waiting={parts} />;
+  else if (notSent) banner = <OfflineBanner message={notSent} />;
+  return removedNote || banner ? (
+    <>
+      {removedNote}
+      {banner}
+    </>
+  ) : null;
 }

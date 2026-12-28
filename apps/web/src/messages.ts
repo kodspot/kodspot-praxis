@@ -13,6 +13,11 @@ export const t = {
       ]
         .filter(Boolean)
         .join(', '),
+    removed: (sheets: number) =>
+      sheets === 1
+        ? 'A sheet you wrote on was taken off by your professor. What you wrote is kept on this phone.'
+        : `${sheets} sheets you wrote on were taken off by your professor. What you wrote is kept on this phone.`,
+    openRemoved: 'Read it',
     notSent: (sheets: number) =>
       sheets === 1
         ? '1 sheet was not submitted. Open it to see why.'

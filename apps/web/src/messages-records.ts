@@ -244,6 +244,8 @@ export const r = {
   refused: {
     title: 'Changes not applied',
     lead: 'This record was submitted before these changes reached it, so they were not saved. Copy anything you need.',
+    removedLead:
+      'Your professor took this sheet off before these changes reached it, so they were not saved. Copy anything you need.',
     dismiss: 'Done',
   },
   submit: {
