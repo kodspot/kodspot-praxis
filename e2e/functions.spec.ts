@@ -639,6 +639,12 @@ test('a menu is chosen from the Catalogue and a store gives out what it needs', 
     await expect(
       page.getByText('2 lines for all 20 guests except 1 with its own number'),
     ).toBeVisible();
+    // A line's words emptied by mistake stay as they were.
+    await page.getByRole('button', { name: 'Change Welcome drink' }).click();
+    await change.getByLabel('On the menu as').press('End');
+    for (const _ of 'Welcome drink') await change.getByLabel('On the menu as').press('Backspace');
+    await change.getByRole('button', { name: 'Done' }).click();
+    await expect(page.getByText('Welcome drink', { exact: true })).toBeVisible();
     // Closing the sheet saved nothing: the function's own Save does.
     await expect(page.getByText('You have changes that are not saved.')).toBeVisible();
     // Fewer guests than the line's own number is said, not quietly changed.
@@ -745,9 +751,15 @@ test('a second booking is quicker than the first, and leaving asks before it los
     // The same person booked it and pays: written once, and a correction follows.
     await page.getByRole('button', { name: 'Same as the booking party' }).first().click();
     await page.getByRole('button', { name: 'Same as the booking party' }).click();
-    await page.getByLabel('Name of the booking party').fill(`${party} Ltd`);
+    // Emptied and written again, letter by letter: what said the same name still follows.
+    await page.getByLabel('Name of the booking party').fill('');
+    await page.getByLabel('Name of the booking party').pressSequentially(`${party} Ltd`);
     await expect(page.getByLabel('Booked by (contact person)')).toHaveValue(`${party} Ltd`);
     await expect(page.getByLabel('Name and address for the bill')).toHaveValue(`${party} Ltd`);
+    // Escape closes a list; it never empties a field.
+    await page.getByLabel('Nature of the function').press('Escape');
+    await page.getByLabel('Nature of the function').press('Escape');
+    await expect(page.getByLabel('Nature of the function')).toHaveValue('Birthday party');
     await page.getByLabel('Mobile number of the contact person').fill('98765 43210');
     // Words where a number belongs are said at once.
     await page.getByLabel('Number of guests expected').fill('about 50');
@@ -804,6 +816,11 @@ test('a second booking is quicker than the first, and leaving asks before it los
     await expect(page.getByLabel('Mobile number of the contact person')).toHaveValue('9876543210');
     await expect(page.getByLabel('Name and address for the bill')).toHaveValue(`${party} Ltd`);
     await expect(page.getByText('were filled from their last function')).toBeVisible();
+    // The wrong one was picked: nothing of them stays under another name.
+    await page.getByLabel('Name of the booking party').fill('Synthetic Bakers');
+    await expect(page.getByLabel('Mobile number of the contact person')).toHaveValue('');
+    await expect(page.getByLabel('Name and address for the bill')).toHaveValue('');
+    await expect(page.getByLabel('Booked by (contact person)')).toHaveValue('');
 
     // Someone else wants the same party: started from that one, with nothing of its customer.
     await page.getByRole('button', { name: 'Start from an earlier function' }).click();
@@ -811,9 +828,9 @@ test('a second booking is quicker than the first, and leaving asks before it los
     await sheet.getByLabel('Find it by customer, kind or number').fill(party);
     await sheet.getByRole('button', { name: new RegExp(party) }).click();
     await expectAccessible(page);
+    // The form behind has something in it: said before a new draft is made, not after.
+    await expect(sheet.getByText('What you wrote on the open form is not saved.')).toBeVisible();
     await sheet.getByRole('button', { name: 'For another customer' }).click();
-    // The form behind had something in it: asked about first.
-    await page.getByRole('button', { name: 'Leave', exact: true }).click();
     await expect(page.getByRole('heading', { name: 'Birthday party', exact: true })).toBeVisible();
     await expect(page.getByLabel('Number of guests expected')).toHaveValue('100');
     await expect(page.getByLabel('Flower arrangements')).toHaveValue('Marigold at the door');

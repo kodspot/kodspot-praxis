@@ -1037,10 +1037,11 @@ export function registerFunctions(router: Router, db: Db, queue: Queue): void {
 
   // A customer who comes again: how their latest function named them, so it is not typed twice.
   router.guarded({
-    method: 'GET',
+    // A POST only to keep the name out of the address, which logs outside ours keep.
+    method: 'POST',
     url: '/api/functions/customers',
     permission: 'functions.manage',
-    query: z.object({ q: z.string().trim().min(2).max(120) }),
+    body: z.object({ q: z.string().trim().min(2).max(120) }),
     response: z.array(
       z.object({
         partyName: z.string(),
@@ -1052,7 +1053,7 @@ export function registerFunctions(router: Router, db: Db, queue: Queue): void {
         heldOn: z.string().nullable(),
       }),
     ),
-    handler: async ({ query }) => {
+    handler: async ({ body }) => {
       await requireOn();
       const found = await db
         .selectFrom('functions')
@@ -1065,7 +1066,7 @@ export function registerFunctions(router: Router, db: Db, queue: Queue): void {
           'nature',
           'held_on',
         ])
-        .where(sql<boolean>`strpos(lower(party_name), lower(${query.q})) > 0`)
+        .where(sql<boolean>`strpos(lower(party_name), lower(${body.q})) > 0`)
         .orderBy('created_at', 'desc')
         .limit(200)
         .execute();

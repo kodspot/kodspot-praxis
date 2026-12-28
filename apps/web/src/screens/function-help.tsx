@@ -65,7 +65,7 @@ export const merged = (own: string[] | undefined, starters: string[]) => {
   }));
 };
 
-interface Customer {
+export interface Customer {
   partyName: string;
   billTo: string | null;
   bookedBy: string | null;
@@ -84,7 +84,7 @@ export function useCustomers(typed: string): Customer[] {
   }, [wanted]);
   const found = useQuery({
     queryKey: ['functions', 'customers', asked],
-    queryFn: () => apiJson<Customer[]>(`/api/functions/customers?q=${encodeURIComponent(asked)}`),
+    queryFn: () => apiJson<Customer[]>('/api/functions/customers', 'POST', { q: asked }),
     enabled: asked.length >= 2 && wanted !== '',
     placeholderData: (before) => before,
   });
@@ -182,7 +182,15 @@ interface Earlier {
 const titleOf = (f: Earlier) => [f.nature, f.partyName].filter(Boolean).join(' · ');
 
 /** A new draft from an earlier function (`from`, or one chosen here), for its customer or another. */
-export function CopySheet({ from, onClose }: { from?: Earlier; onClose: () => void }) {
+export function CopySheet({
+  from,
+  unsaved,
+  onClose,
+}: {
+  from?: Earlier;
+  unsaved: boolean;
+  onClose: () => void;
+}) {
   const d = fn.detail;
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -213,7 +221,8 @@ export function CopySheet({ from, onClose }: { from?: Earlier; onClose: () => vo
       });
       onClose();
       void queryClient.invalidateQueries({ queryKey: ['functions'] });
-      void navigate({ to: `/functions/${id}` });
+      // What is not saved was said above, before there was a new draft to go to.
+      void navigate({ to: `/functions/${id}`, ignoreBlocker: true });
     });
   return (
     <Sheet
@@ -228,6 +237,11 @@ export function CopySheet({ from, onClose }: { from?: Earlier; onClose: () => vo
             {titleOf(chosen)}
             {chosen.heldOn ? `, ${dateLabel(chosen.heldOn)}` : ''}
           </p>
+          {unsaved ? (
+            <p className="rounded-md bg-warning-soft px-3 py-2 text-sm font-medium">
+              {d.copyUnsaved}
+            </p>
+          ) : null}
           <Problem>{action.error}</Problem>
           <div className="flex flex-col gap-1">
             <Button wide loading={action.busy} onClick={() => copy(false)}>

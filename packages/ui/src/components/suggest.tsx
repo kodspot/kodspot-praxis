@@ -64,6 +64,11 @@ export function SuggestField({
           if (!next) setTyped(false);
         }}
         onValueChange={(next, details) => {
+          // Escape closes the list; it never empties what was written.
+          if (details.reason === 'escape-key') {
+            details.cancel();
+            return;
+          }
           setTyped(details.reason !== 'item-press');
           onValueChange(next);
           if (details.reason === 'item-press') onPick?.(next);

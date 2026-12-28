@@ -78,13 +78,20 @@ function LineSheet({
 }) {
   const m = fn.menu;
   const [some, setSome] = useState(line.pax !== null);
+  // Taken when the sheet closes: a name emptied, or half written over, leaves the line as it was.
+  const [name, setName] = useState(line.name);
+  const finish = (then: () => void) => {
+    if (line.dishId === null && name.trim() && name.trim() !== line.name)
+      onChange({ name: name.trim() });
+    then();
+  };
   return (
-    <Sheet open onOpenChange={(open) => (open ? undefined : onClose())} title={line.name}>
+    <Sheet open onOpenChange={(open) => (open ? undefined : finish(onClose))} title={line.name}>
       <form
         className="flex flex-col gap-4"
         onSubmit={(e) => {
           e.preventDefault();
-          onClose();
+          finish(onClose);
         }}
       >
         {line.dishId === null ? (
@@ -92,14 +99,11 @@ function LineSheet({
             <TextField
               label={m.name}
               maxLength={120}
-              // Never left with no name: the line is taken off by its own button.
-              defaultValue={line.name}
-              onChange={(e) =>
-                e.target.value.trim() ? onChange({ name: e.target.value }) : undefined
-              }
+              value={name}
+              onChange={(e) => setName(e.target.value)}
             />
             <p className="text-sm text-text-muted">{m.wordsNote}</p>
-            <Button variant="secondary" className="self-start" onClick={onCatalogue}>
+            <Button variant="secondary" className="self-start" onClick={() => finish(onCatalogue)}>
               {m.toCatalogue}
             </Button>
           </>

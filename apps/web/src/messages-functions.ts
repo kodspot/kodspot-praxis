@@ -317,8 +317,11 @@ export const fn = {
     copySameHint: 'The customer, the bill, the VIPs, the note and every arrangement come too.',
     copyOther: 'For another customer',
     copyOtherHint:
-      'Nothing about the first customer comes: not the VIPs, the note, the special arrangements or “Any others”.',
-    copyRead: 'Read the new draft through before you send it to the principal.',
+      'The customer, the bill, the VIPs, the note, the special arrangements and “Any others” are left out.',
+    copyUnsaved:
+      'What you wrote on the open form is not saved. It is lost if you go on; close this to save it first.',
+    copyRead:
+      'Read the new draft through: a place, a line or an arrangement may still speak of the first customer.',
     copyBack: 'Choose a different one',
     reason: 'Reason',
     reasonHint: 'The planner reads this on the function. Do not name the customer in it.',

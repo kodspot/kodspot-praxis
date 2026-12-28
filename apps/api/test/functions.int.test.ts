@@ -34,7 +34,7 @@ const call = (method: Method, url: string, cookie: string, payload?: object, col
   app.inject(college.host, { method, url, cookie, ...(payload ? { payload } : {}) });
 
 const findCustomer = (q: string, cookie = professor, college = a) =>
-  call('GET', `/api/functions/customers?q=${encodeURIComponent(q)}`, cookie, undefined, college);
+  call('POST', '/api/functions/customers', cookie, { q }, college);
 
 const blank = {
   nature: 'Meeting',

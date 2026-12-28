@@ -46,6 +46,7 @@ import {
   merged,
   STARTERS,
   useCustomers,
+  type Customer,
   type Past,
 } from './function-help.tsx';
 import { MenuEditor, type MenuLine } from './function-menu.tsx';
@@ -162,14 +163,7 @@ export default function FunctionsScreen({
       {id === 'setup' ? (
         <Setup />
       ) : id === 'new' ? (
-        <>
-          <BackLink to="/functions" label={fn.form.back} />
-          <PageHeader title={fn.form.newTitle} action={<StartFromEarlier />} />
-          <Editor
-            initial={{ ...BLANK, bookedOn: today() }}
-            catalogueEdit={can(me, 'catalogue.edit')}
-          />
-        </>
+        <NewFunction me={me} />
       ) : id ? (
         <One key={id} id={id} me={me} />
       ) : (
@@ -179,15 +173,24 @@ export default function FunctionsScreen({
   );
 }
 
-/** A new function from one planned before, whichever it was. */
-function StartFromEarlier() {
+/** A new function: the empty form, or one started from a function planned before. */
+function NewFunction({ me }: { me: Me }) {
   const [open, setOpen] = useState(false);
+  const [unsaved, setUnsaved] = useState(false);
+  const [initial] = useState(() => ({ ...BLANK, bookedOn: today() }));
   return (
     <>
-      <Button variant="secondary" onClick={() => setOpen(true)}>
-        {fn.detail.copyStart}
-      </Button>
-      {open ? <CopySheet onClose={() => setOpen(false)} /> : null}
+      <BackLink to="/functions" label={fn.form.back} />
+      <PageHeader
+        title={fn.form.newTitle}
+        action={
+          <Button variant="secondary" onClick={() => setOpen(true)}>
+            {fn.detail.copyStart}
+          </Button>
+        }
+      />
+      <Editor initial={initial} catalogueEdit={can(me, 'catalogue.edit')} onUnsaved={setUnsaved} />
+      {open ? <CopySheet unsaved={unsaved} onClose={() => setOpen(false)} /> : null}
     </>
   );
 }
@@ -670,7 +673,7 @@ function One({ id, me }: { id: string; me: Me }) {
           },
         ]}
       />
-      {copying ? <CopySheet from={f} onClose={() => setCopying(false)} /> : null}
+      {copying ? <CopySheet from={f} unsaved={unsaved} onClose={() => setCopying(false)} /> : null}
       <Sheet
         open={!!asking}
         onOpenChange={(open) => (open ? undefined : setAsking(undefined))}
@@ -877,6 +880,8 @@ function Section({
   );
 }
 
+/** What a customer's last function fills in. */
+const RECALLED = ['bookedBy', 'billTo', 'partyMobile', 'paymentMode'] as const;
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 /** What was typed since `from`, laid over the newer copy `to`; every other field takes `to`. */
 const overNewer = (typed: Form, from: Form, to: Form): Form => {
@@ -952,7 +957,10 @@ function Editor({
     staleTime: 600_000,
     enabled: !readOnly,
   });
-  const [filled, setFilled] = useState(false);
+  /** The customer whose details filled this form, while the name is still theirs. */
+  const [filled, setFilled] = useState<Customer>();
+  /** The party's name as last written: emptied and written again, it is still known. */
+  const lastParty = useRef(initial.partyName);
   // Only what is typed here is looked for, not the name the function already has.
   const customers = useCustomers(
     readOnly || form.partyName === base.partyName ? '' : form.partyName,
@@ -984,30 +992,33 @@ function Editor({
   });
   /** The party's name; where the contact or the bill said the same name, they follow it. */
   const setParty = (name: string) => {
-    setFilled(false);
+    const was = lastParty.current;
+    // Emptied to be written again: what follows it waits for the new name.
+    if (name.trim()) lastParty.current = name;
+    const gone = filled;
+    setFilled(undefined);
     setForm((now) => {
-      const was = now.partyName;
-      const bill = was !== '' && (now.billTo === was || now.billTo.startsWith(`${was}\n`));
-      return {
-        ...now,
-        partyName: name,
-        bookedBy: was !== '' && now.bookedBy === was ? name : now.bookedBy,
-        billTo: bill ? name + now.billTo.slice(was.length) : now.billTo,
-      };
+      const next = { ...now, partyName: name };
+      // Another customer: nothing filled in from the one chosen before stays.
+      if (gone)
+        for (const key of RECALLED) if (gone[key] && next[key] === gone[key]) next[key] = '';
+      if (!name.trim() || !was) return next;
+      if (next.bookedBy === was) next.bookedBy = name;
+      if (next.billTo === was || next.billTo.startsWith(`${was}\n`))
+        next.billTo = name + next.billTo.slice(was.length);
+      return next;
     });
   };
   /** A customer who came before: their last function fills what is still empty here. */
   const recall = (name: string) => {
     const was = customers.find((c) => c.partyName === name);
     if (!was) return;
-    setFilled(true);
-    setForm((now) => ({
-      ...now,
-      bookedBy: now.bookedBy || (was.bookedBy ?? ''),
-      billTo: now.billTo || (was.billTo ?? ''),
-      partyMobile: now.partyMobile || (was.partyMobile ?? ''),
-      paymentMode: now.paymentMode || (was.paymentMode ?? ''),
-    }));
+    setFilled(was);
+    setForm((now) => {
+      const next = { ...now };
+      for (const key of RECALLED) next[key] ||= was[key] ?? '';
+      return next;
+    });
   };
   /** Copies the party's name into a field that would say the same. */
   const sameParty = (key: 'bookedBy' | 'billTo') =>
