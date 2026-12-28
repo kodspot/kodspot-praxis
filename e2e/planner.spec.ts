@@ -139,6 +139,14 @@ test('a professor builds a menu course by course and publishes it later', async 
     startTime: '09:30',
     pax: 30,
   });
+  // The professor's Wi-Fi drops and comes back: the app reads the practical again in the
+  // background, and the form's own copy still decides (review of A24).
+  const reread = boss.waitForResponse(
+    (r) => r.request().method() === 'GET' && r.url().endsWith(`/api/sessions/${id}`),
+  );
+  await boss.context().setOffline(true);
+  await boss.context().setOffline(false);
+  await reread;
   await note.fill('Use full-cream milk, warmed.');
   await boss.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(boss.getByText(/Someone else saved this practical/)).toBeVisible();

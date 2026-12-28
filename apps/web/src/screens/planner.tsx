@@ -189,6 +189,11 @@ function Planner({
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const editing = mode === 'edit' ? session : undefined;
+  // The copy this form was made from (audit A24): a background refetch does not move it, only
+  // this form's own save or a refused one, whose message asks to check and save again.
+  const [version, setVersion] = useState(editing?.updatedAt);
+  const latestVersion = () =>
+    queryClient.getQueryData<Session>(['sessions', 'one', editing?.id])?.updatedAt;
   const batches = structure.programmes.flatMap((pr) =>
     pr.batches.map((b) => ({
       id: b.id,
@@ -321,7 +326,7 @@ function Planner({
       if (editing)
         await apiJson(`/api/sessions/${editing.id}`, 'PATCH', {
           ...body,
-          ...(editing.updatedAt ? { updatedAt: editing.updatedAt } : {}),
+          ...(version ? { updatedAt: version } : {}),
         });
       else
         await apiJson('/api/sessions', 'POST', {
@@ -332,6 +337,9 @@ function Planner({
         });
       setClash(null);
       await queryClient.invalidateQueries({ queryKey: ['sessions'] });
+      // shortcut: the version is read back after the save, so a save by someone else in that
+      // moment is taken in; the PATCH answering with its version would close it.
+      if (editing) setVersion(latestVersion());
       if (editing) setNotice(p.publish.saved);
       else void navigate({ to: '/sessions' });
     } catch (error) {
@@ -340,6 +348,7 @@ function Planner({
         // What was typed stays; the next save is made over the copy read now.
         setProblem(error.message);
         await queryClient.invalidateQueries({ queryKey: ['sessions', 'one', editing?.id] });
+        setVersion(latestVersion());
       } else if (error instanceof ApiError) {
         setProblem(error.message);
         setIssues(error.issues);
