@@ -54,12 +54,6 @@ const statusOf = (row: { status: string; expires_at: Date | null; updated_at: Da
   return STATUSES.find((s) => s === row.status) ?? 'failed';
 };
 
-/**
- * The route's own limit counts per session, and a person may sign in many times: this one counts
- * the person's requests of the last hour, new or made again, by their audit entries (one per
- * request, written in the same transaction; the worker and the night job write none). Inside the
- * transaction, under a lock per person, so calls sent together are counted together (ASVS V2.4.1).
- */
 /** Refuses records with more photos than one journal takes, saying how many they have. */
 async function withinPhotoBudget(db: Db, recordIds: string[]): Promise<void> {
   if (recordIds.length === 0) return;
@@ -80,6 +74,12 @@ async function withinPhotoBudget(db: Db, recordIds: string[]): Promise<void> {
     );
 }
 
+/**
+ * The route's own limit counts per session, and a person may sign in many times: this one counts
+ * the person's requests of the last hour, new or made again, by their audit entries (one per
+ * request, written in the same transaction; the worker and the night job write none). Inside the
+ * transaction, under a lock per person, so calls sent together are counted together (ASVS V2.4.1).
+ */
 async function withinHourlyLimit(trx: Db, user: { id: string; tenantId: string }): Promise<void> {
   await sql`select pg_advisory_xact_lock(hashtextextended(${`journal:${user.tenantId}:${user.id}`}, 0))`.execute(
     trx,
