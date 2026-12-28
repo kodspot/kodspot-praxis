@@ -1123,7 +1123,7 @@ export function registerAttendance(
         const now = Date.now();
         const address = clientIp(req);
         if (wrongTries.size > 10_000)
-          for (const [key, entry] of wrongTries) if (entry.until <= now) wrongTries.delete(key);
+          for (const [held, entry] of wrongTries) if (entry.until <= now) wrongTries.delete(held);
         const tries = wrongTries.get(address);
         const current =
           tries && tries.until > now ? tries : { count: 0, until: now + PAIR_WRONG_MS };
