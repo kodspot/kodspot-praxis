@@ -175,6 +175,7 @@ Criteria are numbered `J<journey>.<n>` and referenced from tests.
 - J7.4 With the marking module off, a review has feedback and sign-off only.
 - J7.5 Changing marks after sign-off needs a passkey re-check and a reason, and the audit entry holds the old and new values. A review keeps the maximum it was marked out of, and its rating and marks while marking is off: a later change of the college's settings never rewrites an earlier mark. A save or change made from an older copy of the review than the one stored is refused, and the panel shows the review as it is now.
 - J7.6 A professor cannot review a record outside their batches. A student can never write a review.
+- J7.6a A professor of the batch, or the principal, can take a dish photo down from any record, signed off or not, with a reason the student reads in their inbox; it goes from every screen, card and showcase, and a journal that printed it is made again without it (audit A35).
 - J7.7 A professor can return a submitted record for correction with a note. It goes back to draft.
 - J7.8 Printed PDFs keep blank signature spaces so they can still be marked by hand.
 

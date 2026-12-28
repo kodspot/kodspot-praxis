@@ -4,12 +4,19 @@
 // app writes the bytes to storage, and the browser never talks to S3 (ADR-0017 amendment).
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import { recordStatus, sql, writeAudit, type Db } from '@praxis/db';
-import { can, RECORD_STATUS, SESSION_STATUS, uuidv7, type RequestUser } from '@praxis/shared';
+import {
+  can,
+  hasPermission,
+  RECORD_STATUS,
+  SESSION_STATUS,
+  uuidv7,
+  type RequestUser,
+} from '@praxis/shared';
 import { incomingKey, keyFor, mediaFileKeys, thumbKey, type Storage } from '@praxis/storage';
 import { z } from 'zod';
 import { PhotoBusy, preparePhotoFrom, type Prepared } from '../photo-prepare.ts';
 import { HttpError, type Router } from '../routes.ts';
-import { uploadClosesAt } from './sessions.ts';
+import { batchMembers, uploadClosesAt } from './sessions.ts';
 
 // A phone that compresses (most) sends well under 2 MB; an old one that cannot sends the camera's
 // original, which the server compresses (photo-prepare.ts).
@@ -655,6 +662,87 @@ export function registerPhotos(
         });
       });
       for (const key of mediaFileKeys(media.object_key)) await storage.remove(key);
+      return { ok: true as const };
+    },
+  });
+
+  // Staff take a photo down (SECURITY.md section 7, audit A35): the batch's professor or the
+  // principal, on any record, signed off or not, with a reason the student reads. The files go;
+  // the row stays, taken down, for the history.
+  router.guarded({
+    method: 'POST',
+    url: '/api/media/:id/take-down',
+    // records.review on the batch, or academic.manage: no one key holds both (checked below).
+    permission: 'records.read',
+    params: IdParams,
+    body: z.object({ reason: z.string().trim().min(3).max(500) }),
+    response: z.object({ ok: z.literal(true) }),
+    handler: async ({ user, params, body, req }) => {
+      const principal = can(user, 'academic.manage');
+      if (!principal && !hasPermission(user, 'records.review'))
+        throw new HttpError(403, 'forbidden', 'You do not have permission to do this.');
+      if (!storage) throw unavailable();
+      const media = await mediaFor(db, params.id);
+      if (!media || !media.entity_id || media.status !== 'ready') throw notFound();
+      const recordId = media.entity_id;
+      const record = await db
+        .selectFrom('work_records as r')
+        .innerJoin('activity_sessions as s', 's.id', 'r.session_id')
+        .select(['r.student_id', 'r.dish_name', 's.batch_id'])
+        .where('r.id', '=', recordId)
+        .executeTakeFirst();
+      if (!record) throw notFound();
+      const { facultyIds } = await batchMembers(db, record.batch_id);
+      if (!principal && !can(user, 'records.review', { studentId: record.student_id, facultyIds }))
+        throw notFound();
+      // The files first: a failure leaves the photo up, to be taken down again.
+      for (const key of mediaFileKeys(media.object_key)) await storage.remove(key);
+      await db.transaction().execute(async (trx) => {
+        const taken = await trx
+          .updateTable('media')
+          .set({ status: 'taken_down' })
+          .where('id', '=', media.id)
+          .where('status', '=', 'ready')
+          .executeTakeFirst();
+        if (taken.numUpdatedRows === 0n) throw notFound();
+        await recordStatus(trx, {
+          entityType: 'media',
+          entityId: media.id,
+          from: 'ready',
+          to: 'taken_down',
+          actorId: user.id,
+          reason: body.reason,
+        });
+        await writeAudit(trx, {
+          actorId: user.id,
+          action: 'photo.taken_down',
+          entityType: 'media',
+          entityId: media.id,
+          after: { recordId, reason: body.reason },
+          requestId: req.id,
+        });
+        // A journal that printed it can no longer be downloaded; the student makes it again.
+        const now = new Date();
+        await trx
+          .updateTable('pdf_exports')
+          .set({ expires_at: now })
+          .where('status', '=', 'ready')
+          .where('expires_at', '>', now)
+          .where('id', 'in', (eb) =>
+            eb.selectFrom('pdf_export_items').select('export_id').where('record_id', '=', recordId),
+          )
+          .execute();
+        await trx
+          .insertInto('notifications')
+          .values({
+            user_id: record.student_id,
+            type: 'photo_taken_down',
+            title: `A photo was taken off your ${record.dish_name} record`.slice(0, 200),
+            body: body.reason,
+            link: `/records/${recordId}`,
+          })
+          .execute();
+      });
       return { ok: true as const };
     },
   });

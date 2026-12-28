@@ -4,7 +4,7 @@ import { randomBytes } from 'node:crypto';
 import { PassThrough } from 'node:stream';
 import { runWithTenant, sql } from '@praxis/db';
 import { uuidv7 } from '@praxis/shared';
-import { incomingKey } from '@praxis/storage';
+import { incomingKey, keyFor } from '@praxis/storage';
 import { syntheticJpeg } from '@praxis/storage/fixtures';
 import sharp from 'sharp';
 import { realJpeg } from './real-jpeg.ts';
@@ -589,5 +589,123 @@ describe('files and locks (audit A92, A94)', () => {
       spy.mockRestore();
     }
     expect(locked).toEqual([false]);
+  });
+});
+
+describe('take-down (SECURITY.md section 7, audit A35)', () => {
+  it('lets the batch’s professor or the principal take down a photo on a signed-off record, with a reason: files gone, journals made again, audited, the student told', async () => {
+    const id = await recordFor(classmate, await freshSession());
+    const { mediaId = '' } = await addPhoto(classmate, id);
+    const other = (await addPhoto(classmate, id)).mediaId ?? '';
+    const media = await runWithTenant(a.id, async () => {
+      await db
+        .updateTable('work_records')
+        .set({ status: 'reviewed' })
+        .where('id', '=', id)
+        .execute();
+      return await db
+        .selectFrom('media')
+        .select('object_key')
+        .where('id', '=', mediaId)
+        .executeTakeFirstOrThrow();
+    });
+    // A journal already made with the record in it.
+    const journal = await runWithTenant(a.id, async () => {
+      const fileId = uuidv7();
+      const key = keyFor('pdf_export', a.id, fileId, 'journal');
+      await app.storage.put(key, Buffer.from('%PDF'));
+      await db
+        .insertInto('media')
+        .values({
+          id: fileId,
+          kind: 'pdf_export',
+          object_key: key,
+          content_type: 'application/pdf',
+          byte_size: 4,
+          status: 'ready',
+        })
+        .execute();
+      const owner = (
+        await db
+          .selectFrom('work_records')
+          .select('student_id')
+          .where('id', '=', id)
+          .executeTakeFirstOrThrow()
+      ).student_id;
+      const made = await db
+        .insertInto('pdf_exports')
+        .values({
+          user_id: owner,
+          template_key: 'mise',
+          status: 'ready',
+          media_id: fileId,
+          expires_at: new Date(Date.now() + 30 * DAY),
+        })
+        .returning('id')
+        .executeTakeFirstOrThrow();
+      await db
+        .insertInto('pdf_export_items')
+        .values({ export_id: made.id, record_id: id, position: 0 })
+        .execute();
+      return made.id;
+    });
+    const takeDown = (cookie: string, photo: string, reason?: string) =>
+      call('POST', `/api/media/${photo}/take-down`, cookie, reason === undefined ? {} : { reason });
+    const reason = 'A classmate’s face is in the picture.';
+    // Not the student (theirs or not), not a professor of another batch, never without a reason.
+    expect((await takeDown(classmate, mediaId, reason)).statusCode).toBe(403);
+    expect((await takeDown(pupil, mediaId, reason)).statusCode).toBe(403);
+    const stranger = await strongSession(app, a, await newPerson(a, 'professor'));
+    expect((await takeDown(stranger, mediaId, reason)).statusCode).toBe(404);
+    expect((await takeDown(teacher, mediaId)).statusCode).toBe(400);
+    expect((await takeDown(teacher, mediaId, reason)).statusCode).toBe(200);
+    // Gone from every screen, its files removed, the row kept as taken down.
+    expect((await call('GET', `/api/media/${mediaId}`, teacher)).statusCode).toBe(404);
+    expect((await photosOn(classmate, id)).map((p) => p.id)).toEqual([other]);
+    expect(await app.storage.get(media.object_key)).toBeNull();
+    expect(await app.storage.get(media.object_key.replace(/screen\.jpg$/, 'thumb.jpg'))).toBeNull();
+    const after = await runWithTenant(a.id, async () => ({
+      media: await db
+        .selectFrom('media')
+        .select('status')
+        .where('id', '=', mediaId)
+        .executeTakeFirstOrThrow(),
+      history: await db
+        .selectFrom('status_events')
+        .select(['from_status', 'to_status', 'reason'])
+        .where('entity_id', '=', mediaId)
+        .where('to_status', '=', 'taken_down')
+        .execute(),
+      audit: await db
+        .selectFrom('audit_log')
+        .select(['after'])
+        .where('entity_id', '=', mediaId)
+        .where('action', '=', 'photo.taken_down')
+        .execute(),
+      told: await db
+        .selectFrom('notifications as n')
+        .innerJoin('work_records as r', 'r.student_id', 'n.user_id')
+        .select(['n.type', 'n.body', 'n.link'])
+        .where('r.id', '=', id)
+        .where('n.type', '=', 'photo_taken_down')
+        .execute(),
+      journal: await db
+        .selectFrom('pdf_exports')
+        .select('expires_at')
+        .where('id', '=', journal)
+        .executeTakeFirstOrThrow(),
+    }));
+    expect(after.media.status).toBe('taken_down');
+    expect(after.history).toEqual([{ from_status: 'ready', to_status: 'taken_down', reason }]);
+    expect(after.audit).toEqual([{ after: { recordId: id, reason } }]);
+    expect(after.told).toEqual([
+      { type: 'photo_taken_down', body: reason, link: `/records/${id}` },
+    ]);
+    // The journal that printed it can no longer be downloaded: it is made again without it.
+    expect(after.journal.expires_at?.getTime()).toBeLessThanOrEqual(Date.now());
+    // Once: it is no longer there to take down. The principal may take down any photo.
+    expect((await takeDown(teacher, mediaId, reason)).statusCode).toBe(404);
+    expect((await takeDown(boss, other, reason)).statusCode).toBe(200);
+    expect(await photosOn(classmate, id)).toEqual([]);
   });
 });
