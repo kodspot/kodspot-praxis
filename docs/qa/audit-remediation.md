@@ -128,7 +128,7 @@ Each of the eleven groups was checked by a second agent that tried to disprove i
 28 Dec 2026, on pull request #122:
 
 - Integration: 51 files, 695 tests, all passed; the attendance tests again as if it were just before midnight.
-- Unit: 253 passed (39 need a tool that only CI's arm64 job or image has, and run there).
+- Unit: 50 files, 293 tests, all passed (on the Windows PC 39 of them, the servers' shell scripts, are skipped).
 - Browser: 260 tests over phone, laptop, offline, performance and iPhone (WebKit) projects. 13 are skipped by design: twelve are about a phone's layout or repeat the phone's accessibility sweep, one needs Chromium's virtual passkey. The first run found one failure, a test that expected a function's new venue once where the page now also says what changed; the test reads both.
 - The first run also found a test that took the UTC day for the college's, and a scan's warning on a test helper; both were put right in the tests. The merge waits for a run with nothing failing.
 - Restore drill on production, 25 Dec 2026: passed (`docs/qa/restore-drills/2026-12-25.md`).
