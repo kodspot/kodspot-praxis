@@ -572,6 +572,7 @@ describe('J6: attendance', () => {
             batch_id: batchId,
             user_id: p.id,
             member_kind: 'student' as const,
+            joined_on: todayIn(ZONE),
           })),
         )
         .execute(),
