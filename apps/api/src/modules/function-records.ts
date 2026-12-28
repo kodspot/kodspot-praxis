@@ -325,24 +325,29 @@ export function registerFunctionRecords(
         .executeTakeFirstOrThrow();
       const { entries, count, hours, capped } = await logOf(db, zone, id);
       const college = await collegeFor(db, storage, req.tenant);
-      const file = await makePaper(typst, college, {
-        kind: 'report',
-        footer: `${college.name} · printed ${momentInWords(new Date(), zone)} · Praxis`,
-        title: 'Record of functions',
-        subtitle: `${person.name}${person.urn ? ` · URN ${person.urn}` : ''} · ${count} ${count === 1 ? 'function' : 'functions'}, ${hoursInWords(hours)} hours. Work confirmed by the staff in charge.${capped ? ` The latest ${entries.length} are listed.` : ''}`,
-        columns: ['Date', 'Function', 'No.', 'Duty', 'Hours', 'Guests', 'Confirmed by'],
-        widths: [3, 4, 4, 3, 2, 2, 4],
-        rows: entries.map((e) => [
-          shortDay(e.heldOn),
-          e.nature,
-          wrapping(e.number),
-          e.duty,
-          hoursInWords(e.hours),
-          e.guests === null ? '' : String(e.guests),
-          e.confirmedBy ?? '',
-        ]),
-        empty: 'No work at a function has been confirmed yet.',
-      });
+      const file = await makePaper(
+        typst,
+        college,
+        {
+          kind: 'report',
+          footer: `${college.name} · printed ${momentInWords(new Date(), zone)} · Praxis`,
+          title: 'Record of functions',
+          subtitle: `${person.name}${person.urn ? ` · URN ${person.urn}` : ''} · ${count} ${count === 1 ? 'function' : 'functions'}, ${hoursInWords(hours)} hours. Work confirmed by the staff in charge.${capped ? ` The latest ${entries.length} are listed.` : ''}`,
+          columns: ['Date', 'Function', 'No.', 'Duty', 'Hours', 'Guests', 'Confirmed by'],
+          widths: [3, 4, 4, 3, 2, 2, 4],
+          rows: entries.map((e) => [
+            shortDay(e.heldOn),
+            e.nature,
+            wrapping(e.number),
+            e.duty,
+            hoursInWords(e.hours),
+            e.guests === null ? '' : String(e.guests),
+            e.confirmedBy ?? '',
+          ]),
+          empty: 'No work at a function has been confirmed yet.',
+        },
+        reply,
+      );
       pdf(reply, 'record-of-functions.pdf');
       return reply.send(file);
     },
@@ -487,44 +492,53 @@ export function registerFunctionRecords(
       const { zone, rows: found } = await registerRows(query);
       const college = await collegeFor(db, storage, req.tenant);
       const held = found.filter((r) => r.status === S.completed).length;
-      const file = await makePaper(typst, college, {
-        kind: 'report',
-        footer: `${college.name} · printed ${momentInWords(new Date(), zone)} · Praxis`,
-        title: 'Register of functions',
-        subtitle: `${dayInWords(query.from)} to ${dayInWords(query.to)} · ${found.length} ${found.length === 1 ? 'function' : 'functions'}, ${held} completed`,
-        columns: [
-          'No.',
-          'Date',
-          'Time',
-          'Function',
-          'Booking party',
-          'Venue',
-          'Guests',
-          'Price per head',
-          'From stores',
-          'In charge',
-          'Status',
-          'Version',
-          'Signed',
-        ],
-        widths: [5, 4, 4, 4, 5, 4, 2, 3, 3, 4, 4, 2, 2],
-        rows: found.map((r) => [
-          wrapping(r.number),
-          shortDay(r.heldOn),
-          r.startTime ? `${r.startTime}${r.endTime ? `–${r.endTime}` : ''}` : '',
-          r.nature,
-          r.partyName ?? '',
-          r.place ?? '',
-          r.actualPax !== null ? String(r.actualPax) : r.paxMax !== null ? `about ${r.paxMax}` : '',
-          r.pricePaise === null ? '' : formatRupees(r.pricePaise),
-          r.issuedPaise ? formatRupees(r.issuedPaise) : '',
-          r.inCharge,
-          STATUS_WORDS[r.status] ?? r.status,
-          r.version === null ? '' : String(r.version),
-          r.signedVersion === null ? '' : `v${r.signedVersion}`,
-        ]),
-        empty: 'No function was held in this period.',
-      });
+      const file = await makePaper(
+        typst,
+        college,
+        {
+          kind: 'report',
+          footer: `${college.name} · printed ${momentInWords(new Date(), zone)} · Praxis`,
+          title: 'Register of functions',
+          subtitle: `${dayInWords(query.from)} to ${dayInWords(query.to)} · ${found.length} ${found.length === 1 ? 'function' : 'functions'}, ${held} completed`,
+          columns: [
+            'No.',
+            'Date',
+            'Time',
+            'Function',
+            'Booking party',
+            'Venue',
+            'Guests',
+            'Price per head',
+            'From stores',
+            'In charge',
+            'Status',
+            'Version',
+            'Signed',
+          ],
+          widths: [5, 4, 4, 4, 5, 4, 2, 3, 3, 4, 4, 2, 2],
+          rows: found.map((r) => [
+            wrapping(r.number),
+            shortDay(r.heldOn),
+            r.startTime ? `${r.startTime}${r.endTime ? `–${r.endTime}` : ''}` : '',
+            r.nature,
+            r.partyName ?? '',
+            r.place ?? '',
+            r.actualPax !== null
+              ? String(r.actualPax)
+              : r.paxMax !== null
+                ? `about ${r.paxMax}`
+                : '',
+            r.pricePaise === null ? '' : formatRupees(r.pricePaise),
+            r.issuedPaise ? formatRupees(r.issuedPaise) : '',
+            r.inCharge,
+            STATUS_WORDS[r.status] ?? r.status,
+            r.version === null ? '' : String(r.version),
+            r.signedVersion === null ? '' : `v${r.signedVersion}`,
+          ]),
+          empty: 'No function was held in this period.',
+        },
+        reply,
+      );
       await writeAudit(db, {
         actorId: user.id,
         action: 'function.register_printed',
@@ -677,32 +691,37 @@ export function registerFunctionRecords(
       const zone = await zoneOf(db);
       const people = await contributions(query);
       const college = await collegeFor(db, storage, req.tenant);
-      const file = await makePaper(typst, college, {
-        kind: 'report',
-        footer: `${college.name} · printed ${momentInWords(new Date(), zone)} · Praxis`,
-        title: 'Work at functions, by person',
-        subtitle: `${dayInWords(query.from)} to ${dayInWords(query.to)} · completed functions only; work confirmed by the staff in charge`,
-        columns: [
-          'Name',
-          'URN / batch',
-          'Functions worked',
-          'Hours',
-          'Duties',
-          'Did not come',
-          'In charge of',
-        ],
-        widths: [5, 5, 3, 2, 8, 2, 2],
-        rows: people.map((p) => [
-          p.name,
-          p.student ? [p.urn, p.batch].filter(Boolean).join(' · ') : 'Staff',
-          String(p.worked),
-          hoursInWords(p.hours),
-          p.duties.map((d) => `${d.duty} ${d.count}`).join(', '),
-          p.absent ? String(p.absent) : '',
-          p.inChargeOf ? String(p.inChargeOf) : '',
-        ]),
-        empty: 'No function was completed in this period.',
-      });
+      const file = await makePaper(
+        typst,
+        college,
+        {
+          kind: 'report',
+          footer: `${college.name} · printed ${momentInWords(new Date(), zone)} · Praxis`,
+          title: 'Work at functions, by person',
+          subtitle: `${dayInWords(query.from)} to ${dayInWords(query.to)} · completed functions only; work confirmed by the staff in charge`,
+          columns: [
+            'Name',
+            'URN / batch',
+            'Functions worked',
+            'Hours',
+            'Duties',
+            'Did not come',
+            'In charge of',
+          ],
+          widths: [5, 5, 3, 2, 8, 2, 2],
+          rows: people.map((p) => [
+            p.name,
+            p.student ? [p.urn, p.batch].filter(Boolean).join(' · ') : 'Staff',
+            String(p.worked),
+            hoursInWords(p.hours),
+            p.duties.map((d) => `${d.duty} ${d.count}`).join(', '),
+            p.absent ? String(p.absent) : '',
+            p.inChargeOf ? String(p.inChargeOf) : '',
+          ]),
+          empty: 'No function was completed in this period.',
+        },
+        reply,
+      );
       await writeAudit(db, {
         actorId: user.id,
         action: 'function.report_printed',

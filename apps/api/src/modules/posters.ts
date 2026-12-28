@@ -7,7 +7,7 @@ import { writeAudit, type Db } from '@praxis/db';
 import { ITEM_STATUS } from '@praxis/shared';
 import { z } from 'zod';
 import { renderPoster } from '../lab-poster.ts';
-import { CardsBusy } from '../share-card.ts';
+import { askerGone, CardsBusy } from '../share-card.ts';
 import { HttpError, type Router } from '../routes.ts';
 import { todayIn, zoneFor } from './sessions.ts';
 
@@ -45,6 +45,8 @@ export function registerPosters(
     params: IdParams,
     rateLimit: { max: 60, timeWindow: '1 hour', per: 'session' },
     handler: async ({ user, params, req, reply }) => {
+      // A poster no one waits for any more is not made (audit A71).
+      const gone = askerGone(reply);
       if (!typst)
         throw new HttpError(503, 'unavailable', 'Posters are not set up on this server yet.');
       const lab = await labOf(params.id);
@@ -83,26 +85,31 @@ export function registerPosters(
       const tenant = req.tenant;
       if (!tenant) throw new Error('poster without a college');
       const today = todayIn(zoneFor(req));
-      let pdf: Buffer;
+      let pdf: Buffer | null;
       try {
-        pdf = await renderPoster(typst, {
-          college: tenant.name,
-          lab: lab.name,
-          url: posterUrl(scheme, req.headers.host ?? req.hostname, code),
-          accent: tenant.accentColor ?? '#a84b1c',
-          demo: tenant.slug.endsWith('demo'),
-          printed: new Date(`${today}T12:00:00Z`).toLocaleDateString('en-GB', {
-            day: 'numeric',
-            month: 'short',
-            year: 'numeric',
-            timeZone: 'UTC',
-          }),
-        });
+        pdf = await renderPoster(
+          typst,
+          {
+            college: tenant.name,
+            lab: lab.name,
+            url: posterUrl(scheme, req.headers.host ?? req.hostname, code),
+            accent: tenant.accentColor ?? '#a84b1c',
+            demo: tenant.slug.endsWith('demo'),
+            printed: new Date(`${today}T12:00:00Z`).toLocaleDateString('en-GB', {
+              day: 'numeric',
+              month: 'short',
+              year: 'numeric',
+              timeZone: 'UTC',
+            }),
+          },
+          gone,
+        );
       } catch (error) {
         if (error instanceof CardsBusy)
           throw new HttpError(503, 'busy', 'Many posters are being made. Try again in a moment.');
         throw error;
       }
+      if (!pdf) return reply.code(204).send();
       const file = lab.name.replace(/[^A-Za-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'lab';
       return reply
         .header('cache-control', 'private, no-store')

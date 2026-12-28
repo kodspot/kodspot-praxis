@@ -17,7 +17,7 @@ import {
 import type { Storage } from '@praxis/storage';
 import { z } from 'zod';
 import { HttpError, type Router } from '../routes.ts';
-import { CardsBusy, renderCard } from '../share-card.ts';
+import { askerGone, CardsBusy, renderCard } from '../share-card.ts';
 import { privacyState } from './privacy.ts';
 
 const IdParams = z.object({ id: z.uuid() });
@@ -173,11 +173,7 @@ export function registerSharing(
       if (!storage || !typst)
         throw new HttpError(503, 'unavailable', 'Sharing is not set up on this server yet.');
       // The connection closed before an answer: a newer choice in the composer cancelled this one.
-      // (Not req.raw.destroyed: a request is destroyed as soon as its body has been read.)
-      let left = false;
-      reply.raw.on('close', () => {
-        if (!reply.raw.writableFinished) left = true;
-      });
+      const gone = askerGone(reply);
       const { record, reviewed, photos, block, nameAllowed } = await shareable(db, user, params.id);
       if (block) throw refuse(block);
       if (body.withName && !nameAllowed) throw new HttpError(403, 'share_name_minor', NAME_MINOR);
@@ -201,7 +197,7 @@ export function registerSharing(
             if (!bytes) throw new HttpError(409, 'gone', 'This photo is no longer here.');
             return bytes;
           },
-          () => left,
+          gone,
         );
       } catch (error) {
         if (error instanceof CardsBusy)

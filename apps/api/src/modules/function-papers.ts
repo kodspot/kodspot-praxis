@@ -4,6 +4,7 @@
 // earlier one prints as replaced. A print of a function that is not permitted says so across the
 // page, so no one takes an old paper for a standing permission. The signed-copy tick names the
 // version it is on. Also the month's prospectuses as one paper.
+import type { ServerResponse } from 'node:http';
 import { sql, writeAudit, type Db } from '@praxis/db';
 import {
   can,
@@ -18,7 +19,7 @@ import { z } from 'zod';
 import { renderPaper, type College, type Paper, type ProspectusPage } from '../function-print.ts';
 import { HttpError, type Router } from '../routes.ts';
 import { setting } from '../settings.ts';
-import { CardsBusy } from '../share-card.ts';
+import { askerGone, CardsBusy } from '../share-card.ts';
 import { addUpdate } from './function-team.ts';
 import { menuOf, rows, sees, zoneOf, type Row } from './functions.ts';
 
@@ -186,20 +187,27 @@ export async function collegeFor(
   };
 }
 
-/** One of the module's papers, with a clean answer when printing is not set up or is busy. */
+/**
+ * One of the module's papers, with a clean answer when printing is not set up or is busy. One
+ * whose asker has gone by its turn is not made (audit A71); the closed connection gets no answer.
+ */
 export async function makePaper(
   typst: string | undefined,
   college: College,
   paper: Paper,
+  reply: { raw: ServerResponse },
 ): Promise<Buffer> {
   if (!typst) throw new HttpError(503, 'unavailable', 'Printing is not set up on this server yet.');
+  let pdf: Buffer | null;
   try {
-    return await renderPaper(typst, college, paper);
+    pdf = await renderPaper(typst, college, paper, askerGone(reply));
   } catch (error) {
     if (error instanceof CardsBusy)
       throw new HttpError(503, 'busy', 'Many papers are being made. Try again in a moment.');
     throw error;
   }
+  if (!pdf) throw new HttpError(499, 'gone', 'The page closed before the paper was made.');
+  return pdf;
 }
 
 /** The permission stands: permitted, or permitted with a change waiting for the principal. */
@@ -298,12 +306,22 @@ export function registerFunctionPapers(
       .execute();
     return new Map(found.map((u) => [u.id, u.name]));
   };
-  const paper = async (college: College, zone: string, items: ProspectusPage[]) =>
-    makePaper(typst, college, {
-      kind: 'prospectus',
-      footer: `${college.name} · printed ${momentInWords(new Date(), zone)} · Praxis`,
-      items,
-    });
+  const paper = async (
+    college: College,
+    zone: string,
+    items: ProspectusPage[],
+    reply: { raw: ServerResponse },
+  ) =>
+    makePaper(
+      typst,
+      college,
+      {
+        kind: 'prospectus',
+        footer: `${college.name} · printed ${momentInWords(new Date(), zone)} · Praxis`,
+        items,
+      },
+      reply,
+    );
 
   const IdParams = z.object({ id: z.uuid().toLowerCase() });
   const VersionView = z.object({
@@ -482,17 +500,22 @@ export function registerFunctionPapers(
       if (query.version && !version) throw notFound();
       const snapshot = version ? readSnapshot(version.snapshot) : await snapshotOf(db, row);
       const names = await namesOf([snapshot.inChargeId, snapshot.permittedBy]);
-      const pdf = await paper(await collegeFor(db, storage, req.tenant), zone, [
-        pageOf(
-          row,
-          zone,
-          snapshot,
-          names,
-          version ?? null,
-          versions.at(-1)?.version_no ?? 0,
-          await notesNow(db),
-        ),
-      ]);
+      const pdf = await paper(
+        await collegeFor(db, storage, req.tenant),
+        zone,
+        [
+          pageOf(
+            row,
+            zone,
+            snapshot,
+            names,
+            version ?? null,
+            versions.at(-1)?.version_no ?? 0,
+            await notesNow(db),
+          ),
+        ],
+        reply,
+      );
       await writeAudit(db, {
         actorId: user.id,
         action: 'function.printed',
@@ -569,6 +592,7 @@ export function registerFunctionPapers(
         pages.map((p) =>
           pageOf(p.row, zone, p.snapshot, names, p.version, p.version?.version_no ?? 0, liveNotes),
         ),
+        reply,
       );
       await writeAudit(db, {
         actorId: user.id,
