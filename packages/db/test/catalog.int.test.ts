@@ -124,6 +124,22 @@ describe('catalog', () => {
           not has_table_privilege('praxis_platform', 'public.status_events', 'update, delete')),
         ('audit log is append-only for the platform role',
           not has_table_privilege('praxis_platform', 'public.audit_log', 'update, delete')),
+        -- The stores' register and a function's issued versions and updates are only added to;
+        -- a function is cancelled, never deleted, so its versions cannot go with it (audit A80).
+        ('stores register is append-only for the app and the platform role',
+          not has_table_privilege('praxis_app', 'public.stock_entries', 'update, delete')
+          and not has_table_privilege('praxis_app', 'public.stock_bills', 'update, delete')
+          and not has_table_privilege('praxis_platform', 'public.stock_entries', 'update, delete')
+          and not has_table_privilege('praxis_platform', 'public.stock_bills', 'update, delete')),
+        ('issued function versions are append-only for the app and the platform role',
+          not has_table_privilege('praxis_app', 'public.function_versions', 'update, delete')
+          and not has_table_privilege('praxis_platform', 'public.function_versions', 'update, delete')),
+        ('function updates are append-only for the app and the platform role',
+          not has_table_privilege('praxis_app', 'public.function_updates', 'update, delete')
+          and not has_table_privilege('praxis_platform', 'public.function_updates', 'update, delete')),
+        ('no role deletes a function',
+          not has_table_privilege('praxis_app', 'public.functions', 'delete')
+          and not has_table_privilege('praxis_platform', 'public.functions', 'delete')),
         ('no role reads what the erasure archive holds',
           not has_column_privilege('praxis_platform', 'public.erasure_archive', 'payload', 'select'))
       ) as v("check", ok)`.execute(appDb);

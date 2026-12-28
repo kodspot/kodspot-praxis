@@ -1,7 +1,7 @@
 // Phase 23a, Functions: a professor the principal allows plans a function (the paper prospectus),
 // the principal permits, refuses or withdraws, and a change to what was permitted goes back to
 // the principal (Kishan, 24 Dec 2026), through the API.
-import { runWithTenant } from '@praxis/db';
+import { runWithTenant, sql } from '@praxis/db';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   closeDbs,
@@ -499,6 +499,15 @@ describe('Phase 23a: functions', () => {
     expect((await inbox(principal, 'function_decided')).at(-1)?.title).toBe(
       'A function is cancelled',
     );
+    // The database refuses it too, so its issued versions and updates cannot go with it; only a
+    // demo college's refresh removes functions (audit A80).
+    await expect(
+      runWithTenant(a.id, () => sql`delete from functions where id = ${id}`.execute(db)),
+    ).rejects.toThrow(/permission denied/);
+    await expect(
+      runWithTenant(a.id, () => sql`select clear_demo_functions()`.execute(db)),
+    ).rejects.toThrow(/only a demo college/);
+    expect(await read(id)).toMatchObject({ status: 'cancelled' });
 
     const copy = await read(
       (await step(id, 'copy', professor)).json<{ id: string }>().id,

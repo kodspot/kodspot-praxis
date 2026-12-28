@@ -361,6 +361,26 @@ CREATE FUNCTION public.audit_row_text(r public.audit_log) RETURNS text
 
 
 --
+-- Name: clear_demo_functions(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.clear_demo_functions() RETURNS integer
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public', 'pg_temp'
+    AS $$
+declare
+  removed integer;
+begin
+  if not exists (select 1 from tenants where id = current_tenant_id() and slug like '%demo') then
+    raise exception 'clear_demo_functions: only a demo college';
+  end if;
+  delete from functions where tenant_id = current_tenant_id();
+  get diagnostics removed = row_count;
+  return removed;
+end $$;
+
+
+--
 -- Name: clear_demo_stock(); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -7867,4 +7887,5 @@ INSERT INTO public.schema_migrations (version) VALUES
     ('20261226050100'),
     ('20261226060000'),
     ('20261226070000'),
-    ('20261226100000');
+    ('20261226100000'),
+    ('20261226110000');
