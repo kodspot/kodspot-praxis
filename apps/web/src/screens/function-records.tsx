@@ -1,7 +1,16 @@
 // Functions in the browser, Phase 23d and 23e: completing a function (each person said one by
 // one), a person's record of functions, the register of a period and the report of who did what,
 // each with its paper and its Excel file.
-import { Badge, Button, Card, ErrorState, LoadingList, SelectField, TextField } from '@praxis/ui';
+import {
+  Badge,
+  Button,
+  Card,
+  ErrorState,
+  LoadingList,
+  PickerField,
+  SelectField,
+  TextField,
+} from '@praxis/ui';
 import { formatRupees } from '@praxis/shared';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
@@ -269,13 +278,13 @@ function usePeriod() {
   const [period, setPeriod] = useState(month(0));
   const picker = (
     <div className="flex flex-wrap items-end gap-3">
-      <TextField
+      <PickerField
         label={fr.period.from}
         type="date"
         value={period.from}
         onChange={(e) => setPeriod({ ...period, from: e.target.value })}
       />
-      <TextField
+      <PickerField
         label={fr.period.to}
         type="date"
         value={period.to}

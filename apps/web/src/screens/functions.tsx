@@ -10,16 +10,19 @@ import {
   LoadingList,
   NoPermissionState,
   PageHeader,
+  PickerField,
   SelectField,
   Sheet,
+  SuggestField,
   Switch,
   Tabs,
   TextAreaField,
   TextField,
 } from '@praxis/ui';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useNavigate } from '@tanstack/react-router';
-import { useEffect, useState, type ReactNode } from 'react';
+import { useBlocker, useNavigate } from '@tanstack/react-router';
+import { formatRupees, rupeesToPaise } from '@praxis/shared';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Notice, Problem, useAction } from '../action.tsx';
 import { ApiError, apiJson, can, type Bootstrap, type Me } from '../api.ts';
 import { BackLink } from '../back-link.tsx';
@@ -37,6 +40,15 @@ import {
   type Needs,
   type Update,
 } from './function-team.tsx';
+import {
+  ArrangementFields,
+  CopySheet,
+  merged,
+  STARTERS,
+  useCustomers,
+  type Customer,
+  type Past,
+} from './function-help.tsx';
 import { MenuEditor, type MenuLine } from './function-menu.tsx';
 import { PapersCard } from './function-papers.tsx';
 import { CloseCard, RegisterPanel, ReportsPanel } from './function-records.tsx';
@@ -151,17 +163,35 @@ export default function FunctionsScreen({
       {id === 'setup' ? (
         <Setup />
       ) : id === 'new' ? (
-        <>
-          <BackLink to="/functions" label={fn.form.back} />
-          <PageHeader title={fn.form.newTitle} />
-          <Editor initial={BLANK} catalogueEdit={can(me, 'catalogue.edit')} />
-        </>
+        <NewFunction me={me} />
       ) : id ? (
-        <One id={id} me={me} />
+        <One key={id} id={id} me={me} />
       ) : (
         <All me={me} />
       )}
     </Shell>
+  );
+}
+
+/** A new function: the empty form, or one started from a function planned before. */
+function NewFunction({ me }: { me: Me }) {
+  const [open, setOpen] = useState(false);
+  const [unsaved, setUnsaved] = useState(false);
+  const [initial] = useState(() => ({ ...BLANK, bookedOn: today() }));
+  return (
+    <>
+      <BackLink to="/functions" label={fn.form.back} />
+      <PageHeader
+        title={fn.form.newTitle}
+        action={
+          <Button variant="secondary" onClick={() => setOpen(true)}>
+            {fn.detail.copyStart}
+          </Button>
+        }
+      />
+      <Editor initial={initial} catalogueEdit={can(me, 'catalogue.edit')} onUnsaved={setUnsaved} />
+      {open ? <CopySheet unsaved={unsaved} onClose={() => setOpen(false)} /> : null}
+    </>
   );
 }
 
@@ -395,11 +425,11 @@ function Setup() {
 }
 
 function One({ id, me }: { id: string; me: Me }) {
-  const navigate = useNavigate();
   const queryClient = useQueryClient();
   const action = useAction();
   const [asking, setAsking] = useState<'refuse' | 'withdraw' | 'cancel'>();
   const [reason, setReason] = useState('');
+  const [copying, setCopying] = useState(false);
   const [clash, setClash] = useState<string>();
   const [tab, setTab] = useState('plan');
   // The Plan tab has changes not saved: Send would send the copy without them (audit A45).
@@ -443,9 +473,8 @@ function One({ id, me }: { id: string; me: Me }) {
   const step = (what: string, body?: object) =>
     void action.run(async () => {
       setClash(undefined);
-      let made: { id?: string };
       try {
-        made = await apiJson<{ id?: string }>(`/api/functions/${id}/${what}`, 'POST', body);
+        await apiJson(`/api/functions/${id}/${what}`, 'POST', body);
       } catch (failure) {
         // The lab was taken while this function held no booking: said, and sent only when told.
         if (what === 'send' && failure instanceof ApiError && failure.code === 'clash') {
@@ -460,7 +489,6 @@ function One({ id, me }: { id: string; me: Me }) {
       setAsking(undefined);
       setReason('');
       await queryClient.invalidateQueries({ queryKey: ['functions'] });
-      if (what === 'copy' && made.id) void navigate({ to: `/functions/${made.id}` });
     });
   return (
     <>
@@ -536,7 +564,7 @@ function One({ id, me }: { id: string; me: Me }) {
             </Button>
           ) : null}
           {f.may.edit || f.status === 'cancelled' || f.status === 'completed' ? (
-            <Button variant="ghost" loading={action.busy} onClick={() => step('copy')}>
+            <Button variant="ghost" onClick={() => setCopying(true)}>
               {fn.detail.copy}
             </Button>
           ) : null}
@@ -645,6 +673,7 @@ function One({ id, me }: { id: string; me: Me }) {
           },
         ]}
       />
+      {copying ? <CopySheet from={f} unsaved={unsaved} onClose={() => setCopying(false)} /> : null}
       <Sheet
         open={!!asking}
         onOpenChange={(open) => (open ? undefined : setAsking(undefined))}
@@ -786,9 +815,21 @@ const fromDetail = (f: Detail): Form => ({
   menu: f.menuLines,
   inChargeId: f.inChargeId,
 });
-/** A whole number typed into a field: null when empty, NaN when it is not a number. */
-const whole = (typed: string, times = 1) =>
-  typed.trim() === '' ? null : Math.round(Number(typed) * times);
+/** A number of guests as typed: null when empty, NaN when it is not a whole number. */
+const whole = (typed: string) => {
+  const clean = typed.replace(/[,\s]/g, '');
+  return clean === '' ? null : /^\d+$/.test(clean) ? Number(clean) : Number.NaN;
+};
+/** A price as typed, in paise: null when empty, NaN when it is not one. */
+const paise = (typed: string) =>
+  typed.trim() === '' ? null : (rupeesToPaise(typed) ?? Number.NaN);
+/** Today on this device: the day a function being written down was booked, unless changed. */
+const today = () => {
+  const d = new Date();
+  return [d.getFullYear(), d.getMonth() + 1, d.getDate()]
+    .map((n) => String(n).padStart(2, '0'))
+    .join('-');
+};
 const toBody = (f: Form) => ({
   nature: f.nature,
   partyName: f.partyName,
@@ -797,7 +838,7 @@ const toBody = (f: Form) => ({
   partyMobile: f.partyMobile.trim() || null,
   idCopyCollected: f.idCopyCollected,
   paymentMode: f.paymentMode,
-  pricePaise: whole(f.price, 100),
+  pricePaise: paise(f.price),
   heldOn: f.heldOn || null,
   startTime: f.startTime || null,
   endTime: f.endTime || null,
@@ -819,15 +860,28 @@ const toBody = (f: Form) => ({
   ...(f.inChargeId ? { inChargeId: f.inChargeId } : {}),
 });
 
-function Section({ title, children }: { title: string; children: ReactNode }) {
+function Section({
+  title,
+  lead,
+  children,
+}: {
+  title: string;
+  lead?: string | undefined;
+  children: ReactNode;
+}) {
   return (
     <Card className="flex flex-col gap-3 p-5">
-      <h2 className="font-display text-lg font-semibold">{title}</h2>
+      <div>
+        <h2 className="font-display text-lg font-semibold">{title}</h2>
+        {lead ? <p className="text-sm text-text-muted">{lead}</p> : null}
+      </div>
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">{children}</div>
     </Card>
   );
 }
 
+/** What a customer's last function fills in. */
+const RECALLED = ['bookedBy', 'billTo', 'partyMobile', 'paymentMode'] as const;
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 /** What was typed since `from`, laid over the newer copy `to`; every other field takes `to`. */
 const overNewer = (typed: Form, from: Form, to: Form): Form => {
@@ -861,6 +915,10 @@ function Editor({
   // Saved here: the next copy from the server is taken as it is.
   const [adopt, setAdopt] = useState(false);
   const [moved, setMoved] = useState(false);
+  /** The customer whose details filled this form, until it is saved: then they are its own. */
+  const [filled, setFilled] = useState<Customer>();
+  /** The party's name as last written: emptied and written again, it is still known. */
+  const [lastParty, setLastParty] = useState(initial.partyName);
   // The server's version the form started from: a newer copy is known by it, even when the server
   // left every field as it was (a trimmed space, a step, a save of the same values; review of A45).
   const [version, setVersion] = useState(saved?.updatedAt);
@@ -870,6 +928,7 @@ function Editor({
     const next = adopt ? initial : overNewer(form, base, initial);
     setBase(initial);
     setForm(next);
+    if (next.partyName) setLastParty(next.partyName);
     setVersion(saved?.updatedAt);
     setAdopt(false);
     setMoved(!same(next, initial));
@@ -890,6 +949,23 @@ function Editor({
   });
   const dirty = !same(form, base);
   useEffect(() => onUnsaved?.(dirty && !readOnly), [dirty, readOnly, onUnsaved]);
+  // Saved, or known to be left: the way out is open.
+  const leave = useRef(false);
+  const leaving = useBlocker({
+    shouldBlockFn: () => dirty && !readOnly && !leave.current,
+    enableBeforeUnload: () => dirty && !readOnly && !leave.current,
+    withResolver: true,
+  });
+  const past = useQuery({
+    queryKey: ['functions', 'suggestions'],
+    queryFn: () => apiJson<Past>('/api/functions/suggestions'),
+    staleTime: 600_000,
+    enabled: !readOnly,
+  });
+  // Only what is typed here is looked for, not the name the function already has.
+  const customers = useCustomers(
+    readOnly || form.partyName === base.partyName ? '' : form.partyName,
+  );
   const field = (
     key: Exclude<keyof Form, 'idCopyCollected' | 'menu'>,
     label: string,
@@ -899,9 +975,72 @@ function Editor({
     value: form[key],
     disabled: readOnly,
     error: issues[key === 'price' ? 'pricePaise' : key],
-    onChange: (e: { target: { value: string } }) => setForm({ ...form, [key]: e.target.value }),
+    onChange: (e: { target: { value: string } }) =>
+      setForm((now) => ({ ...now, [key]: e.target.value })),
     ...more,
   });
+  /** A line with things to choose from: the college's own words first, then the usual ones. */
+  const suggest = (
+    key: 'nature' | 'paymentMode' | 'venue' | 'seating' | 'service',
+    label: string,
+  ) => ({
+    label,
+    value: form[key],
+    disabled: readOnly,
+    error: issues[key],
+    options: merged(past.data?.[key], STARTERS[key]),
+    onValueChange: (value: string) => setForm((now) => ({ ...now, [key]: value })),
+  });
+  /** The party's name; where the contact or the bill said the same name, they follow it. */
+  const setParty = (name: string) => {
+    const was = lastParty;
+    // Emptied to be written again: what follows it waits for the new name.
+    if (name.trim()) setLastParty(name);
+    const gone = filled;
+    setFilled(undefined);
+    setForm((now) => {
+      const next = { ...now, partyName: name };
+      // Another customer: nothing filled in from the one chosen before stays.
+      if (gone)
+        for (const key of RECALLED) if (gone[key] && next[key] === gone[key]) next[key] = '';
+      if (!name.trim() || !was) return next;
+      if (next.bookedBy === was) next.bookedBy = name;
+      if (next.billTo === was || next.billTo.startsWith(`${was}\n`))
+        next.billTo = name + next.billTo.slice(was.length);
+      return next;
+    });
+  };
+  /** A customer who came before: their last function fills what is still empty here. */
+  const recall = (name: string) => {
+    const was = customers.find((c) => c.partyName === name);
+    if (!was) return;
+    setFilled(was);
+    setForm((now) => {
+      const next = { ...now };
+      for (const key of RECALLED) next[key] ||= was[key] ?? '';
+      return next;
+    });
+  };
+  /** Copies the party's name into a field that would say the same. */
+  const sameParty = (key: 'bookedBy' | 'billTo') =>
+    readOnly || !form.partyName.trim() || form[key] ? null : (
+      <button
+        type="button"
+        className="ml-1 font-semibold text-accent-ink underline underline-offset-2"
+        onClick={() => setForm((now) => ({ ...now, [key]: now.partyName.trim() }))}
+      >
+        {fn.form.sameParty}
+      </button>
+    );
+  const numbers = {
+    pricePaise: paise(form.price),
+    paxMin: whole(form.paxMin),
+    paxMax: whole(form.paxMax),
+  };
+  /** Said as it is typed, not only on saving. */
+  const notNumber = (key: keyof typeof numbers) =>
+    Number.isNaN(numbers[key]) ? { error: fn.form.badNumber } : {};
+  const guests = numbers.paxMax !== null && numbers.paxMax >= 1 ? numbers.paxMax : null;
   async function save(bookAnyway: boolean) {
     const body = toBody(form);
     const bad = (['pricePaise', 'paxMin', 'paxMax'] as const).filter((k) => Number.isNaN(body[k]));
@@ -923,6 +1062,7 @@ function Editor({
           updatedAt: saved.updatedAt,
         });
         setAdopt(true);
+        setFilled(undefined);
         await queryClient.invalidateQueries({ queryKey: ['functions'] });
       } else {
         const made = await apiJson<{ id: string }>('/api/functions', 'POST', {
@@ -930,6 +1070,7 @@ function Editor({
           bookAnyway,
         });
         void queryClient.invalidateQueries({ queryKey: ['functions'] });
+        leave.current = true;
         void navigate({ to: `/functions/${made.id}` });
       }
     } catch (error) {
@@ -952,26 +1093,29 @@ function Editor({
     <form
       className="flex flex-col gap-4"
       onSubmit={(e) => {
+        // A sheet opened from here (a menu line, a recipe) has a form of its own, whose submit
+        // React hands up to this one: it is not to save the function.
+        if (e.target !== e.currentTarget) return;
         e.preventDefault();
         void save(false);
       }}
     >
       <Section title={f.when}>
-        <TextField
-          {...field('nature', f.nature)}
-          description={f.natureHint}
+        <SuggestField
+          {...suggest('nature', f.nature)}
+          description={readOnly ? undefined : f.natureHint}
           maxLength={80}
           required
         />
-        <TextField {...field('heldOn', f.heldOn)} type="date" />
-        <TextField {...field('startTime', f.start)} type="time" />
-        <TextField {...field('endTime', f.end)} type="time" />
+        <PickerField {...field('heldOn', f.heldOn)} type="date" />
+        <PickerField {...field('startTime', f.start)} type="time" />
+        <PickerField {...field('endTime', f.end)} type="time" />
         <SelectField
           label={f.lab}
           value={form.labId}
           disabled={readOnly}
           error={issues.labId}
-          onChange={(e) => setForm({ ...form, labId: e.target.value })}
+          onChange={(e) => setForm((now) => ({ ...now, labId: e.target.value }))}
           options={[
             { value: '', label: f.elsewhere },
             ...(labs.data ?? []).map((l) => ({ value: l.id, label: l.name })),
@@ -981,15 +1125,15 @@ function Editor({
               : []),
           ]}
         />
-        {form.labId ? null : <TextField {...field('venue', f.venue)} maxLength={120} />}
-        <TextField {...field('bookedOn', f.bookedOn)} type="date" />
+        {form.labId ? null : <SuggestField {...suggest('venue', f.venue)} maxLength={120} />}
+        <PickerField {...field('bookedOn', f.bookedOn)} type="date" />
         {planners.data && planners.data.length > 1 ? (
           <SelectField
             label={f.inCharge}
             value={form.inChargeId}
             disabled={readOnly}
             error={issues.inChargeId}
-            onChange={(e) => setForm({ ...form, inChargeId: e.target.value })}
+            onChange={(e) => setForm((now) => ({ ...now, inChargeId: e.target.value }))}
             options={[
               ...(form.inChargeId ? [] : [{ value: '', label: '' }]),
               ...planners.data.map((p) => ({ value: p.id, label: p.name })),
@@ -998,14 +1142,54 @@ function Editor({
         ) : null}
       </Section>
       <Section title={f.party}>
-        <TextField {...field('partyName', f.partyName)} maxLength={120} />
-        <TextField {...field('bookedBy', f.bookedBy)} maxLength={120} />
-        <TextField {...field('partyMobile', f.mobile)} inputMode="tel" maxLength={20} />
-        <TextField {...field('paymentMode', f.paymentMode)} maxLength={80} />
+        <SuggestField
+          label={f.partyName}
+          description={filled ? f.filled : f.partyNameHint}
+          value={form.partyName}
+          disabled={readOnly}
+          error={issues.partyName}
+          maxLength={120}
+          options={customers.map((c) => ({
+            value: c.partyName,
+            note: f.customerNote(c.nature, c.heldOn ? dateLabel(c.heldOn) : ''),
+          }))}
+          onValueChange={setParty}
+          onPick={recall}
+        />
+        <TextField
+          {...field('bookedBy', f.bookedBy)}
+          description={
+            <>
+              {f.bookedByHint}
+              {sameParty('bookedBy')}
+            </>
+          }
+          autoComplete="off"
+          maxLength={120}
+        />
+        <TextField
+          {...field('partyMobile', f.mobile)}
+          description={f.mobileHint}
+          autoComplete="off"
+          inputMode="tel"
+          maxLength={20}
+        />
+        <SuggestField
+          {...suggest('paymentMode', f.paymentMode)}
+          description={f.paymentHint}
+          maxLength={80}
+        />
         <TextAreaField
           {...field('billTo', f.billTo)}
+          description={
+            <>
+              {f.billToHint}
+              {sameParty('billTo')}
+            </>
+          }
           className="sm:col-span-2"
           mono={false}
+          autoComplete="off"
           rows={2}
           maxLength={500}
         />
@@ -1018,38 +1202,85 @@ function Editor({
             <Switch
               label={f.idCopy}
               checked={form.idCopyCollected}
-              onCheckedChange={(idCopyCollected) => setForm({ ...form, idCopyCollected })}
+              onCheckedChange={(idCopyCollected) => setForm((now) => ({ ...now, idCopyCollected }))}
             />
           )}
           <p className="text-sm text-text-muted">{f.idCopyHint}</p>
         </div>
       </Section>
       <Section title={f.guests}>
-        <TextField {...field('paxMin', f.paxMin)} inputMode="numeric" />
-        <TextField {...field('paxMax', f.paxMax)} inputMode="numeric" />
-        <TextField {...field('price', f.price)} inputMode="decimal" />
-        <TextField {...field('seating', f.seating)} maxLength={120} />
-        <TextField {...field('service', f.service)} maxLength={120} />
-        <TextField {...field('vips', f.vips)} maxLength={500} />
+        <TextField
+          {...field('paxMax', f.paxMax, notNumber('paxMax'))}
+          description={f.paxMaxHint}
+          inputMode="numeric"
+          maxLength={7}
+        />
+        <TextField
+          {...field('paxMin', f.paxMin, notNumber('paxMin'))}
+          description={f.paxMinHint}
+          inputMode="numeric"
+          maxLength={7}
+        />
+        <TextField
+          {...field('price', f.price, notNumber('pricePaise'))}
+          description={
+            guests !== null && numbers.pricePaise
+              ? f.priceTotal(
+                  formatRupees(numbers.pricePaise),
+                  guests,
+                  formatRupees(numbers.pricePaise * guests),
+                )
+              : f.priceHint
+          }
+          inputMode="decimal"
+          maxLength={14}
+        />
+        <SuggestField
+          {...suggest('service', f.service)}
+          description={readOnly ? undefined : f.choose}
+          maxLength={120}
+        />
+        <SuggestField
+          {...suggest('seating', f.seating)}
+          description={readOnly ? undefined : f.choose}
+          maxLength={120}
+        />
+        <TextField {...field('vips', f.vips)} description={f.vipsHint} maxLength={500} />
       </Section>
       <Section title={f.menu}>
         <MenuEditor
           lines={form.menu}
-          onChange={(menu) => setForm({ ...form, menu })}
-          pax={Number(form.paxMax) >= 1 ? Math.round(Number(form.paxMax)) : null}
+          onChange={(menu) => setForm((now) => ({ ...now, menu }))}
+          pax={guests}
           canEditCatalogue={catalogueEdit}
           readOnly={readOnly}
           error={Object.entries(issues).find(([k]) => k.startsWith('menu'))?.[1]}
         />
       </Section>
-      <Section title={f.arrangements}>
-        <TextAreaField {...field('specialArrangements', f.special)} mono={false} rows={2} />
-        <TextAreaField {...field('entranceExit', f.entrance)} mono={false} rows={2} />
-        <TextAreaField {...field('visitorBook', f.visitorBook)} mono={false} rows={2} />
-        <TextAreaField {...field('flowers', f.flowers)} mono={false} rows={2} />
-        <TextAreaField {...field('otherArrangements', f.others)} mono={false} rows={2} />
-        <TextAreaField {...field('note', f.note)} mono={false} rows={2} />
+      <Section title={f.arrangements} lead={readOnly ? undefined : f.arrangementsHint}>
+        <ArrangementFields
+          values={form}
+          issues={issues}
+          past={past.data}
+          readOnly={readOnly}
+          onChange={(key, value) => setForm((now) => ({ ...now, [key]: value }))}
+        />
       </Section>
+      <Sheet
+        open={leaving.status === 'blocked'}
+        onOpenChange={(open) => (open ? undefined : leaving.reset?.())}
+        title={f.leaveTitle}
+        description={f.leave}
+      >
+        <div className="flex flex-col gap-2">
+          <Button wide onClick={() => leaving.reset?.()}>
+            {f.stay}
+          </Button>
+          <Button variant="danger" wide onClick={() => leaving.proceed?.()}>
+            {f.leaveAnyway}
+          </Button>
+        </div>
+      </Sheet>
       {readOnly ? null : (
         <div className="flex flex-col gap-3">
           <Problem>{problem}</Problem>

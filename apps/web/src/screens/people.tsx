@@ -10,6 +10,7 @@ import {
   LoadingList,
   NoPermissionState,
   PageHeader,
+  PickerField,
   SelectField,
   Sheet,
   Switch,
@@ -424,7 +425,7 @@ function AddPersonSheet({
                 description={p.form.urnHint}
                 error={issues.urn}
               />
-              <TextField
+              <PickerField
                 label={p.form.birth}
                 name="dateOfBirth"
                 type="date"
@@ -576,7 +577,7 @@ function PersonSheet({
                   defaultValue={person.urn ?? ''}
                   error={details.issues.urn}
                 />
-                <TextField
+                <PickerField
                   label={p.form.birth}
                   name="dateOfBirth"
                   type="date"
@@ -802,7 +803,7 @@ function ParentLetter({ person }: { person: Person }) {
           </div>
         ))
       )}
-      <TextField
+      <PickerField
         label={p.person.letterOn}
         name="letterOn"
         type="date"

@@ -19,6 +19,7 @@ import {
   LoadingList,
   PageHeader,
   PhotoGrid,
+  PickerField,
   SelectField,
   Sheet,
   TextAreaField,
@@ -1383,7 +1384,7 @@ const HeaderCard = memo(function HeaderCard({
       <h2 className="font-display text-lg font-semibold">{r.header}</h2>
       <div className="grid grid-cols-2 gap-3">
         {/* On a phone the date and the pax stepper each take a whole row: side by side they overlapped. */}
-        <TextField
+        <PickerField
           className="col-span-2 sm:col-span-1"
           label={r.date}
           type="date"

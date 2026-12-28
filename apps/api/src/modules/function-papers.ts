@@ -103,11 +103,14 @@ async function snapshotOf(db: Db, r: Row): Promise<Snapshot> {
   const menu = await menuOf(db, r.id);
   // Course by course, in serving order; lines with no course come last, under no heading.
   const courses: { course: string; lines: string[] }[] = [];
+  // A dish not cooked for everyone says for how many: the kitchen works from this paper too.
+  const lineOf = (m: (typeof menu)[number]) =>
+    m.pax === null || m.pax === r.pax_max ? m.name : `${m.name} (for ${m.pax})`;
   for (const m of menu) {
     const course = m.course ?? '';
     const last = courses.at(-1);
-    if (last?.course === course) last.lines.push(m.name);
-    else courses.push({ course, lines: [m.name] });
+    if (last?.course === course) last.lines.push(lineOf(m));
+    else courses.push({ course, lines: [lineOf(m)] });
   }
   return {
     page: {
@@ -126,7 +129,7 @@ async function snapshotOf(db: Db, r: Row): Promise<Snapshot> {
           : r.pax_min !== null && r.pax_min !== r.pax_max
             ? `Min: ${r.pax_min}   Max: ${r.pax_max}`
             : String(r.pax_max),
-      menu: menu.map((m) => m.name),
+      menu: menu.map(lineOf),
       ...(menu.some((m) => m.course !== null) ? { menuCourses: courses } : {}),
       price: r.price_paise === null ? '' : formatRupees(r.price_paise),
       service: r.service ?? '',

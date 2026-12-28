@@ -8,6 +8,7 @@ import {
   LoadingList,
   NoPermissionState,
   PageHeader,
+  PickerField,
   SelectField,
   Sheet,
   TextField,
@@ -457,7 +458,7 @@ function FormSheet({ form, onClose }: { form: Form; onClose: () => void }) {
               description={a.startYearHint}
               error={issues.startYear}
             />
-            <TextField
+            <PickerField
               label={a.endsOn}
               name="endsOn"
               type="date"
@@ -510,7 +511,7 @@ function FormSheet({ form, onClose }: { form: Form; onClose: () => void }) {
             ) : (
               <p className="text-sm font-medium">{a.noSemesterLeft}</p>
             )}
-            <TextField
+            <PickerField
               label={a.startsOn}
               name="startsOn"
               type="date"
@@ -518,7 +519,7 @@ function FormSheet({ form, onClose }: { form: Form; onClose: () => void }) {
               defaultValue={form.term?.startsOn}
               error={issues.startsOn}
             />
-            <TextField
+            <PickerField
               label={a.termEnds}
               name="endsOn"
               type="date"

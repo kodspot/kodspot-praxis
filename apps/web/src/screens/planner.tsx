@@ -12,6 +12,7 @@ import {
   LoadingList,
   NoPermissionState,
   PageHeader,
+  PickerField,
   SelectField,
   Sheet,
   Switch,
@@ -468,7 +469,7 @@ function Planner({
               </div>
             </div>
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-              <TextField
+              <PickerField
                 className="col-span-2 sm:col-span-1"
                 label={p.when.day}
                 type="date"
@@ -477,7 +478,7 @@ function Planner({
                 required
                 error={issues.scheduledOn}
               />
-              <TextField
+              <PickerField
                 label={p.when.start}
                 type="time"
                 value={start}
@@ -485,7 +486,7 @@ function Planner({
                 required
                 error={issues.startTime}
               />
-              <TextField
+              <PickerField
                 label={p.when.end}
                 type="time"
                 value={end}
@@ -674,7 +675,7 @@ function Planner({
                   </button>
                 ))}
                 {publish === 'at' ? (
-                  <TextField
+                  <PickerField
                     label={p.publish.atLabel}
                     type="datetime-local"
                     value={publishAt}
@@ -885,6 +886,9 @@ function MenuRow({
   );
 }
 
+/** The most dishes the panel draws at once: past this, a search finds a dish sooner than the eye. */
+const PANEL_ROWS = 200;
+
 /** Choosing dishes for a course: search, tick several, see what is on the menu, create by name. */
 export function DishPanel({
   courseId,
@@ -895,6 +899,8 @@ export function DishPanel({
   room,
   pax,
   canCreate,
+  initialSearch = '',
+  onWords,
   onClose,
   onAdd,
 }: {
@@ -907,11 +913,14 @@ export function DishPanel({
   room: number;
   pax: number | null;
   canCreate: boolean;
+  initialSearch?: string;
+  /** A menu that takes a line the Catalogue does not hold (a function's): writes the name on it. */
+  onWords?: (name: string, list: { dishId: string; courseId: string | null }[]) => void;
   onClose: () => void;
   onAdd: (list: { dishId: string; courseId: string | null }[]) => void;
 }) {
   const queryClient = useQueryClient();
-  const [search, setSearch] = useState('');
+  const [search, setSearch] = useState(initialSearch);
   const [scope, setScope] = useState<'course' | 'all'>(courseId ? 'course' : 'all');
   const [picked, setPicked] = useState<string[]>([]);
   const [problem, setProblem] = useState<string>();
@@ -931,6 +940,14 @@ export function DishPanel({
         !needle || d.name.toLowerCase().includes(needle) || d.code.toLowerCase().includes(needle),
     );
   const exact = dishes.some((d) => d.name.toLowerCase() === needle);
+  // From "All courses", a dish keeps its own course; one with none goes in the course the panel was
+  // opened for, not under "No course" (acceptance, 14 Dec 2026).
+  const chosen = () =>
+    picked.map((d) => ({
+      dishId: d,
+      courseId:
+        scope === 'course' ? courseId : (dishes.find((x) => x.id === d)?.courseId ?? courseId),
+    }));
   async function create() {
     setBusy(true);
     setProblem(undefined);
@@ -943,7 +960,7 @@ export function DishPanel({
         lines: [],
       });
       await queryClient.invalidateQueries({ queryKey: ['catalogue', 'dishes'] });
-      onAdd([...picked.map((d) => ({ dishId: d, courseId })), { dishId: id, courseId }]);
+      onAdd([...chosen(), { dishId: id, courseId }]);
     } catch (error) {
       setProblem(error instanceof ApiError ? error.message : t.app.unreachable);
     } finally {
@@ -977,7 +994,7 @@ export function DishPanel({
         <fieldset className="flex max-h-[50dvh] flex-col overflow-y-auto">
           <legend className="sr-only">{p.panel.choose}</legend>
           {shown.length === 0 ? <p className="py-2 text-text-muted">{p.panel.none}</p> : null}
-          {shown.map((d) => {
+          {shown.slice(0, PANEL_ROWS).map((d) => {
             const already = onMenu.includes(d.id);
             const checked = already || picked.includes(d.id);
             return (
@@ -1012,7 +1029,15 @@ export function DishPanel({
               </label>
             );
           })}
+          {shown.length > PANEL_ROWS ? (
+            <p className="py-2 text-sm text-text-muted">
+              {p.panel.more(shown.length - PANEL_ROWS)}
+            </p>
+          ) : null}
         </fieldset>
+        {(canCreate || onWords) && !needle ? (
+          <p className="text-sm text-text-muted">{p.panel.missing}</p>
+        ) : null}
         {canCreate && needle && !exact ? (
           <div className="flex flex-col gap-1">
             <Button
@@ -1027,25 +1052,20 @@ export function DishPanel({
             <span className="text-xs text-text-muted">{p.panel.createHint}</span>
           </div>
         ) : null}
+        {onWords && needle && !exact ? (
+          <div className="flex flex-col gap-1">
+            <Button
+              variant="secondary"
+              disabled={picked.length >= room}
+              onClick={() => onWords(search.trim().slice(0, 120), chosen())}
+            >
+              {p.panel.words(search.trim())}
+            </Button>
+            <span className="text-xs text-text-muted">{p.panel.wordsHint}</span>
+          </div>
+        ) : null}
         <Problem>{problem}</Problem>
-        <Button
-          size="lg"
-          wide
-          disabled={picked.length === 0}
-          onClick={() =>
-            onAdd(
-              // From "All courses", a dish keeps its own course; one with none goes in the course
-              // the panel was opened for, not under "No course" (acceptance, 14 Dec 2026).
-              picked.map((d) => ({
-                dishId: d,
-                courseId:
-                  scope === 'course'
-                    ? courseId
-                    : (dishes.find((x) => x.id === d)?.courseId ?? courseId),
-              })),
-            )
-          }
-        >
+        <Button size="lg" wide disabled={picked.length === 0} onClick={() => onAdd(chosen())}>
           {p.panel.add(picked.length)}
         </Button>
       </div>

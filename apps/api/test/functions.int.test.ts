@@ -33,6 +33,9 @@ type Method = 'GET' | 'POST' | 'PUT' | 'PATCH';
 const call = (method: Method, url: string, cookie: string, payload?: object, college = a) =>
   app.inject(college.host, { method, url, cookie, ...(payload ? { payload } : {}) });
 
+const findCustomer = (q: string, cookie = professor, college = a) =>
+  call('POST', '/api/functions/customers', cookie, { q }, college);
+
 const blank = {
   nature: 'Meeting',
   partyName: null,
@@ -533,6 +536,111 @@ describe('Phase 23a: functions', () => {
     const moved = await read((await step(inLab, 'copy', professor)).json<{ id: string }>().id);
     expect(moved).toMatchObject({ labId: null, venue: null });
     expect(moved.missing).toContain('the venue');
+  });
+
+  // Phase 25: a new function starts from an earlier one, for its customer or for another.
+  it('copies a function for another customer with nothing of the first', async () => {
+    const id = await make({
+      ...lunch,
+      bookedBy: 'Synthetic Contact',
+      paymentMode: 'Cheque',
+      vips: 'The Synthetic chairman',
+      note: 'Synthetic Traders pays late',
+      specialArrangements: 'A cake for the Synthetic chairman',
+      otherArrangements: 'Their own banner',
+      flowers: 'Marigold at the door',
+    });
+    const copied = async (body?: object) =>
+      read(
+        (await call('POST', `/api/functions/${id}/copy`, professor, body)).json<{ id: string }>()
+          .id,
+        professor,
+      );
+    const fresh = await copied({ keepCustomer: false });
+    expect(fresh).toMatchObject({
+      nature: 'Meeting',
+      menu: lunch.menu,
+      paxMax: 20,
+      pricePaise: 35_000,
+      seating: 'Buffet',
+      flowers: 'Marigold at the door',
+      partyName: null,
+      billTo: null,
+      bookedBy: null,
+      partyMobile: null,
+      paymentMode: null,
+      vips: null,
+      note: null,
+      specialArrangements: null,
+      otherArrangements: null,
+    });
+    // The same customer, and an app from before there was a choice (it sends no body).
+    for (const same of [await copied({ keepCustomer: true }), await copied()])
+      expect(same).toMatchObject({
+        partyName: 'Synthetic Traders',
+        vips: 'The Synthetic chairman',
+      });
+    expect(
+      (await call('POST', `/api/functions/${id}/copy`, chef, { keepCustomer: false })).statusCode,
+    ).toBe(403);
+  });
+
+  // Phase 25: the next form is quicker, and never with one customer's words for another.
+  it('offers the college its own words, and one customer’s text to no other', async () => {
+    const t = 'offered in phase 25';
+    const flowers = `Jasmine strings, ${t}`;
+    await make({
+      ...lunch,
+      seating: `Horseshoe, ${t}`,
+      flowers,
+      specialArrangements: `For the bride, ${t}`,
+    });
+    interface Offers {
+      seating: string[];
+      flowers: string[];
+      specialArrangements: string[];
+    }
+    const offers = async (cookie = professor, college = a) =>
+      (await call('GET', '/api/functions/suggestions', cookie, undefined, college)).json<Offers>();
+    const once = await offers();
+    expect(once.seating).toContain(`Horseshoe, ${t}`);
+    // One customer had it: it may be about them. The same customer again changes nothing.
+    await make({ ...lunch, partyName: ' synthetic  traders ', flowers });
+    expect((await offers()).flowers).not.toContain(flowers);
+    await make({ ...lunch, partyName: 'Synthetic Bakers', flowers: ` ${flowers.toUpperCase()} ` });
+    const twice = await offers();
+    // One spelling of it, the latest.
+    expect(twice.flowers.filter((x) => x.toLowerCase() === flowers.toLowerCase())).toEqual([
+      flowers.toUpperCase(),
+    ]);
+    expect(twice.specialArrangements).not.toContain(`For the bride, ${t}`);
+    // Those who plan only, and each college its own.
+    for (const cookie of [chef, pupil])
+      expect((await call('GET', '/api/functions/suggestions', cookie)).statusCode).toBe(403);
+    expect(JSON.stringify(await offers(foreignBoss, b))).not.toContain(t);
+  });
+
+  it('finds a customer who came before, for those who plan only', async () => {
+    const party = 'Synthetic Mills 100%';
+    await make({ ...lunch, partyName: party, billTo: 'The old address', nature: 'Tea' });
+    await make({ ...lunch, partyName: ` ${party.toUpperCase()}`, billTo: 'The new address' });
+    // Once, as their latest function had them; a percent sign is only a percent sign.
+    expect((await findCustomer('mills 100%')).json()).toEqual([
+      {
+        partyName: party.toUpperCase(),
+        billTo: 'The new address',
+        bookedBy: null,
+        partyMobile: '9876543210',
+        paymentMode: null,
+        nature: 'Meeting',
+        heldOn: '2031-05-23',
+      },
+    ]);
+    expect((await findCustomer('%%')).json()).toEqual([]);
+    expect((await findCustomer('m')).statusCode).toBe(400);
+    for (const cookie of [chef, pupil])
+      expect((await findCustomer('mills', cookie)).statusCode).toBe(403);
+    expect((await findCustomer('mills', foreignBoss, b)).body).not.toContain('MILLS');
   });
 
   it('permits only the copy the principal read, and only a complete one (review)', async () => {
