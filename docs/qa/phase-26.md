@@ -31,6 +31,10 @@ CI's iPhone test missed a button twice (`records.spec.ts`). The trace showed a r
 
 Online, the banner no longer counts what the open sheet is saving by itself; the sheet's own save line says it. A submit that waits, other sheets, and everything while offline are said as before (`apps/web/src/offline/sync.ts`; the unit test failed first). The reviewer found that a waiting submit must stay in the banner; corrected, with a test.
 
+- Live dev, a test student on a phone-size screen, three saves, the same check before and after: the page moved 40 px and the banner showed; now it does not move and the banner does not show. A change made offline was said, and sent once back online.
+- v0.13.1 on prod, 28 Dec 2026 (Kishan approved): the image checked on dev, both colleges answer, healthy, no restart, no error logged, no failed job, no migration (68). Row-level security is forced on every table with a college's data, the backup was taken before the release, and its log is being archived.
+- Not checked: a real iPhone, and prod while signed in.
+
 ## Known limits
 
 - Notices already in someone's inbox keep the word "function".
