@@ -457,7 +457,11 @@ begin
   update function_updates u set body = 'Erased with the person.'
   where u.tenant_id = current_tenant_id() and u.kind = 'note'
     and exists (
-      select 1 from unnest(array[who.name, who.urn]) as n(v)
+      select 1 from unnest(array[
+        case when btrim(who.name) ~ '[[:alnum:]][^[:alnum:]]+[[:alnum:]]' then who.name end,
+        case when length(regexp_replace(who.urn, '[^[:alnum:]]+', '', 'g')) >= 4
+          or who.urn ~ '[[:alpha:]]' then who.urn end
+      ]) as n(v)
       where btrim(regexp_replace(lower(coalesce(n.v, '')), '[^[:alnum:]]+', ' ', 'g')) <> ''
         and position(
           ' ' || btrim(regexp_replace(lower(n.v), '[^[:alnum:]]+', ' ', 'g')) || ' '
@@ -7888,4 +7892,5 @@ INSERT INTO public.schema_migrations (version) VALUES
     ('20261226060000'),
     ('20261226070000'),
     ('20261226100000'),
-    ('20261226110000');
+    ('20261226110000'),
+    ('20261226120000');
