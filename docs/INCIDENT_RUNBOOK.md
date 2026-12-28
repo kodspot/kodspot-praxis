@@ -50,7 +50,7 @@ DPDP breach duties apply from mid-May 2027. Follow them now anyway. CERT-In's co
 
 ## 5. Contacts
 
-Fill these in before go-live. Keep a printed copy.
+Fill these in before go-live, on a printed or private copy only. Never commit names, phone numbers or emails here: the repository is public.
 
 | Who | Name | Phone | Email |
 |---|---|---|---|
