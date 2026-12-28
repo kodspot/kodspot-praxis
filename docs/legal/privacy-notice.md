@@ -39,7 +39,7 @@ We do not use advertising trackers. We do not do face matching.
 ## If you are under 18
 
 - The College uses your data for teaching, attendance and assessment as an educational institution.
-- The optional items above stay switched off for you unless your parent or guardian has signed the College's consent letter.
+- The optional items above stay switched off until you turn them on. [The College chooses one, to match its setting in the app: "You can turn them on yourself." (the app's default) / "You can turn them on only after your parent or guardian has signed the College's consent letter."]
 - When you turn 18 the app deletes your date of birth and asks you to decide for yourself.
 
 ## Who else handles your data
