@@ -88,6 +88,8 @@ test('a principal adds a student; the invite link sets their password, then the 
     await tab.getByRole('button', { name: 'Go to sign in' }).click();
     await signIn(tab, { email, password: 'a-chosen-password-2026' });
     await expect(tab.getByRole('heading', { name: 'Before you start' })).toBeVisible();
+    // The parent's letter is the college's choice, off by default (ADR-0029).
+    await expect(tab.getByText('your college may ask for a letter from your parent')).toBeVisible();
     await expectAccessible(tab);
     await tab.getByRole('button', { name: 'I have read this' }).click();
     await expect(tab.getByRole('heading', { name: /Good to see you/ })).toBeVisible();
