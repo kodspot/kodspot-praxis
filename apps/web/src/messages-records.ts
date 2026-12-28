@@ -188,6 +188,16 @@ export const r = {
       'This phone could not keep the photo. Its storage may be full: free some space, then add it again.',
     late: (names: string) => `Sent after the photo window closed: ${names}`,
   },
+  // Staff take a photo down (audit A35).
+  takeDown: {
+    title: 'Take a photo down',
+    lead: 'For a photo that should not be kept, such as one showing a classmate’s face. It goes from every screen, share card and journal, and cannot be brought back. The student reads your reason.',
+    photo: 'Photo',
+    reason: 'Reason',
+    reasonHint: 'At least 3 characters. The student sees it in their inbox.',
+    button: 'Take it down',
+    done: 'The photo was taken down, and the student told why.',
+  },
   grammar: {
     check: 'Check spelling and grammar',
     size: 'Spelling and grammar are checked on this phone. The first check downloads about 8 MB; after that it works offline too.',

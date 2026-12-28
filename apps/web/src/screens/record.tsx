@@ -443,7 +443,66 @@ export default function RecordScreen({ data, me, id }: { data: Bootstrap; me: Me
           <ShowcaseCard recordId={id} />
         </div>
       ) : null}
+      {record.data &&
+      !record.data.canEdit &&
+      (can(me, 'records.review') || can(me, 'academic.manage')) ? (
+        <TakeDownCard recordId={id} photos={record.data.photos} />
+      ) : null}
     </Shell>
+  );
+}
+
+/** Staff take a dish photo down, with the reason the student reads (audit A35). */
+function TakeDownCard({ recordId, photos }: { recordId: string; photos: Photo[] }) {
+  const queryClient = useQueryClient();
+  const action = useAction();
+  const [photoId, setPhotoId] = useState('');
+  const [reason, setReason] = useState('');
+  const [notice, setNotice] = useState<string>();
+  if (photos.length === 0 && !notice) return null;
+  const chosen = photos.some((p) => p.id === photoId) ? photoId : (photos[0]?.id ?? '');
+  return (
+    <Card className="mt-5 flex max-w-xl flex-col gap-4 p-5">
+      <h2 className="font-display text-lg font-semibold">{r.takeDown.title}</h2>
+      <p className="text-sm text-text-muted">{r.takeDown.lead}</p>
+      <Notice>{notice}</Notice>
+      <Problem>{action.error}</Problem>
+      {photos.length > 0 ? (
+        <>
+          <SelectField
+            label={r.takeDown.photo}
+            value={chosen}
+            onChange={(e) => setPhotoId(e.target.value)}
+            options={photos.map((p, i) => ({ value: p.id, label: r.photos.name(i + 1) }))}
+          />
+          <TextAreaField
+            mono={false}
+            label={r.takeDown.reason}
+            description={r.takeDown.reasonHint}
+            value={reason}
+            rows={2}
+            maxLength={500}
+            error={action.issues.reason}
+            onChange={(e) => setReason(e.target.value)}
+          />
+          <Button
+            variant="danger"
+            loading={action.busy}
+            disabled={reason.trim().length < 3}
+            onClick={() =>
+              void action.run(async () => {
+                await apiJson(`/api/media/${chosen}/take-down`, 'POST', { reason: reason.trim() });
+                setReason('');
+                setNotice(r.takeDown.done);
+                await queryClient.invalidateQueries({ queryKey: ['record', recordId] });
+              })
+            }
+          >
+            {r.takeDown.button}
+          </Button>
+        </>
+      ) : null}
+    </Card>
   );
 }
 
