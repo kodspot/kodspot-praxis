@@ -186,11 +186,32 @@ export const nowInCollege = (minutesFromNow = 0) =>
  */
 export const awayFromNow = () => nowInCollege(180);
 
-/** Staff sign in and add a passkey, which also counts as a fresh check for sensitive actions. */
+/**
+ * Staff sign in and add a passkey, which also counts as a fresh check for sensitive actions. The
+ * virtual passkey is Chromium's alone: elsewhere (WebKit, the iPhone project) staff set up an
+ * authenticator app instead, whose code is the same fresh check (audit A36).
+ */
 export async function staffWithPasskey(page: Page, person: TestPerson): Promise<void> {
+  if (page.context().browser()?.browserType().name() !== 'chromium')
+    return staffWithCode(page, person);
   await addVirtualAuthenticator(page);
   await signIn(page, person);
   await page.getByRole('button', { name: 'Add a passkey' }).click();
+  await expect(page.getByRole('heading', { name: /Good to see you/ })).toBeVisible();
+}
+
+/** Staff sign in and set up an authenticator app through the page's own calls, then home. */
+async function staffWithCode(page: Page, person: TestPerson): Promise<void> {
+  await signIn(page, person);
+  await expect(page.getByRole('button', { name: 'Add a passkey' })).toBeVisible();
+  const enabled = await pageApi(page, 'POST', '/api/auth/two-factor/enable', {
+    password: person.password,
+  });
+  const uri = new URL(String(Reflect.get(Object(enabled), 'totpURI') ?? ''));
+  await pageApi(page, 'POST', '/api/auth/two-factor/verify-totp', {
+    code: totp(uri.searchParams.get('secret') ?? ''),
+  });
+  await page.goto('/');
   await expect(page.getByRole('heading', { name: /Good to see you/ })).toBeVisible();
 }
 

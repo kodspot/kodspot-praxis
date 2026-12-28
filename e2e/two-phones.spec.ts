@@ -23,8 +23,6 @@ import {
   ingredientRow,
 } from './ingredient-table.ts';
 
-test.skip(({ browserName }) => browserName !== 'chromium', 'Staff sign in with a virtual passkey');
-
 test('two phones edit one record and neither loses the other’s work', async ({
   browser,
   request,

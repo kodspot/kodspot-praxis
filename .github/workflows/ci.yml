@@ -253,14 +253,20 @@ jobs:
         include:
           - name: phone, half 1
             projects: --project=phone --shard=1/2
+            browsers: chromium
           - name: phone, half 2
             projects: --project=phone --shard=2/2
+            browsers: chromium
           - name: laptop, half 1
             projects: --project=laptop --shard=1/2
+            browsers: chromium
           - name: laptop, half 2
             projects: --project=laptop --shard=2/2
-          - name: offline and performance
-            projects: --project=offline --project=performance
+            browsers: chromium
+          # The iPhone projects (WebKit; audit A36) ride with the shortest job.
+          - name: offline, performance and iPhone
+            projects: --project=offline --project=performance --project=iphone --project=iphone-offline
+            browsers: chromium webkit
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
@@ -274,7 +280,7 @@ jobs:
           sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
           sudo apt-get install -y --no-install-recommends postgresql-18
       - run: pnpm install --frozen-lockfile
-      - run: pnpm exec playwright install --with-deps chromium
+      - run: pnpm exec playwright install --with-deps ${{ matrix.browsers }}
       - run: pnpm setup:local
       - run: pnpm stack:up
       - run: pnpm db:migrate

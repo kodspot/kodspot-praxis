@@ -16,14 +16,16 @@ import {
 } from './support.ts';
 import { editLine, expectLine, ingredientRow } from './ingredient-table.ts';
 
-test.skip(({ browserName }) => browserName !== 'chromium', 'Staff sign in with a virtual passkey');
-
 test('a record is edited, photographed and submitted offline, then syncs once', async ({
   browser,
   request,
   baseURL,
+  browserName,
 }) => {
   test.slow();
+  // Playwright's WebKit contexts are private sessions, which cannot keep a photo (a Blob) in
+  // IndexedDB; Safari outside private browsing can. So the photo runs on Chromium only.
+  const photo = browserName === 'chromium';
   const base = String(baseURL);
   const t = tag();
   const newPage = async () => (await browser.newContext()).newPage();
@@ -151,27 +153,29 @@ test('a record is edited, photographed and submitted offline, then syncs once', 
   );
   expect(kept).toContain(`"ingredientName":"${dal}","quantity":100`);
 
-  // A photo waits on the phone too.
-  const jpeg = await pupil.evaluate(async () => {
-    const canvas = document.createElement('canvas');
-    canvas.width = 320;
-    canvas.height = 240;
-    const context2d = canvas.getContext('2d');
-    if (context2d) {
-      context2d.fillStyle = '#4a8';
-      context2d.fillRect(0, 0, 320, 240);
-    }
-    const blob = await new Promise<Blob | null>((done) => canvas.toBlob(done, 'image/jpeg', 0.9));
-    return Array.from(new Uint8Array((await blob?.arrayBuffer()) ?? new ArrayBuffer(0)));
-  });
-  await pupil.locator('input[type="file"]').setInputFiles({
-    name: 'khichdi.jpg',
-    mimeType: 'image/jpeg',
-    buffer: Buffer.from(jpeg),
-  });
-  await expect(pupil.getByText('Waiting to upload')).toBeVisible();
+  if (photo) {
+    // A photo waits on the phone too.
+    const jpeg = await pupil.evaluate(async () => {
+      const canvas = document.createElement('canvas');
+      canvas.width = 320;
+      canvas.height = 240;
+      const context2d = canvas.getContext('2d');
+      if (context2d) {
+        context2d.fillStyle = '#4a8';
+        context2d.fillRect(0, 0, 320, 240);
+      }
+      const blob = await new Promise<Blob | null>((done) => canvas.toBlob(done, 'image/jpeg', 0.9));
+      return Array.from(new Uint8Array((await blob?.arrayBuffer()) ?? new ArrayBuffer(0)));
+    });
+    await pupil.locator('input[type="file"]').setInputFiles({
+      name: 'khichdi.jpg',
+      mimeType: 'image/jpeg',
+      buffer: Buffer.from(jpeg),
+    });
+    await expect(pupil.getByText('Waiting to upload')).toBeVisible();
+  }
   await expect(pupil.getByText('You are offline.')).toBeVisible();
-  await expect(pupil.getByText('1 change, 1 photo')).toBeVisible();
+  await expect(pupil.getByText(photo ? '1 change, 1 photo' : '1 change')).toBeVisible();
 
   // A phone that refuses the write as it commits, as a full one does, is never called saved.
   await pupil.evaluate(() => {
@@ -190,7 +194,7 @@ test('a record is edited, photographed and submitted offline, then syncs once', 
   await pupil.reload();
   await expectLine(pupil, 1, `Rice ${t}`, '260 g');
   await expectLine(pupil, 2, dal, '100 g');
-  await expect(pupil.getByText('Waiting to upload')).toBeVisible();
+  if (photo) await expect(pupil.getByText('Waiting to upload')).toBeVisible();
 
   // Submitting offline waits on the phone.
   await pupil.getByLabel('Method').fill('Rinse, cook with dal, temper.');
@@ -222,6 +226,6 @@ test('a record is edited, photographed and submitted offline, then syncs once', 
   expect(Array.isArray(lines) ? lines.length : -1).toBe(2);
   expect(Array.isArray(lines) ? Reflect.get(Object(lines[1]), 'ingredientName') : null).toBe(dal);
   expect(Array.isArray(lines) ? Reflect.get(Object(lines[1]), 'quantity') : null).toBe(100);
-  expect(Array.isArray(photos) ? photos.length : -1).toBe(1);
+  expect(Array.isArray(photos) ? photos.length : -1).toBe(photo ? 1 : 0);
   await expect(pupil.getByText('You are offline.')).toHaveCount(0);
 });

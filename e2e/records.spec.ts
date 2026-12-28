@@ -17,12 +17,11 @@ import {
 } from './support.ts';
 import { addLine, editLine, expectLine, ingredientRow } from './ingredient-table.ts';
 
-test.skip(({ browserName }) => browserName !== 'chromium', 'Staff sign in with a virtual passkey');
-
 test('a student fills a sheet from the catalogue, rescales it and requests an ingredient', async ({
   browser,
   request,
   baseURL,
+  browserName,
 }) => {
   test.slow();
   const base = String(baseURL);
@@ -256,58 +255,62 @@ test('a student fills a sheet from the catalogue, rescales it and requests an in
   await expect(method).toHaveValue('Wash the rice and receive it in a bowl.');
   await pupil.unroute('**/api/records/*/improve');
 
-  // A photo from the camera, with a GPS position in it: prepared on the phone and stored without
-  // EXIF or GPS (J5.3).
-  const jpeg = await pupil.evaluate(async () => {
-    const canvas = document.createElement('canvas');
-    canvas.width = 640;
-    canvas.height = 480;
-    const context = canvas.getContext('2d');
-    if (context) {
-      context.fillStyle = '#c84';
-      context.fillRect(0, 0, 640, 480);
-    }
-    const blob = await new Promise<Blob | null>((done) => canvas.toBlob(done, 'image/jpeg', 0.9));
-    return Array.from(new Uint8Array((await blob?.arrayBuffer()) ?? new ArrayBuffer(0)));
-  });
-  const gps = Buffer.from('Exif\0\0GPSLatitude 15.85 N GPSLongitude 74.50 E', 'latin1');
-  const app1 = Buffer.concat([Buffer.from([0xff, 0xe1, 0, gps.length + 2]), gps]);
-  const camera = Buffer.concat([Buffer.from(jpeg.slice(0, 2)), app1, Buffer.from(jpeg.slice(2))]);
-  await pupil.getByLabel('Courtesy credit (optional)').fill('Chef Asha');
-  await pupil.locator('input[type="file"]').setInputFiles({
-    name: 'dal.jpg',
-    mimeType: 'image/jpeg',
-    buffer: camera,
-  });
-  const photo = pupil.getByRole('img', { name: 'Photo 1' });
-  await expect(photo).toBeVisible();
-  await expect(pupil.getByText('Chef Asha', { exact: true })).toBeVisible();
-  const storedHasGps = await pupil.evaluate(async () => {
-    const src = document.querySelector('img[alt="Photo 1"]')?.getAttribute('src') ?? '';
-    const bytes = new Uint8Array(await (await fetch(src)).arrayBuffer());
-    return new TextDecoder('latin1').decode(bytes).includes('GPS');
-  });
-  expect(storedHasGps).toBe(false);
+  // Playwright's WebKit contexts are private sessions, which cannot keep a photo (a Blob) in
+  // IndexedDB; Safari outside private browsing can. So the photo steps run on Chromium only.
+  if (browserName === 'chromium') {
+    // A photo from the camera, with a GPS position in it: prepared on the phone and stored without
+    // EXIF or GPS (J5.3).
+    const jpeg = await pupil.evaluate(async () => {
+      const canvas = document.createElement('canvas');
+      canvas.width = 640;
+      canvas.height = 480;
+      const context = canvas.getContext('2d');
+      if (context) {
+        context.fillStyle = '#c84';
+        context.fillRect(0, 0, 640, 480);
+      }
+      const blob = await new Promise<Blob | null>((done) => canvas.toBlob(done, 'image/jpeg', 0.9));
+      return Array.from(new Uint8Array((await blob?.arrayBuffer()) ?? new ArrayBuffer(0)));
+    });
+    const gps = Buffer.from('Exif\0\0GPSLatitude 15.85 N GPSLongitude 74.50 E', 'latin1');
+    const app1 = Buffer.concat([Buffer.from([0xff, 0xe1, 0, gps.length + 2]), gps]);
+    const camera = Buffer.concat([Buffer.from(jpeg.slice(0, 2)), app1, Buffer.from(jpeg.slice(2))]);
+    await pupil.getByLabel('Courtesy credit (optional)').fill('Chef Asha');
+    await pupil.locator('input[type="file"]').setInputFiles({
+      name: 'dal.jpg',
+      mimeType: 'image/jpeg',
+      buffer: camera,
+    });
+    const photo = pupil.getByRole('img', { name: 'Photo 1' });
+    await expect(photo).toBeVisible();
+    await expect(pupil.getByText('Chef Asha', { exact: true })).toBeVisible();
+    const storedHasGps = await pupil.evaluate(async () => {
+      const src = document.querySelector('img[alt="Photo 1"]')?.getAttribute('src') ?? '';
+      const bytes = new Uint8Array(await (await fetch(src)).arrayBuffer());
+      return new TextDecoder('latin1').decode(bytes).includes('GPS');
+    });
+    expect(storedHasGps).toBe(false);
 
-  // A server without file storage (dev and prod until Phase 0B) says so: the photo is set aside
-  // with that reason, not kept waiting, and the record can still be submitted.
-  await pupil.route('**/api/records/*/photos', (route) =>
-    route.fulfill({
-      status: 503,
-      contentType: 'application/json',
-      body: JSON.stringify({
-        error: 'storage_unavailable',
-        message: 'Photos are not set up on this server yet.',
+    // A server without file storage (dev and prod until Phase 0B) says so: the photo is set aside
+    // with that reason, not kept waiting, and the record can still be submitted.
+    await pupil.route('**/api/records/*/photos', (route) =>
+      route.fulfill({
+        status: 503,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          error: 'storage_unavailable',
+          message: 'Photos are not set up on this server yet.',
+        }),
       }),
-    }),
-  );
-  await pupil.locator('input[type="file"]').setInputFiles({
-    name: 'second.jpg',
-    mimeType: 'image/jpeg',
-    buffer: Buffer.from(jpeg),
-  });
-  await expect(pupil.getByText('Photos are not set up on this server yet.')).toBeVisible();
-  await pupil.unroute('**/api/records/*/photos');
+    );
+    await pupil.locator('input[type="file"]').setInputFiles({
+      name: 'second.jpg',
+      mimeType: 'image/jpeg',
+      buffer: Buffer.from(jpeg),
+    });
+    await expect(pupil.getByText('Photos are not set up on this server yet.')).toBeVisible();
+    await pupil.unroute('**/api/records/*/photos');
+  }
 
   // Submitting signs the record off and locks it (J5.5).
   await pupil.getByRole('button', { name: 'Submit', exact: true }).click();
@@ -322,29 +325,31 @@ test('a student fills a sheet from the catalogue, rescales it and requests an in
   await expect(pupil.locator('.lucide-grip-vertical')).toHaveCount(0);
   await expectAccessible(pupil);
 
-  // A photo that reached the server after the window closed says so on the record, for the
-  // professor to weigh (ADR-0004 rule 9; review, 6 Dec 2026).
-  const recordApi = /\/api\/records\/[0-9a-f-]{36}$/;
-  // Read in the page: the test runner cannot reach the dev server by the college's host name.
-  const shown: unknown = await pupil.evaluate(async (id) => {
-    const response = await fetch(`/api/records/${id}`);
-    const body: unknown = await response.json();
-    return body;
-  }, recordId);
-  const photos: unknown = Reflect.get(Object(shown), 'photos');
-  await pupil.route(recordApi, (route) =>
-    route.fulfill({
-      json: {
-        ...Object(shown),
-        photos: Array.isArray(photos)
-          ? photos.map((p: unknown) => ({ ...Object(p), late: true }))
-          : [],
-      },
-    }),
-  );
-  await pupil.reload();
-  await expect(pupil.getByText('Sent after the photo window closed: Photo 1')).toBeVisible();
-  await pupil.unroute(recordApi);
+  if (browserName === 'chromium') {
+    // A photo that reached the server after the window closed says so on the record, for the
+    // professor to weigh (ADR-0004 rule 9; review, 6 Dec 2026).
+    const recordApi = /\/api\/records\/[0-9a-f-]{36}$/;
+    // Read in the page: the test runner cannot reach the dev server by the college's host name.
+    const shown: unknown = await pupil.evaluate(async (id) => {
+      const response = await fetch(`/api/records/${id}`);
+      const body: unknown = await response.json();
+      return body;
+    }, recordId);
+    const photos: unknown = Reflect.get(Object(shown), 'photos');
+    await pupil.route(recordApi, (route) =>
+      route.fulfill({
+        json: {
+          ...Object(shown),
+          photos: Array.isArray(photos)
+            ? photos.map((p: unknown) => ({ ...Object(p), late: true }))
+            : [],
+        },
+      }),
+    );
+    await pupil.reload();
+    await expect(pupil.getByText('Sent after the photo window closed: Photo 1')).toBeVisible();
+    await pupil.unroute(recordApi);
+  }
 });
 
 test('an address that is not an id asks the server for nothing of that name (ASVS V1.2.2)', async ({

@@ -2,7 +2,7 @@
 
 How KodSpot Praxis is tested with no human tester. One person owns this product, so every layer is automated and "done" needs evidence. Last updated 3 Dec 2026.
 
-All the commands below exist (Phase 0A). Browser tests run on phone and laptop projects in Chromium, plus an offline project against the production build; WebKit joins in CI in Phase 0B.
+All the commands below exist (Phase 0A). Browser tests run on phone and laptop projects in Chromium, plus an offline project against the production build. Since 28 Dec 2026 (audit A36) two iPhone projects run in WebKit, in CI on every pull request: `iphone` (iPhone 15) runs the student journeys `e2e/attendance.spec.ts` (setting up the phone and marking present with the code; not the passkey test), `e2e/records.spec.ts`, `e2e/my-records.spec.ts` and `e2e/two-phones.spec.ts`; `iphone-offline` runs `e2e/offline-records.spec.ts` on the production build with its service worker. Their staff sign in with an authenticator code through the page (Chromium's virtual passkey does not exist in WebKit). Playwright's WebKit contexts are private sessions, which cannot keep a photo (a Blob) in IndexedDB, so adding a photo is tested in Chromium only. Every other spec stays Chromium only.
 
 ## 1. Layers
 
@@ -12,7 +12,7 @@ All the commands below exist (Phase 0A). Browser tests run on phone and laptop p
 | Unit | Vitest 5.1 | Every PR | All green |
 | Integration | Vitest against a real local PostgreSQL 18 | Every PR | Migrations go up and down; the RLS catalog test passes; the tenant pool keeps tenants apart under concurrency |
 | Authorisation matrix | Generated from the route registry | Every PR | Every guarded route refuses a signed-out caller and another college's session (401), and each role of the same college that lacks its permission (403; audit A83). Another college's or student's ids are asked for in each module's integration tests |
-| End to end | Playwright 1.65 | After each dev deploy | Every journey passes for every role, on phone and desktop projects, in Chromium and WebKit |
+| End to end | Playwright 1.65 | After each dev deploy | Every journey passes for every role, on phone and desktop projects, in Chromium; the student journeys named above in WebKit (iPhone) too |
 | Offline | Playwright with the network off | After each dev deploy | Drafts, photos and submit sync once on reconnect |
 | Accessibility | @axe-core/playwright 4.14 | After each dev deploy | No violations on any screen state: `e2e/accessibility.spec.ts` visits every address for each role as it opens (phone and laptop), while it loads and when the server fails (phone; the same components on both layouts), and signed out; `e2e/offline-states.spec.ts` does every address offline on the build with the service worker |
 | Visual | Playwright screenshots | After each dev deploy | No unexpected difference from the baseline |

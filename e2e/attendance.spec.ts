@@ -19,8 +19,6 @@ import {
   choose,
 } from './support.ts';
 
-test.skip(({ browserName }) => browserName !== 'chromium', 'Staff sign in with a virtual passkey');
-
 test('a class is marked present with the rotating code, live, and corrected by hand', async ({
   browser,
   request,
@@ -137,7 +135,9 @@ test('adding a passkey is not the fingerprint or face check at a scan; signing i
   page,
   request,
   baseURL,
+  browserName,
 }) => {
+  test.skip(browserName !== 'chromium', 'The virtual authenticator is a Chromium DevTools feature');
   await addVirtualAuthenticator(page);
   const student = await makePerson(request, String(baseURL), 'student');
   await signIn(page, student);

@@ -27,6 +27,13 @@ export default defineConfig({
       testIgnore: /offline|performance/,
       use: { ...devices['Desktop Chrome'], viewport: { width: 1280, height: 800 } },
     },
+    // iPhone Safari (WebKit; audit A36): the student journeys whose staff set-up needs no passkey,
+    // as the iPhones of a class use them (TEST_PLAN.md says which). The rest stay Chromium's.
+    {
+      name: 'iphone',
+      testMatch: /[\\/](attendance|records|my-records|two-phones)\.spec\.ts$/,
+      use: { ...devices['iPhone 15'] },
+    },
     // The interaction budget is measured on a production build: live dev's, or the local one.
     {
       name: 'performance',
@@ -40,6 +47,12 @@ export default defineConfig({
             name: 'offline',
             testMatch: /offline/,
             use: { ...devices['Pixel 7'], baseURL: builtURL },
+          },
+          // Offline work on iPhone Safari (WebKit; audit A36): saved on the phone, sent once.
+          {
+            name: 'iphone-offline',
+            testMatch: /[\\/]offline-records\.spec\.ts$/,
+            use: { ...devices['iPhone 15'], baseURL: builtURL },
           },
         ]),
   ],
