@@ -7,7 +7,7 @@ import { recordStatus, sql, writeAudit, type Db } from '@praxis/db';
 import { can, RECORD_STATUS, SESSION_STATUS, uuidv7, type RequestUser } from '@praxis/shared';
 import { incomingKey, keyFor, mediaFileKeys, thumbKey, type Storage } from '@praxis/storage';
 import { z } from 'zod';
-import { PhotoBusy, preparePhotoFrom } from '../photo-prepare.ts';
+import { PhotoBusy, preparePhotoFrom, type Prepared } from '../photo-prepare.ts';
 import { HttpError, type Router } from '../routes.ts';
 import { uploadClosesAt } from './sessions.ts';
 
@@ -302,7 +302,9 @@ export function registerPhotos(
             owner_user_id: user.id,
             entity_type: 'work_record',
             entity_id: record.id,
-            object_key: keyFor('dish_photo', user.tenantId, id, 'screen'),
+            // From an id of the server's own, never the device's (audit A94): a reused id must not
+            // land on a file the erasure archive still lists.
+            object_key: keyFor('dish_photo', user.tenantId, uuidv7(), 'screen'),
             content_type: 'image/jpeg',
             byte_size: body.byteSize,
             credit_text: body.credit || null,
@@ -384,7 +386,25 @@ export function registerPhotos(
         );
         if (!clean) return null;
         used = true;
-        return await db.transaction().execute(async (trx) => {
+        // Written before the transaction (audit A92): a slow store never holds the record's lock
+        // or a pool connection. Removed again below unless the photo is kept.
+        const small = thumbKey(media.object_key);
+        if (clean.ok) {
+          if (small) await storage.put(small, clean.thumb.bytes);
+          await storage.put(media.object_key, clean.photo.bytes);
+        }
+        let kept = false;
+        try {
+          const outcome = await finish(clean);
+          kept = outcome === 'ready';
+          return outcome;
+        } finally {
+          if (clean.ok && !kept)
+            for (const key of mediaFileKeys(media.object_key)) await storage.remove(key);
+        }
+      };
+      const finish = (clean: Prepared) =>
+        db.transaction().execute(async (trx) => {
           const session = await trx
             .selectFrom('work_records')
             .select('session_id')
@@ -425,9 +445,6 @@ export function registerPhotos(
             await reject('window_closed');
             return 'window_closed' as const;
           }
-          const small = thumbKey(media.object_key);
-          if (small) await storage.put(small, clean.thumb.bytes);
-          await storage.put(media.object_key, clean.photo.bytes);
           const { photo, thumb } = clean;
           await trx
             .updateTable('media')
@@ -461,7 +478,6 @@ export function registerPhotos(
           });
           return 'ready' as const;
         });
-      };
       let outcome: Awaited<ReturnType<typeof keep>>;
       try {
         outcome = await keep();

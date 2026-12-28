@@ -2,20 +2,21 @@
 // the upload window, who sees and changes them.
 import { randomBytes } from 'node:crypto';
 import { PassThrough } from 'node:stream';
-import { runWithTenant } from '@praxis/db';
+import { runWithTenant, sql } from '@praxis/db';
 import { uuidv7 } from '@praxis/shared';
 import { incomingKey } from '@praxis/storage';
 import { syntheticJpeg } from '@praxis/storage/fixtures';
 import sharp from 'sharp';
 import { realJpeg } from './real-jpeg.ts';
 import { MAX_UPLOAD_BYTES } from '../src/modules/photos.ts';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { todayIn } from '../src/modules/sessions.ts';
 import {
   closeDbs,
   db,
   newCollege,
   newPerson,
+  platformDb,
   signIn,
   startApp,
   strongSession,
@@ -533,5 +534,60 @@ describe('review fixes', () => {
       headers: { 'content-type': 'image/jpeg' },
     });
     expect(sent.statusCode).toBe(415);
+  });
+});
+
+describe('files and locks (audit A92, A94)', () => {
+  it('keeps a photo under a key the server made, never one built from the device’s id', async () => {
+    const id = await recordFor(pupil, openSession);
+    const clientId = uuidv7();
+    const { mediaId, done } = await addPhoto(pupil, id, cameraJpeg, { clientId });
+    expect(mediaId).toBe(clientId);
+    expect(done?.statusCode).toBe(200);
+    const row = await runWithTenant(a.id, () =>
+      db
+        .selectFrom('media')
+        .select('object_key')
+        .where('id', '=', clientId)
+        .executeTakeFirstOrThrow(),
+    );
+    expect(row.object_key).not.toContain(clientId);
+    expect(await app.storage.get(row.object_key)).not.toBeNull();
+    // Asked again with the same id after a lost answer: the same photo, already kept.
+    const again = await call('POST', `/api/records/${id}/photos`, pupil, {
+      byteSize: cameraJpeg.length,
+      clientId,
+    });
+    expect(again.json()).toMatchObject({ mediaId: clientId, ready: true });
+  });
+
+  it('writes the finished photo to storage before locking the record and the photo', async () => {
+    const id = await recordFor(pupil, openSession);
+    const locked: boolean[] = [];
+    const put = app.storage.put.bind(app.storage);
+    const spy = vi.spyOn(app.storage, 'put').mockImplementation(async (key, bytes) => {
+      const media = /\/photos\/[^/]+\/screen\.jpg$/.test(key)
+        ? await platformDb
+            .selectFrom('media')
+            .select('id')
+            .where('object_key', '=', key)
+            .executeTakeFirst()
+        : undefined;
+      if (media)
+        locked.push(
+          await sql`select id from media where id = ${media.id} for update nowait`
+            .execute(platformDb)
+            .then(() => false)
+            .catch(() => true),
+        );
+      await put(key, bytes);
+    });
+    try {
+      const { done } = await addPhoto(pupil, id);
+      expect(done?.statusCode).toBe(200);
+    } finally {
+      spy.mockRestore();
+    }
+    expect(locked).toEqual([false]);
   });
 });
