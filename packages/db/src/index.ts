@@ -289,19 +289,27 @@ export async function syncDefaultCourses(
 }
 
 /**
- * Adds any default permission a built-in role is missing, in every college. Never removes one, so a
- * principal's own changes stay. Runs as the owner after migrations, with syncPermissions().
+ * Makes each built-in role hold exactly its default permissions, in every college: what is missing
+ * is added and what the default no longer lists is removed, so taking a permission away in code
+ * takes it away everywhere (audit A82). No route changes a built-in role; one person's exceptions
+ * are grants (user_permission_grants), which this leaves alone. Runs as the owner after
+ * migrations, with syncPermissions().
  */
 export async function syncSystemRoles(
   db: Db,
   defaults: Record<string, { permissions: readonly string[] }>,
 ): Promise<void> {
   for (const [key, role] of Object.entries(defaults)) {
-    if (role.permissions.length === 0) continue;
+    const keys = [...role.permissions];
+    await sql`
+      delete from role_permissions rp using roles r
+      where rp.tenant_id = r.tenant_id and rp.role_id = r.id and r.key = ${key} and r.is_system
+        and rp.permission_key <> all(${keys}::text[])`.execute(db);
+    if (keys.length === 0) continue;
     await sql`
       insert into role_permissions (tenant_id, role_id, permission_key)
       select r.tenant_id, r.id, p.key
-      from roles r cross join unnest(${[...role.permissions]}::text[]) as p(key)
+      from roles r cross join unnest(${keys}::text[]) as p(key)
       where r.key = ${key} and r.is_system
       on conflict do nothing`.execute(db);
   }

@@ -131,7 +131,11 @@ export const ROLE_KEYS = [
 ] as const;
 export type RoleKey = (typeof ROLE_KEYS)[number];
 
-/** Given to a college's roles when the college is created. The principal can change them. */
+/**
+ * Each college's built-in roles, kept equal to this after every migration (syncSystemRoles): a key
+ * removed here leaves every college. No route changes a role; the principal adds or takes away a
+ * GRANTABLE key for one person with a grant.
+ */
 export const DEFAULT_ROLES: Record<RoleKey, { name: string; permissions: PermissionKey[] }> = {
   principal: {
     name: 'Principal',
