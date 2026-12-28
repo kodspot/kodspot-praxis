@@ -151,6 +151,26 @@ describe('J10: announcements', () => {
     expect(audit.after).toMatchObject({ title, audience: { type: 'everyone' } });
   });
 
+  it('answers every copy of one form that arrives at the same instant', async () => {
+    // Two unique keys hold the id: a save that allows for one of them only fails now and then.
+    const principal = await strongSession(app, a, await newPerson(a, 'principal'));
+    const clientId = randomUUID();
+    const answers = await Promise.all(
+      Array.from({ length: 20 }, () =>
+        call('POST', '/api/announcements', principal, {
+          title: `Together ${clientId}`,
+          body: 'Bring aprons.',
+          audience: { type: 'everyone' },
+          clientId,
+        }),
+      ),
+    );
+    expect(answers.map((r) => r.statusCode)).toEqual(Array.from({ length: 20 }, () => 200));
+    expect(
+      (await inbox(inClass)).items.filter((n) => n.title === `Together ${clientId}`),
+    ).toHaveLength(1);
+  });
+
   it('publishes once however often the same form is sent, and never another text under its id (audit A77)', async () => {
     const clientId = randomUUID();
     const send = (body: string, type = 'everyone') =>

@@ -196,7 +196,8 @@ export function registerAnnouncements(
             audience_role_id: body.audience.type === 'role' ? body.audience.roleId : null,
             audience_batch_id: body.audience.type === 'batch' ? body.audience.batchId : null,
           })
-          .onConflict((oc) => oc.column('id').doNothing())
+          // Any unique key: (id) and (tenant_id, id) both hold a copy sent at the same instant.
+          .onConflict((oc) => oc.doNothing())
           .returning('id')
           .executeTakeFirst();
         if (!row) {

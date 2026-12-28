@@ -152,6 +152,8 @@ Three checks that had never been made on the server:
 
 Found while checking, fixed after it (not in v0.11.0): the notice at first sign-in told a student under 18 that optional features stay off until a parent signs a letter. That is a college's setting, off by default (ADR-0029); the notice now says the college may ask for one, and its version is raised, so everyone is asked to read it once more.
 
+Also found by the test of A77, on a later run: two copies of one announcement arriving at the same instant could answer one of them with an error, though it was published once. The save allowed for one of the table's two unique keys on the id. It allows for both now; twenty copies at once are all answered (a new test, which failed before the fix).
+
 ## Not tested
 
 - A dish photo prepared and uploaded in Safari on a real iPhone, and a push on a real phone (`docs/qa/real-phone-checklist.md`).
