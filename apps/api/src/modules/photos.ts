@@ -3,7 +3,15 @@
 // copy for lists, with no metadata at all (no EXIF, no GPS). The address is a signed route here, on the PC and on S3 alike: the
 // app writes the bytes to storage, and the browser never talks to S3 (ADR-0017 amendment).
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
-import { recordStatus, sql, writeAudit, type Db } from '@praxis/db';
+import {
+  inTransaction,
+  QUEUES,
+  recordStatus,
+  sql,
+  writeAudit,
+  type Db,
+  type Queue,
+} from '@praxis/db';
 import {
   can,
   hasPermission,
@@ -219,6 +227,7 @@ export function registerPhotos(
   db: Db,
   storage: Storage | undefined,
   secret: string,
+  queue: Queue,
 ): void {
   // Asks for a place to put one photo. Counted against the dish's limit, and only while the
   // upload window is open, or for a photo taken while it was (then flagged late).
@@ -747,21 +756,39 @@ export function registerPhotos(
           )
           .returning('media_id')
           .execute();
-        // Nor does the journal's file go into a bundle of the student's data, or stay in one.
-        const files = journals.flatMap((j) => (j.media_id ? [j.media_id] : []));
+        // A bundle of the student's data, ready to download, is made again without it: they still
+        // get their copy, and an erasure still waits for it (retention.ts, asking).
+        const bundles = await trx
+          .selectFrom('rights_requests')
+          .select(['id', 'bundle_media_id'])
+          .where('user_id', '=', record.student_id)
+          .where('bundle_status', '=', 'ready')
+          .where('bundle_expires_at', '>', now)
+          .forUpdate()
+          .execute();
+        for (const bundle of bundles) {
+          await trx
+            .updateTable('rights_requests')
+            .set({ bundle_status: 'pending', bundle_media_id: null, bundle_expires_at: null })
+            .where('id', '=', bundle.id)
+            .execute();
+          await queue.send(
+            QUEUES.bundle,
+            { tenantId: user.tenantId, requestId: bundle.id },
+            { db: inTransaction(trx) },
+          );
+        }
+        // The old files are past their day: in no new bundle, and gone with the night's sweep.
+        const files = [
+          ...journals.map((j) => j.media_id),
+          ...bundles.map((b) => b.bundle_media_id),
+        ].filter((id) => id !== null);
         if (files.length > 0)
           await trx
             .updateTable('media')
             .set({ delete_after: now })
             .where('id', 'in', files)
             .execute();
-        await trx
-          .updateTable('rights_requests')
-          .set({ bundle_expires_at: now })
-          .where('user_id', '=', record.student_id)
-          .where('bundle_status', '=', 'ready')
-          .where('bundle_expires_at', '>', now)
-          .execute();
         await trx
           .insertInto('notifications')
           .values({

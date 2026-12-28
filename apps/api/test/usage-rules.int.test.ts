@@ -318,13 +318,18 @@ describe('Audit G1: what the practicals used, when something changes after the f
     const palm = await ingredient('Palm jaggery');
     // Today from midnight: under way.
     const p = await practical();
-    await sheet(await student(), p, 'alone', [{ ingredientId: palm, quantity: 300, unit: 'g' }]);
+    const lines = [{ ingredientId: palm, quantity: 300, unit: 'g' }];
+    const id = await sheet(await student(), p, 'alone', lines);
     expect((await stockOf(bakery, palm)).quantity).toBe(9_700_000n);
     await ok(call('POST', `/api/sessions/${p}/cancel`, boss));
     expect((await stockOf(bakery, palm)).quantity).toBe(9_700_000n);
     // A recount keeps it too.
     const dry = await runWithTenant(a.id, () => recountStores(db));
     expect(dry.changes.filter((c) => c.ingredient === 'Palm jaggery')).toEqual([]);
+    // Nor is its sheet sent back, which its student could not correct.
+    const back = await call('POST', `/api/records/${id}/return`, teacher, { note: 'Check it.' });
+    expect(back.statusCode).toBe(409);
+    expect((await stockOf(bakery, palm)).quantity).toBe(9_700_000n);
   });
 
   it('keeps the day the stores were first on when they are switched off and on, and counts what came meanwhile (A16)', async () => {

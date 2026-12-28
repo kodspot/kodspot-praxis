@@ -1092,11 +1092,12 @@ export function registerAttendance(
 
   // The device enters the code once (no staff account). A code is 8 letters and digits from 31
   // (31^8, about 8.5e11) and lives 15 minutes. Every wrong code tried in the college counts against
-  // each code waiting there, which is locked at 1,000: at most a 1 in 850 million chance per code.
+  // each code waiting there, which is locked at 1,000.
   // The right code is checked first and always pairs unless its code was locked, so a student on
   // the campus's shared address cannot use up the principal's tries (audit A57). Wrong codes are
-  // limited per address (50 in 15 minutes, past that neither counted nor checked further), so
-  // one address alone cannot lock a code while it lives (review of A57).
+  // counted 50 in 15 minutes per address; past that they are refused uncounted, so one address
+  // alone cannot lock a code while it lives (review of A57). The API's own limit then bounds its
+  // guesses: about 18,000 in a code's life, a 1 in 47 million chance.
   // shortcut: counted in this process, as the app's rate limits are; a second API instance needs a
   // shared store.
   const wrongTries = new Map<string, { count: number; until: number }>();

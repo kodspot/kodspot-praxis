@@ -1103,6 +1103,24 @@ describe('Audit A52: a code in one form', () => {
     ).toBe(200);
   });
 
+  it('puts a code kept before the rule in capitals once no other holds them, a change of case alone included (review of A52)', async () => {
+    const t = tag();
+    const { id } = await runWithTenant(a.id, () =>
+      db
+        .insertInto('programmes')
+        .values({ name: `Lone ${t}`, code: `lone-${t}`, duration_semesters: 4 })
+        .returning('id')
+        .executeTakeFirstOrThrow(),
+    );
+    const save = () => call('PATCH', `/api/academic/programmes/${id}`, boss, { code: `lone-${t}` });
+    expect((await save()).statusCode).toBe(200);
+    const { code } = await runWithTenant(a.id, () =>
+      db.selectFrom('programmes').select('code').where('id', '=', id).executeTakeFirstOrThrow(),
+    );
+    expect(code).toBe(`LONE-${t}`.toUpperCase());
+    expect((await save()).statusCode).toBe(200);
+  });
+
   it('keeps programme and subject codes in capitals, and refuses another case of one', async () => {
     const t = tag();
     const made = await call('POST', '/api/academic/programmes', boss, {

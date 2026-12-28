@@ -107,6 +107,18 @@ async function refuseTakenCode(
   if (taken) throw new HttpError(409, 'conflict', message, [{ path: 'code', message }]);
 }
 
+/** A code sent back as shown (the form shows the stored one, the API reads capitals) while another
+ * holds its capital form, both kept before codes were in capitals: it stays (review of A52). */
+async function codeToKeep(trx: Db, table: 'programmes' | 'subjects', id: string, stored: string) {
+  const twin = await trx
+    .selectFrom(table)
+    .select('id')
+    .where(sql<string>`upper(code)`, '=', stored.toUpperCase())
+    .where('id', '!=', id)
+    .executeTakeFirst();
+  return twin ? stored : stored.toUpperCase();
+}
+
 const dishIssue = (message: string) =>
   new HttpError(400, 'invalid_request', message, [{ path: 'dishIds', message }]);
 
@@ -763,9 +775,11 @@ function registerChanges(router: Router, db: Db): void {
               },
             ]);
         }
-        // A code kept before codes were in capitals, sent back as shown, stays (review of A52).
-        const code = body.code === before.code.toUpperCase() ? undefined : body.code;
-        if (code !== undefined)
+        const asShown = body.code === before.code.toUpperCase();
+        const code = asShown
+          ? await codeToKeep(trx, 'programmes', params.id, before.code)
+          : body.code;
+        if (code !== undefined && !asShown)
           await refuseTakenCode(
             trx,
             'A programme, perhaps one removed earlier, already has this code.',
@@ -1112,8 +1126,11 @@ function registerChanges(router: Router, db: Db): void {
         if (Object.keys(body).length === 0) throw nothingToChange();
         if (body.semesterNo !== undefined)
           await checkSemester(trx, before.programme_id, body.semesterNo);
-        const code = body.code === before.code.toUpperCase() ? undefined : body.code;
-        if (code !== undefined)
+        const asShown = body.code === before.code.toUpperCase();
+        const code = asShown
+          ? await codeToKeep(trx, 'subjects', params.id, before.code)
+          : body.code;
+        if (code !== undefined && !asShown)
           await refuseTakenCode(
             trx,
             'A subject of this programme, perhaps one removed earlier, already has this code.',

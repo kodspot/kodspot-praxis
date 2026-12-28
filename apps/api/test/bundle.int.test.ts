@@ -5,6 +5,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { QUEUES, runWithTenant, type BundleJob } from '@praxis/db';
 import { uuidv7 } from '@praxis/shared';
+import { keyFor } from '@praxis/storage';
 import { strFromU8, unzipSync } from 'fflate';
 import sharp from 'sharp';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -90,7 +91,7 @@ async function studentWithWork() {
     feedback: `Good work, ${marks.name}.`,
   });
   await call('POST', '/api/me/privacy/consents', cookie, { purpose: 'social_sharing', on: true });
-  return { person: { ...person, ...marks }, cookie, mediaId: asked.mediaId };
+  return { person: { ...person, ...marks }, cookie, recordId, mediaId: asked.mediaId };
 }
 
 /** A function made in the database, in the college's context: its id. */
@@ -583,19 +584,55 @@ describe('the access bundle', () => {
     const id = await askForData(mine.cookie);
     const principal = await strongSession(app, a, await newPerson(a, 'principal'));
     expect((await call('POST', `/api/rights/${id}/bundle`, principal)).statusCode).toBe(200);
+    // A journal that printed the photo is among their files.
+    await runWithTenant(a.id, async () => {
+      const fileId = uuidv7();
+      const key = keyFor('pdf_export', a.id, fileId, 'journal');
+      await app.storage.put(key, Buffer.from('%PDF'));
+      const { student_id: owner } = await db
+        .selectFrom('work_records')
+        .select('student_id')
+        .where('id', '=', mine.recordId)
+        .executeTakeFirstOrThrow();
+      const expires = new Date(Date.now() + 30 * DAY);
+      await db
+        .insertInto('media')
+        .values({
+          id: fileId,
+          kind: 'pdf_export',
+          owner_user_id: owner,
+          object_key: key,
+          content_type: 'application/pdf',
+          byte_size: 4,
+          status: 'ready',
+          delete_after: expires,
+        })
+        .execute();
+      const made = await db
+        .insertInto('pdf_exports')
+        .values({
+          user_id: owner,
+          template_key: 'mise',
+          status: 'ready',
+          media_id: fileId,
+          expires_at: expires,
+        })
+        .returning('id')
+        .executeTakeFirstOrThrow();
+      await db
+        .insertInto('pdf_export_items')
+        .values({ export_id: made.id, record_id: mine.recordId, position: 0 })
+        .execute();
+    });
     const get = app.storage.get.bind(app.storage);
-    let takenDown = false;
+    let takenDown = 0;
     const spy = vi.spyOn(app.storage, 'get').mockImplementation(async (key) => {
       const bytes = await get(key);
-      if (!takenDown && key.includes('/photos/')) {
-        takenDown = true;
-        await runWithTenant(a.id, () =>
-          db
-            .updateTable('media')
-            .set({ status: 'taken_down' })
-            .where('id', '=', mine.mediaId)
-            .execute(),
-        );
+      if (takenDown === 0 && key.includes('/photos/')) {
+        const answer = await call('POST', `/api/media/${mine.mediaId}/take-down`, principal, {
+          reason: 'A face in the picture.',
+        });
+        takenDown = answer.statusCode;
       }
       return bytes;
     });
@@ -604,7 +641,7 @@ describe('the access bundle', () => {
     } finally {
       spy.mockRestore();
     }
-    expect(takenDown).toBe(true);
+    expect(takenDown).toBe(200);
     const download = await call('GET', `/api/rights/${id}/bundle`, mine.cookie);
     expect(download.statusCode).toBe(200);
     expect(Object.keys(unzipSync(new Uint8Array(download.rawPayload)))).toEqual(['data.json']);

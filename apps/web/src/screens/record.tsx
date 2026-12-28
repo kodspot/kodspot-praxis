@@ -36,6 +36,7 @@ import { r } from '../messages-records.ts';
 import { t } from '../messages.ts';
 import { remove as removeStored, onChange, write } from '../offline/store.ts';
 import {
+  dismissRefused,
   isNetworkError,
   keep,
   offlineFirst,
@@ -383,7 +384,10 @@ export default function RecordScreen({ data, me, id }: { data: Bootstrap; me: Me
     if (leftOver) void savePending({ ...leftOver, problem: undefined }).catch(() => undefined);
   }, [leftOver]);
   let body;
-  if (record.error instanceof ApiError && record.error.status === 404) {
+  if (
+    (record.error instanceof ApiError && record.error.status === 404) ||
+    pending.data?.refused?.removed
+  ) {
     body = <EmptyState title={r.notFound} />;
   } else if (record.error || units.error || ingredients.error) {
     body = (
@@ -433,7 +437,11 @@ export default function RecordScreen({ data, me, id }: { data: Bootstrap; me: Me
         <NotApplied
           refused={pending.data.refused}
           units={units.data ?? []}
-          onDismiss={() => void savePending({ recordId: id }).then(() => pending.refetch())}
+          onDismiss={() =>
+            void pendingFor(id)
+              .then((entry) => entry && dismissRefused(entry))
+              .then(() => pending.refetch())
+          }
         />
       ) : null}
       {body}
@@ -692,6 +700,8 @@ function Editor({
     };
   }
 
+  const refusedNow = useRef(pending?.refused);
+  refusedNow.current = pending?.refused;
   /** Keeps every change not yet on the server on the device, so nothing is lost offline. */
   function persistNow() {
     clearTimeout(persistTimer.current);
@@ -705,6 +715,8 @@ function Editor({
     const table = dirtyLines.current ? linesBody(latest.current) : inFlight.current.lines;
     const writing = savePending({
       recordId: record.id,
+      // What was refused stays until the student has read it, whatever opens meanwhile.
+      ...(refusedNow.current ? { refused: refusedNow.current } : {}),
       ...(patch ? { patch } : {}),
       ...(table ? { lines: table } : {}),
       ...(submitQueued.current

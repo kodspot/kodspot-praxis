@@ -108,6 +108,13 @@ export async function waiting(): Promise<{
   };
 }
 
+/** The student has read what could not be applied: it goes, with photos of a sheet taken off. */
+export async function dismissRefused(entry: Pending): Promise<void> {
+  if (entry.refused?.removed)
+    for (const photo of await pendingPhotos(entry.recordId)) await remove('photos', photo.clientId);
+  await savePending({ ...entry, refused: undefined });
+}
+
 /** Anything on the device that signing out would lose, sent or not. */
 export async function anythingKept(): Promise<boolean> {
   const [entries, photos] = await Promise.all([readAll('outbox'), readAll('photos')]);
@@ -269,18 +276,22 @@ function syncRecord(id: string): Promise<void> {
       if (isNetworkError(error)) return; // tried again when the network is back
       if (!(error instanceof ApiError)) throw error;
       const now = (await pendingFor(id)) ?? entry;
-      if (error.code === 'locked' || error.status === 404) {
+      const removed = error.status === 404 && error.code === 'not_found';
+      if (error.code === 'locked' || removed) {
         // Submitted meanwhile, or the sheet was taken off by a professor (audit A8): these changes
         // cannot apply; kept for the student to read (rule 7), and no longer sent.
         await savePending({
           recordId: id,
           refused: {
-            ...(now.patch ? { patch: now.patch } : {}),
+            ...now.refused,
+            ...(now.patch ? { patch: { ...now.refused?.patch, ...now.patch } } : {}),
             ...(now.lines ? { lines: now.lines.lines } : {}),
             at: new Date().toISOString(),
-            ...(error.status === 404 ? { removed: true as const } : {}),
+            ...(removed ? { removed: true as const } : {}),
           },
         });
+        // No copy of it opens offline as if it could still be written.
+        if (removed) await remove('cache', `/api/records/${id}`).catch(() => undefined);
         return;
       }
       // Turned down (something missing or wrong): the editor shows why; the submit waits for the

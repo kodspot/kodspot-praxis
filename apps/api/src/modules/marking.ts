@@ -8,6 +8,7 @@ import {
   ASSESSMENT_STATUS,
   can,
   RECORD_STATUS,
+  SESSION_STATUS,
   setResourceRule,
   type RequestUser,
 } from '@praxis/shared';
@@ -93,6 +94,7 @@ async function forReview(db: Db, user: RequestUser, id: string) {
     .select([
       'r.id',
       'r.student_id',
+      'r.session_id',
       'r.status',
       'r.dish_name',
       'r.return_note',
@@ -646,6 +648,20 @@ export function registerMarking(router: Router, db: Db): void {
     handler: async ({ user, params, body, req }) => {
       const record = await forReview(db, user, params.id);
       const team = await db.transaction().execute(async (trx) => {
+        // Held as a cancellation holds it. The student could not correct a cancelled practical's
+        // sheet, and what it took from the stores would go back though it was cooked (ADR-0033).
+        const session = await trx
+          .selectFrom('activity_sessions')
+          .select('status')
+          .where('id', '=', record.session_id)
+          .forShare()
+          .executeTakeFirst();
+        if (session?.status === SESSION_STATUS.archived)
+          throw new HttpError(
+            409,
+            'cancelled',
+            'This practical was cancelled, so its sheets cannot be sent back for correction.',
+          );
         const current = await trx
           .selectFrom('work_records')
           .select(['status', 'method', 'notes', 'session_id', 'dish_id', 'team_no'])

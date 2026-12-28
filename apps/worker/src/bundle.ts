@@ -508,6 +508,21 @@ export async function buildBundle(
           .execute();
         if (still.length < photos.length) throw new Error('photo gone');
       }
+      // A journal that printed such a photo is past its day from the take-down on. Asked after the
+      // photos, the order a take-down locks them in.
+      const journals = files.filter((f) => f.kind === 'pdf_export').map((f) => f.id);
+      if (journals.length > 0) {
+        const still = await trx
+          .selectFrom('media')
+          .select('id')
+          .where('id', 'in', journals)
+          .where((eb) =>
+            eb.or([eb('delete_after', 'is', null), eb('delete_after', '>', new Date())]),
+          )
+          .forShare()
+          .execute();
+        if (still.length < journals.length) throw new Error('photo gone');
+      }
       await trx
         .insertInto('media')
         .values({
@@ -558,7 +573,7 @@ export async function buildBundle(
       if (error instanceof Error && error.message === 'photo gone') return 'again' as const;
       throw error;
     });
-  if (kept === 'again') return await buildBundle(deps, tenantId, requestId, now);
+  if (kept === 'again') return await buildBundle(deps, tenantId, requestId);
   return kept ? 'ready' : 'skipped';
 }
 

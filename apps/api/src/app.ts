@@ -432,7 +432,7 @@ export async function buildApp(
   registerRemoval(router, o.db, o.queue);
   registerRights(router, o.db, o.queue, o.storage);
   registerAudit(router, o.db);
-  registerPhotos(router, o.db, o.storage, o.env.AUTH_SECRET);
+  registerPhotos(router, o.db, o.storage, o.env.AUTH_SECRET, o.queue);
   registerWriting(router, o.db, o.writing);
   registerInvites(router, o.db, o.breachCheck);
   registerPrivacy(router, o.db);

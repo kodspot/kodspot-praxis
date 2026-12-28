@@ -10,7 +10,7 @@ let full = false;
 /** A call the server turns down with a 400. */
 let refused = '';
 /** A call the server turns down with a 409 of this code. */
-let conflict: { path: string; code: string } | null = null;
+let conflict: { path: string; code: string; status?: number } | null = null;
 /** A record the server no longer has (taken off by a professor). */
 let gone = '';
 const bodies: unknown[] = [];
@@ -45,7 +45,7 @@ vi.mock('../api.ts', () => ({
     calls.push(`${method} ${path}`);
     bodies.push(payload);
     if (path === refused) throw new ApiError(400);
-    if (path === conflict?.path) throw new ApiError(409, conflict.code);
+    if (path === conflict?.path) throw new ApiError(conflict.status ?? 409, conflict.code);
     if (gone && path.startsWith(`/api/records/${gone}`)) throw new ApiError(404, 'not_found');
     return {};
   },
@@ -54,7 +54,7 @@ vi.stubGlobal('navigator', {
   onLine: true,
   locks: { request: (_name: string, work: () => unknown) => work() },
 });
-const { syncAll, waiting } = await import('./sync.ts');
+const { dismissRefused, syncAll, waiting } = await import('./sync.ts');
 
 const waits = (recordId: string): Pending => ({
   recordId,
@@ -141,5 +141,23 @@ describe('syncAll', () => {
     calls.length = 0;
     await syncAll();
     expect(calls).toEqual([]);
+    // Read: it goes, with a photo of it that could not go.
+    photos.set('p', {
+      clientId: 'p',
+      recordId: 'a',
+      blob: new Blob(),
+      credit: '',
+      capturedAt: '',
+      problem: 'Not found',
+    });
+    const kept = outbox.get('a');
+    if (kept) await dismissRefused(kept);
+    expect([outbox.size, photos.size]).toEqual([0, 0]);
+  });
+  it('keeps trying when the server does not know the college, which says nothing of the sheet', async () => {
+    outbox.set('a', waits('a'));
+    conflict = { path: '/api/records/a', code: 'unknown_host', status: 404 };
+    await syncAll();
+    expect(outbox.get('a')).toEqual(waits('a'));
   });
 });

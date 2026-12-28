@@ -2,7 +2,7 @@
 // the upload window, who sees and changes them.
 import { randomBytes } from 'node:crypto';
 import { PassThrough } from 'node:stream';
-import { runWithTenant, sql } from '@praxis/db';
+import { QUEUES, runWithTenant, sql } from '@praxis/db';
 import { uuidv7 } from '@praxis/shared';
 import { incomingKey, keyFor } from '@praxis/storage';
 import { syntheticJpeg } from '@praxis/storage/fixtures';
@@ -756,19 +756,23 @@ describe('take-down (SECURITY.md section 7, audit A35)', () => {
     ]);
     // The journal that printed it can no longer be downloaded: it is made again without it.
     expect(after.journal.expires_at?.getTime()).toBeLessThanOrEqual(Date.now());
-    // Nor does its file, or a bundle of the student's data already made, hand the photo out.
+    // Nor does its file, or a bundle of the student's data already made, hand the photo out: the
+    // bundle is being made again.
     const kept = await runWithTenant(a.id, () =>
       db
         .selectFrom('pdf_exports as e')
         .innerJoin('media as m', 'm.id', 'e.media_id')
         .innerJoin('rights_requests as r', 'r.user_id', 'e.user_id')
-        .select(['m.delete_after', 'r.bundle_expires_at'])
+        .select(['m.delete_after', 'r.id', 'r.bundle_status', 'r.bundle_media_id'])
         .where('e.id', '=', journal)
-        .where('r.bundle_status', '=', 'ready')
+        .where('r.type', '=', 'access')
         .executeTakeFirstOrThrow(),
     );
     expect(kept.delete_after?.getTime()).toBeLessThanOrEqual(Date.now());
-    expect(kept.bundle_expires_at?.getTime()).toBeLessThanOrEqual(Date.now());
+    expect(kept).toMatchObject({ bundle_status: 'pending', bundle_media_id: null });
+    expect(await app.queue.findJobs(QUEUES.bundle, { data: { requestId: kept.id } })).toHaveLength(
+      1,
+    );
     // Once: it is no longer there to take down. The principal may take down any photo.
     expect((await takeDown(teacher, mediaId, reason)).statusCode).toBe(404);
     expect((await takeDown(boss, other, reason)).statusCode).toBe(200);
