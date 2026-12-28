@@ -1057,9 +1057,12 @@ export function registerSessions(router: Router, db: Db): void {
         .executeTakeFirstOrThrow();
       await db.transaction().execute(async (trx) => {
         // One change at a time, and no sheet is started on a dish while the menu is replaced.
+        // Its day and semester are read here too: a change saved since the read moved them (A59).
         const { rows: locked } = await sql<{
           updated_at: Date;
-        }>`select updated_at from activity_sessions where id = ${session.id} for update`.execute(
+          term_id: string | null;
+          on: string;
+        }>`select updated_at, term_id, scheduled_on::text as on from activity_sessions where id = ${session.id} for update`.execute(
           trx,
         );
         // Saved by someone else since the planner read it (audit A24); the whole form would undo it.
@@ -1108,11 +1111,8 @@ export function registerSessions(router: Router, db: Db): void {
         refuseClash(clashes, body.bookAnyway);
         const published = session.publishState === 'published';
         const status = body.publish === 'draft' ? SESSION_STATUS.draft : SESSION_STATUS.open;
-        const { term_id: termBefore } = await trx
-          .selectFrom('activity_sessions')
-          .select('term_id')
-          .where('id', '=', session.id)
-          .executeTakeFirstOrThrow();
+        const termBefore = locked[0]?.term_id ?? null;
+        const dayBefore = locked[0]?.on ?? session.scheduledOn;
         // Only an open session is changed: one cancelled meanwhile is not brought back.
         const changed = await trx
           .updateTable('activity_sessions')
@@ -1138,7 +1138,7 @@ export function registerSessions(router: Router, db: Db): void {
         // Moved to another day: the sheets not yet submitted that still carry the old day take
         // the new one and its semester; a date the student wrote, or a signed sheet, stays (audit A59).
         let sheetsMoved = 0;
-        if (body.scheduledOn !== session.scheduledOn || termId !== termBefore) {
+        if (body.scheduledOn !== dayBefore || termId !== termBefore) {
           const term = termId
             ? await trx
                 .selectFrom('terms')
@@ -1151,7 +1151,7 @@ export function registerSessions(router: Router, db: Db): void {
             .set({ record_on: body.scheduledOn, semester_no: term?.semester_no ?? null })
             .where('session_id', '=', session.id)
             .where('status', '=', RECORD_STATUS.draft)
-            .where('record_on', '=', session.scheduledOn)
+            .where('record_on', '=', dayBefore)
             .executeTakeFirst();
           sheetsMoved = Number(moved.numUpdatedRows);
         }
@@ -1178,7 +1178,7 @@ export function registerSessions(router: Router, db: Db): void {
           before: {
             subjectId: session.subjectId,
             termId: termBefore,
-            scheduledOn: session.scheduledOn,
+            scheduledOn: dayBefore,
             startTime: session.startTime,
             uploadWindowMinutes: session.uploadWindowMinutes,
             allowAlternateDish: session.allowAlternateDish,

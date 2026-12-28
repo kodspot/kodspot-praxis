@@ -1,6 +1,6 @@
 // Journey J3, lab sessions (SPEC.md section 5), and the syllabus dishes sessions draw on.
 import { randomBytes, randomUUID } from 'node:crypto';
-import { runWithTenant } from '@praxis/db';
+import { runWithTenant, sql } from '@praxis/db';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { todayIn } from '../src/modules/sessions.ts';
 import {
@@ -8,6 +8,7 @@ import {
   db,
   newCollege,
   newPerson,
+  platformDb,
   signIn,
   startApp,
   strongSession,
@@ -1463,6 +1464,56 @@ describe('audit A59: a practical moved to another day', () => {
     expect(of(first)).toMatchObject({ record_on: day(210), semester_no: 2 });
     expect(of(second)).toMatchObject({ record_on: day(-2), semester_no: 1 });
     expect(of(third)).toMatchObject({ record_on: day(0), semester_no: 1 });
+  });
+});
+
+describe('audit A59 (review): two planners move one practical at once', () => {
+  it('leaves the sheets on the day the practical ends on', async () => {
+    const [pupilOf] = await classmates(1);
+    const dishId = dishes[4] ?? '';
+    const { id } = await plan(teacher, { dishIds: [dishId] });
+    const sheet = (await join(pupilOf?.cookie ?? '', id, dishId)).json<{ id: string }>().id;
+    // Both planners read the practical on its first day, then wait on its row.
+    let release = () => {};
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let ready = () => {};
+    const locked = new Promise<void>((resolve) => {
+      ready = resolve;
+    });
+    const holder = platformDb.transaction().execute(async (trx) => {
+      await sql`select id from activity_sessions where id = ${id} for update`.execute(trx);
+      ready();
+      await held;
+    });
+    await locked;
+    const move = (on: string) =>
+      call('PATCH', `/api/sessions/${id}`, teacher, {
+        scheduledOn: on,
+        startTime: '09:30',
+        dishIds: [dishId],
+      });
+    const both = Promise.all([move(day(5)), move(day(7))]);
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+    release();
+    await holder;
+    expect((await both).map((r) => r.statusCode)).toEqual([200, 200]);
+    const [practical, record] = await runWithTenant(a.id, () =>
+      Promise.all([
+        db
+          .selectFrom('activity_sessions')
+          .select('scheduled_on')
+          .where('id', '=', id)
+          .executeTakeFirstOrThrow(),
+        db
+          .selectFrom('work_records')
+          .select('record_on')
+          .where('id', '=', sheet)
+          .executeTakeFirstOrThrow(),
+      ]),
+    );
+    expect(record.record_on).toBe(practical.scheduled_on);
   });
 });
 
