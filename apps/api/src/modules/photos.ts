@@ -731,7 +731,8 @@ export function registerPhotos(
           after: { recordId, reason: body.reason },
           requestId: req.id,
         });
-        // A journal that printed it can no longer be downloaded; the student makes it again.
+        // A journal that printed it can no longer be downloaded; the student makes it again. One
+        // being made checks its photos under a lock before it is kept, and is made again (worker).
         const now = new Date();
         await trx
           .updateTable('pdf_exports')

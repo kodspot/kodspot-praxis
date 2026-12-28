@@ -698,6 +698,50 @@ describe('journal files (audit A93, A34)', () => {
     expect(stored).toHaveLength(1);
     expect(await app.storage.get(stored[0] ?? '')).toBeNull();
   });
+  it('makes a journal again without a photo taken down while it was being made (review of A35)', async () => {
+    const cookie = (await signIn(app, a, pupilPerson)).cookie;
+    const record = await written(cookie, 'Taken down while printing.');
+    const created = await call('POST', '/api/journal/exports', cookie, {
+      template: 'mise',
+      recordIds: [record],
+    });
+    expect(created.statusCode).toBe(200);
+    const exportId = created.json<{ id: string }>().id;
+    const get = app.storage.get.bind(app.storage);
+    let takenDown = false;
+    // The worker has read the photo when the professor takes it down.
+    const spy = vi.spyOn(app.storage, 'get').mockImplementation(async (key) => {
+      const bytes = await get(key);
+      if (!takenDown && key.includes('/photos/')) {
+        takenDown = true;
+        await runWithTenant(a.id, () =>
+          db
+            .updateTable('media')
+            .set({ status: 'taken_down' })
+            .where('object_key', '=', key)
+            .execute(),
+        );
+      }
+      return bytes;
+    });
+    try {
+      await runWithTenant(a.id, () =>
+        renderExport({ db, storage: app.storage, typst, tenantId: a.id }, exportId),
+      );
+    } finally {
+      spy.mockRestore();
+    }
+    expect(takenDown).toBe(true);
+    const file = await call('GET', `/api/journal/exports/${exportId}/file`, cookie);
+    expect(file.statusCode).toBe(200);
+    const { text } = await extractText(await getDocumentProxy(new Uint8Array(file.rawPayload)), {
+      mergePages: true,
+    });
+    expect(text).toContain('Taken down while printing.');
+    // The photo's credit is printed beside it: gone with it.
+    expect(text).not.toContain('Chef Asha');
+  });
+
   it('removes the old file of a journal made again after it expired, the same night (audit A34)', async () => {
     const cookie = (await signIn(app, a, pupilPerson)).cookie;
     const { exportId } = await exported([second], 'mise', cookie);

@@ -349,9 +349,23 @@ export async function renderExport(deps: JournalDeps, exportId: string): Promise
     const sha256 = createHash('sha256').update(pdf).digest();
     const pages = pageCount(pdf);
     const expires = new Date(Date.now() + KEEP_MS);
-    await db
+    // The photos it printed (the college's logo apart).
+    const printed = files.filter((f) => f.file !== 'logo.jpg').map((f) => f.key);
+    const recorded = await db
       .transaction()
       .execute(async (trx) => {
+        // A photo taken down while this was made (audit A35): the take-down waits on these locks,
+        // then expires the journal; one taken down first sends this back to be made again.
+        if (printed.length > 0) {
+          const still = await trx
+            .selectFrom('media')
+            .select('id')
+            .where('object_key', 'in', printed)
+            .where('status', '=', 'ready')
+            .forShare()
+            .execute();
+          if (still.length < printed.length) return false;
+        }
         await trx
           .insertInto('media')
           .values({
@@ -391,12 +405,17 @@ export async function renderExport(deps: JournalDeps, exportId: string): Promise
             link: '/journal',
           })
           .execute();
+        return true;
       })
       .catch(async (error: unknown) => {
         // Not recorded: nothing else would find the file, so it goes now (audit A93).
         await storage.remove(key);
         throw error;
       });
+    if (!recorded) {
+      await storage.remove(key);
+      return await renderExport(deps, exportId);
+    }
     return true;
   } finally {
     await rm(work, { recursive: true, force: true });
