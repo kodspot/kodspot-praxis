@@ -30,6 +30,11 @@ Found on the way and fixed: every text area in the app ignored its height, so al
 | Integration | new in `functions.int.test.ts`: copying for another customer; suggestions never cross customers or colleges; earlier customers for planners only. New in `function-papers.int.test.ts`: "(for 40)" on the paper |
 | Browser | `e2e/functions.spec.ts`: the 7 journeys, and a new one for a second booking (pickers by keyboard and by finger, suggestions, leaving, a customer who returns, starting from an earlier function), each with accessibility checks |
 
+## On dev and prod
+
+- PR #125 merged and v0.12.0 checked on live dev, 28 Dec 2026, as professor, principal, chef and student with synthetic data: written from the pickers and suggestions, a returning customer, copied for another customer with nothing of the first, a menu with a line for 40, sent, permitted, issued and printed on one page; laptop, tablet and phone sizes, and the dark theme. A student and a chef are refused the customers (403).
+- On prod the same day (Kishan approved): the image checked on dev, no restart, no error logged, no failed job.
+
 ## Known limits
 
 - A version issued before this whose menu has a line with its own number of guests is shown as changed: a new version would print that number. Issued versions themselves print unchanged.

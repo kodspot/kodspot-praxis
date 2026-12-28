@@ -156,7 +156,7 @@ afterAll(async () => {
   await closeDbs();
 });
 
-describe('Phase 23a: functions', () => {
+describe('Phase 23a: banquet orders', () => {
   it('is off until the principal turns it on', async () => {
     expect((await call('GET', '/api/functions', boss)).json()).toEqual({
       enabled: false,
@@ -176,7 +176,7 @@ describe('Phase 23a: functions', () => {
     await call('PUT', '/api/settings/functions', foreignBoss, { enabled: true }, b);
   });
 
-  it('lets only a professor the principal allows plan functions; a chef reads, a student never', async () => {
+  it('lets only a professor the principal allows plan banquet orders; a chef reads, a student never', async () => {
     // From Phase 23b a student and a professor read the functions they are put on: none here.
     for (const cookie of [pupil, professor])
       expect((await call('GET', '/api/functions', cookie)).json()).toEqual({
@@ -242,7 +242,7 @@ describe('Phase 23a: functions', () => {
     expect(JSON.stringify(added.json())).toContain('A chef is not in a batch');
   });
 
-  it('numbers each function in turn, with the college’s prefix, and keeps colleges apart', async () => {
+  it('numbers each banquet order in turn, with the college’s prefix, and keeps colleges apart', async () => {
     const first = await read(await make());
     const second = await read(await make());
     const [year, n1] = first.number.split('/');
@@ -390,7 +390,7 @@ describe('Phase 23a: functions', () => {
     const told = await inbox(principal, 'function_changed');
     expect(told).toHaveLength(before + 1);
     expect(told.at(-1)).toMatchObject({
-      title: 'A permitted function’s booking details have changed',
+      title: 'A permitted banquet order’s booking details have changed',
     });
     expect(told.at(-1)?.body).toContain(
       'who is billed, the mobile number, the payment mode, who is in charge. The permission stands.',
@@ -425,7 +425,7 @@ describe('Phase 23a: functions', () => {
     expect(gone).toMatchObject({ status: 'withdrawn', permitted: null, changeWaiting: false });
     expect(gone.may).toMatchObject({ send: true, withdraw: false });
     expect((await inbox(prof, 'function_decided')).at(-1)).toMatchObject({
-      title: 'The permission for your function is withdrawn',
+      title: 'The permission for your banquet order is withdrawn',
     });
 
     // Permitted again, changed, and the change refused: the earlier permission ends with it.
@@ -450,7 +450,7 @@ describe('Phase 23a: functions', () => {
   });
 
   it('warns of a lab booked at that time, and books over it only when told', async () => {
-    const labId = (await call('POST', '/api/labs', boss, { name: 'Function test lab' })).json<{
+    const labId = (await call('POST', '/api/labs', boss, { name: 'Banquet order test lab' })).json<{
       id: string;
     }>().id;
     const inLab = { ...lunch, venue: null, labId, heldOn: '2031-07-01' };
@@ -461,7 +461,7 @@ describe('Phase 23a: functions', () => {
       endTime: '15:00',
     });
     expect(clash.statusCode).toBe(409);
-    expect(clash.json<{ message: string }>().message).toContain('another function (Meeting)');
+    expect(clash.json<{ message: string }>().message).toContain('another banquet order (Meeting)');
     // Back to back is no clash.
     expect(
       (
@@ -480,7 +480,7 @@ describe('Phase 23a: functions', () => {
     ).toBe(400);
   });
 
-  it('cancels with a reason, never deletes, and copies a past function without its date', async () => {
+  it('cancels with a reason, never deletes, and copies a past banquet order without its date', async () => {
     const id = await make({ ...lunch, idCopyCollected: true });
     await step(id, 'send', professor);
     await permit(id);
@@ -500,7 +500,7 @@ describe('Phase 23a: functions', () => {
     });
     expect((await save(id, { note: 'Too late' })).statusCode).toBe(409);
     expect((await inbox(principal, 'function_decided')).at(-1)?.title).toBe(
-      'A function is cancelled',
+      'A banquet order is cancelled',
     );
     // The database refuses it too, so its issued versions and updates cannot go with it; only a
     // demo college's refresh removes functions (audit A80).
@@ -539,7 +539,7 @@ describe('Phase 23a: functions', () => {
   });
 
   // Phase 25: a new function starts from an earlier one, for its customer or for another.
-  it('copies a function for another customer with nothing of the first', async () => {
+  it('copies a banquet order for another customer with nothing of the first', async () => {
     const id = await make({
       ...lunch,
       bookedBy: 'Synthetic Contact',
@@ -674,8 +674,10 @@ describe('Phase 23a: functions', () => {
       expect((await call('POST', '/api/functions', professor, body)).statusCode).toBe(400);
   });
 
-  it('looks at the lab again when a refused function is sent again (review)', async () => {
-    const labId = (await call('POST', '/api/labs', boss, { name: 'Function resend lab' })).json<{
+  it('looks at the lab again when a refused banquet order is sent again (review)', async () => {
+    const labId = (
+      await call('POST', '/api/labs', boss, { name: 'Banquet order resend lab' })
+    ).json<{
       id: string;
     }>().id;
     const inLab = { ...lunch, venue: null, labId, heldOn: '2031-08-01' };

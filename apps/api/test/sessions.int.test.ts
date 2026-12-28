@@ -1618,7 +1618,7 @@ describe('audit A24, A41, A58, A60: the planner', () => {
     expect(again.statusCode).toBe(200);
   });
 
-  it('A41: warns of a function booked in the lab, naming no customer', async () => {
+  it('A41: warns of a banquet order booked in the lab, naming no customer', async () => {
     const kitchen = await newLab(`Kitchen ${tag()}`);
     const host = await newPerson(a, 'principal');
     await runWithTenant(a.id, () =>
@@ -1643,7 +1643,7 @@ describe('audit A24, A41, A58, A60: the planner', () => {
     const clash = await plan(teacher, at);
     expect(clash.response.statusCode).toBe(409);
     const message = clash.response.json<{ message: string }>().message;
-    expect(message).toContain('function from 11:00 to 15:00');
+    expect(message).toContain('banquet order from 11:00 to 15:00');
     expect(message).not.toContain('Synthetic Party Name');
     expect((await plan(teacher, { ...at, bookAnyway: true })).response.statusCode).toBe(200);
   });

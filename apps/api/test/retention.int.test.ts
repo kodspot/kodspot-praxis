@@ -262,6 +262,58 @@ describe('retention at course end', () => {
     expect((await told(student.id)).emails).toHaveLength(2);
   });
 
+  it('erases after a second round of warnings when no email can be delivered, the app’s own warnings standing (Kishan, 28 Dec 2026)', async () => {
+    const { student } = await studentOfBatch('2026-06-30');
+    const end = Date.parse('2027-06-30T00:00:00Z');
+    await night(new Date(end - 30 * DAY));
+    await emailed(student.id, 'failed');
+    // The second round: 30 days from the new warning.
+    const again = end - 1 * DAY;
+    await night(new Date(again));
+    await emailed(student.id, 'failed');
+    await night(new Date(again + 27 * DAY));
+    expect((await told(student.id)).emails).toHaveLength(2);
+    await night(new Date(again + 28 * DAY));
+    await emailed(student.id, 'failed');
+    expect(await statusOf(student.id)).toBe('active');
+    // Each warning is in the app, the last of them 48 hours before.
+    const seen = await told(student.id);
+    expect(seen.emails).toEqual(['retention_first', 'retention_first', 'retention_last']);
+    expect(seen.inbox).toHaveLength(3);
+    await night(new Date(again + 29 * DAY));
+    expect(await statusOf(student.id)).toBe('active');
+    await night(new Date(again + 30 * DAY + 60_000));
+    expect(await statusOf(student.id)).toBe('erased');
+  });
+
+  it('does not count a warning given for an earlier course end as a round (review of Phase 26)', async () => {
+    const { student, batchId } = await studentOfBatch('2026-06-30');
+    const end = Date.parse('2027-06-30T00:00:00Z');
+    await night(new Date(end - 30 * DAY));
+    await emailed(student.id, 'failed');
+    // The course end was typed wrong: fifteen days later, so the warnings start over.
+    await runWithTenant(a.id, () =>
+      db
+        .updateTable('batches')
+        .set({ course_ends_on: '2026-07-15' })
+        .where('id', '=', batchId)
+        .execute(),
+    );
+    await night(new Date(end - 25 * DAY));
+    const moved = end + 15 * DAY;
+    await night(new Date(moved - 30 * DAY));
+    await emailed(student.id, 'failed');
+    // The first round for this date failed: a second one is due, not the last warning.
+    await night(new Date(moved - 1 * DAY));
+    expect((await told(student.id)).emails).toEqual([
+      'retention_first',
+      'retention_first',
+      'retention_first',
+    ]);
+    await night(new Date(moved + 2 * DAY));
+    expect(await statusOf(student.id)).toBe('active');
+  });
+
   it('counts a warning email still waiting days after it was made as not sent, and warns again (review of A87)', async () => {
     const { student } = await studentOfBatch('2026-06-30');
     const end = Date.parse('2027-06-30T00:00:00Z');

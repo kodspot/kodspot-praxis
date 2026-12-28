@@ -637,6 +637,7 @@ describe('J12: block and delete', () => {
     await refused(`/api/people/${other.id}/delete`, { reason: 'Testing' });
     await refused(`/api/people/${other.id}/sessions/end`);
     await refused(`/api/people/${other.id}/one-time-password`);
+    await refused(`/api/people/${other.id}/second-step/reset`);
     await refused(`/api/people/${other.id}`, { email: `taken-${tag()}@example.com` }, 'PATCH');
     // In bulk, skipped.
     expect(

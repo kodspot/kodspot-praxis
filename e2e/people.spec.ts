@@ -262,3 +262,40 @@ test('a parent letter starts from what the last one allowed, so adding one purpo
     ]),
   });
 });
+
+test('a professor who lost their second step is let back in by the principal, and sets up a new one (Kishan, 28 Dec 2026)', async ({
+  page,
+  browser,
+  request,
+  baseURL,
+}) => {
+  await staff(page, request, String(baseURL), 'principal');
+  const theirs = await browser.newContext({ baseURL: String(baseURL) });
+  try {
+    const professor = await staff(await theirs.newPage(), request, String(baseURL), 'professor');
+    await page.goto('/people');
+    await page.getByLabel('Search by name, email or URN').fill(professor.email);
+    // The list as it was goes first: one person is left when the search has answered.
+    const found = page.getByRole('main').getByRole('button', { name: /Synthetic/ });
+    await expect(found).toHaveCount(1);
+    await found.click();
+    const sheet = page.getByRole('dialog');
+    await sheet.getByRole('button', { name: 'Reset their second step' }).click();
+    await expect(sheet.getByText(/^Reset\. They can sign in/)).toBeVisible();
+    await expectAccessible(page);
+
+    // A new phone, with nothing of the old one: the same password, then a new second step.
+    const fresh = await browser.newContext({ baseURL: String(baseURL) });
+    try {
+      const phone = await fresh.newPage();
+      await addVirtualAuthenticator(phone);
+      await signIn(phone, professor);
+      await phone.getByRole('button', { name: 'Add a passkey' }).click();
+      await expect(phone.getByRole('heading', { name: /Good to see you/ })).toBeVisible();
+    } finally {
+      await fresh.close();
+    }
+  } finally {
+    await theirs.close();
+  }
+});

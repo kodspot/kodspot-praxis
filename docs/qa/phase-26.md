@@ -1,0 +1,25 @@
+# Phase 26: banquet orders, and three decisions (28 Dec 2026)
+
+Kishan's answers after v0.12.0. No migration.
+
+| Decision | What changed |
+|---|---|
+| Functions is called "Banquet orders" | Every text a person reads: the menu, home page, screens, Settings, People, Stores, notices, printed register, records and reports, and file names. The code, tables, permission keys and web address (`/functions`) keep "function", so old links and notices still open. The fields copied from the college's paper keep their names ("Nature of the function", "Date of the function") |
+| The principal resets a lost second step | People, the person's page, "Reset their second step" (SPEC J1.19, SECURITY.md section 3). Never one's own, never another principal's |
+| A warning email that can never be delivered | One more round of 30 days, then the records are erased; the warnings in the app stand alone (PRIVACY.md section 7) |
+| `main` is protected | Ruleset "Protect main" (ADR-0016 amendment): pull request, ten checks, no force-push, no deletion |
+| A customer's contact | Kept for now; the college answers PRIVACY.md question 17 |
+
+## Tests
+
+| Layer | Result |
+|---|---|
+| Type-check, lint, format | clean |
+| Unit | 256 passed |
+| Integration (people, removal, retention, email, functions, sessions, bundle) | 208 passed. New: the reset ends only that person's second step and sessions, tells them and is audited; a professor cannot do it; refused for oneself, another principal and another college; an address that takes no email gets two rounds of warnings, then the erasure; a warning given for an earlier course end is not one of them (review) |
+| Browser | `functions.spec.ts` and `people.spec.ts`; new: a professor with a new phone is let back in and sets up a new second step |
+
+## Known limits
+
+- Notices already in someone's inbox keep the word "function".
+- After a reset, the account stands on its password alone until the person sets up a new second step: the page tells the principal to do it only when sure who is asking.

@@ -8,7 +8,7 @@ import { renderPoster } from './lab-poster.ts';
 const typst = 'no-such-typst';
 
 describe('papers for someone who has gone', () => {
-  it('makes no function paper', async () => {
+  it('makes no banquet order paper', async () => {
     const paper = await renderPaper(
       typst,
       { name: 'Synthetic College', header: null, logo: null },

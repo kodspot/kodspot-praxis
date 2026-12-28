@@ -24,7 +24,7 @@ import { addUpdate } from './function-team.ts';
 import { menuOf, rows, sees, zoneOf, type Row } from './functions.ts';
 
 const S = FUNCTION_STATUS;
-const notFound = () => new HttpError(404, 'not_found', 'There is no such function.');
+const notFound = () => new HttpError(404, 'not_found', 'There is no such banquet order.');
 const Day = z.iso
   .date()
   .refine((d) => d >= '2000-01-01' && d <= '2100-12-31', 'Use a date from 2000 to 2100.');
@@ -397,7 +397,7 @@ export function registerFunctionPapers(
             'conflict',
             row.status === S.awaiting && row.permitted !== null
               ? 'A change waits for the principal. Issue the new version once it is permitted.'
-              : 'Only a function the principal has permitted is issued.',
+              : 'Only a banquet order the principal has permitted is issued.',
           );
         const snapshot = await snapshotOf(trx, row);
         const last = await trx
@@ -563,13 +563,13 @@ export function registerFunctionPapers(
         .execute();
       if (!req.tenant) throw notFound();
       if (found.length === 0)
-        throw new HttpError(404, 'not_found', 'No function was held in that period.');
+        throw new HttpError(404, 'not_found', 'No banquet order was held in that period.');
       // Never a paper that looks complete and is not.
       if (found.length > PRINT_CAP)
         throw new HttpError(
           400,
           'invalid_request',
-          `That period has more than ${PRINT_CAP} functions. Print a shorter period.`,
+          `That period has more than ${PRINT_CAP} banquet orders. Print a shorter period.`,
         );
       const versions = await versionsOf(
         db,
