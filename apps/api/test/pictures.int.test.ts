@@ -4,6 +4,7 @@ import { runWithTenant, sql } from '@praxis/db';
 import sharp from 'sharp';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { runRetention } from '../../worker/src/erasure.ts';
+import { todayIn } from '../src/modules/sessions.ts';
 import { readyProfilePhotos } from '../src/pictures.ts';
 import {
   closeDbs,
@@ -393,6 +394,35 @@ describe('pictures, review fixes', () => {
       { from_status: 'pending', to_status: 'ready' },
       { from_status: 'ready', to_status: 'deleted' },
     ]);
+  });
+
+  it('keeps a photo given at 18 on the college’s day, not a day behind it at night (audit A99)', async () => {
+    const { person, cookie } = await studentIn(batchId);
+    await consent(cookie, true);
+    const set = await call('PUT', '/api/me/picture/photo', cookie, { jpeg: await jpeg() });
+    const id = set.json<Picture>().shown.photoId ?? '';
+    // 18 today in India: the night runs at 03:00 there, still yesterday in UTC. Today's night, so
+    // no session ends with a moved clock.
+    const day = todayIn('Asia/Kolkata');
+    await runWithTenant(a.id, () =>
+      db
+        .updateTable('users')
+        .set({ date_of_birth: sql<string>`(${day}::date - interval '18 years')::date` })
+        .where('id', '=', person.id)
+        .execute(),
+    );
+    const night = new Date(`${day}T03:00:00+05:30`);
+    await runWithTenant(a.id, () => runRetention({ db, storage: app.storage }, night));
+    expect(await photoRow(id)).toMatchObject({ status: 'ready' });
+    // At 18 the date of birth goes the same night (PRIVACY.md 5.6).
+    const born = await runWithTenant(a.id, () =>
+      db
+        .selectFrom('users')
+        .select('date_of_birth')
+        .where('id', '=', person.id)
+        .executeTakeFirstOrThrow(),
+    );
+    expect(born.date_of_birth).toBeNull();
   });
 
   it('leaves a file the store could not remove for the night, never without its row', async () => {

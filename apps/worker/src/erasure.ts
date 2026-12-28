@@ -387,6 +387,11 @@ export async function runRetention(deps: RetentionDeps, now: Date): Promise<Rete
       report.archivePurged += 1;
     });
 
+  // The college's own day, as the API counts it (collegeToday): the night runs at 03:00 in India,
+  // still yesterday in UTC (audit A99).
+  const { timezone } = await db.selectFrom('tenants').select('timezone').executeTakeFirstOrThrow();
+  const today = new Intl.DateTimeFormat('en-CA', { timeZone: timezone }).format(now);
+
   // Profile photos whose consent no longer holds (an 18th birthday on a parent's letter alone, a
   // corrected date of birth, a withdrawal that raced an upload): they stopped showing at once, and
   // are due now, for the purge below (PRIVACY.md section 7).
@@ -413,7 +418,6 @@ export async function runRetention(deps: RetentionDeps, now: Date): Promise<Rete
       .orderBy('created_at', 'desc')
       .orderBy('id', 'desc')
       .execute();
-    const today = now.toISOString().slice(0, 10);
     const letterNeeded = await setting(db, 'privacy.minor_parent_letter');
     for (const photo of shownPhotos) {
       const minor = letterNeeded && photo.minor_until !== null && photo.minor_until > today;
@@ -539,7 +543,7 @@ export async function runRetention(deps: RetentionDeps, now: Date): Promise<Rete
   await db
     .updateTable('users')
     .set({ date_of_birth: null })
-    .where('minor_until', '<=', sql<string>`${now}::date`)
+    .where('minor_until', '<=', today)
     .execute();
   await db
     .deleteFrom('invites')
