@@ -1357,3 +1357,56 @@ describe('a large import and the audit chain (audit A91)', () => {
       expect(await auditActions(id)).toEqual(['person.created', 'batch.joined', 'invite.queued']);
   });
 });
+
+describe('A lost second step (Kishan, 28 Dec 2026)', () => {
+  it('is reset by the principal: the old one ends, they are signed out and told, and set up a new one', async () => {
+    // A session of their own: a test above may have moved the clock on.
+    const head = await strongSession(app, a, await newPerson(a, 'principal'));
+    const chef = await newPerson(a, 'professor');
+    const theirs = await strongSession(app, a, chef);
+    const other = await newPerson(a, 'professor');
+    const others = await strongSession(app, a, other);
+    const url = `/api/people/${chef.id}/second-step/reset`;
+    // A professor cannot, not even for a colleague.
+    expect((await call('POST', url, others)).statusCode).toBe(403);
+    expect((await call('GET', '/api/me', theirs)).statusCode).toBe(200);
+
+    expect((await call('POST', url, head)).statusCode).toBe(200);
+    expect((await call('GET', '/api/me', theirs)).statusCode).toBe(401);
+    // The password is the same, and staff must set up a new second step before anything else.
+    const { cookie } = await signIn(app, a, chef);
+    expect((await call('GET', '/api/me', cookie)).json()).toMatchObject({
+      mfaEnrolmentRequired: true,
+      mfaStepUpRequired: false,
+    });
+    expect((await call('GET', '/api/functions', cookie)).statusCode).toBe(403);
+    const left = await runWithTenant(a.id, async () => ({
+      factors: await db
+        .selectFrom('auth_two_factors')
+        .select('user_id')
+        .where('user_id', 'in', [chef.id, other.id])
+        .execute(),
+      emails: await db
+        .selectFrom('email_messages')
+        .select('template')
+        .where('user_id', '=', chef.id)
+        .execute(),
+    }));
+    // Only theirs: a colleague's stays.
+    expect(left.factors).toEqual([{ user_id: other.id }]);
+    expect(left.emails).toEqual([{ template: 'second_step_reset' }]);
+    expect(await auditActions(chef.id)).toContain('person.second_step_reset');
+  });
+
+  it('is never reset for oneself this way, nor in another college', async () => {
+    const me = await newPerson(a, 'principal');
+    const head = await strongSession(app, a, me);
+    expect((await call('POST', `/api/people/${me.id}/second-step/reset`, head)).json().error).toBe(
+      'own',
+    );
+    const stranger = await newPerson(await newCollege(), 'professor');
+    expect(
+      (await call('POST', `/api/people/${stranger.id}/second-step/reset`, head)).statusCode,
+    ).toBe(404);
+  });
+});

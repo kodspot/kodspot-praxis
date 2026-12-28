@@ -106,7 +106,7 @@ const inbox = (person: Person) =>
       .selectFrom('notifications')
       .select('title')
       .where('user_id', '=', person.id)
-      .where('title', '=', 'Your work at a function is confirmed')
+      .where('title', '=', 'Your work on a banquet order is confirmed')
       .execute(),
   );
 const period = `from=${day()}&to=${day()}`;
@@ -160,7 +160,7 @@ afterAll(async () => {
   await closeDbs();
 });
 
-describe('Phase 23d and 23e: what a function leaves behind', () => {
+describe('Phase 23d and 23e: what a banquet order leaves behind', () => {
   it('is completed only once permitted and held, with every person said one by one', async () => {
     const all = [
       { userId: cook.id, outcome: 'worked', hours: 3 },
@@ -262,7 +262,7 @@ describe('Phase 23d and 23e: what a function leaves behind', () => {
     expect(await inbox(two)).toHaveLength(1);
   });
 
-  it('corrects a completed function’s team: someone left off is added with what they did, someone put on by mistake taken off (audit A43)', async () => {
+  it('corrects a completed banquet order’s team: someone left off is added with what they did, someone put on by mistake taken off (audit A43)', async () => {
     const past = await make({ heldOn: day(-2) });
     const [worker, forgotten, mistaken] = await Promise.all([
       newPerson(a, 'student'),
@@ -322,7 +322,7 @@ describe('Phase 23d and 23e: what a function leaves behind', () => {
         .orderBy('id', 'desc')
         .executeTakeFirst(),
     );
-    expect(off?.title).toBe('You are taken off a function');
+    expect(off?.title).toBe('You are taken off a banquet order');
     expect((await log(boss, forgotten.id)).json<Log>().entries).toHaveLength(1);
     // Audited as a correction.
     const audited = await runWithTenant(a.id, () =>
@@ -360,7 +360,7 @@ describe('Phase 23d and 23e: what a function leaves behind', () => {
     ).toEqual([]);
   });
 
-  it('gives each person their own record of functions, and staff the record of those they may see', async () => {
+  it('gives each person their own record of banquet orders, and staff the record of those they may see', async () => {
     const mine = (await log(first)).json<Log>();
     expect(mine).toMatchObject({ enabled: true, hours: 1.5 });
     expect(mine.entries).toEqual([
@@ -385,7 +385,7 @@ describe('Phase 23d and 23e: what a function leaves behind', () => {
     // A professor of the student's batch reads it, as they read the student's sheet.
     const programmeId = (
       await call('POST', '/api/academic/programmes', boss, {
-        name: 'Function test programme',
+        name: 'Banquet order test programme',
         code: 'FTP',
         durationSemesters: 6,
       })
@@ -393,7 +393,7 @@ describe('Phase 23d and 23e: what a function leaves behind', () => {
     const batchId = (
       await call('POST', '/api/academic/batches', boss, {
         programmeId,
-        name: 'Function test batch',
+        name: 'Banquet order test batch',
         startYear: 2026,
         courseEndsOn: '2029-05-31',
       })
@@ -431,7 +431,7 @@ describe('Phase 23d and 23e: what a function leaves behind', () => {
     );
   });
 
-  it('counts every function in a long record, and says when only the latest are listed (audit A70)', async () => {
+  it('counts every banquet order in a long record, and says when only the latest are listed (audit A70)', async () => {
     const veteran = await newPerson(a, 'chef');
     await runWithTenant(a.id, async () => {
       const made = await db
@@ -566,7 +566,7 @@ describe('Phase 23d and 23e: what a function leaves behind', () => {
     ).toEqual({ people: [] });
   });
 
-  it('shows the stores the permitted functions to come and what they need, never the customer', async () => {
+  it('shows the stores the permitted banquet orders to come and what they need, never the customer', async () => {
     const coming = (cookie: string) => call('GET', '/api/stores/functions', cookie);
     // The stores are off: nothing.
     expect((await coming(boss)).json()).toEqual({ functions: [], capped: false });
@@ -633,7 +633,7 @@ describe('Phase 23d and 23e: what a function leaves behind', () => {
     expect(report.find((p) => p.userId === worker.id)?.duties.map((d) => d.duty)).toEqual([was[0]]);
   });
 
-  it('answers with nothing while the college does not use Functions', async () => {
+  it('answers with nothing while the college does not use Banquet orders', async () => {
     await call('PUT', '/api/settings/functions', boss, { enabled: false });
     expect((await log(first)).json()).toEqual({
       enabled: false,

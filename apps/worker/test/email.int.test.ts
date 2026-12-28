@@ -304,15 +304,18 @@ describe('auth emails (J1.10)', () => {
     expect(sent).toEqual([]);
   });
 
-  it('tells the person when their password changed or a passkey was added', async () => {
+  it('tells the person when their password changed, a passkey was added or their second step was reset', async () => {
     const { mailer, sent } = capture();
     const changed = await queued('password_changed');
     const passkey = await queued('passkey_added');
     await runWithTenant(a.id, () => sendEmail(mailer, changed.id));
     await runWithTenant(a.id, () => sendEmail(mailer, passkey.id));
+    const reset = await queued('second_step_reset');
+    await runWithTenant(a.id, () => sendEmail(mailer, reset.id));
     expect(sent.map((m) => m.subject)).toEqual([
       expect.stringMatching(/password was changed/),
       expect.stringMatching(/passkey was added/),
+      expect.stringMatching(/second step was reset/),
     ]);
     for (const message of sent) {
       // When, in India's time, and what to do if it was not them.

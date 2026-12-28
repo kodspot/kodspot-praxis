@@ -481,7 +481,7 @@ describe('the access bundle', () => {
     }
   });
 
-  it('holds a staff member’s stores, the functions they ran or planned, and the notes they wrote (audit A100)', async () => {
+  it('holds a staff member’s stores, the banquet orders they ran or planned, and the notes they wrote (audit A100)', async () => {
     const chef = await newPerson(a, 'professor');
     const other = await newPerson(a, 'professor');
     const data = await runWithTenant(a.id, async () => {

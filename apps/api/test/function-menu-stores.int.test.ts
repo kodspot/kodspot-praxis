@@ -218,7 +218,7 @@ afterAll(async () => {
   await closeDbs();
 });
 
-describe('Phase 24: a function’s menu from the Catalogue', () => {
+describe('Phase 24: a banquet order’s menu from the Catalogue', () => {
   it('keeps a chosen dish, its course and its guests, and reads the menu course by course', async () => {
     expect(mainCourse).not.toBe('');
     expect(dessert).not.toBe('');
@@ -276,7 +276,7 @@ describe('Phase 24: a function’s menu from the Catalogue', () => {
     ]);
   });
 
-  it('prints the prospectus with its menu, and the copy of a function keeps course and guests', async () => {
+  it('prints the prospectus with its menu, and the copy of a banquet order keeps course and guests', async () => {
     await save({ menu: [{ name: 'Jeera Rice', dishId: riceDish, pax: 15 }, 'Welcome drink'] });
     const paper = await call('GET', `/api/functions/${fid}/prospectus`, boss);
     expect(paper.statusCode).toBe(200);
@@ -346,8 +346,8 @@ describe('Phase 24: a menu saved again as it was', () => {
   });
 });
 
-describe('Phase 24: a function and the stores', () => {
-  it('tells those who keep a store when a function is permitted and when its needs change', async () => {
+describe('Phase 24: a banquet order and the stores', () => {
+  it('tells those who keep a store when a banquet order is permitted and when its needs change', async () => {
     await save({ menu: [{ name: 'Jeera Rice', dishId: riceDish }] });
     // Not yet permitted: nothing for the stores to do, and nothing given out.
     expect(await told(stores)).toEqual([]);
@@ -364,9 +364,9 @@ describe('Phase 24: a function and the stores', () => {
     await save({ menu: [{ name: 'Jeera Rice', dishId: riceDish }], paxMax: 20 });
     const heard = await told(stores);
     expect(heard.map((n) => n.title)).toEqual([
-      'A function is permitted: see what it needs from the stores',
-      'What a function needs from the stores has changed',
-      'What a function needs from the stores has changed',
+      'A banquet order is permitted: see what it needs from the stores',
+      'What a banquet order needs from the stores has changed',
+      'What a banquet order needs from the stores has changed',
     ]);
     for (const n of heard) {
       expect(n.link).toBe('/stores');
@@ -374,7 +374,7 @@ describe('Phase 24: a function and the stores', () => {
     }
   });
 
-  it('shows a store what the function needs against what it has', async () => {
+  it('shows a store what the banquet order needs against what it has', async () => {
     // Back at the guests that were permitted: the permission stands.
     expect((await page()).status).toBe('permitted');
     const before = (await coming()).find((f) => f.id === fid);
@@ -411,7 +411,7 @@ describe('Phase 24: a function and the stores', () => {
     expect((await call('GET', '/api/stores/functions', pupil)).statusCode).toBe(403);
   });
 
-  it('gives out for a function at the store’s average and takes back no more than is out', async () => {
+  it('gives out for a banquet order at the store’s average and takes back no more than is out', async () => {
     // Only whoever keeps this store; one ingredient a line.
     expect(
       (await issue('issued', [{ ingredientId: rice, quantity: 1, unitId: units.kg }], otherKeeper))
@@ -490,7 +490,7 @@ describe('Phase 24: a function and the stores', () => {
     expect(history.body).not.toContain('Synthetic Traders');
   });
 
-  it('puts what the stores gave out in the register of functions, and an issue undone is not counted', async () => {
+  it('puts what the stores gave out in the register of banquet orders, and an issue undone is not counted', async () => {
     const register = async () =>
       (await call('GET', `/api/functions/register?from=${day(2)}&to=${day(2)}`, boss))
         .json<{ rows: { id: string; issuedPaise: number | null }[] }>()
@@ -513,7 +513,7 @@ describe('Phase 24: a function and the stores', () => {
     expect(await stock(salt)).toMatchObject({ quantity: '1000.000', valuePaise: 2000 });
   });
 
-  it('keeps a function with stock out in the store’s list when it moves far ahead', async () => {
+  it('keeps a banquet order with stock out in the store’s list when it moves far ahead', async () => {
     const menu = [{ name: 'Jeera Rice', dishId: riceDish }];
     const far = (await call('POST', '/api/functions', boss, { ...lunch, menu })).json<{
       id: string;
@@ -576,7 +576,7 @@ describe('Phase 24: a function and the stores', () => {
     // Everything is back: the stores are done with it.
     expect((await coming()).map((f) => f.id)).not.toContain(fid);
     expect((await told(stores)).at(-1)?.title).toBe(
-      'A function is off: nothing more is to be issued for it',
+      'A banquet order is off: nothing more is to be issued for it',
     );
     // Another college's function is no function here.
     const theirs = (await call('POST', '/api/functions', foreignBoss, lunch, b)).json<{
@@ -609,8 +609,8 @@ const permitted = async (heldOn: string) => {
   return id;
 };
 
-describe('Audit A46: the stores’ functions after months of use', () => {
-  it('keeps the coming functions listed, however many past ones had food given out', async () => {
+describe('Audit A46: the stores’ banquet orders after months of use', () => {
+  it('keeps the coming banquet orders listed, however many past ones had food given out', async () => {
     // 81 functions held a month ago, permitted, whose food was given out and eaten: never back.
     // One through the screens, the rest copies of it (a person's requests are limited a minute).
     const first = await permitted(day(-30));

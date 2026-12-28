@@ -671,7 +671,7 @@ export function registerStock(router: Router, db: Db): void {
     handler: async ({ user, params, body }) => {
       const store = await keptStore(db, user, params.id);
       if (!(await setting(db, 'functions.enabled')))
-        throw new HttpError(404, 'not_found', 'There is no such function.');
+        throw new HttpError(404, 'not_found', 'There is no such banquet order.');
       if (new Set(body.lines.map((l) => l.ingredientId)).size !== body.lines.length)
         throw invalid('lines', 'Each ingredient goes on one line.');
       const lines: ((typeof body.lines)[number] & {
@@ -714,7 +714,7 @@ export function registerStock(router: Router, db: Db): void {
           .where('id', '=', body.functionId)
           .forShare()
           .executeTakeFirst();
-        if (!fn) throw new HttpError(404, 'not_found', 'There is no such function.');
+        if (!fn) throw new HttpError(404, 'not_found', 'There is no such banquet order.');
         const S = FUNCTION_STATUS;
         // Given out only while the principal's permission stands, or after it was held (entered
         // late); what comes back is taken whatever became of the function.
@@ -729,7 +729,7 @@ export function registerStock(router: Router, db: Db): void {
           throw new HttpError(
             409,
             'conflict',
-            'This function is not permitted: nothing is given out for it.',
+            'This banquet order is not permitted: nothing is given out for it.',
           );
         for (const [i, line] of [...lines.entries()].toSorted(([, x], [, y]) =>
           x.ingredientId.localeCompare(y.ingredientId),
@@ -766,8 +766,8 @@ export function registerStock(router: Router, db: Db): void {
               throw invalid(
                 `lines.${i}.quantity`,
                 still > 0n
-                  ? `Only ${showQuantity(still, line.dimension)} of ${line.name} is out for this function from this store.`
-                  : `No ${line.name} is out for this function from this store.`,
+                  ? `Only ${showQuantity(still, line.dimension)} of ${line.name} is out for this banquet order from this store.`
+                  : `No ${line.name} is out for this banquet order from this store.`,
               );
             // All of it back takes back all it cost, so no paisa is left on the function.
             change = {

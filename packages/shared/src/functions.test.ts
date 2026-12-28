@@ -82,7 +82,7 @@ describe('prospectusStamp', () => {
       'ISSUED UNDER AN EARLIER PERMISSION',
     );
   });
-  it('never lets a paper of a function that is not permitted look as if it were', () => {
+  it('never lets a paper of a banquet order that is not permitted look as if it were', () => {
     for (const printing of [null, latest]) {
       expect(prospectusStamp('withdrawn', false, printing)).toBe('PERMISSION WITHDRAWN');
       expect(prospectusStamp('refused', false, printing)).toBe('NOT PERMITTED');

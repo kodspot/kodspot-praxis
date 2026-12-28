@@ -102,15 +102,16 @@ export const PERMISSIONS = {
   },
   'functions.read': {
     module: 'functions',
-    description: 'See the functions you plan or are put on',
+    description: 'See the banquet orders you plan or are put on',
   },
   'functions.manage': {
     module: 'functions',
-    description: "Plan and run the college's functions: the booking, the menu and the arrangements",
+    description:
+      "Plan and run the college's banquet orders: the booking, the menu and the arrangements",
   },
   'functions.permit': {
     module: 'functions',
-    description: 'Permit or refuse a function, and withdraw the permission',
+    description: 'Permit or refuse a banquet order, and withdraw the permission',
   },
   'reports.read': {
     module: 'core',

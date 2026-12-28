@@ -27,7 +27,7 @@ async function writeOnMenu(page: Page, line: string) {
 
 test.skip(({ browserName }) => browserName !== 'chromium', 'Staff sign in with a virtual passkey');
 
-test('the principal turns Functions on, plans one, permits it and withdraws the permission', async ({
+test('the principal turns Banquet orders on, plans one, permits it and withdraws the permission', async ({
   page,
   request,
   baseURL,
@@ -40,13 +40,13 @@ test('the principal turns Functions on, plans one, permits it and withdraws the 
   try {
     await api(page, 'PUT', '/api/settings/functions', { enabled: false });
     await page.goto('/settings');
-    const card = page.getByRole('heading', { name: 'Functions', exact: true }).locator('..');
-    await expect(card.getByRole('switch', { name: 'Use Functions' })).not.toBeChecked();
-    await card.getByRole('switch', { name: 'Use Functions' }).click();
-    await expect(card.getByRole('switch', { name: 'Use Functions' })).toBeChecked();
+    const card = page.getByRole('heading', { name: 'Banquet orders', exact: true }).locator('..');
+    await expect(card.getByRole('switch', { name: 'Use Banquet orders' })).not.toBeChecked();
+    await card.getByRole('switch', { name: 'Use Banquet orders' }).click();
+    await expect(card.getByRole('switch', { name: 'Use Banquet orders' })).toBeChecked();
 
     await page.goto('/functions');
-    await page.getByRole('button', { name: 'New function' }).click();
+    await page.getByRole('button', { name: 'New banquet order' }).click();
     await page.getByLabel('Nature of the function').fill(`Lunch ${t}`);
     await page.getByRole('button', { name: 'Save as a draft' }).click();
 
@@ -106,7 +106,7 @@ test('the principal turns Functions on, plans one, permits it and withdraws the 
 
 // Phase 23b: the team. The planner sees who is on a function and what the menu needs; a student
 // put on it reads their own page, with nothing of the customer, and says they have read it.
-test('a student put on a function reads their duty and nothing of the customer', async ({
+test('a student put on a banquet order reads their duty and nothing of the customer', async ({
   page,
   browser,
   request,
@@ -215,7 +215,7 @@ test('a student put on a function reads their duty and nothing of the customer',
 
 // No duty is offered first when someone is put on: "In charge" headed the list and was given by
 // mistake (the check on live dev, 24 Dec 2026).
-test('putting someone on a function waits for a duty to be chosen', async ({
+test('putting someone on a banquet order waits for a duty to be chosen', async ({
   page,
   request,
   baseURL,
@@ -227,7 +227,7 @@ test('putting someone on a function waits for a duty to be chosen', async ({
   try {
     await api(page, 'PUT', '/api/settings/functions', { enabled: true });
     await page.goto('/functions');
-    await page.getByRole('button', { name: 'New function' }).click();
+    await page.getByRole('button', { name: 'New banquet order' }).click();
     await page.getByLabel('Nature of the function').fill(`Supper ${t}`);
     await page.getByRole('button', { name: 'Save as a draft' }).click();
     await page.getByRole('tab', { name: 'Team' }).click();
@@ -316,7 +316,7 @@ test('the planner issues a version of the prospectus, prints it and ticks the si
 
 // Phase 23d and 23e: the function is completed person by person, shows in the register, and is
 // in the student's own record of functions.
-test('a function is completed person by person, registered, and in the student’s record', async ({
+test('a banquet order is completed person by person, registered, and in the student’s record', async ({
   page,
   browser,
   request,
@@ -377,12 +377,12 @@ test('a function is completed person by person, registered, and in the student�
     // No one has worked until it is said: the button waits for each person.
     await page.getByRole('tab', { name: 'Complete' }).click();
     await expect(page.getByText('1 person is not said yet.')).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Complete the function' })).toBeDisabled();
+    await expect(page.getByRole('button', { name: 'Complete the banquet order' })).toBeDisabled();
     await expectAccessible(page);
     await page.getByRole('button', { name: 'Mark the rest as worked' }).click();
     await page.getByLabel('Guests who came').fill('11');
-    await page.getByRole('button', { name: 'Complete the function' }).click();
-    await expect(page.getByText('This function is completed.')).toBeVisible();
+    await page.getByRole('button', { name: 'Complete the banquet order' }).click();
+    await expect(page.getByText('This banquet order is completed.')).toBeVisible();
 
     // The register of this month has it, with its paper.
     await page.goto('/functions');
@@ -393,7 +393,7 @@ test('a function is completed person by person, registered, and in the student�
     await expectAccessible(page);
     const download = page.waitForEvent('download');
     await page.getByRole('button', { name: 'Print the register' }).click();
-    expect((await download).suggestedFilename()).toMatch(/^register-of-functions-.*\.pdf$/);
+    expect((await download).suggestedFilename()).toMatch(/^register-of-banquet-orders-.*\.pdf$/);
     await page.getByRole('tab', { name: 'Reports' }).click();
     await expect(page.getByRole('heading', { name: 'Students' })).toBeVisible();
 
@@ -402,7 +402,7 @@ test('a function is completed person by person, registered, and in the student�
     await signIn(pupil, student);
     await expect(pupil.getByRole('heading', { name: 'Sign in' })).toHaveCount(0);
     await pupil.goto('/records');
-    await expect(pupil.getByRole('heading', { name: 'Functions' })).toBeVisible();
+    await expect(pupil.getByRole('heading', { name: 'Banquet orders' })).toBeVisible();
     await expect(pupil.getByText(`Tea ${t}`)).toBeVisible();
     await expect(pupil.getByText('Service · 1 hour')).toBeVisible();
     await expectAccessible(pupil);
@@ -482,7 +482,7 @@ test('an unsaved plan survives the tabs and a colleague’s save; taking off ask
     await expect(page.getByRole('tab', { name: 'Team (1)' })).toBeVisible();
     await page.getByRole('button', { name: 'Take off Synthetic Tester' }).click();
     await page.getByRole('button', { name: 'Take Synthetic Tester off and tell them' }).click();
-    await expect(page.getByText('No one is on this function yet.')).toBeVisible();
+    await expect(page.getByText('No one is on this banquet order yet.')).toBeVisible();
 
     // Back on the plan, what was typed is still there.
     await page.getByRole('tab', { name: 'Plan' }).click();
@@ -497,7 +497,7 @@ test('an unsaved plan survives the tabs and a colleague’s save; taking off ask
       updatedAt: Reflect.get(Object(read), 'updatedAt'),
     });
     await page.getByRole('button', { name: 'Save', exact: true }).click();
-    await expect(page.getByText('This function changed since you began.')).toBeVisible();
+    await expect(page.getByText('This banquet order changed since you began.')).toBeVisible();
     await expect(page.getByLabel('Seating plan')).toHaveValue('Round tables of eight');
     await expect(page.getByLabel('Type of service')).toHaveValue('Plated');
     await page.getByRole('button', { name: 'Save', exact: true }).click();
@@ -524,7 +524,7 @@ test('an unsaved plan survives the tabs and a colleague’s save; taking off ask
       updatedAt: Reflect.get(Object(now), 'updatedAt'),
     });
     await page.getByRole('button', { name: 'Save', exact: true }).click();
-    await expect(page.getByText('This function changed since you began.')).toBeVisible();
+    await expect(page.getByText('This banquet order changed since you began.')).toBeVisible();
     await expect(page.getByLabel('Note', { exact: true })).toHaveValue('Bring the banner.');
     await page.getByRole('button', { name: 'Save', exact: true }).click();
     await expect(page.getByRole('button', { name: 'Send to the principal' })).toBeEnabled();
@@ -671,7 +671,7 @@ test('a menu is chosen from the Catalogue and a store gives out what it needs', 
     // Whoever keeps the store sees what it needs against the shelf, and gives it out.
     await page.goto('/stores');
     await choose(page.getByLabel('Store'), { label: `Banquet store ${t}` });
-    await page.getByText(/^Functions \(\d+\)$/).click();
+    await page.getByText(/^Banquet orders \(\d+\)$/).click();
     const item = page.getByRole('listitem').filter({ hasText: `Banquet lunch ${t}` });
     const line = item.getByRole('row').filter({ hasText: `Basmati ${t}` });
     await expect(line).toContainText('500 g');
@@ -794,7 +794,7 @@ test('a second booking is quicker than the first, and leaving asks before it los
     await expectAccessible(page);
 
     // Leaving with it unsaved asks; staying loses nothing.
-    await page.getByRole('button', { name: 'Back to functions' }).click();
+    await page.getByRole('button', { name: 'Back to banquet orders' }).click();
     await page.getByRole('button', { name: 'Stay and keep editing' }).click();
     await expect(page.getByLabel('Flower arrangements')).toHaveValue('Marigold at the door');
     await page.getByRole('button', { name: 'Save as a draft' }).click();
@@ -809,13 +809,13 @@ test('a second booking is quicker than the first, and leaving asks before it los
     const names = page.waitForResponse(/\/api\/functions\/customers/);
     await page.getByLabel('Mobile number of the contact person').focus();
     await names;
-    await expect(page.getByRole('heading', { name: 'New function' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'New banquet order' })).toBeVisible();
     await expect(page.getByRole('option')).toHaveCount(0);
     await page.getByLabel('Name of the booking party').click();
     await page.getByRole('option', { name: `${party} Ltd` }).click();
     await expect(page.getByLabel('Mobile number of the contact person')).toHaveValue('9876543210');
     await expect(page.getByLabel('Name and address for the bill')).toHaveValue(`${party} Ltd`);
-    await expect(page.getByText('were filled from their last function')).toBeVisible();
+    await expect(page.getByText('were filled from their last banquet order')).toBeVisible();
     // The wrong one was picked: nothing of them stays under another name.
     await page.getByLabel('Name of the booking party').fill('Synthetic Bakers');
     await expect(page.getByLabel('Mobile number of the contact person')).toHaveValue('');
@@ -823,7 +823,7 @@ test('a second booking is quicker than the first, and leaving asks before it los
     await expect(page.getByLabel('Booked by (contact person)')).toHaveValue('');
 
     // Someone else wants the same party: started from that one, with nothing of its customer.
-    await page.getByRole('button', { name: 'Start from an earlier function' }).click();
+    await page.getByRole('button', { name: 'Start from an earlier banquet order' }).click();
     const sheet = page.getByRole('dialog');
     await sheet.getByLabel('Find it by customer, kind or number').fill(party);
     await sheet.getByRole('button', { name: new RegExp(party) }).click();

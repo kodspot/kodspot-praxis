@@ -40,8 +40,8 @@ const S = FUNCTION_STATUS;
 const IdParams = z.object({ id: z.uuid() });
 const invalid = (path: string, message: string) =>
   new HttpError(400, 'invalid_request', message, [{ path, message }]);
-const notFound = () => new HttpError(404, 'not_found', 'There is no such function.');
-const OFF = 'Functions are not in use at your college.';
+const notFound = () => new HttpError(404, 'not_found', 'There is no such banquet order.');
+const OFF = 'Banquet orders are not in use at your college.';
 
 const Day = z.iso
   .date()
@@ -412,7 +412,7 @@ async function clashesWith(
     })),
     ...functions.map((o) => ({
       id: o.id,
-      message: `The lab has another function (${o.nature}) from ${o.from} to ${o.to}.`,
+      message: `The lab has another banquet order (${o.nature}) from ${o.from} to ${o.to}.`,
     })),
   ];
 }
@@ -818,7 +818,7 @@ const stale = () =>
   new HttpError(
     409,
     'stale',
-    'This function was changed while you had it open. Read it again, then decide.',
+    'This banquet order was changed while you had it open. Read it again, then decide.',
   );
 
 export function registerFunctions(router: Router, db: Db, queue: Queue): void {
@@ -868,7 +868,7 @@ export function registerFunctions(router: Router, db: Db, queue: Queue): void {
       .where('status', 'in', ['active', 'invited'])
       .executeTakeFirst();
     if (!person || !(await effectivePermissions(db, id, new Date())).has('functions.manage'))
-      throw invalid('inChargeId', 'Choose someone who is allowed to plan functions.');
+      throw invalid('inChargeId', 'Choose someone who is allowed to plan banquet orders.');
   };
 
   // --- The module's switch (the principal's Settings) and its own set-up (Functions → Setup).
@@ -1283,13 +1283,13 @@ export function registerFunctions(router: Router, db: Db, queue: Queue): void {
           throw new HttpError(
             409,
             'conflict',
-            'This function is over: it can no longer be changed.',
+            'This banquet order is over: it can no longer be changed.',
           );
         if (new Date(before.updated_at).toISOString() !== body.updatedAt)
           throw new HttpError(
             409,
             'stale',
-            'Someone else changed this function while you had it open. Open it again, then make your change.',
+            'Someone else changed this banquet order while you had it open. Open it again, then make your change.',
           );
         if (body.inChargeId && body.inChargeId !== before.in_charge_id)
           await requirePlanner(body.inChargeId);
@@ -1343,7 +1343,7 @@ export function registerFunctions(router: Router, db: Db, queue: Queue): void {
               (await permitters(trx)).filter((p) => p !== user.id),
               {
                 type: 'function_awaiting',
-                title: 'A permitted function has changed',
+                title: 'A permitted banquet order has changed',
                 body: `${named(after)}: ${changed.join(', ')}. It waits for your permission again.`,
                 link: `/functions/${after.id}`,
               },
@@ -1382,8 +1382,8 @@ export function registerFunctions(router: Router, db: Db, queue: Queue): void {
             {
               type: 'function_changed',
               title: termsMoved
-                ? 'The date, time or venue of your function has changed'
-                : 'The menu of your function has changed',
+                ? 'The date, time or venue of your banquet order has changed'
+                : 'The menu of your banquet order has changed',
               body: `${named(after)}. Now: ${whenWhere(after)}.`,
               link: `/functions/${after.id}`,
             },
@@ -1408,7 +1408,7 @@ export function registerFunctions(router: Router, db: Db, queue: Queue): void {
             (await permitters(trx)).filter((p) => p !== user.id),
             {
               type: 'function_changed',
-              title: 'A permitted function’s booking details have changed',
+              title: 'A permitted banquet order’s booking details have changed',
               body: `${named(after)}: ${booking.join(', ')}. The permission stands.`,
               link: `/functions/${after.id}`,
             },
@@ -1422,7 +1422,7 @@ export function registerFunctions(router: Router, db: Db, queue: Queue): void {
             (await storeKeepers(trx)).filter((p) => p !== user.id),
             {
               type: 'function_changed',
-              title: 'What a function needs from the stores has changed',
+              title: 'What a banquet order needs from the stores has changed',
               body: `${named(after)}: ${menuMoved ? 'its menu' : 'its guests'} changed.`,
               link: '/stores',
             },
@@ -1479,18 +1479,18 @@ export function registerFunctions(router: Router, db: Db, queue: Queue): void {
             title,
             // The reason is free text and may name the customer: it stays in the function's
             // history, which only planners and the principal read (review, 24 Dec 2026).
-            body: `${named(row)}${next.reason ? '. The reason is on the function.' : ''}`,
+            body: `${named(row)}${next.reason ? '. The reason is on the banquet order.' : ''}`,
             link: `/functions/${row.id}`,
           },
         );
       }
       const teamTitle =
         next.to === S.permitted && row.permitted === null
-          ? 'Your place on a function is confirmed'
+          ? 'Your place on a banquet order is confirmed'
           : next.to === S.refused || next.to === S.withdrawn
-            ? 'A function you are on is not permitted for now'
+            ? 'A banquet order you are on is not permitted for now'
             : next.to === S.cancelled
-              ? 'A function you are on is cancelled'
+              ? 'A banquet order you are on is cancelled'
               : null;
       if (teamTitle)
         await notify(
@@ -1507,10 +1507,10 @@ export function registerFunctions(router: Router, db: Db, queue: Queue): void {
         );
       const storesTitle =
         next.to === S.permitted && row.permitted === null
-          ? 'A function is permitted: see what it needs from the stores'
+          ? 'A banquet order is permitted: see what it needs from the stores'
           : row.permitted !== null &&
               [S.refused, S.withdrawn, S.cancelled].some((s) => s === next.to)
-            ? 'A function is off: nothing more is to be issued for it'
+            ? 'A banquet order is off: nothing more is to be issued for it'
             : null;
       if (storesTitle)
         await tell(
@@ -1548,7 +1548,7 @@ export function registerFunctions(router: Router, db: Db, queue: Queue): void {
     handler: ({ user, params, body, req }) =>
       step(user, req.id, params.id, async (row, trx, zone) => {
         if (![S.draft, S.refused, S.withdrawn].some((s) => s === row.status))
-          throw wrongStep('This function has already been sent to the principal.');
+          throw wrongStep('This banquet order has already been sent to the principal.');
         const missing = missingOf(row);
         if (missing.length > 0)
           throw invalid('missing', `Before it goes to the principal, add ${missing.join(', ')}.`);
@@ -1577,7 +1577,7 @@ export function registerFunctions(router: Router, db: Db, queue: Queue): void {
           tell: async () => ({
             to: await permitters(trx),
             type: 'function_awaiting',
-            title: 'A function waits for your permission',
+            title: 'A banquet order waits for your permission',
           }),
         };
       }),
@@ -1597,7 +1597,7 @@ export function registerFunctions(router: Router, db: Db, queue: Queue): void {
     handler: ({ user, params, body, req }) =>
       step(user, req.id, params.id, (row) => {
         if (row.status !== S.awaiting)
-          throw wrongStep('This function is not waiting for a decision.');
+          throw wrongStep('This banquet order is not waiting for a decision.');
         if (body.decision === 'permit') {
           if (new Date(row.updated_at).toISOString() !== body.updatedAt) throw stale();
           const missing = missingOf(row);
@@ -1615,7 +1615,7 @@ export function registerFunctions(router: Router, db: Db, queue: Queue): void {
               tell: async () => ({
                 to: await planners(row),
                 type: 'function_decided',
-                title: 'Your function is permitted',
+                title: 'Your banquet order is permitted',
               }),
             }
           : {
@@ -1627,7 +1627,7 @@ export function registerFunctions(router: Router, db: Db, queue: Queue): void {
               tell: async () => ({
                 to: await planners(row),
                 type: 'function_decided',
-                title: 'Your function is not permitted',
+                title: 'Your banquet order is not permitted',
               }),
             };
       }),
@@ -1643,7 +1643,7 @@ export function registerFunctions(router: Router, db: Db, queue: Queue): void {
     handler: ({ user, params, body, req }) =>
       step(user, req.id, params.id, (row) => {
         if (!(row.status === S.permitted || (row.status === S.awaiting && row.permitted !== null)))
-          throw wrongStep('This function has no permission to withdraw.');
+          throw wrongStep('This banquet order has no permission to withdraw.');
         return {
           to: S.withdrawn,
           reason: body.reason,
@@ -1651,7 +1651,7 @@ export function registerFunctions(router: Router, db: Db, queue: Queue): void {
           tell: async () => ({
             to: await planners(row),
             type: 'function_decided',
-            title: 'The permission for your function is withdrawn',
+            title: 'The permission for your banquet order is withdrawn',
           }),
         };
       }),
@@ -1666,7 +1666,7 @@ export function registerFunctions(router: Router, db: Db, queue: Queue): void {
     response: Stepped,
     handler: ({ user, params, body, req }) =>
       step(user, req.id, params.id, (row) => {
-        if (OVER.includes(row.status)) throw wrongStep('This function is already over.');
+        if (OVER.includes(row.status)) throw wrongStep('This banquet order is already over.');
         return {
           to: S.cancelled,
           reason: body.reason,
@@ -1678,7 +1678,7 @@ export function registerFunctions(router: Router, db: Db, queue: Queue): void {
                 tell: async (trx: Db) => ({
                   to: [...(await permitters(trx)), ...(await planners(row))],
                   type: 'function_decided' as const,
-                  title: 'A function is cancelled',
+                  title: 'A banquet order is cancelled',
                 }),
               }),
         };

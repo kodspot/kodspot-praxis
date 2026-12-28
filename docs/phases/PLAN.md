@@ -440,10 +440,18 @@ Exit: tests, a review and evidence in `docs/qa/phase-24.md`; a prod release in t
 
 ## Phase 25: functions made easy to write
 
-**Status:** built (28 Dec 2026); evidence in `docs/qa/phase-25.md`. Not on prod: that waits for Kishan's approval.
+**Status:** done and on prod as v0.12.0 (Kishan approved, 28 Dec 2026); evidence in `docs/qa/phase-25.md`.
 
 From Kishan's walk-through of the form (28 Dec 2026): a professor plans 30 to 40 functions a month, and the form must be quicker than the paper. No migration and nothing new to set up: what helps is read from the functions the college already keeps.
 
 Decided here (Claude, for Kishan to overrule): the date and time pickers are changed in the whole app, not in Functions only; suggestions come from the college's own functions with a short starting list, not from lists in Setup; a text one customer had is not offered for another; payment is only noted; the country code stays optional; VIPs stay a line in words, with no guest list; a line in words stays possible, as not everything served is a recipe.
 
 Exit: tests, a review and evidence in `docs/qa/phase-25.md`; a prod release in the daytime with Kishan's approval.
+
+## Phase 26: banquet orders, and three decisions
+
+**Status:** built (28 Dec 2026); evidence in `docs/qa/phase-26.md`. Not on prod: that waits for Kishan's approval.
+
+Kishan, 28 Dec 2026: Functions is called "Banquet orders"; the principal may reset a lost second step; records are erased after a second round of warnings even when no email can be delivered; `main` is protected on GitHub. No migration. The words change, not the code, the address or the tables (SPEC J13).
+
+Exit: tests, a review and evidence; a prod release in the daytime with Kishan's approval.

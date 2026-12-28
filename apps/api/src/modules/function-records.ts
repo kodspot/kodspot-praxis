@@ -25,7 +25,7 @@ import { lengthOf, menuOf, named as label, rows, sees, zoneOf } from './function
 import { todayIn } from './sessions.ts';
 
 const S = FUNCTION_STATUS;
-const notFound = () => new HttpError(404, 'not_found', 'There is no such function.');
+const notFound = () => new HttpError(404, 'not_found', 'There is no such banquet order.');
 const invalid = (path: string, message: string) =>
   new HttpError(400, 'invalid_request', message, [{ path, message }]);
 const Day = z.iso
@@ -165,16 +165,16 @@ export function registerFunctionRecords(
             409,
             'conflict',
             row.status === S.awaiting && row.permitted !== null
-              ? 'A change waits for the principal. Complete the function once it is permitted.'
-              : 'Only a function the principal has permitted is completed.',
+              ? 'A change waits for the principal. Complete the banquet order once it is permitted.'
+              : 'Only a banquet order the principal has permitted is completed.',
           );
         if (!row.held_on || row.held_on > todayIn(zone))
-          throw new HttpError(409, 'conflict', 'This function has not been held yet.');
+          throw new HttpError(409, 'conflict', 'This banquet order has not been held yet.');
         if (new Date(row.updated_at).toISOString() !== body.updatedAt)
           throw new HttpError(
             409,
             'stale',
-            'Someone else completed or corrected this function while you had it open. Open it again, then say it.',
+            'Someone else completed or corrected this banquet order while you had it open. Open it again, then say it.',
           );
         const team = await trx
           .selectFrom('function_assignments')
@@ -192,7 +192,7 @@ export function registerFunctionRecords(
             `Say for each person whether they worked or did not come: ${left} ${left === 1 ? 'is' : 'are'} left.`,
           );
         if (said.size !== team.length)
-          throw invalid('people', 'Someone named is not on this function’s team.');
+          throw invalid('people', 'Someone named is not on this banquet order’s team.');
         const length = lengthOf(row);
         const now = new Date();
         for (const p of body.people)
@@ -244,8 +244,8 @@ export function registerFunctionRecords(
           worked.filter((id) => id !== user.id && before.get(id) !== 'worked'),
           {
             type: 'function_changed',
-            title: 'Your work at a function is confirmed',
-            body: `${label(row)}. It is in your record of functions.`,
+            title: 'Your work on a banquet order is confirmed',
+            body: `${label(row)}. It is in your record of banquet orders.`,
             link: '/functions',
           },
         );
@@ -331,9 +331,9 @@ export function registerFunctionRecords(
         {
           kind: 'report',
           footer: `${college.name} · printed ${momentInWords(new Date(), zone)} · Praxis`,
-          title: 'Record of functions',
-          subtitle: `${person.name}${person.urn ? ` · URN ${person.urn}` : ''} · ${count} ${count === 1 ? 'function' : 'functions'}, ${hoursInWords(hours)} hours. Work confirmed by the staff in charge.${capped ? ` The latest ${entries.length} are listed.` : ''}`,
-          columns: ['Date', 'Function', 'No.', 'Duty', 'Hours', 'Guests', 'Confirmed by'],
+          title: 'Record of banquet orders',
+          subtitle: `${person.name}${person.urn ? ` · URN ${person.urn}` : ''} · ${count} ${count === 1 ? 'banquet order' : 'banquet orders'}, ${hoursInWords(hours)} hours. Work confirmed by the staff in charge.${capped ? ` The latest ${entries.length} are listed.` : ''}`,
+          columns: ['Date', 'Banquet order', 'No.', 'Duty', 'Hours', 'Guests', 'Confirmed by'],
           widths: [3, 4, 4, 3, 2, 2, 4],
           rows: entries.map((e) => [
             shortDay(e.heldOn),
@@ -344,11 +344,11 @@ export function registerFunctionRecords(
             e.guests === null ? '' : String(e.guests),
             e.confirmedBy ?? '',
           ]),
-          empty: 'No work at a function has been confirmed yet.',
+          empty: 'No work on a banquet order has been confirmed yet.',
         },
         reply,
       );
-      pdf(reply, 'record-of-functions.pdf');
+      pdf(reply, 'record-of-banquet-orders.pdf');
       return reply.send(file);
     },
   });
@@ -367,7 +367,7 @@ export function registerFunctionRecords(
     if (found.length > REPORT_CAP)
       throw invalid(
         'to',
-        `That period has more than ${REPORT_CAP} functions. Choose a shorter one.`,
+        `That period has more than ${REPORT_CAP} banquet orders. Choose a shorter one.`,
       );
     const ids = found.map((r) => r.id);
     const [versions, team, issued] = await Promise.all([
@@ -498,13 +498,13 @@ export function registerFunctionRecords(
         {
           kind: 'report',
           footer: `${college.name} · printed ${momentInWords(new Date(), zone)} · Praxis`,
-          title: 'Register of functions',
-          subtitle: `${dayInWords(query.from)} to ${dayInWords(query.to)} · ${found.length} ${found.length === 1 ? 'function' : 'functions'}, ${held} completed`,
+          title: 'Register of banquet orders',
+          subtitle: `${dayInWords(query.from)} to ${dayInWords(query.to)} · ${found.length} ${found.length === 1 ? 'banquet order' : 'banquet orders'}, ${held} completed`,
           columns: [
             'No.',
             'Date',
             'Time',
-            'Function',
+            'Banquet order',
             'Booking party',
             'Venue',
             'Guests',
@@ -535,7 +535,7 @@ export function registerFunctionRecords(
             r.version === null ? '' : String(r.version),
             r.signedVersion === null ? '' : `v${r.signedVersion}`,
           ]),
-          empty: 'No function was held in this period.',
+          empty: 'No banquet order was held in this period.',
         },
         reply,
       );
@@ -546,7 +546,7 @@ export function registerFunctionRecords(
         after: { from: query.from, to: query.to, functions: found.length },
         requestId: req.id,
       });
-      pdf(reply, `register-of-functions-${query.from}-to-${query.to}.pdf`);
+      pdf(reply, `register-of-banquet-orders-${query.from}-to-${query.to}.pdf`);
       return reply.send(file);
     },
   });
@@ -564,7 +564,7 @@ export function registerFunctionRecords(
     if (held > REPORT_CAP)
       throw invalid(
         'to',
-        `That period has more than ${REPORT_CAP} functions. Choose a shorter one.`,
+        `That period has more than ${REPORT_CAP} banquet orders. Choose a shorter one.`,
       );
     const [work, led] = await Promise.all([
       db
@@ -697,12 +697,12 @@ export function registerFunctionRecords(
         {
           kind: 'report',
           footer: `${college.name} · printed ${momentInWords(new Date(), zone)} · Praxis`,
-          title: 'Work at functions, by person',
-          subtitle: `${dayInWords(query.from)} to ${dayInWords(query.to)} · completed functions only; work confirmed by the staff in charge`,
+          title: 'Work on banquet orders, by person',
+          subtitle: `${dayInWords(query.from)} to ${dayInWords(query.to)} · completed banquet orders only; work confirmed by the staff in charge`,
           columns: [
             'Name',
             'URN / batch',
-            'Functions worked',
+            'Banquet orders worked',
             'Hours',
             'Duties',
             'Did not come',
@@ -718,7 +718,7 @@ export function registerFunctionRecords(
             p.absent ? String(p.absent) : '',
             p.inChargeOf ? String(p.inChargeOf) : '',
           ]),
-          empty: 'No function was completed in this period.',
+          empty: 'No banquet order was completed in this period.',
         },
         reply,
       );
@@ -729,7 +729,7 @@ export function registerFunctionRecords(
         after: { from: query.from, to: query.to, people: people.length },
         requestId: req.id,
       });
-      pdf(reply, `work-at-functions-${query.from}-to-${query.to}.pdf`);
+      pdf(reply, `work-on-banquet-orders-${query.from}-to-${query.to}.pdf`);
       return reply.send(file);
     },
   });

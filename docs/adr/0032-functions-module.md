@@ -1,6 +1,6 @@
 # ADR-0032: Functions as a module of their own, and the Chef role
 
-Status: Accepted (Kishan, 24 Dec 2026).
+Status: Accepted (Kishan, 24 Dec 2026). Since 28 Dec 2026 the app calls the module "Banquet orders" (Kishan); the code, the address and this record keep "function".
 
 ## Context
 

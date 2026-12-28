@@ -222,6 +222,20 @@ async function compose(
       text: [greeting, '', what, '', ifNot, '', 'Powered by KodSpot'].join('\n'),
     };
   }
+  if (row.template === 'second_step_reset') {
+    return {
+      subject: `Your ${app} second step was reset`,
+      text: [
+        greeting,
+        '',
+        `Your principal reset the second step of your account on ${app} on ${atIst(row.createdAt)}: your passkeys, authenticator app and backup codes no longer work. Your password is the same. At your next sign-in you set up a new one.`,
+        '',
+        `If you did not ask for this, choose a new password at ${forgot} and tell your college at once.`,
+        '',
+        'Powered by KodSpot',
+      ].join('\n'),
+    };
+  }
   if (row.template === 'retention_first' || row.template === 'retention_last') {
     // Read again at send time: a course end moved later, or an erasure done, calls it off.
     const when = await plannedErasure(mailer.db, row.userId ?? '', Date.now());

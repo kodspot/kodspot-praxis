@@ -638,6 +638,23 @@ function PersonSheet({
                 >
                   {p.person.newPassword}
                 </Button>
+                {person.id !== me.id && person.status === 'active' ? (
+                  <div className="flex flex-col gap-1">
+                    <Button
+                      variant="ghost"
+                      loading={access.busy}
+                      onClick={() =>
+                        void access.run(async () => {
+                          await apiJson(`/api/people/${person.id}/second-step/reset`, 'POST');
+                          setNotice(p.person.secondStepDone);
+                        })
+                      }
+                    >
+                      {p.person.secondStep}
+                    </Button>
+                    <p className="text-xs text-text-muted">{p.person.secondStepHint}</p>
+                  </div>
+                ) : null}
               </section>
 
               <RemovalSection person={person} recheck={recheck} />

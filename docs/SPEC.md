@@ -89,6 +89,7 @@ Criteria are numbered `J<journey>.<n>` and referenced from tests.
 - J1.16 Getting started (Kishan, 15 Dec 2026): the principal's home lists the college's setup in order (programme, batches, semester dates, subjects, teachers, labs, students, catalogue), each step ticked as soon as it exists and one tap from its screen, until all are done; a professor's home explains how a practical runs. Either can be hidden by the person.
 - J1.17 The college's name and logo (Kishan, 16 Dec 2026; ADR-0030): the principal changes the college's full name, short name and app name, and adds, replaces or removes its logo (PNG, JPEG or WebP), each after a fresh passkey or code check; everyone sees the change at once, on every screen, the sign-in page and printed journals. The installed app's icon is made from the logo, or before there is one from the college's monogram, in every size phones and browsers ask for (iPhone home screen, Android's maskable icon, browser tab).
 - J1.18 The staff's first page is the Dashboard (a student's stays Today). It shows "Latest from the kitchens": the newest dish photos, today's first, eight on a wide screen and six on a phone, each with its dish, student, URN, batch and time, opening the student's sheet. The principal sees the whole college, a professor only the batches they teach now, a student none (Kishan, 16 Dec 2026).
+- J1.19 A lost second step (Kishan, 28 Dec 2026): the principal resets it on the person's page, after a check of their own from the last 10 minutes. The person's passkeys, authenticator app and backup codes end, they are signed out everywhere and told by email; their password stays, and staff set up a new second step at the next sign-in before anything else. Not for oneself (that is Security) and not for another principal (KodSpot support).
 
 ### J2. Catalogue
 
@@ -219,9 +220,11 @@ Criteria are numbered `J<journey>.<n>` and referenced from tests.
 - J12.3 After the grace period the person cannot sign in and none of their personal data appears anywhere in the app. Physical erasure follows the retention policy in `docs/PRIVACY.md`: a year later (Kishan, 10 Dec 2026).
 - J12.4 Blocking or deleting more than 5 accounts in one action needs a passkey re-check and a typed confirmation.
 - J12.5 Every action in this journey writes an audit entry.
-- J12.6 A principal never blocks, deletes, signs out, makes a one-time password for, or changes the email of another principal: KodSpot support does that on request, so the college always keeps a principal (audit A56, decided by Kishan).
+- J12.6 A principal never blocks, deletes, signs out, makes a one-time password for, resets the second step of, or changes the email of another principal: KodSpot support does that on request, so the college always keeps a principal (audit A56, decided by Kishan).
 
-### J13. Functions
+### J13. Banquet orders (called Functions until 28 Dec 2026)
+
+The app says "banquet order" wherever people read it (Kishan, 28 Dec 2026). This document, the code, the web address (`/functions`), the permission keys and the tables keep the word "function": it is the same thing. The fields named on the college's own paper keep their names ("Nature of the function", "Date of the function").
 
 The lunches, meetings and parties the college caters for a customer, as its paper "Banquet Event Order / Function Prospectus" (Kishan, 24 Dec 2026; ADR-0032). Internal only: the customer never signs in. Phase 23a is the booking and the principal's permission; the menu from the Catalogue, the team, the printed prospectus, closing and the reports follow (Phases 23b to 23e).
 

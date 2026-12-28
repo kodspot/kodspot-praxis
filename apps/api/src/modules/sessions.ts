@@ -672,7 +672,7 @@ async function clashesWith(
     })),
     ...functions.map((o) => ({
       id: o.id,
-      message: `${o.lab ?? 'The lab'} is booked for a function from ${o.from} to ${o.to}.`,
+      message: `${o.lab ?? 'The lab'} is booked for a banquet order from ${o.from} to ${o.to}.`,
     })),
   ];
 }

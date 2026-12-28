@@ -6,8 +6,9 @@
 // (erasePerson). Not while their own request for their data is open, or its bundle is being made
 // or still to be downloaded: the warnings tell them to ask (Rule 8(2)). A course end moved later
 // starts the warnings over. Each step waits until the last warning's email was sent: a failed or
-// lost one is given again as a first warning, the erasure 30 days after it (audit A87). Staff, and
-// students in no batch, are not touched.
+// lost one is given again, once, as a first warning, the erasure 30 days after it (audit A87); when
+// that round's email fails too, the warnings in the app stand alone (Kishan, 28 Dec 2026). Staff,
+// and students in no batch, are not touched.
 import {
   inTransaction,
   log,
@@ -121,9 +122,13 @@ async function asking(db: Db, userId: string, now: Date): Promise<boolean> {
 /** An email's retries last about half an hour: one still waiting after this was lost (review). */
 const EMAIL_LOST = 3 * DAY;
 
+/** Two rounds of warnings, 30 days each: how far back this course end's emails are looked for. */
+const ROUNDS = 62 * DAY;
+
 /**
  * What became of the person's latest warning email (audit A87): sent (a bounce or complaint means
- * it went), still being sent, or not sent (failed after its retries, no longer there, or still
+ * it went), still being sent, given up on (not sent, in the second round already: an address that
+ * takes no email must not keep the records for ever), or not sent (failed after its retries, no longer there, or still
  * waiting days on, its job lost). One that went less than two days ago counts as still being sent:
  * the 48 hours are the student's from when it went, give or take the hour its retries take.
  */
@@ -131,7 +136,7 @@ async function lastWarning(
   db: Db,
   userId: string,
   now: Date,
-): Promise<'sent' | 'sending' | 'not_sent'> {
+): Promise<'sent' | 'sending' | 'not_sent' | 'given_up'> {
   const email = await db
     .selectFrom('email_messages')
     .select(['status', 'created_at', 'sent_at'])
@@ -142,8 +147,17 @@ async function lastWarning(
     .limit(1)
     .executeTakeFirst();
   if (email?.status === 'queued')
-    return now.getTime() - email.created_at.getTime() > EMAIL_LOST ? 'not_sent' : 'sending';
-  if (!email || email.status === 'failed') return 'not_sent';
+    if (now.getTime() - email.created_at.getTime() <= EMAIL_LOST) return 'sending';
+  if (!email || email.status === 'failed' || email.status === 'queued') {
+    const rounds = await db
+      .selectFrom('email_messages')
+      .select((eb) => eb.fn.countAll<string>().as('n'))
+      .where('user_id', '=', userId)
+      .where('template', '=', 'retention_first')
+      .where('created_at', '>', new Date(now.getTime() - ROUNDS))
+      .executeTakeFirstOrThrow();
+    return Number(rounds.n) >= 2 ? 'given_up' : 'not_sent';
+  }
   const went = (email.sent_at ?? email.created_at).getTime();
   return now.getTime() - went < 2 * DAY - HOUR ? 'sending' : 'sent';
 }
@@ -308,7 +322,7 @@ async function tellPrincipals(db: Db, count: number, note: Note): Promise<void> 
         }
       : {
           title: 'Warning emails could not be sent',
-          body: `${count} ${one ? 'student’s warning email' : 'students’ warning emails'} could not be sent: they were warned again, and their records go 30 days from now instead. Check their email addresses under People.`,
+          body: `${count} ${one ? 'student’s warning email' : 'students’ warning emails'} could not be sent: they were warned again, and their records go 30 days from now instead, even if the email fails again. Check their email addresses under People.`,
           link: '/people',
         };
   await db

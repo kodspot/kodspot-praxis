@@ -82,6 +82,10 @@ export const p = {
     resend: 'Send a new invite link',
     resent: 'A new invite link is on its way. Earlier links stop working.',
     newPassword: 'Make a one-time password',
+    secondStep: 'Reset their second step',
+    secondStepHint:
+      'For a lost phone, passkey or authenticator app. Do it only when you are sure it is them. They are signed out and set up a new one at their next sign-in; their password stays.',
+    secondStepDone: 'Reset. They set up a new second step at their next sign-in.',
     byOperator:
       "Another principal's sign-in, email, blocking and deletion are changed only by KodSpot support. Write to them if this account needs it.",
     grantsTitle: 'Extra permissions',
@@ -92,9 +96,9 @@ export const p = {
     storesManage: 'Keep stores',
     storesManageHint:
       'Receive, count and correct stock in the stores you give them, in Settings → Stores. Includes seeing the stores.',
-    functionsManage: 'Plan functions',
+    functionsManage: 'Plan banquet orders',
     functionsManageHint:
-      'Plan the functions the college caters, and send them to you for permission. They then see every student by name, URN and batch when choosing a team.',
+      'Plan the college’s banquet orders, and send them to you for permission. They then see every student by name, URN and batch when choosing a team.',
     granted: 'Given',
     grant: 'Give',
     revoke: 'Take back',

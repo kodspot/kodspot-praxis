@@ -420,7 +420,7 @@ export function registerFunctionTeam(router: Router, db: Db, queue: Queue, deps:
   });
   const planning = async (user: RequestUser) => {
     await deps.requireOn();
-    if (!deps.sees(user)) throw new HttpError(404, 'not_found', 'There is no such function.');
+    if (!deps.sees(user)) throw new HttpError(404, 'not_found', 'There is no such banquet order.');
   };
 
   // --- Duties: the college's own list, kept here and not in the college's Settings.
@@ -589,9 +589,13 @@ export function registerFunctionTeam(router: Router, db: Db, queue: Queue, deps:
       const fn = await deps.held(trx, user, functionId);
       const completed = fn.status === 'completed';
       if (fn.status === 'cancelled')
-        throw new HttpError(409, 'conflict', 'This function is over: its team stays as it is.');
+        throw new HttpError(
+          409,
+          'conflict',
+          'This banquet order is over: its team stays as it is.',
+        );
       if (did && !completed)
-        throw invalid('outcome', 'What someone did is said when the function is completed.');
+        throw invalid('outcome', 'What someone did is said when the banquet order is completed.');
       const had = await trx
         .selectFrom('function_assignments')
         .select(['duty_id', 'outcome', 'hours'])
@@ -611,8 +615,8 @@ export function registerFunctionTeam(router: Router, db: Db, queue: Queue, deps:
           .execute();
         change = 'removed';
         notice = {
-          title: 'You are taken off a function',
-          body: completed ? `${fn.label}. It is not in your record of functions.` : fn.label,
+          title: 'You are taken off a banquet order',
+          body: completed ? `${fn.label}. It is not in your record of banquet orders.` : fn.label,
           link: '/functions',
         };
       } else {
@@ -621,7 +625,7 @@ export function registerFunctionTeam(router: Router, db: Db, queue: Queue, deps:
           throw new HttpError(
             409,
             'conflict',
-            'This function is over: its duties stay as they are.',
+            'This banquet order is over: its duties stay as they are.',
           );
         if (completed && !did) throw invalid('outcome', 'Say whether they worked or did not come.');
         // A new place needs a duty in use.
@@ -641,7 +645,7 @@ export function registerFunctionTeam(router: Router, db: Db, queue: Queue, deps:
             .execute();
           change = 'moved';
           notice = {
-            title: 'Your duty at a function has changed',
+            title: 'Your duty on a banquet order has changed',
             body: `${fn.label}: you are now on ${duty.name}.`,
             link,
           };
@@ -663,14 +667,17 @@ export function registerFunctionTeam(router: Router, db: Db, queue: Queue, deps:
             )
             .executeTakeFirst();
           if (!person)
-            throw invalid('userId', 'Only students and staff of your college go on a function.');
+            throw invalid(
+              'userId',
+              'Only students and staff of your college go on a banquet order.',
+            );
           const { size } = await trx
             .selectFrom('function_assignments')
             .select(sql<number>`count(*)::int`.as('size'))
             .where('function_id', '=', fn.id)
             .executeTakeFirstOrThrow();
           if (size >= TEAM_CAP)
-            throw invalid('userId', `A function's team holds at most ${TEAM_CAP} people.`);
+            throw invalid('userId', `A banquet order's team holds at most ${TEAM_CAP} people.`);
           await trx
             .insertInto('function_assignments')
             .values({
@@ -696,18 +703,18 @@ export function registerFunctionTeam(router: Router, db: Db, queue: Queue, deps:
           notice =
             did?.outcome === 'worked'
               ? {
-                  title: 'Your work at a function is confirmed',
-                  body: `${fn.label}, as ${duty.name}. It is in your record of functions.`,
+                  title: 'Your work on a banquet order is confirmed',
+                  body: `${fn.label}, as ${duty.name}. It is in your record of banquet orders.`,
                   link: '/functions',
                 }
               : did
                 ? {
-                    title: 'You are put on a function',
+                    title: 'You are put on a banquet order',
                     body: `${fn.label}, as ${duty.name}. It is completed, and you are marked as not having come.`,
                     link,
                   }
                 : {
-                    title: 'You are put on a function',
+                    title: 'You are put on a banquet order',
                     body: `${fn.label}, as ${duty.name}. ${fn.standing}`,
                     link,
                   };
@@ -840,7 +847,7 @@ export function registerFunctionTeam(router: Router, db: Db, queue: Queue, deps:
             (await teamIds(trx, fn.id, body.audience === 'kitchen')).filter((x) => x !== user.id),
             {
               type: 'function_changed',
-              title: 'A note on your function',
+              title: 'A note on your banquet order',
               // The note itself is read on the function: it is free text.
               body: fn.label,
               link: `/functions/${fn.id}`,
@@ -877,12 +884,12 @@ export function registerFunctionTeam(router: Router, db: Db, queue: Queue, deps:
           .where('user_id', '=', user.id)
           .returning('id')
           .executeTakeFirst();
-        if (!fn || !done) throw new HttpError(404, 'not_found', 'There is no such function.');
+        if (!fn || !done) throw new HttpError(404, 'not_found', 'There is no such banquet order.');
         if (new Date(fn.changed_at).toISOString() !== body.changedAt)
           throw new HttpError(
             409,
             'stale',
-            'This function has changed since you opened it. Read it again, then say so.',
+            'This banquet order has changed since you opened it. Read it again, then say so.',
           );
         return { ok: true as const };
       });

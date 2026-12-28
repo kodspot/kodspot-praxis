@@ -181,7 +181,7 @@ afterAll(async () => {
   await closeDbs();
 });
 
-describe('Phase 23b: a function’s team', () => {
+describe('Phase 23b: a banquet order’s team', () => {
   it('starts a college with its duties, which those who plan change', async () => {
     const list = (await call('GET', '/api/functions/duties', boss)).json<
       { id: string; name: string; isKitchen: boolean; status: string }[]
@@ -233,7 +233,7 @@ describe('Phase 23b: a function’s team', () => {
       expect((await call('GET', '/api/functions/people?q=Synth', cookie)).statusCode).toBe(403);
   });
 
-  it('puts staff and students on a function, each with a duty, and tells them at once', async () => {
+  it('puts staff and students on a banquet order, each with a duty, and tells them at once', async () => {
     // Before anyone is on it, the team sees no function at all.
     expect((await call('GET', '/api/functions', chef)).json()).toMatchObject({
       show: false,
@@ -251,7 +251,7 @@ describe('Phase 23b: a function’s team', () => {
       [waiter, 'Service'],
     ] as const) {
       const told = (await inbox(person, 'function_assigned')).at(-1);
-      expect(told?.title).toBe('You are put on a function');
+      expect(told?.title).toBe('You are put on a banquet order');
       expect(told?.body).toContain(`as ${as}`);
       expect(told?.body).toContain('provisional');
       expect(told?.body).not.toContain('Synthetic Traders');
@@ -282,7 +282,7 @@ describe('Phase 23b: a function’s team', () => {
     expect(await plan()).toMatchObject({ mySeen: null });
   });
 
-  it('shows the team their function and never the customer, the price or the planners’ note', async () => {
+  it('shows the team their banquet order and never the customer, the price or the planners’ note', async () => {
     for (const cookie of [chef, pupil]) {
       const list = (await call('GET', '/api/functions', cookie)).json<{
         show: boolean;
@@ -372,7 +372,7 @@ describe('Phase 23b: a function’s team', () => {
     // The date: everyone on it is told, with the new day.
     await save({ menu: ['Jeera Rice', 'Dal tadka'], heldOn: '2031-05-24' });
     const told = (await inbox(waiter, 'function_changed')).at(-1);
-    expect(told?.title).toBe('The date, time or venue of your function has changed');
+    expect(told?.title).toBe('The date, time or venue of your banquet order has changed');
     expect(told?.body).toContain('24-May-2031');
     // The note and the arrangements concern no one's inbox.
     await save({ menu: ['Jeera Rice', 'Dal tadka'], heldOn: '2031-05-24', note: 'Again' });
@@ -415,7 +415,9 @@ describe('Phase 23b: a function’s team', () => {
     expect(await notes(chef)).toEqual(['Start the dal by ten', 'Wear the full uniform']);
     expect(await notes(pupil)).toEqual(['Wear the full uniform']);
     // Told that there is a note; the words stay on the function.
-    expect((await inbox(waiter, 'function_changed')).at(-1)?.title).toBe('A note on your function');
+    expect((await inbox(waiter, 'function_changed')).at(-1)?.title).toBe(
+      'A note on your banquet order',
+    );
     expect(JSON.stringify(await inbox(waiter, 'function_changed'))).not.toContain('uniform');
     // The same note sent again after a lost answer is added, and told, once (audit A77).
     const told = (await inbox(waiter, 'function_changed')).length;
@@ -468,19 +470,19 @@ describe('Phase 23b: a function’s team', () => {
       updatedAt: (await plan()).updatedAt,
     });
     expect((await inbox(waiter, 'function_changed')).at(-1)?.title).toBe(
-      'Your place on a function is confirmed',
+      'Your place on a banquet order is confirmed',
     );
     // Someone put on a permitted function is told it is confirmed.
     await place(waiter, duty['Buffet counter'] ?? '');
     await place(outsider, duty.Service ?? '');
     expect((await inbox(outsider, 'function_assigned')).at(-1)?.body).toContain('It is confirmed.');
     expect((await inbox(waiter, 'function_assigned')).at(-1)).toMatchObject({
-      title: 'Your duty at a function has changed',
+      title: 'Your duty on a banquet order has changed',
     });
     // Taken off: told, and the function is theirs to read no more.
     await place(outsider, null);
     expect((await inbox(outsider, 'function_assigned')).at(-1)?.title).toBe(
-      'You are taken off a function',
+      'You are taken off a banquet order',
     );
     expect((await call('GET', `/api/functions/${fid}`, stranger)).statusCode).toBe(404);
     // The team's updates name no one.
@@ -490,14 +492,14 @@ describe('Phase 23b: a function’s team', () => {
 
     await call('POST', `/api/functions/${fid}/withdraw`, boss, { reason: 'Inspection that day' });
     expect((await inbox(cook, 'function_changed')).at(-1)?.title).toBe(
-      'A function you are on is not permitted for now',
+      'A banquet order you are on is not permitted for now',
     );
     expect((await call('GET', `/api/functions/${fid}`, pupil)).json()).toMatchObject({
       status: 'withdrawn',
     });
   });
 
-  it('erases a person’s place on a function with them, and shows it in their own data without the customer (review)', async () => {
+  it('erases a person’s place on a banquet order with them, and shows it in their own data without the customer (review)', async () => {
     const mine = await runWithTenant(a.id, () => collect(db, waiter.id, new Date()));
     expect(mine.data.functions).toHaveLength(1);
     expect(mine.data.functions[0]).toMatchObject({ nature: 'Lunch', duty: 'Buffet counter' });
@@ -534,10 +536,10 @@ describe('Phase 23b: a function’s team', () => {
     ).toEqual([]);
   });
 
-  it('leaves the team of a cancelled function as it was', async () => {
+  it('leaves the team of a cancelled banquet order as it was', async () => {
     await call('POST', `/api/functions/${fid}/cancel`, boss, { reason: 'Called off' });
     expect((await inbox(waiter, 'function_changed')).at(-1)?.title).toBe(
-      'A function you are on is cancelled',
+      'A banquet order you are on is cancelled',
     );
     expect((await place(cook, null)).statusCode).toBe(409);
     expect((await plan()).team).toHaveLength(2);

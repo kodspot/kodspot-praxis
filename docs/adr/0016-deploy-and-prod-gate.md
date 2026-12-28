@@ -56,3 +56,7 @@ Built: `.github/workflows/deploy.yml`, `.github/scripts/ssm-release.sh`, `infra/
 - Amended 28 Dec 2026: the migrate step also removes from the built-in roles what their defaults no longer list (audit A82), before the new API starts. So that the version before can still run, a permission key leaves DEFAULT_ROLES one release after the code stops asking for it, unless taking the right away is the point.
 - Not yet: the Playwright suite against live dev after each deploy, and a smoke test on prod's own host once it has one.
 - When the repository becomes private: the GHCR package and the commit archive need a read-only token on the VM, and required reviewers on a private repository need a paid GitHub plan.
+
+## Amendment, 28 Dec 2026: `main` is protected
+
+A repository ruleset, "Protect main" (Kishan approved): changes come by pull request, the ten checks of CI must pass on the commit, and `main` cannot be deleted or force-pushed, by anyone. No approving review is asked for, as there is one owner. GitHub's Team plan keeps rulesets on a private repository, so it stays when the repository becomes private. The required reviewer on `production` does not: then a prod release is approved by starting it, by hand and with the typed confirmation above. A check renamed in `ci.yml` must be renamed in the ruleset too, or no pull request can merge.

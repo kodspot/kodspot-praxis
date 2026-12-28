@@ -512,6 +512,59 @@ export function registerPeople(
     },
   });
 
+  // A professor's, chef's or any other person's lost second step (Kishan, 28 Dec 2026): their
+  // passkeys, authenticator app and backup codes go, they are signed out and told by email, and
+  // staff set up a new one at the next sign-in. Their password stays.
+  router.guarded({
+    method: 'POST',
+    url: '/api/people/:id/second-step/reset',
+    permission: 'people.manage',
+    recentCheck: true,
+    params: IdParams,
+    response: z.object({ ok: z.literal(true) }),
+    handler: async ({ user, params, req }) => {
+      const person = await findPerson(db, user, params.id);
+      // Their own is changed under Security, where the one they have is asked for.
+      if (params.id === user.id)
+        throw new HttpError(409, 'own', 'Change your own second step under Security.');
+      if (await isPrincipal(db, params.id)) throw principalRefused();
+      if (person.status !== 'active')
+        throw new HttpError(409, 'inactive', 'This account is not active.');
+      await db.transaction().execute(async (trx) => {
+        await trx
+          .updateTable('users')
+          .set({ two_factor_enabled: false })
+          .where('id', '=', params.id)
+          .execute();
+        for (const table of [
+          'auth_passkeys',
+          'auth_two_factors',
+          'auth_code_uses',
+          'auth_sessions',
+        ] as const)
+          await trx.deleteFrom(table).where('user_id', '=', params.id).execute();
+        const email = await trx
+          .insertInto('email_messages')
+          .values({ user_id: params.id, requested_by: user.id, template: 'second_step_reset' })
+          .returning('id')
+          .executeTakeFirstOrThrow();
+        await queue.send(
+          QUEUES.email,
+          { tenantId: user.tenantId, emailId: email.id },
+          { db: inTransaction(trx) },
+        );
+        await writeAudit(trx, {
+          actorId: user.id,
+          action: 'person.second_step_reset',
+          entityType: 'user',
+          entityId: params.id,
+          requestId: req.id,
+        });
+      });
+      return { ok: true as const };
+    },
+  });
+
   registerGrants(router, db);
   registerImport(router, db, queue);
 }

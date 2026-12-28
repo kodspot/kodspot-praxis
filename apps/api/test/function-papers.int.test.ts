@@ -127,7 +127,7 @@ const textOf = async (url: string) =>
     )
   ).text.replaceAll(/\s+/g, ' ');
 
-describe('Phase 23c: a function’s prospectus', () => {
+describe('Phase 23c: a banquet order’s prospectus', () => {
   it('issues only what the principal has permitted, as numbered versions', async () => {
     expect(await papers()).toEqual({
       versions: [],
@@ -240,7 +240,7 @@ describe('Phase 23c: a function’s prospectus', () => {
     }
   });
 
-  it('prints a period’s prospectuses as one paper, one function a page, without the drafts', async () => {
+  it('prints a period’s prospectuses as one paper, one banquet order a page, without the drafts', async () => {
     // A second function in the month, permitted but never issued; and a draft, which is left out.
     const second = (
       await call('POST', '/api/functions', boss, { ...lunch, heldOn: '2031-05-10' })
@@ -272,7 +272,7 @@ describe('Phase 23c: a function’s prospectus', () => {
     ).toBe(400);
   });
 
-  it('says a withdrawn function’s paper no longer stands, and still prints it for the record', async () => {
+  it('says a withdrawn banquet order’s paper no longer stands, and still prints it for the record', async () => {
     await call('POST', `/api/functions/${fid}/withdraw`, boss, { reason: 'Inspection that day' });
     expect(await papers()).toMatchObject({ inForce: false, mayIssue: false });
     expect((await issue()).statusCode).toBe(409);
