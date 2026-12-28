@@ -1326,16 +1326,12 @@ describe('a large import and the audit chain (audit A91)', () => {
     // Each invite is queued while its person is added: is the chain lock held at that moment?
     const held: boolean[] = [];
     const send = app.queue.send.bind(app.queue);
+    const tryLock = sql<{
+      got: boolean;
+    }>`select pg_try_advisory_xact_lock(hashtextextended(${`audit_log:${a.id}`}, 0)) as got`;
     const spy = vi.spyOn(app.queue, 'send').mockImplementation(async (...args) => {
-      const free = await platformDb
-        .transaction()
-        .execute(async (trx) =>
-          sql<{
-            got: boolean;
-          }>`select pg_try_advisory_xact_lock(hashtextextended(${`audit_log:${a.id}`}, 0)) as got`
-            .execute(trx)
-            .then((r) => r.rows[0]?.got),
-        );
+      const tried = await platformDb.transaction().execute((trx) => tryLock.execute(trx));
+      const free = tried.rows[0]?.got;
       held.push(!free);
       return send(...args);
     });
