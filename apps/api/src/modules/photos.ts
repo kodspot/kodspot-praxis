@@ -401,12 +401,22 @@ export function registerPhotos(
           await storage.put(media.object_key, clean.photo.bytes);
         }
         let kept = false;
+        let answered = false;
         try {
           const outcome = await finish(clean);
+          answered = true;
           kept = outcome === 'ready';
           return outcome;
         } finally {
-          if (clean.ok && !kept)
+          // A commit that failed may still have been applied: a photo the database holds as ready
+          // keeps its files, and one that cannot be read now keeps them too (review of A92).
+          const held = answered
+            ? 'not kept'
+            : await mediaFor(db, media.id).then(
+                (row) => row?.status ?? 'gone',
+                () => 'unknown',
+              );
+          if (clean.ok && !kept && held !== 'ready' && held !== 'unknown')
             for (const key of mediaFileKeys(media.object_key)) await storage.remove(key);
         }
       };

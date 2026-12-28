@@ -1864,16 +1864,30 @@ export function registerAttendance(
             },
             'selfie not stored',
           );
-          // A file with no row is found by nothing that cleans up (audit A93): it goes now.
-          await storage.remove(objectKey).catch(() => {
-            req.log.error({ entryId: entry.id }, 'selfie file not removed');
-          });
-          finalFlags = [...entry.flags, 'no_selfie'];
-          await db
-            .updateTable('attendance_entries')
-            .set({ flags: finalFlags })
+          // A failed commit may still have been applied: then the selfie is kept (review of A92).
+          const held = await db
+            .selectFrom('attendance_entries')
+            .select('selfie_media_id')
             .where('id', '=', entry.id)
-            .execute();
+            .executeTakeFirst()
+            .then(
+              (row) => row?.selfie_media_id ?? null,
+              () => undefined,
+            );
+          if (held !== mediaId) {
+            // A file with no row is found by nothing that cleans up (audit A93): it goes now,
+            // unless the row cannot be read to tell.
+            if (held !== undefined)
+              await storage.remove(objectKey).catch(() => {
+                req.log.error({ entryId: entry.id }, 'selfie file not removed');
+              });
+            finalFlags = [...entry.flags, 'no_selfie'];
+            await db
+              .updateTable('attendance_entries')
+              .set({ flags: finalFlags })
+              .where('id', '=', entry.id)
+              .execute();
+          }
         }
       }
       return {

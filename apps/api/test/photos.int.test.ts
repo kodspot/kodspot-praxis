@@ -590,6 +590,45 @@ describe('files and locks (audit A92, A94)', () => {
     }
     expect(locked).toEqual([false]);
   });
+  it('keeps the files of a photo whose save the database applied though its answer was lost (review of A92)', async () => {
+    const id = await recordFor(pupil, await freshSession());
+    const transaction = db.transaction.bind(db);
+    let lost = false;
+    const spy = vi.spyOn(db, 'transaction').mockImplementation(() => {
+      const builder = transaction();
+      const execute = builder.execute.bind(builder);
+      return Object.assign(builder, {
+        execute: async (work: Parameters<typeof execute>[0]) => {
+          const result = await execute(work);
+          if (!lost && result === 'ready') {
+            lost = true;
+            throw new Error('The connection dropped after the commit.');
+          }
+          return result;
+        },
+      });
+    });
+    let added: Awaited<ReturnType<typeof addPhoto>> | undefined;
+    try {
+      added = await addPhoto(pupil, id);
+    } finally {
+      spy.mockRestore();
+    }
+    const { done, mediaId } = added ?? {};
+    expect(lost).toBe(true);
+    expect(done?.statusCode).toBe(500);
+    const row = await runWithTenant(a.id, () =>
+      db
+        .selectFrom('media')
+        .select(['status', 'object_key'])
+        .where('id', '=', mediaId ?? '')
+        .executeTakeFirstOrThrow(),
+    );
+    expect(row.status).toBe('ready');
+    expect(await app.storage.get(row.object_key)).not.toBeNull();
+    // The phone's retry finds it kept.
+    expect((await call('POST', `/api/media/${mediaId}/uploaded`, pupil)).statusCode).toBe(200);
+  });
 });
 
 describe('take-down (SECURITY.md section 7, audit A35)', () => {

@@ -1789,6 +1789,59 @@ describe('pairing tries count against the code, not the address (audit A57)', ()
   });
 });
 
+describe('a selfie whose save was applied though its answer was lost (review of A92, A93)', () => {
+  it('keeps the file and the selfie', async () => {
+    await setting('attendance.selfie', true);
+    const put = app.storage.put.bind(app.storage);
+    const transaction = db.transaction.bind(db);
+    let stored = '';
+    let lost = false;
+    const putSpy = vi.spyOn(app.storage, 'put').mockImplementation(async (key, bytes) => {
+      await put(key, bytes);
+      if (key.includes('/selfies/')) stored = key;
+    });
+    // The transaction after the file is stored commits, then its answer is lost.
+    const spy = vi.spyOn(db, 'transaction').mockImplementation(() => {
+      const builder = transaction();
+      const execute = builder.execute.bind(builder);
+      return Object.assign(builder, {
+        execute: async (work: Parameters<typeof execute>[0]) => {
+          const result = await execute(work);
+          if (stored && !lost) {
+            lost = true;
+            throw new Error('The connection dropped after the commit.');
+          }
+          return result;
+        },
+      });
+    });
+    let flags: string[] = [];
+    try {
+      const someone = await freshStudent();
+      await call('POST', '/api/me/privacy/consents', someone.cookie, {
+        purpose: 'selfie_attendance',
+        on: true,
+      });
+      const { window } = await open(await session());
+      const selfie = (
+        await sharp({ create: { width: 480, height: 640, channels: 3, background: '#7a6' } })
+          .jpeg()
+          .toBuffer()
+      ).toString('base64');
+      flags = (
+        await scan(someone.cookie, someone.device, (await codeNow(window)).qr, { selfie })
+      ).json<{ flags: string[] }>().flags;
+    } finally {
+      spy.mockRestore();
+      putSpy.mockRestore();
+      await clear('attendance.selfie');
+    }
+    expect(lost).toBe(true);
+    expect(flags).not.toContain('no_selfie');
+    expect(await app.storage.get(stored)).not.toBeNull();
+  });
+});
+
 describe('a selfie that could not be kept (audit A93)', () => {
   it('leaves no file behind when its row cannot be saved', async () => {
     await setting('attendance.selfie', true);
