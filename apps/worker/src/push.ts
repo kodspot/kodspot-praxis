@@ -102,12 +102,21 @@ export async function pushNotifications(
           );
           const outcome = signedOut ? 'gone' : await pushOne(deps, row);
           outcomes.set(row.notificationId, [...(outcomes.get(row.notificationId) ?? []), outcome]);
-          if (outcome === 'sent')
+          if (outcome === 'sent') {
+            // Marked as it is sent (audit A86): a worker killed part way (a deploy) leaves those
+            // already reached marked, and its retry does not push to them again.
+            await deps.db
+              .updateTable('notifications')
+              .set({ pushed_at: new Date() })
+              .where('id', '=', row.notificationId)
+              .where('pushed_at', 'is', null)
+              .execute();
             await deps.db
               .updateTable('push_subscriptions')
               .set({ last_pushed_at: new Date() })
               .where('id', '=', row.subscriptionId)
               .execute();
+          }
           // Unsubscribed, forgotten by the push service, or unusable: never again.
           if (outcome === 'gone')
             await deps.db
@@ -118,7 +127,7 @@ export async function pushNotifications(
       );
     }
   } finally {
-    // What was reached is kept even if something above failed, so a retry never sends it again.
+    // Those none of whose browsers is left to try are marked too, even if something above failed.
     await markPushed(deps.db, outcomes);
   }
   const waiting = [...outcomes.values()].filter((r) => !r.includes('sent') && r.includes('busy'));

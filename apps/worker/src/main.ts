@@ -192,10 +192,12 @@ await queue.work(QUEUES.retention, async () => {
 });
 log.info('Worker running.');
 
+// A deploy stops the worker: jobs running get 80 s to finish, inside the 90 s compose gives the
+// container before it kills it (infra/compose.yaml stop_grace_period; audit A86).
 for (const signal of ['SIGINT', 'SIGTERM'] as const) {
   process.once(signal, () => {
     void queue
-      .stop({ graceful: true })
+      .stop({ graceful: true, timeout: 80_000 })
       .then(() => transport.close())
       .then(() => db.destroy());
   });
