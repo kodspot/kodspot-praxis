@@ -2,9 +2,12 @@
 // each size, made from fixed data and a fixed picture, compared at a fifth of its size with the
 // baseline in packages/render-templates/share/baselines. A change to a design is meant: make new
 // baselines with UPDATE_CARD_BASELINES=1 and look at them before committing.
+import { execFile } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { mkdir, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { promisify } from 'node:util';
 import { SHARE_TEMPLATES } from '@praxis/shared';
 import sharp from 'sharp';
 import { describe, expect, it } from 'vitest';
@@ -87,5 +90,85 @@ describe('share card designs (J9.1)', () => {
         // under it; a moved block of text or another colour does not.
         expect(total / got.length, `${template}-${size} differs from its baseline`).toBeLessThan(3);
       }
+  });
+});
+
+// The papers' own template, made as a picture so the letters can be compared.
+async function pageOf(words: string) {
+  const work = await mkdtemp(join(tmpdir(), 'praxis-glyphs-'));
+  try {
+    await writeFile(
+      join(work, 'data.json'),
+      JSON.stringify({
+        kind: 'report',
+        footer: words,
+        title: words,
+        subtitle: words,
+        columns: [words],
+        widths: [1],
+        rows: [[words]],
+        empty: words,
+        college: { name: words, header: words, logo: null },
+      }),
+    );
+    await copyFile(
+      join('packages', 'render-templates', 'function', 'documents.typ'),
+      join(work, 'documents.typ'),
+    );
+    await promisify(execFile)(typst, [
+      'compile',
+      '--root',
+      work,
+      '--font-path',
+      join('packages', 'render-templates', 'fonts'),
+      '--ignore-system-fonts',
+      '--format',
+      'png',
+      join(work, 'documents.typ'),
+      join(work, 'page-{p}.png'),
+    ]);
+    return await readFile(join(work, 'page-1.png'));
+  } finally {
+    await rm(work, { recursive: true, force: true });
+  }
+}
+
+describe('cards in Kannada and Devanagari (audit A30)', () => {
+  it('print the letters, never the same empty box for each', async () => {
+    const photo = await fixedPhoto();
+    const card = async (template: (typeof SHARE_TEMPLATES)[number], words: string) => {
+      const made = await renderCard(
+        typst,
+        {
+          template,
+          size: 'feed',
+          dish: words,
+          kind: words,
+          date: '5 Dec 2026',
+          college: words,
+          student: words,
+        },
+        () => Promise.resolve(photo),
+        () => false,
+      );
+      if (!made) throw new Error('no card');
+      return made;
+    };
+    // A missing glyph prints the same box whatever the letter: words of other letters, as many of
+    // them, would then make the same picture.
+    for (const template of SHARE_TEMPLATES)
+      for (const [one, other] of [
+        ['ಕಮಲ ರವೆ', 'ನಗರ ಬದಲ'],
+        ['कमल रवा', 'नगर बटर'],
+      ] as const)
+        expect(
+          (await card(template, one)).equals(await card(template, other)),
+          `${template}: ${one}`,
+        ).toBe(false);
+  });
+
+  it('print the letters on the A4 papers too', async () => {
+    expect((await pageOf('ಕಮಲ ರವೆ')).equals(await pageOf('ನಗರ ಬದಲ'))).toBe(false);
+    expect((await pageOf('कमल रवा')).equals(await pageOf('नगर बटर'))).toBe(false);
   });
 });

@@ -3,6 +3,8 @@
 // (apps/worker/src/journal.ts). Every value is shown as plain text: strings are never read as
 // markup. Photos are JPEG at print size (ADR-0006).
 
+// Kannada and Devanagari come from the Noto fonts beside the others (audit A30).
+#let scripts = ("Noto Sans Kannada", "Noto Sans Devanagari")
 #let muted = luma(90)
 #let blank = "–"
 #let plain(v) = if v == none or v == "" { blank } else { str(v) }
@@ -26,10 +28,10 @@
   )
   // Sticky: a section's title never ends a page alone (acceptance, 14 Dec 2026).
   let section(title) = block(sticky: true, above: 8pt + 0.65em, below: 3pt + 0.65em,
-    text(font: style.heading, weight: 600, size: 10.5pt, fill: style.heading-fill, title))
+    text(font: (style.heading, ..scripts), weight: 600, size: 10.5pt, fill: style.heading-fill, title))
 
   set document(title: "Food Production Journal", author: data.student.name)
-  set text(font: style.body, size: style.size, lang: "en")
+  set text(font: (style.body, ..scripts), size: style.size, lang: "en")
   set par(leading: 0.62em)
   set page(
     paper: "a4",
@@ -51,7 +53,7 @@
       )
     },
   )
-  show heading: set text(font: style.heading, fill: style.heading-fill)
+  show heading: set text(font: (style.heading, ..scripts), fill: style.heading-fill)
   show heading.where(level: 2): it => {
     if style.band {
       block(width: 100%, inset: (x: 8pt, y: 6pt), fill: accent, radius: style.radius,

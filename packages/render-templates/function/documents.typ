@@ -5,6 +5,8 @@
 #let data = json("data.json")
 #let ink = rgb("#1c1917")
 #let muted = rgb("#57534e")
+// Kannada and Devanagari come from the Noto fonts beside the others (audit A30).
+#let scripts = ("Noto Sans Kannada", "Noto Sans Devanagari")
 
 #set page(
   paper: "a4",
@@ -14,7 +16,7 @@
     #data.footer #h(1em) Page #counter(page).display() of #counter(page).final().first()
   ]),
 )
-#set text(font: "Instrument Sans", size: 9.5pt, fill: ink, lang: "en")
+#set text(font: ("Instrument Sans", ..scripts), size: 9.5pt, fill: ink, lang: "en")
 
 // The menu: under its courses when it has them (Phase 24), else line by line as written.
 #let menu(f) = {
@@ -36,7 +38,7 @@
     align: horizon,
     if data.college.logo != none { image(data.college.logo, height: 16mm) } else { [] },
     align(center)[
-      #text(font: "Fraunces", size: 13pt, weight: 700, upper(data.college.name))
+      #text(font: ("Fraunces", ..scripts), size: 13pt, weight: 700, upper(data.college.name))
       #if data.college.header != none [
         #linebreak()
         #text(8pt, fill: muted, data.college.header)

@@ -46,7 +46,7 @@ Local numbers are from the Windows dev PC; the arm64 numbers for both sizes are 
 
 ## Amendment, 5 Dec 2026: the journal built (Phase 7)
 
-- **Three designs** (`packages/render-templates/journal`): Mise, Pass and Glasshouse, matching the visual directions, on one shared layout (`lib.typ`). Fonts are files in `packages/render-templates/fonts` under the SIL Open Font License: Fraunces, Bricolage Grotesque and Instrument Sans, with Typst's own Libertinus Serif. No system font is used (`--ignore-system-fonts`), so the PC, CI and the server print the same.
+- **Three designs** (`packages/render-templates/journal`): Mise, Pass and Glasshouse, matching the visual directions, on one shared layout (`lib.typ`). Fonts are files in `packages/render-templates/fonts` under the SIL Open Font License: Fraunces, Bricolage Grotesque and Instrument Sans, with Typst's own Libertinus Serif; Noto Sans Kannada and Noto Sans Devanagari follow each of them in every template, so text a student or a planner types in Kannada or Hindi prints in its letters, not as empty boxes (audit A30). No system font is used (`--ignore-system-fonts`), so the PC, CI and the server print the same.
 - **Photos** go in at 1000 px on the long side, JPEG quality 80, made by the worker with sharp. A photo prints about 85 mm wide, so that is about 300 dpi. At the earlier 1200 px and quality 82, 30 dishes with 90 hard-to-compress photos came to 25.5 MB, over the 25 MB budget; at 1000 px they come to 16.6 MB.
 - **Measured** on the Windows PC: 30 dishes, 90 photos, each design in under 1 s. CI renders all three on arm64 in the job "Render and grammar measurements" and fails above 10 s or 25 MB.
 - **Typst** is pinned by SHA-256 in `pnpm stack:up` (the PC and CI) and in the image.
