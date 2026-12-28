@@ -171,6 +171,9 @@ export async function collect(db: Db, personId: string, now: Date) {
     passkeys,
     grants,
     picks,
+    stores,
+    functionsRun,
+    functionNotes,
     marking,
   ] = await Promise.all([
     db
@@ -318,6 +321,40 @@ export async function collect(db: Db, personId: string, now: Date) {
           .where('record_id', 'in', recordIds)
           .execute()
       : [],
+    // Staff (Phases 21 to 24, audit A100): the stores they keep, the functions they are in charge
+    // of or planned, and the notes they wrote on one. Nothing of the customer who booked.
+    db
+      .selectFrom('store_managers as m')
+      .innerJoin('stores as s', (join) =>
+        join.onRef('s.id', '=', 'm.store_id').onRef('s.tenant_id', '=', 'm.tenant_id'),
+      )
+      .select(['s.name', 'm.created_at'])
+      .where('m.user_id', '=', personId)
+      .execute(),
+    db
+      .selectFrom('functions')
+      .select((eb) => [
+        'number_prefix',
+        'number_year',
+        'number_seq',
+        'nature',
+        'held_on',
+        'status',
+        eb('in_charge_id', '=', personId).as('in_charge'),
+        eb('created_by', '=', personId).as('planned'),
+      ])
+      .where((eb) => eb.or([eb('in_charge_id', '=', personId), eb('created_by', '=', personId)]))
+      .orderBy('created_at')
+      .execute(),
+    db
+      .selectFrom('function_updates as u')
+      .innerJoin('functions as f', (join) =>
+        join.onRef('f.id', '=', 'u.function_id').onRef('f.tenant_id', '=', 'u.tenant_id'),
+      )
+      .select(['f.number_year', 'f.number_seq', 'f.nature', 'u.kind', 'u.body', 'u.created_at'])
+      .where('u.author_id', '=', personId)
+      .orderBy('u.created_at')
+      .execute(),
     // What the college shows its students of a review (J7.3, J7.4): the bundle shows no more.
     Promise.all([
       setting(db, 'marking.enabled'),
@@ -406,6 +443,9 @@ export async function collect(db: Db, personId: string, now: Date) {
     devices,
     phoneRequests,
     functions,
+    stores,
+    functionsRun,
+    functionNotes,
     notificationBrowsers: pushes,
     passkeys,
     grants,

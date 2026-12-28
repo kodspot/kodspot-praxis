@@ -9,7 +9,7 @@ import { strFromU8, unzipSync } from 'fflate';
 import sharp from 'sharp';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
-import { buildBundle, expireBundles } from '../../worker/src/bundle.ts';
+import { buildBundle, collect, expireBundles } from '../../worker/src/bundle.ts';
 import { erasePerson } from '../../worker/src/erasure.ts';
 import { todayIn } from '../src/modules/sessions.ts';
 import {
@@ -92,6 +92,23 @@ async function studentWithWork() {
   await call('POST', '/api/me/privacy/consents', cookie, { purpose: 'social_sharing', on: true });
   return { person: { ...person, ...marks }, cookie, mediaId: asked.mediaId };
 }
+
+/** A function made in the database, in the college's context: its id. */
+const functionOf = async (inCharge: string, by: string, nature: string) =>
+  (
+    await db
+      .insertInto('functions')
+      .values({
+        number_year: 2026,
+        number_seq: Number.parseInt(randomBytes(3).toString('hex'), 16) + 1,
+        nature,
+        party_name: 'Synthetic Party',
+        in_charge_id: inCharge,
+        created_by: by,
+      })
+      .returning('id')
+      .executeTakeFirstOrThrow()
+  ).id;
 
 /** The person asks to see their data; returns the request id. */
 const askForData = async (cookie: string) =>
@@ -461,6 +478,45 @@ describe('the access bundle', () => {
       await bloodGroup('optional');
       await marking(true);
     }
+  });
+
+  it('holds a staff member’s stores, the functions they ran or planned, and the notes they wrote (audit A100)', async () => {
+    const chef = await newPerson(a, 'professor');
+    const other = await newPerson(a, 'professor');
+    const data = await runWithTenant(a.id, async () => {
+      const store = await db
+        .insertInto('stores')
+        .values({ name: `Main store ${tag()}` })
+        .returning('id')
+        .executeTakeFirstOrThrow();
+      await db
+        .insertInto('store_managers')
+        .values({ store_id: store.id, user_id: chef.id, added_by: other.id })
+        .execute();
+      const ran = await functionOf(chef.id, other.id, 'Wedding lunch');
+      await functionOf(other.id, chef.id, 'Board dinner');
+      await functionOf(other.id, other.id, 'Not theirs');
+      await db
+        .insertInto('function_updates')
+        .values({
+          function_id: ran,
+          kind: 'note',
+          body: 'Twelve tables, two buffets.',
+          author_id: chef.id,
+        })
+        .execute();
+      return (await collect(db, chef.id, new Date())).data;
+    });
+    expect(data.stores.map((x) => x.name)).toEqual([expect.stringMatching(/^Main store /)]);
+    expect(data.functionsRun.map((f) => [f.nature, f.in_charge, f.planned])).toEqual([
+      ['Wedding lunch', true, false],
+      ['Board dinner', false, true],
+    ]);
+    expect(data.functionNotes.map((n) => [n.nature, n.body])).toEqual([
+      ['Wedding lunch', 'Twelve tables, two buffets.'],
+    ]);
+    // Nothing of the customer who booked.
+    expect(JSON.stringify([data.functionsRun, data.functionNotes])).not.toContain('Synthetic');
   });
 
   it('lets a request stuck being made be asked again, and the night marks it failed (review, 6 Dec 2026)', async () => {
