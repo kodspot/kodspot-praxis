@@ -915,6 +915,10 @@ function Editor({
   // Saved here: the next copy from the server is taken as it is.
   const [adopt, setAdopt] = useState(false);
   const [moved, setMoved] = useState(false);
+  /** The customer whose details filled this form, until it is saved: then they are its own. */
+  const [filled, setFilled] = useState<Customer>();
+  /** The party's name as last written: emptied and written again, it is still known. */
+  const [lastParty, setLastParty] = useState(initial.partyName);
   // The server's version the form started from: a newer copy is known by it, even when the server
   // left every field as it was (a trimmed space, a step, a save of the same values; review of A45).
   const [version, setVersion] = useState(saved?.updatedAt);
@@ -924,6 +928,7 @@ function Editor({
     const next = adopt ? initial : overNewer(form, base, initial);
     setBase(initial);
     setForm(next);
+    if (next.partyName) setLastParty(next.partyName);
     setVersion(saved?.updatedAt);
     setAdopt(false);
     setMoved(!same(next, initial));
@@ -957,10 +962,6 @@ function Editor({
     staleTime: 600_000,
     enabled: !readOnly,
   });
-  /** The customer whose details filled this form, while the name is still theirs. */
-  const [filled, setFilled] = useState<Customer>();
-  /** The party's name as last written: emptied and written again, it is still known. */
-  const lastParty = useRef(initial.partyName);
   // Only what is typed here is looked for, not the name the function already has.
   const customers = useCustomers(
     readOnly || form.partyName === base.partyName ? '' : form.partyName,
@@ -992,9 +993,9 @@ function Editor({
   });
   /** The party's name; where the contact or the bill said the same name, they follow it. */
   const setParty = (name: string) => {
-    const was = lastParty.current;
+    const was = lastParty;
     // Emptied to be written again: what follows it waits for the new name.
-    if (name.trim()) lastParty.current = name;
+    if (name.trim()) setLastParty(name);
     const gone = filled;
     setFilled(undefined);
     setForm((now) => {
@@ -1061,6 +1062,7 @@ function Editor({
           updatedAt: saved.updatedAt,
         });
         setAdopt(true);
+        setFilled(undefined);
         await queryClient.invalidateQueries({ queryKey: ['functions'] });
       } else {
         const made = await apiJson<{ id: string }>('/api/functions', 'POST', {

@@ -836,6 +836,17 @@ test('a second booking is quicker than the first, and leaving asks before it los
     await expect(page.getByLabel('Flower arrangements')).toHaveValue('Marigold at the door');
     await expect(page.getByLabel('Name of the booking party')).toHaveValue('');
     await expect(page.getByLabel('Mobile number of the contact person')).toHaveValue('');
+    // Filled in and saved, the details are this function's own: a corrected name keeps them.
+    await page.getByLabel('Name of the booking party').fill(party);
+    await page.getByRole('option', { name: `${party} Ltd` }).click();
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(page.getByText('You have changes that are not saved.')).toHaveCount(0);
+    await page.getByLabel('Name of the booking party').press('End');
+    await page.getByLabel('Name of the booking party').pressSequentially(' of Pune');
+    await expect(page.getByLabel('Mobile number of the contact person')).toHaveValue('9876543210');
+    await expect(page.getByLabel('Name and address for the bill')).toHaveValue(
+      `${party} Ltd of Pune`,
+    );
   } finally {
     await api(page, 'PUT', '/api/settings/functions', {
       enabled: Reflect.get(Object(before), 'enabled') === true,
