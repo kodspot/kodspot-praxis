@@ -861,12 +861,16 @@ function Editor({
   // Saved here: the next copy from the server is taken as it is.
   const [adopt, setAdopt] = useState(false);
   const [moved, setMoved] = useState(false);
+  // The server's version the form started from: a newer copy is known by it, even when the server
+  // left every field as it was (a trimmed space, a step, a save of the same values; review of A45).
+  const [version, setVersion] = useState(saved?.updatedAt);
   // A newer copy from the server (this save, a step, a colleague's save): what was typed and not
   // saved is laid over it, never lost, and an old copy never goes over the newer one (audit A45).
-  if (!same(initial, base)) {
+  if (!same(initial, base) || saved?.updatedAt !== version) {
     const next = adopt ? initial : overNewer(form, base, initial);
     setBase(initial);
     setForm(next);
+    setVersion(saved?.updatedAt);
     setAdopt(false);
     setMoved(!same(next, initial));
   }
@@ -930,10 +934,12 @@ function Editor({
       }
     } catch (error) {
       if (error instanceof ApiError && error.code === 'clash') setClash(error.message);
-      // Changed since this page read it: the newer copy is taken, with what was typed over it.
-      else if (error instanceof ApiError && error.code === 'stale')
+      // Changed since this page read it: the newer copy is taken, with what was typed over it,
+      // and said so even when no field of it changed.
+      else if (error instanceof ApiError && error.code === 'stale') {
         await queryClient.invalidateQueries({ queryKey: ['functions'] });
-      else if (error instanceof ApiError) {
+        setMoved(true);
+      } else if (error instanceof ApiError) {
         setProblem(error.message);
         setIssues(error.issues);
       } else setProblem(navigator.onLine ? t.app.unreachable : t.app.offlineAction);

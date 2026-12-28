@@ -486,6 +486,28 @@ test('an unsaved plan survives the tabs and a colleague’s save; taking off ask
     await page.reload();
     await expect(page.getByLabel('Seating plan')).toHaveValue('Round tables of eight');
     await expect(page.getByLabel('Type of service')).toHaveValue('Plated');
+
+    // A space the server trims: once saved, nothing is left unsaved (review of A45).
+    await page.getByLabel('Venue in words').fill('Basic Training Restaurant ');
+    await expect(page.getByText('You have changes that are not saved.')).toBeVisible();
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(page.getByText('You have changes that are not saved.')).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Send to the principal' })).toBeEnabled();
+
+    // A colleague's save that changes no field still says the function moved on (review of A45).
+    await page.getByLabel('Note', { exact: true }).fill('Bring the banner.');
+    const now = await api(page, 'GET', `/api/functions/${id}`);
+    await api(page, 'PUT', `/api/functions/${id}`, {
+      ...plan,
+      seating: 'Round tables of eight',
+      service: 'Plated',
+      updatedAt: Reflect.get(Object(now), 'updatedAt'),
+    });
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(page.getByText('This function changed since you began.')).toBeVisible();
+    await expect(page.getByLabel('Note', { exact: true })).toHaveValue('Bring the banner.');
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(page.getByRole('button', { name: 'Send to the principal' })).toBeEnabled();
   } finally {
     await api(page, 'PUT', '/api/settings/functions', {
       enabled: Reflect.get(Object(before), 'enabled') === true,
