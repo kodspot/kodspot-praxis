@@ -1745,6 +1745,33 @@ describe('pairing tries count against the code, not the address (audit A57)', ()
     expect((await pairFromOneAddress(pairCode)).statusCode).toBe(200);
   });
 
+  it('lets one address count at most 50 wrong codes in 15 minutes, so it alone cannot lock a code; the right code still pairs from it (review)', async () => {
+    const kitchen = await newLab();
+    const { id, pairCode } = (
+      await call('POST', `/api/labs/${kitchen}/screens`, boss, { name: 'Wall tablet' })
+    ).json<{ id: string; pairCode: string }>();
+    const fromOff = (code: string) =>
+      app.inject(a.host, {
+        method: 'POST',
+        url: '/api/lab-screen/pair',
+        remoteAddress: '198.51.100.9',
+        payload: { code },
+      });
+    const answers: number[] = [];
+    for (let n = 0; n < 60; n += 1) answers.push((await fromOff('ZZZZ-ZZZZ')).statusCode);
+    expect(answers.filter((s) => s === 400)).toHaveLength(50);
+    expect(answers.filter((s) => s === 429)).toHaveLength(10);
+    const counted = await runWithTenant(a.id, () =>
+      db
+        .selectFrom('lab_screens')
+        .select('pair_failures')
+        .where('id', '=', id)
+        .executeTakeFirstOrThrow(),
+    );
+    expect(counted.pair_failures).toBe(50);
+    expect((await fromOff(pairCode)).statusCode).toBe(200);
+  });
+
   it('locks a code once 1,000 wrong codes were tried in its college while it waited', async () => {
     const kitchen = await newLab();
     const { id, pairCode } = (

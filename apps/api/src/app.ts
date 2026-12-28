@@ -417,7 +417,7 @@ export async function buildApp(
   registerRecords(router, o.db);
   registerMarking(router, o.db);
   registerJournal(router, o.db, o.queue, o.storage);
-  registerAttendance(router, o.db, o.storage, windowKey(o.env), secure);
+  registerAttendance(router, o.db, o.storage, windowKey(o.env), secure, clientIp);
   registerPhones(router, o.db, o.queue);
   registerAnnouncements(router, o.db, o.queue, vapidKeys(o.env)?.publicKey ?? null);
   registerSharing(router, o.db, o.storage, o.typst);

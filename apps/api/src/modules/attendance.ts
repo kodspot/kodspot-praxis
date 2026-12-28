@@ -41,7 +41,7 @@ import {
   type RequestUser,
 } from '@praxis/shared';
 import { cleanJpeg, keyFor, type Storage } from '@praxis/storage';
-import type { FastifyReply } from 'fastify';
+import type { FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { HttpError, type Router } from '../routes.ts';
 import { privacyState } from './privacy.ts';
@@ -101,6 +101,9 @@ const PAIR_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 const PAIR_MINUTES = 15;
 /** Wrong codes tried in a college while a pairing code waits, before it is locked (audit A57). */
 const PAIR_FAILURES = 1000;
+/** Wrong codes one address may try in 15 minutes: alone it cannot lock a code (review of A57). */
+const PAIR_WRONG_PER_ADDRESS = 50;
+const PAIR_WRONG_MS = 15 * 60_000;
 const hashOf = (text: string) => createHash('sha256').update(text).digest();
 /** 8 letters and digits, none that read alike (0 and O, 1 and I and L). */
 function pairCode(): string {
@@ -490,6 +493,8 @@ export function registerAttendance(
   key: Buffer,
   /** Served over https (dev and prod): a lab screen's cookie is then __Host- only. */
   secureCookies = false,
+  /** The caller's address as the app reads it (Cloudflare's header behind the tunnel). */
+  clientIp: (req: FastifyRequest) => string = (req) => req.ip,
 ): void {
   // The principal's attendance settings (J6, SPEC D15): how long a window stays open, and the
   // three options a scan is checked against. The location check needs the college's place.
@@ -1071,8 +1076,13 @@ export function registerAttendance(
   // The device enters the code once (no staff account). A code is 8 letters and digits from 31
   // (31^8, about 8.5e11) and lives 15 minutes. Every wrong code tried in the college counts against
   // each code waiting there, which is locked at 1,000: at most a 1 in 850 million chance per code.
-  // No limit per address: a campus shares one, so one student could use it up for the principal
-  // (audit A57); the right code always pairs unless its code was locked.
+  // The right code is checked first and always pairs unless its code was locked, so a student on
+  // the campus's shared address cannot use up the principal's tries (audit A57). Wrong codes are
+  // limited per address (50 in 15 minutes, past that neither counted nor checked further), so
+  // one address alone cannot lock a code while it lives (review of A57).
+  // shortcut: counted in this process, as the app's rate limits are; a second API instance needs a
+  // shared store.
+  const wrongTries = new Map<string, { count: number; until: number }>();
   router.open({
     method: 'POST',
     url: '/api/lab-screen/pair',
@@ -1110,6 +1120,20 @@ export function registerAttendance(
         return row;
       });
       if (!paired) {
+        const now = Date.now();
+        const address = clientIp(req);
+        if (wrongTries.size > 10_000)
+          for (const [key, entry] of wrongTries) if (entry.until <= now) wrongTries.delete(key);
+        const tries = wrongTries.get(address);
+        const current =
+          tries && tries.until > now ? tries : { count: 0, until: now + PAIR_WRONG_MS };
+        if (current.count >= PAIR_WRONG_PER_ADDRESS)
+          throw new HttpError(
+            429,
+            'rate_limited',
+            'Too many wrong codes were tried from here. Check the code on the principal’s screen, or wait 15 minutes.',
+          );
+        wrongTries.set(address, { count: current.count + 1, until: current.until });
         // Each code waiting in this college counts the wrong try; a locked one says so.
         const counted = await db
           .updateTable('lab_screens')
