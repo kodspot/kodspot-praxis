@@ -1033,6 +1033,76 @@ describe('Audit A52: a code in one form', () => {
     expect(third.statusCode).toBe(409);
   });
 
+  it('saves a dish, programme or subject of a case-only pair kept before the rule, its code untouched (review)', async () => {
+    const t = tag();
+    const [low] = await runWithTenant(a.id, () =>
+      db
+        .insertInto('dishes')
+        .values([
+          { code: `pair-${t}`, name: `Low ${t}`, base_pax: 2 },
+          { code: `PAIR-${t.toUpperCase()}`, name: `High ${t}`, base_pax: 2 },
+        ])
+        .returning('id')
+        .execute(),
+    );
+    const dishId = low?.id ?? '';
+    // The form sends the code it shows, which the API puts in capitals.
+    const saved = await call('PATCH', `/api/catalogue/dishes/${dishId}`, boss, {
+      code: `pair-${t}`,
+      name: `Low ${t}`,
+      basePax: 3,
+      lines: [],
+      updatedAt: await versionOf(dishId),
+    });
+    expect(saved.statusCode).toBe(200);
+    expect((await call('GET', `/api/catalogue/dishes/${dishId}`, boss)).json()).toMatchObject({
+      code: `pair-${t}`,
+      basePax: 3,
+    });
+    // A programme and a subject of such a pair, saved with their code as shown.
+    const made = await call('POST', '/api/academic/programmes', boss, {
+      name: `Pair programme ${t}`,
+      code: `PP-${t}`,
+      durationSemesters: 4,
+    });
+    const programmeId = made.json<{ id: string }>().id;
+    const subjects = await runWithTenant(a.id, async () => {
+      await db
+        .insertInto('programmes')
+        .values({ name: `Twin programme ${t}`, code: `pp-${t}`, duration_semesters: 4 })
+        .execute();
+      return db
+        .insertInto('subjects')
+        .values([
+          { programme_id: programmeId, semester_no: 1, code: `sb-${t}`, name: `Low ${t}` },
+          {
+            programme_id: programmeId,
+            semester_no: 1,
+            code: `SB-${t.toUpperCase()}`,
+            name: `High ${t}`,
+          },
+        ])
+        .returning('id')
+        .execute();
+    });
+    expect(
+      (
+        await call('PATCH', `/api/academic/programmes/${programmeId}`, boss, {
+          name: `Pair programme ${t} renamed`,
+          code: `PP-${t}`,
+        })
+      ).statusCode,
+    ).toBe(200);
+    expect(
+      (
+        await call('PATCH', `/api/academic/subjects/${subjects[0]?.id ?? ''}`, boss, {
+          name: `Low ${t} renamed`,
+          code: `sb-${t}`,
+        })
+      ).statusCode,
+    ).toBe(200);
+  });
+
   it('keeps programme and subject codes in capitals, and refuses another case of one', async () => {
     const t = tag();
     const made = await call('POST', '/api/academic/programmes', boss, {

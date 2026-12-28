@@ -391,7 +391,11 @@ export async function saveDish(
   await lockNames(trx);
   // The kind is set when the item is added and kept: its records are of that kind (ADR-0028).
   const stored = dishId
-    ? await trx.selectFrom('dishes').select('kind').where('id', '=', dishId).executeTakeFirst()
+    ? await trx
+        .selectFrom('dishes')
+        .select(['kind', 'code'])
+        .where('id', '=', dishId)
+        .executeTakeFirst()
     : undefined;
   const kind = stored?.kind === 'activity' ? 'activity' : stored ? 'dish' : (input.kind ?? 'dish');
   if (stored && input.kind && input.kind !== kind)
@@ -402,6 +406,9 @@ export async function saveDish(
       [{ path: 'kind', message: 'Add a new one of the other kind instead.' }],
     );
   await checkLines(trx, input, kind, dishId);
+  // A code kept before codes were in capitals, sent back as shown, is kept as it is: its twin in
+  // another case would refuse it in capitals (review of A52).
+  const code = stored && stored.code.toUpperCase() === input.code ? stored.code : input.code;
   // Compared in one form: a code kept before codes were in capitals may differ only in case
   // (audit A52). The unique key catches two new ones at once.
   const taken = await trx
@@ -410,13 +417,13 @@ export async function saveDish(
     .where(sql<string>`upper(code)`, '=', input.code)
     .$if(dishId !== undefined, (q) => q.where('id', '!=', dishId ?? ''))
     .executeTakeFirst();
-  if (taken)
+  if (taken && code !== stored?.code)
     throw new HttpError(409, 'conflict', 'A dish already has this code.', [
       { path: 'code', message: 'A dish already has this code.' },
     ]);
   const activity = kind === 'activity';
   const values = {
-    code: input.code,
+    code,
     name: input.name,
     base_pax: input.basePax,
     kind,

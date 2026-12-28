@@ -763,11 +763,13 @@ function registerChanges(router: Router, db: Db): void {
               },
             ]);
         }
-        if (body.code !== undefined)
+        // A code kept before codes were in capitals, sent back as shown, stays (review of A52).
+        const code = body.code === before.code.toUpperCase() ? undefined : body.code;
+        if (code !== undefined)
           await refuseTakenCode(
             trx,
             'A programme, perhaps one removed earlier, already has this code.',
-            body.code,
+            code,
             params.id,
           );
         await unique(
@@ -775,7 +777,7 @@ function registerChanges(router: Router, db: Db): void {
             .updateTable('programmes')
             .set({
               ...(body.name !== undefined ? { name: body.name } : {}),
-              ...(body.code !== undefined ? { code: body.code } : {}),
+              ...(code !== undefined ? { code } : {}),
               ...(body.durationSemesters !== undefined
                 ? { duration_semesters: body.durationSemesters }
                 : {}),
@@ -1110,11 +1112,12 @@ function registerChanges(router: Router, db: Db): void {
         if (Object.keys(body).length === 0) throw nothingToChange();
         if (body.semesterNo !== undefined)
           await checkSemester(trx, before.programme_id, body.semesterNo);
-        if (body.code !== undefined)
+        const code = body.code === before.code.toUpperCase() ? undefined : body.code;
+        if (code !== undefined)
           await refuseTakenCode(
             trx,
             'A subject of this programme, perhaps one removed earlier, already has this code.',
-            body.code,
+            code,
             params.id,
             before.programme_id,
           );
@@ -1123,7 +1126,7 @@ function registerChanges(router: Router, db: Db): void {
             .updateTable('subjects')
             .set({
               ...(body.name !== undefined ? { name: body.name } : {}),
-              ...(body.code !== undefined ? { code: body.code } : {}),
+              ...(code !== undefined ? { code } : {}),
               ...(body.semesterNo !== undefined ? { semester_no: body.semesterNo } : {}),
             })
             .where('id', '=', params.id)
