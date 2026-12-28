@@ -13,7 +13,7 @@ import {
 } from '@praxis/db';
 import { isPushEndpoint, USER_STATUS } from '@praxis/shared';
 import { z } from 'zod';
-import { HttpError, type Router } from '../routes.ts';
+import { alreadySaved, HttpError, type Router } from '../routes.ts';
 
 const IdParams = z.object({ id: z.uuid() });
 const LIST_CAP = 100;
@@ -161,6 +161,8 @@ export function registerAnnouncements(
       title: z.string().trim().min(1).max(120),
       body: z.string().trim().min(1).max(2000),
       audience: Audience,
+      /** Made when the form opens: sent again after a lost answer, it is published once (A77). */
+      clientId: z.uuid().optional(),
     }),
     response: AnnouncementView,
     handler: async ({ user, body, req }) => {
@@ -186,6 +188,7 @@ export function registerAnnouncements(
         const row = await trx
           .insertInto('announcements')
           .values({
+            ...(body.clientId ? { id: body.clientId } : {}),
             author_id: user.id,
             title: body.title,
             body: body.body,
@@ -193,8 +196,31 @@ export function registerAnnouncements(
             audience_role_id: body.audience.type === 'role' ? body.audience.roleId : null,
             audience_batch_id: body.audience.type === 'batch' ? body.audience.batchId : null,
           })
+          .onConflict((oc) => oc.column('id').doNothing())
           .returning('id')
-          .executeTakeFirstOrThrow();
+          .executeTakeFirst();
+        if (!row) {
+          const sent = await trx
+            .selectFrom('announcements')
+            .select('id')
+            .where('id', '=', body.clientId ?? null)
+            .where('author_id', '=', user.id)
+            .where('title', '=', body.title)
+            .where('body', '=', body.body)
+            .where('audience_type', '=', body.audience.type)
+            .where(
+              sql<boolean>`coalesce(audience_role_id, audience_batch_id) is not distinct from ${
+                body.audience.type === 'role'
+                  ? body.audience.roleId
+                  : body.audience.type === 'batch'
+                    ? body.audience.batchId
+                    : null
+              }::uuid`,
+            )
+            .executeTakeFirst();
+          if (!sent) throw alreadySaved();
+          return sent.id;
+        }
         const copies = await trx
           .insertInto('notifications')
           .columns(['user_id', 'type', 'title', 'body', 'source_announcement_id'])

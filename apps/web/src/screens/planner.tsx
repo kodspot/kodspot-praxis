@@ -251,6 +251,8 @@ function Planner({
   const [notice, setNotice] = useState<string>();
   const [busy, setBusy] = useState(false);
   const [cancelling, setCancelling] = useState(false);
+  // Made when the planner opens: Save pressed again after a lost answer plans it once (A77).
+  const [clientId] = useState(() => crypto.randomUUID());
 
   const dishById = useMemo(() => new Map(dishes.map((d) => [d.id, d])), [dishes]);
   const name = (dishId: string) =>
@@ -331,6 +333,7 @@ function Planner({
       else
         await apiJson('/api/sessions', 'POST', {
           ...body,
+          clientId,
           kind,
           batchId,
           ...(mode === 'copy' && session ? { copiedFromSessionId: session.id } : {}),

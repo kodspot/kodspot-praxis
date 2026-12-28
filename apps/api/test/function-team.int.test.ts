@@ -1,6 +1,7 @@
 // Phase 23b, a function's team: the college's duties, staff and students of any batch put on a
 // function with a duty, what each of them reads (never the customer), what the menu needs and
 // costs, the updates, and who is told of what (Kishan, 24 Dec 2026), through the API.
+import { randomUUID } from 'node:crypto';
 import { runWithTenant } from '@praxis/db';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { collect } from '../../worker/src/bundle.ts';
@@ -416,6 +417,17 @@ describe('Phase 23b: a function’s team', () => {
     // Told that there is a note; the words stay on the function.
     expect((await inbox(waiter, 'function_changed')).at(-1)?.title).toBe('A note on your function');
     expect(JSON.stringify(await inbox(waiter, 'function_changed'))).not.toContain('uniform');
+    // The same note sent again after a lost answer is added, and told, once (audit A77).
+    const told = (await inbox(waiter, 'function_changed')).length;
+    const clientId = randomUUID();
+    const send = (body: string) =>
+      call('POST', `/api/functions/${fid}/updates`, boss, { body, audience: 'team', clientId });
+    expect(
+      (await Promise.all([send('Be early'), send('Be early')])).map((r) => r.statusCode),
+    ).toEqual([200, 200]);
+    expect((await notes(pupil)).filter((n) => n === 'Be early')).toHaveLength(1);
+    expect(await inbox(waiter, 'function_changed')).toHaveLength(told + 1);
+    expect((await send('Be late')).statusCode).toBe(409);
   });
 
   it('shows the newest updates of a long thread, and says the oldest are left out (audit A47)', async () => {

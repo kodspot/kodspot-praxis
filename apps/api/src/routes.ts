@@ -301,3 +301,11 @@ export function createRouter(
     },
   };
 }
+
+/** The id a form made when it opened is taken: it was saved, with other values (audit A77). */
+export const alreadySaved = () =>
+  new HttpError(
+    409,
+    'already_saved',
+    'This was already saved, before your last change. Close it and look at what was saved.',
+  );

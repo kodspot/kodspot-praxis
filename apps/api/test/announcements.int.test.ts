@@ -1,7 +1,7 @@
 // Announcements (J10): the principal publishes to everyone, a role or a batch; recipients find it in
 // their inbox and get a push; the principal sees who has read it; no one outside the audience gets
 // it or can fetch it. Push subscriptions: one person per browser, removed on request.
-import { createECDH, randomBytes } from 'node:crypto';
+import { createECDH, randomBytes, randomUUID } from 'node:crypto';
 import { QUEUES, runWithTenant, type PushJob } from '@praxis/db';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
@@ -149,6 +149,29 @@ describe('J10: announcements', () => {
         .executeTakeFirstOrThrow(),
     );
     expect(audit.after).toMatchObject({ title, audience: { type: 'everyone' } });
+  });
+
+  it('publishes once however often the same form is sent, and never another text under its id (audit A77)', async () => {
+    const clientId = randomUUID();
+    const send = (body: string, type = 'everyone') =>
+      call('POST', '/api/announcements', boss, {
+        title: `Once ${clientId}`,
+        body,
+        audience: { type },
+        clientId,
+      });
+    const answers = await Promise.all([send('Bring aprons.'), send('Bring aprons.')]);
+    expect(answers.map((r) => r.statusCode)).toEqual([200, 200]);
+    expect((await send('Bring aprons.')).json<{ id: string }>().id).toBe(clientId);
+    expect((await inbox(inClass)).items.filter((n) => n.title === `Once ${clientId}`)).toHaveLength(
+      1,
+    );
+    expect(
+      await app.queue.findJobs<PushJob>(QUEUES.push, { data: { announcementId: clientId } }),
+    ).toHaveLength(1);
+    const other = await send('Bring knives.');
+    expect(other.statusCode).toBe(409);
+    expect(other.json<{ error: string }>().error).toBe('already_saved');
   });
 
   it('reaches only the batch or the role it names (J10.1, J10.5)', async () => {

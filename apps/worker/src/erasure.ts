@@ -472,6 +472,8 @@ export async function runRetention(deps: RetentionDeps, now: Date): Promise<Rete
           .updateTable('pdf_exports')
           .set({ status: 'expired', media_id: null })
           .where('id', '=', row.id)
+          // Made again since it was listed: the new file stays.
+          .where('media_id', '=', row.mediaId)
           .execute();
         await trx.deleteFrom('media').where('id', '=', row.mediaId).execute();
       });

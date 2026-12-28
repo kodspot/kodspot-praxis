@@ -198,7 +198,7 @@ Criteria are numbered `J<journey>.<n>` and referenced from tests.
 
 ### J10. Announcements
 
-- J10.1 The principal writes an announcement (title, body, audience: everyone, a role, or a batch) and publishes it.
+- J10.1 The principal writes an announcement (title, body, audience: everyone, a role, or a batch) and publishes it. An announcement, a note on a function (J13.16) or a new practical (J3.1) sent again after its answer was lost is saved once (audit A77).
 - J10.2 Recipients see it in the in-app inbox with an unread badge and get a push notification if subscribed.
 - J10.3 The principal sees who has read it.
 - J10.4 The push permission prompt appears only after a tap. On iOS the app first explains Add to Home Screen.

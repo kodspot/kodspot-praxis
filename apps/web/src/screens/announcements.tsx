@@ -123,6 +123,8 @@ function Compose({ onClose }: { onClose: () => void }) {
   const [type, setType] = useState<'everyone' | 'role' | 'batch'>('everyone');
   const [pick, setPick] = useState('');
   const [done, setDone] = useState<string>();
+  // Made when the form opens: Publish pressed again after a lost answer publishes once (A77).
+  const [clientId] = useState(() => crypto.randomUUID());
   const audiences = useQuery({
     queryKey: ['announcements', 'audiences'],
     queryFn: () =>
@@ -200,6 +202,7 @@ function Compose({ onClose }: { onClose: () => void }) {
               onClick={() =>
                 void action.run(async () => {
                   const published = await apiJson<Announcement>('/api/announcements', 'POST', {
+                    clientId,
                     title,
                     body,
                     audience:

@@ -15,7 +15,7 @@ import {
 } from '@praxis/shared';
 import type { FastifyRequest } from 'fastify';
 import { z } from 'zod';
-import { HttpError, uniqueOr409, type Router } from '../routes.ts';
+import { alreadySaved, HttpError, uniqueOr409, type Router } from '../routes.ts';
 import { setSettings, setting } from '../settings.ts';
 import { syncAfter, teamsOf } from '../stock-usage.ts';
 
@@ -127,6 +127,8 @@ const NewSession = Changes.and(
     batchId: z.uuid(),
     /** Copying a past session (J3.3): the planner starts from its menu. */
     copiedFromSessionId: z.uuid().optional(),
+    /** Made when the planner opens: sent again after a lost answer, it is planned once (A77). */
+    clientId: z.uuid().optional(),
   }),
 );
 type ChangesInput = z.infer<typeof Changes>;
@@ -947,6 +949,44 @@ export function registerSessions(router: Router, db: Db): void {
       if (batch.status !== ITEM_STATUS.active) throw invalid('batchId', 'This batch is archived.');
       if (body.copiedFromSessionId) await visibleSession(db, user, zone, body.copiedFromSessionId);
       return db.transaction().execute(async (trx) => {
+        if (body.clientId) {
+          // One at a time for this id, before the lab is looked at: it would clash with itself.
+          await sql`select pg_advisory_xact_lock(hashtext(${`session:${body.clientId}`}))`.execute(
+            trx,
+          );
+          const sent = await trx
+            .selectFrom('activity_sessions as s')
+            .select([
+              's.id',
+              's.batch_id',
+              's.created_by',
+              's.kind',
+              's.lab_id',
+              's.pax',
+              sql<boolean>`s.starts_at = ${startsAt(body, zone)}
+                and s.ends_at is not distinct from ${endsAt(body, zone)}`.as('same_time'),
+              sql<string[]>`array(select dish_id::text from session_items
+                where session_id = s.id order by 1)`.as('dishes'),
+            ])
+            .where('s.id', '=', body.clientId)
+            .executeTakeFirst();
+          if (sent) {
+            const same =
+              sent.created_by === user.id &&
+              sent.batch_id === batch.id &&
+              sent.kind === body.kind &&
+              sent.lab_id === body.labId &&
+              sent.pax === body.pax &&
+              sent.same_time &&
+              sent.dishes.join() ===
+                menuOf(body)
+                  .map((i) => i.dishId.toLowerCase())
+                  .toSorted()
+                  .join();
+            if (!same) throw alreadySaved();
+            return { id: sent.id };
+          }
+        }
         const { termId, courses } = await checkChanges(
           trx,
           body.kind,
@@ -964,6 +1004,7 @@ export function registerSessions(router: Router, db: Db): void {
         const { id } = await trx
           .insertInto('activity_sessions')
           .values({
+            ...(body.clientId ? { id: body.clientId } : {}),
             kind: body.kind,
             batch_id: batch.id,
             subject_id: body.subjectId,

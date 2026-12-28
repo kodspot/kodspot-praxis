@@ -16,7 +16,7 @@ import {
   type RequestUser,
 } from '@praxis/shared';
 import { z } from 'zod';
-import { HttpError, uniqueOr409, type Router } from '../routes.ts';
+import { alreadySaved, HttpError, uniqueOr409, type Router } from '../routes.ts';
 import { currentRates } from './catalogue.ts';
 
 const invalid = (path: string, message: string) =>
@@ -320,10 +320,11 @@ export const addUpdate = (
   functionId: string,
   entry: { kind: 'terms' | 'menu' | 'team' | 'note'; body: string; audience: string },
   authorId: string | null,
+  id?: string,
 ) =>
   trx
     .insertInto('function_updates')
-    .values({ function_id: functionId, author_id: authorId, ...entry })
+    .values({ ...(id ? { id } : {}), function_id: functionId, author_id: authorId, ...entry })
     .execute();
 
 type Notice = {
@@ -805,12 +806,32 @@ export function registerFunctionTeam(router: Router, db: Db, queue: Queue, deps:
     body: z.object({
       body: z.string().trim().min(1).max(500),
       audience: z.enum(['planners', 'kitchen', 'team']).default('planners'),
+      /** Made when the note is begun: sent again after a lost answer, it is added once (A77). */
+      clientId: z.uuid().optional(),
     }),
     response: z.object({ ok: z.literal(true) }),
-    handler: async ({ user, params, body }) =>
+    handler: async ({ user, params, body: { clientId, ...body } }) =>
       db.transaction().execute(async (trx) => {
         const fn = await deps.held(trx, user, params.id);
-        await addUpdate(trx, fn.id, { kind: 'note', ...body }, user.id);
+        // The function's row is held, so the same note sent twice at once is seen here.
+        if (clientId) {
+          const sent = await trx
+            .selectFrom('function_updates')
+            .select(['function_id', 'author_id', 'body', 'audience'])
+            .where('id', '=', clientId)
+            .executeTakeFirst();
+          if (sent) {
+            if (
+              sent.function_id !== fn.id ||
+              sent.author_id !== user.id ||
+              sent.body !== body.body ||
+              sent.audience !== body.audience
+            )
+              throw alreadySaved();
+            return { ok: true as const };
+          }
+        }
+        await addUpdate(trx, fn.id, { kind: 'note', ...body }, user.id, clientId);
         if (body.audience !== 'planners')
           await notify(
             trx,

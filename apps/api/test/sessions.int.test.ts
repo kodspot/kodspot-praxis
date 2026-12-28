@@ -209,6 +209,16 @@ describe('J3.1: planning a session', () => {
     expect(await auditActions(id)).toEqual(['session.created']);
   });
 
+  it('plans a practical once however often the same planner is sent (audit A77)', async () => {
+    const clientId = randomUUID();
+    const send = (startTime: string) => plan(boss, { batchId: untaught, startTime, clientId });
+    const [first, second] = await Promise.all([send('07:00'), send('07:00')]);
+    expect([first.response.statusCode, second.response.statusCode]).toEqual([200, 200]);
+    expect([first.id, second.id]).toEqual([clientId, clientId]);
+    expect(await auditActions(clientId)).toEqual(['session.created']);
+    expect((await send('08:00')).response.statusCode).toBe(409);
+  });
+
   it('lets a professor plan for a batch they teach, in its term, and no other', async () => {
     const { response, id } = await plan(teacher);
     expect(response.statusCode).toBe(200);

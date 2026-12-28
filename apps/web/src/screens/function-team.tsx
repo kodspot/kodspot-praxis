@@ -429,6 +429,8 @@ export function UpdatesCard({
   const action = useAction();
   const [body, setBody] = useState('');
   const [audience, setAudience] = useState('planners');
+  // One for each note: Add pressed again after a lost answer adds it once (A77).
+  const [clientId, setClientId] = useState(() => crypto.randomUUID());
   return (
     <Card className="flex flex-col gap-4 p-5">
       {readOnly ? null : (
@@ -461,8 +463,13 @@ export function UpdatesCard({
               disabled={body.trim().length === 0}
               onClick={() =>
                 void action.run(async () => {
-                  await apiJson(`/api/functions/${id}/updates`, 'POST', { body, audience });
+                  await apiJson(`/api/functions/${id}/updates`, 'POST', {
+                    body,
+                    audience,
+                    clientId,
+                  });
                   setBody('');
+                  setClientId(crypto.randomUUID());
                   await queryClient.invalidateQueries({ queryKey: ['functions', id] });
                 })
               }
