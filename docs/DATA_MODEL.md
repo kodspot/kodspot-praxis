@@ -137,7 +137,7 @@ create policy tenant_isolation on work_records to praxis_app
 
 `functions.changed_at` is when the date, time, venue or menu last changed; `functions.actual_pax` is how many guests came, set at closing.
 
-A function is cancelled, never deleted: no role may delete one, so its issued versions and updates cannot go with it; `clear_demo_functions()` (security definer) removes a demo college's on demo:reset. `stock_bills`, `stock_entries`, `function_versions` and `function_updates` are append-only for the super-admin role as well as the app (database grants; audit A80).
+A function is cancelled, never deleted: no role may delete one, so its issued versions and updates cannot go with it; `clear_demo_functions()` (security definer) removes a demo college's on demo:reset. `stock_bills`, `stock_entries`, `function_versions` and `function_updates` are append-only for the super-admin role as well as the app (database grants; audit A80), except that the app may set and clear who ticked an issued version as signed, and when (`signed_by`, `signed_at`).
 
 ### Assessment
 

@@ -133,7 +133,9 @@ describe('catalog', () => {
           and not has_table_privilege('praxis_platform', 'public.stock_bills', 'update, delete')),
         ('issued function versions are append-only for the app and the platform role',
           not has_table_privilege('praxis_app', 'public.function_versions', 'update, delete')
-          and not has_table_privilege('praxis_platform', 'public.function_versions', 'update, delete')),
+          and not has_table_privilege('praxis_platform', 'public.function_versions', 'update, delete')
+          -- Only the signed mark may change, by a grant on its two columns.
+          and not has_column_privilege('praxis_app', 'public.function_versions', 'snapshot', 'update')),
         ('function updates are append-only for the app and the platform role',
           not has_table_privilege('praxis_app', 'public.function_updates', 'update, delete')
           and not has_table_privilege('praxis_platform', 'public.function_updates', 'update, delete')),

@@ -293,7 +293,9 @@ export async function syncDefaultCourses(
  * is added and what the default no longer lists is removed, so taking a permission away in code
  * takes it away everywhere (audit A82). No route changes a built-in role; one person's exceptions
  * are grants (user_permission_grants), which this leaves alone. Runs as the owner after
- * migrations, with syncPermissions().
+ * migrations, with syncPermissions(). It runs before the new API starts, and a failed start goes
+ * back to the version before: a key that version still asks for leaves the defaults one release
+ * after the code stops using it, unless taking the right away is the point (ADR-0016).
  */
 export async function syncSystemRoles(
   db: Db,
