@@ -97,6 +97,8 @@ Done 6 and 7 December 2026 (ADR-0009, ADR-0017, ADR-0023). Kishan keeps a privat
 5. The VM takes a backup, migrates (the syncs run with the migrations), deploys the digest dev ran, and waits until every service is healthy.
 6. Check `/version`, sign in, open a record.
 
+An app already open (an installed one on a phone is resumed, not reloaded) offers "A new version of the app is ready. Update now" the next time it comes back into view, or within the hour: it compares its own build with the one in `precache.json` (audit A85). A tap reloads it into the new release; until then it runs the old one.
+
 **Logs kept across releases:** before a release or a rollback replaces the API and worker containers, `deploy.sh` copies each one's log to `/opt/praxis/<env>/logs/<service>-<time>.log.gz` (root-only), and the 15-minute health check deletes copies older than 400 days. Read one with `sudo zcat` (audit A12). What a service writes after the copy and before it stops (its last few seconds) is not kept.
 
 **A migration that fails:** its output goes to the root-only `/opt/praxis/<env>/migrate.log` and is never printed (a database error names the row it failed on, and the deploy's output is in the public Actions log; audit A13). The release stops before the new version starts and the old version keeps running. Only the migration that failed rolls back: those before it in the same release stay applied (the old version runs on them, as migrations are backward compatible for one release), and the next deploy continues from the one that failed. If the state must be undone, the backup taken just before the migration is the way back (prod).

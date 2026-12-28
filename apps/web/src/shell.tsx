@@ -1,5 +1,5 @@
 // The signed-in frame shared by every screen: navigation shows only what the person may open.
-import { AppShell, OfflineBanner, type NavItem } from '@praxis/ui';
+import { AppShell, Button, OfflineBanner, type NavItem } from '@praxis/ui';
 import { useNavigate } from '@tanstack/react-router';
 import {
   CalendarDays,
@@ -21,6 +21,7 @@ import {
   Scale,
   UserRound,
   PartyPopper,
+  RefreshCw,
   Warehouse,
 } from 'lucide-react';
 import { useEffect, useState, type ReactNode } from 'react';
@@ -32,6 +33,7 @@ import { onChange } from './offline/store.ts';
 import { syncAll, waiting } from './offline/sync.ts';
 import { useOnline } from './online.ts';
 import { InstallMenuEntry } from './install-prompt.tsx';
+import { useNewRelease } from './release.ts';
 import { avatarProps, ownPhoto } from './picture.ts';
 import { SignOut } from './sign-out.tsx';
 
@@ -154,7 +156,12 @@ export function Shell({
         role: me.roles.map((r) => ROLE_NAMES[r] ?? r).join(', '),
         picture: avatarProps(me.picture, ownPhoto),
       }}
-      banner={<SyncBanner online={online} />}
+      banner={
+        <>
+          <UpdateBanner />
+          <SyncBanner online={online} />
+        </>
+      }
       onNavigate={(href) => void navigate({ to: href })}
       moreLabel={t.nav.more}
       account={{
@@ -176,6 +183,23 @@ export function Shell({
     >
       {children}
     </AppShell>
+  );
+}
+
+/** A newer release is on the server (audit A85): one tap reloads into it. */
+function UpdateBanner() {
+  if (!useNewRelease()) return null;
+  return (
+    <div
+      role="status"
+      className="flex items-center gap-3 bg-accent-soft px-4 py-2 text-sm font-medium text-accent-ink"
+    >
+      <RefreshCw aria-hidden className="size-4 shrink-0" />
+      <span className="flex-1">{t.app.newRelease}</span>
+      <Button size="sm" onClick={() => location.reload()}>
+        {t.app.update}
+      </Button>
+    </div>
   );
 }
 

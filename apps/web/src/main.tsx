@@ -12,10 +12,8 @@ import { ApiError, SIGNED_OUT } from './api.ts';
 import { auth, sessionTabs } from './auth-client.ts';
 import { router } from './router.tsx';
 import { listenForInstallOffer } from './install.ts';
+import { keepCurrent } from './release.ts';
 import { applyLook, savedLook } from './themes.ts';
-
-// Set by Vite at build time (vite.config.ts), so each release gets a new service-worker cache.
-declare const PRAXIS_BUILD_ID: string;
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -69,6 +67,4 @@ createRoot(root).render(
 listenForInstallOffer();
 // The auth library too: once the page has loaded, before anyone taps "Sign in" (auth-client.ts).
 window.addEventListener('load', () => void auth().catch(() => undefined), { once: true });
-if (import.meta.env.PROD && 'serviceWorker' in navigator) {
-  void navigator.serviceWorker.register(`/sw.js?v=${PRAXIS_BUILD_ID}`);
-}
+if (import.meta.env.PROD && 'serviceWorker' in navigator) void keepCurrent().catch(() => undefined);

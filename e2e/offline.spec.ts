@@ -1,6 +1,6 @@
 // The app shell opens with the network off (PLAN.md Phase 0A QA script). Runs against the
 // production build served by the API, because only that build has the service worker.
-import { expect, test } from './support.ts';
+import { expect, test, makePerson, signIn } from './support.ts';
 
 test('the app opens offline with its own offline screen, not the browser error page', async ({
   page,
@@ -47,4 +47,41 @@ test('the look chosen on this device holds when the app opens offline (review, 1
   const html = page.locator('html');
   await expect(html).toHaveAttribute('data-direction', 'midnight');
   await expect(html).toHaveAttribute('data-mode', 'dark');
+});
+
+test('an app left open learns of a new release when it comes back to view, and updates on a tap (audit A85)', async ({
+  page,
+  context,
+  request,
+  baseURL,
+}) => {
+  await signIn(page, await makePerson(request, String(baseURL), 'student'));
+  await expect(page.getByRole('heading', { name: /Good to see you/ })).toBeVisible();
+  await page.evaluate(async () => {
+    await navigator.serviceWorker.ready;
+  });
+  await page.reload();
+  await expect
+    .poll(() => page.evaluate(() => navigator.serviceWorker.controller !== null))
+    .toBe(true);
+  const update = page.getByRole('button', { name: 'Update now' });
+  // Back in view: the release the page runs is still the server's, so nothing is offered.
+  const checked = page.waitForResponse('**/precache.json');
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  expect((await checked).ok()).toBe(true);
+  await expect(page.getByRole('heading', { name: /Good to see you/ })).toBeVisible();
+  await expect(update).toHaveCount(0);
+
+  // A release is deployed while the app stays open. Through the context: the service worker asks.
+  await context.route('**/precache.json', (route) =>
+    route.fulfill({ json: { build: 'next-release', assets: [] } }),
+  );
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await expect(page.getByText('A new version of the app is ready.')).toBeVisible();
+  await context.unroute('**/precache.json');
+  await page.evaluate(() => Reflect.set(window, 'beforeUpdate', true));
+  await update.click();
+  await expect(page.getByRole('heading', { name: /Good to see you/ })).toBeVisible();
+  await expect.poll(() => page.evaluate(() => Reflect.get(window, 'beforeUpdate'))).toBeUndefined();
+  await expect(update).toHaveCount(0);
 });

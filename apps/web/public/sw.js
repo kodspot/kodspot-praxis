@@ -65,7 +65,8 @@ self.addEventListener('notificationclick', (event) => {
   );
 });
 
-// The page asks for this when the person accepts "update now".
+// The page of the same release asks for this once this worker is installed (src/release.ts), so the
+// shell kept for offline is the release in use.
 self.addEventListener('message', (event) => {
   if (event.data === 'skip-waiting') self.skipWaiting();
 });
