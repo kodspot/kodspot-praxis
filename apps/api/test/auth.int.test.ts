@@ -883,12 +883,14 @@ describe('sessions', () => {
   it('counts a college’s shared address by fixed windows, so steady use never locks it out (found 10 Dec 2026)', async () => {
     const from = '203.0.113.77';
     // Sign-in is limited to 200 in 15 minutes per address; what is no email is refused at once.
+    // Another each time: one email has a lower limit of its own.
+    let asked = 0;
     const ask = async () => {
       const { statusCode } = await app.inject(a.host, {
         method: 'POST',
         url: '/api/auth/sign-in/email',
         remoteAddress: from,
-        payload: { email: 'x', password: 'y' },
+        payload: { email: `x${(asked += 1)}`, password: 'y' },
       });
       return statusCode === 429 ? 'limited' : 'answered';
     };
