@@ -553,10 +553,20 @@ test('a menu is chosen from the Catalogue and a store gives out what it needs', 
       method: 'Wash, soak and boil the rice.',
       lines: [{ ingredientId: rice, quantity: 500, unitId: unit('g') }],
     });
+    // Ghee is in the store too, though not on the menu: given out by hand.
+    const ghee = idOf(
+      await api(page, 'POST', '/api/catalogue/ingredients', {
+        name: `Ghee ${t}`,
+        defaultUnitId: unit('kg'),
+      }),
+    );
     const storeId = idOf(await api(page, 'POST', '/api/stores', { name: `Banquet store ${t}` }));
     await api(page, 'POST', `/api/stores/${storeId}/receipts`, {
       receivedOn: todayInCollege(),
-      lines: [{ ingredientId: rice, quantity: 2, unitId: unit('kg'), pricePaise: 20000 }],
+      lines: [
+        { ingredientId: rice, quantity: 2, unitId: unit('kg'), pricePaise: 20000 },
+        { ingredientId: ghee, quantity: 1, unitId: unit('kg'), pricePaise: 60000 },
+      ],
     });
     const id = idOf(
       await api(page, 'POST', '/api/functions', {
@@ -630,13 +640,18 @@ test('a menu is chosen from the Catalogue and a store gives out what it needs', 
     const sheet = page.getByRole('dialog');
     await expect(sheet.getByLabel(/^Quantity/)).toHaveValue('500');
     await expectAccessible(page);
-    // A quantity written with a comma stops the sheet, never quietly left out (audit A72).
-    await sheet.getByLabel(/^Quantity/).fill('1,500');
+    // A quantity written with a comma stops the sheet, never quietly left out while the other
+    // lines are recorded (audit A72).
+    await sheet.getByRole('button', { name: 'Add an ingredient' }).click();
+    await choose(sheet.getByLabel('Ingredient'), { label: `Ghee ${t}` });
+    await sheet.getByLabel(`Quantity: Ghee ${t}`).fill('200');
+    await sheet.getByLabel(`Quantity: Basmati ${t}`).fill('1,500');
     await expect(
       sheet.getByText('Write a number, such as 1500 or 1.5, without commas.'),
     ).toBeVisible();
     await expect(sheet.getByRole('button', { name: 'Record' })).toBeDisabled();
-    await sheet.getByLabel(/^Quantity/).fill('600');
+    await sheet.getByLabel(`Quantity: Ghee ${t}`).fill('');
+    await sheet.getByLabel(`Quantity: Basmati ${t}`).fill('600');
     await sheet.getByRole('button', { name: 'Record' }).click();
     // The stock list is drawn again with everything in the Catalogue: slow where it is long.
     await expect(page.getByText('1 item given out.')).toBeVisible({ timeout: 30_000 });
