@@ -367,8 +367,7 @@ function ReviewForm({
   const send = async (path: string, method: 'PUT' | 'POST', body: object) => {
     setNotice(undefined);
     try {
-      const saved = await apiJson<ReviewData>(path, method, body);
-      setBase(saved.review);
+      setBase(await apiJson<Review>(path, method, body));
       return true;
     } catch (error) {
       if (!(error instanceof ApiError && error.code === 'stale')) throw error;

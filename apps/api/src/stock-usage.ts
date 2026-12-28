@@ -314,20 +314,27 @@ export async function syncTeamUsage(trx: Db, team: Team, move = false): Promise<
   // A team keeps the store its food came from: a lab later given another store does not move
   // what was already used (review), nor does archiving the store. A new team uses the store its
   // practical draws from. A sheet returned and submitted again goes back to the store it drew
-  // from, though the return left its usage there at nothing (ADR-0033).
+  // from, though the return left its usage there at nothing, unless the practical itself was moved
+  // to another lab since (ADR-0033, rules 5 and 6).
   const lastUsed = async () =>
     recorded.length === 0
       ? undefined
       : (
           await trx
-            .selectFrom('stock_entries')
-            .select('store_id')
-            .where('kind', '=', 'used')
-            .where('session_id', '=', team.sessionId)
-            .where('dish_id', '=', team.dishId)
-            .where('team_no', '=', team.teamNo)
-            .orderBy('created_at', 'desc')
-            .orderBy('id', 'desc')
+            .selectFrom('stock_entries as e')
+            .select('e.store_id')
+            .where('e.kind', '=', 'used')
+            .where('e.session_id', '=', team.sessionId)
+            .where('e.dish_id', '=', team.dishId)
+            .where('e.team_no', '=', team.teamNo)
+            .where(
+              sql<boolean>`not exists (select 1 from audit_log l
+                where l.entity_id = ${team.sessionId} and l.action = 'session.updated'
+                  and l.at >= e.created_at
+                  and l.before->>'labId' is distinct from l.after->>'labId')`,
+            )
+            .orderBy('e.created_at', 'desc')
+            .orderBy('e.id', 'desc')
             .limit(1)
             .executeTakeFirst()
         )?.store_id;

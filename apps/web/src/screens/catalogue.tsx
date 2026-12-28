@@ -931,6 +931,7 @@ export function DishSheet({
   edit: boolean;
   onClose: () => void;
 }) {
+  const [opened] = useState(() => Date.now());
   const dish = useQuery({
     queryKey: ['catalogue', 'dish', id],
     queryFn: () => apiJson<Dish>(`/api/catalogue/dishes/${id}`),
@@ -949,7 +950,8 @@ export function DishSheet({
     queryFn: () => apiJson<Ingredient[]>(listUrl('ingredients', '', false)),
   });
   const ready =
-    (!id || (dish.data && dish.isFetchedAfterMount)) &&
+    // Read since it opened: a copy kept from before never stands in when that read fails.
+    (!id || (dish.data && dish.dataUpdatedAt >= opened)) &&
     units.data &&
     ingredients.data &&
     courses.data;

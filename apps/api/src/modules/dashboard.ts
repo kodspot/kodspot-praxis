@@ -181,9 +181,12 @@ export async function dashboard(db: Db, now = new Date()): Promise<z.input<typeo
       from held h
       join batches b on b.id = h.batch_id
       join batch_members m on m.batch_id = h.batch_id and m.member_kind = 'student'
-        and m.joined_on <= h.scheduled_on and (m.left_on is null or m.left_on > h.scheduled_on)
+        and m.joined_on <= h.scheduled_on
       join users u on u.id = m.user_id and u.status in ('active', 'invited')
       left join attendance_entries e on e.session_id = h.id and e.student_id = u.id
+      -- One moved out that same day counts where they were marked, as on its roster.
+      where m.left_on is null or m.left_on > h.scheduled_on
+        or (m.left_on = h.scheduled_on and e.id is not null)
       group by h.batch_id, b.name, u.id, u.name`.execute(c);
     const sessionsPerBatch = await sql<{ batch_id: string; n: string }>`
       with held as (${held})

@@ -2,6 +2,7 @@
 // with each dish's pax, team size and note, dishes added from the recipes or created by name, a
 // pasted menu read on this device, a past practical copied, and published now, later or kept a
 // draft. On a laptop two columns; on a phone one.
+import { uuidv7 } from '@praxis/shared';
 import {
   Badge,
   Button,
@@ -252,7 +253,7 @@ function Planner({
   const [busy, setBusy] = useState(false);
   const [cancelling, setCancelling] = useState(false);
   // Made when the planner opens: Save pressed again after a lost answer plans it once (A77).
-  const [clientId] = useState(() => crypto.randomUUID());
+  const [clientId] = useState(() => uuidv7());
 
   const dishById = useMemo(() => new Map(dishes.map((d) => [d.id, d])), [dishes]);
   const name = (dishId: string) =>

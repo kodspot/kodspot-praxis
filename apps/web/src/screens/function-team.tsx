@@ -13,11 +13,11 @@ import {
   TextAreaField,
   TextField,
 } from '@praxis/ui';
-import { formatRupees } from '@praxis/shared';
+import { formatRupees, uuidv7 } from '@praxis/shared';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { Problem, useAction } from '../action.tsx';
-import { apiJson } from '../api.ts';
+import { ApiError, apiJson } from '../api.ts';
 import { dateLabel } from '../dates.ts';
 import { fr } from '../messages-function-records.ts';
 import { fn } from '../messages-functions.ts';
@@ -430,7 +430,7 @@ export function UpdatesCard({
   const [body, setBody] = useState('');
   const [audience, setAudience] = useState('planners');
   // One for each note: Add pressed again after a lost answer adds it once (A77).
-  const [clientId, setClientId] = useState(() => crypto.randomUUID());
+  const [clientId, setClientId] = useState(() => uuidv7());
   return (
     <Card className="flex flex-col gap-4 p-5">
       {readOnly ? null : (
@@ -463,14 +463,22 @@ export function UpdatesCard({
               disabled={body.trim().length === 0}
               onClick={() =>
                 void action.run(async () => {
-                  await apiJson(`/api/functions/${id}/updates`, 'POST', {
-                    body,
-                    audience,
-                    clientId,
-                  });
-                  setBody('');
-                  setClientId(crypto.randomUUID());
-                  await queryClient.invalidateQueries({ queryKey: ['functions', id] });
+                  try {
+                    await apiJson(`/api/functions/${id}/updates`, 'POST', {
+                      body,
+                      audience,
+                      clientId,
+                    });
+                    setBody('');
+                    setClientId(uuidv7());
+                  } catch (error) {
+                    // Saved before it was reworded: the list shows it, and this is a new note.
+                    if (error instanceof ApiError && error.code === 'already_saved')
+                      setClientId(uuidv7());
+                    throw error;
+                  } finally {
+                    await queryClient.invalidateQueries({ queryKey: ['functions', id] });
+                  }
                 })
               }
             >

@@ -3,6 +3,7 @@
 // A professor plans and sees the batches they teach, a student sees their own batch, and whoever
 // runs the academic structure (academic.manage, the principal) sees every batch. Every change is
 // audited with ids only.
+import { createHash } from 'node:crypto';
 import { recordStatus, sql, writeAudit, type Db } from '@praxis/db';
 import {
   can,
@@ -132,6 +133,11 @@ const NewSession = Changes.and(
   }),
 );
 type ChangesInput = z.infer<typeof Changes>;
+/** The planner's form as it was sent, as a hash, so the same form sent again is known (A77). */
+const formOf = (body: z.infer<typeof NewSession>) =>
+  createHash('sha256')
+    .update(JSON.stringify({ ...body, clientId: undefined, bookAnyway: undefined }))
+    .digest('hex');
 
 const Dish = z.object({
   id: z.string(),
@@ -956,34 +962,18 @@ export function registerSessions(router: Router, db: Db): void {
           );
           const sent = await trx
             .selectFrom('activity_sessions as s')
-            .select([
-              's.id',
-              's.batch_id',
-              's.created_by',
-              's.kind',
-              's.lab_id',
-              's.pax',
-              sql<boolean>`s.starts_at = ${startsAt(body, zone)}
-                and s.ends_at is not distinct from ${endsAt(body, zone)}`.as('same_time'),
-              sql<string[]>`array(select dish_id::text from session_items
-                where session_id = s.id order by 1)`.as('dishes'),
-            ])
+            .innerJoin('audit_log as l', 'l.entity_id', 's.id')
+            .select(['s.id', 's.created_by', 's.status', sql<string>`l.after->>'form'`.as('form')])
             .where('s.id', '=', body.clientId)
+            .where('l.action', '=', 'session.created')
             .executeTakeFirst();
           if (sent) {
-            const same =
-              sent.created_by === user.id &&
-              sent.batch_id === batch.id &&
-              sent.kind === body.kind &&
-              sent.lab_id === body.labId &&
-              sent.pax === body.pax &&
-              sent.same_time &&
-              sent.dishes.join() ===
-                menuOf(body)
-                  .map((i) => i.dishId.toLowerCase())
-                  .toSorted()
-                  .join();
-            if (!same) throw alreadySaved();
+            if (
+              sent.created_by !== user.id ||
+              sent.status === SESSION_STATUS.archived ||
+              sent.form !== formOf(body)
+            )
+              throw alreadySaved();
             return { id: sent.id };
           }
         }
@@ -1039,6 +1029,7 @@ export function registerSessions(router: Router, db: Db): void {
             copiedFromSessionId: body.copiedFromSessionId ?? null,
             labId: body.labId,
             publish: body.publish,
+            ...(body.clientId ? { form: formOf(body) } : {}),
             // Ids only: the clash sentences name people, and the audit log keeps for good.
             bookedOver: clashes.map((c) => c.id),
           },

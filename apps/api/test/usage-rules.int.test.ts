@@ -461,6 +461,26 @@ describe('Audit G1: what the practicals used, when something changes after the f
     expect((await stockOf(second.store, honey)).quantity).toBe(10_000_000n);
   });
 
+  it('takes a returned sheet from the new lab’s store once its practical is moved there (A18)', async () => {
+    const [first, second] = [await storeWithLab('Before'), await storeWithLab('After')];
+    const ghee = await ingredient('Ghee', [first.store, second.store]);
+    const p = await practical({ on: day(1), labId: first.lab });
+    const who = await student();
+    const id = await sheet(who, p, 'alone', [{ ingredientId: ghee, quantity: 100, unit: 'g' }]);
+    await ok(call('POST', `/api/records/${id}/return`, teacher, { note: 'Check the ghee.' }));
+    await ok(
+      call('PATCH', `/api/sessions/${p}`, boss, {
+        scheduledOn: day(1),
+        startTime: '00:00',
+        labId: second.lab,
+        bookAnyway: true,
+      }),
+    );
+    await ok(call('POST', `/api/records/${id}/submit`, pupils[who]?.cookie ?? ''));
+    expect((await stockOf(first.store, ghee)).quantity).toBe(10_000_000n);
+    expect((await stockOf(second.store, ghee)).quantity).toBe(9_900_000n);
+  });
+
   it('puts no new team of a practical into a store archived meanwhile (A75)', async () => {
     const cake = await storeWithLab('Cake');
     const cocoa = await ingredient('Cocoa', [cake.store, main]);

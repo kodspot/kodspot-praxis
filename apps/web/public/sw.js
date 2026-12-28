@@ -99,5 +99,11 @@ self.addEventListener('fetch', (event) => {
     );
     return;
   }
-  event.respondWith(caches.match(request).then((hit) => hit || fetch(request)));
+  // This release's files first: theme.js has the same name in every release.
+  event.respondWith(
+    (async () =>
+      (await (await caches.open(SHELL)).match(request)) ||
+      (await caches.match(request)) ||
+      fetch(request))(),
+  );
 });

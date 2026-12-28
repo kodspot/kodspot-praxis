@@ -217,6 +217,9 @@ describe('J3.1: planning a session', () => {
     expect([first.id, second.id]).toEqual([clientId, clientId]);
     expect(await auditActions(clientId)).toEqual(['session.created']);
     expect((await send('08:00')).response.statusCode).toBe(409);
+    // Any other value is a change the first save does not hold, so it is never answered as saved.
+    const draft = { batchId: untaught, startTime: '07:00', clientId, publish: 'draft' };
+    expect((await plan(boss, draft)).response.statusCode).toBe(409);
   });
 
   it('lets a professor plan for a batch they teach, in its term, and no other', async () => {
