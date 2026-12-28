@@ -14,7 +14,6 @@ import {
 import { lazy, Suspense, type ReactNode } from 'react';
 import { apiJson, can, type Bootstrap, type Me } from '../api.ts';
 import { dateLabel } from '../dates.ts';
-import { fn } from '../messages-functions.ts';
 import { t } from '../messages.ts';
 import { sessionsQuery } from '../sessions-data.ts';
 import { Shell } from '../shell.tsx';
@@ -155,17 +154,17 @@ function FunctionsTile({ permits, onOpen }: { permits: boolean; onOpen: () => vo
   );
   return (
     <Card className="flex flex-col gap-3 p-6">
-      <CardTitle icon={<PartyPopper aria-hidden />}>{fn.list.homeTitle}</CardTitle>
+      <CardTitle icon={<PartyPopper aria-hidden />}>{t.home.functionsTitle}</CardTitle>
       <p className="text-text-muted">
         {permits && waiting > 0
-          ? fn.list.homeWaiting(waiting)
+          ? t.home.functionsWaiting(waiting)
           : next?.heldOn
-            ? fn.list.homeNext(next.nature, dateLabel(next.heldOn))
-            : fn.list.homeNone}
+            ? t.home.functionsNext(next.nature, dateLabel(next.heldOn))
+            : t.home.functionsNone}
       </p>
       <div className="mt-auto pt-2">
         <Button variant="secondary" onClick={onOpen}>
-          {fn.list.homeOpen}
+          {t.home.openFunctions}
         </Button>
       </div>
     </Card>

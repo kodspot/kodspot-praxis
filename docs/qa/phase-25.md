@@ -19,7 +19,7 @@
 | Arrangements | Six tall boxes | Only those in use, a button for each other, with earlier texts used for more than one customer |
 | Copying | The first customer's details, VIPs and note came along | Asked: the same customer, or another with nothing of the first. Also from "New function" |
 
-Found on the way and fixed: every text area in the app ignored its height, so all were tall; leaving the form lost what was typed without a word; the dish panel drew the whole Catalogue at once and stalled on a very long one.
+Found on the way and fixed: every text area in the app ignored its height, so all were tall; leaving the form lost what was typed without a word; the dish panel drew the whole Catalogue at once and stalled on a very long one; the home page loaded all the Functions wording for five phrases, which took the first load over its 170 KB budget (CI, 28 Dec 2026), so those five moved to the shared wording.
 
 ## Tests
 

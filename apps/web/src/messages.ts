@@ -135,6 +135,12 @@ export const t = {
           ? '1 ingredient is below its minimum.'
           : `${n} ingredients are below their minimum.`,
     openStores: 'Open Stores',
+    functionsTitle: 'Functions',
+    functionsNone: 'No function is coming.',
+    functionsNext: (what: string, on: string) => `Next: ${what}, ${on}.`,
+    functionsWaiting: (n: number) =>
+      `${n} ${n === 1 ? 'function waits' : 'functions wait'} for your permission.`,
+    openFunctions: 'Open Functions',
     greeting: (name: string) => `Good to see you, ${name.split(' ')[0] ?? name}`,
     lead: 'Your lab journal lives here: today’s lab, your records and your chef’s feedback.',
     principalLead: 'Set up your college: its programmes and batches, then its people.',

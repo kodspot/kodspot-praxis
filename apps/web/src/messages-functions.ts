@@ -29,12 +29,6 @@ export const fn = {
     emptyTitle: 'No function here yet',
     empty: 'A function you plan shows here, by its day.',
     emptyTeam: 'A function you are put on will show here.',
-    homeTitle: 'Functions',
-    homeNone: 'No function is coming.',
-    homeNext: (what: string, on: string) => `Next: ${what}, ${on}.`,
-    homeWaiting: (n: number) =>
-      `${n} ${n === 1 ? 'function waits' : 'functions wait'} for your permission.`,
-    homeOpen: 'Open Functions',
     guests: (min: number | null, max: number | null) =>
       max === null ? '' : min !== null && min !== max ? `${min} to ${max} guests` : `${max} guests`,
     inCharge: (name: string) => `In charge: ${name}`,
