@@ -91,6 +91,14 @@ const statusOf = async (id: string) =>
       .executeTakeFirstOrThrow()
   ).status;
 
+/** What became of the person's warning emails: the worker's sending, which these tests stand in for. */
+const emailed = (userId: string, status: 'sent' | 'failed') =>
+  platformDb
+    .updateTable('email_messages')
+    .set({ status, ...(status === 'sent' ? { sent_at: new Date() } : {}) })
+    .where('user_id', '=', userId)
+    .where('status', '=', 'queued')
+    .execute();
 /** How many rows with this id are left. */
 const left = async (table: 'import_runs' | 'ingredient_requests', id: string) =>
   (await platformDb.selectFrom(table).select('id').where('id', '=', id).execute()).length;
@@ -145,6 +153,8 @@ describe('retention at course end', () => {
     expect((await told(student.id)).inbox).toHaveLength(2);
     expect((await told(student.id)).emails).toContain('retention_last');
     expect(await statusOf(student.id)).toBe('active');
+    // The worker sent the warnings (audit A87: an erasure waits for that).
+    await emailed(student.id, 'sent');
     // The day comes, but the second warning was only a day ago: not yet.
     await night(new Date(end + DAY / 2));
     expect(await statusOf(student.id)).toBe('active');
@@ -175,6 +185,64 @@ describe('retention at course end', () => {
         .where('id', '=', student.id)
         .executeTakeFirstOrThrow(),
     ).toEqual({ retention_stage: 0, retention_warned_at: null });
+  });
+
+  it('erases only after the latest warning email was sent; a failed one moves the date 30 days past a new warning, and the principal hears how many (audit A87)', async () => {
+    const principals = (
+      await runWithTenant(a.id, () =>
+        db
+          .selectFrom('user_roles as r')
+          .innerJoin('roles as k', 'k.id', 'r.role_id')
+          .select('r.user_id')
+          .where('k.key', '=', 'principal')
+          .execute(),
+      )
+    ).map((p) => p.user_id);
+    const failedNotes = () =>
+      runWithTenant(a.id, () =>
+        db
+          .selectFrom('notifications')
+          .select(['body', 'link'])
+          .where('user_id', 'in', principals)
+          .where('body', 'like', '%could not be sent%')
+          .execute(),
+      );
+    const before = (await failedNotes()).length;
+    const { student } = await studentOfBatch('2026-06-30');
+    const end = Date.parse('2027-06-30T00:00:00Z');
+    await night(new Date(end - 30 * DAY));
+    await emailed(student.id, 'sent');
+    await night(new Date(end - 1 * DAY));
+    // The mail server was down all through the retries of the second warning.
+    await emailed(student.id, 'failed');
+    const due = end + 2 * DAY;
+    await night(new Date(due));
+    expect(await statusOf(student.id)).toBe('active');
+    const inDays = (from: number, n: number) =>
+      new Intl.DateTimeFormat('en-IN', { dateStyle: 'long', timeZone: 'Asia/Kolkata' }).format(
+        from + n * DAY,
+      );
+    expect(await told(student.id)).toEqual({
+      inbox: [
+        expect.stringMatching(/30 June 2027/),
+        expect.stringMatching(/1 July 2027/),
+        `Your records will be erased on ${inDays(due, 30)}`,
+      ],
+      emails: ['retention_first', 'retention_last', 'retention_first'],
+    });
+    const notes = await failedNotes();
+    expect(notes).toHaveLength(before + principals.length);
+    expect(notes.at(-1)?.body).toMatch(/^1 student’s warning email could not be sent/);
+    // Then the usual 48 hours' warning; one still being sent holds the erasure, without a new date.
+    await emailed(student.id, 'sent');
+    await night(new Date(due + 28 * DAY));
+    expect((await told(student.id)).emails).toHaveLength(4);
+    await night(new Date(due + 30 * DAY + 60_000));
+    expect(await statusOf(student.id)).toBe('active');
+    expect((await told(student.id)).emails).toHaveLength(4);
+    await emailed(student.id, 'sent');
+    await night(new Date(due + 30 * DAY + 2 * 60_000));
+    expect(await statusOf(student.id)).toBe('erased');
   });
 
   it('tells the principal, once, how many students of the college were warned (audit A1)', async () => {
@@ -250,6 +318,7 @@ describe('retention at course end', () => {
     expect((await told(student.id)).inbox).toHaveLength(1);
     await night(new Date(now + 28 * DAY));
     expect((await told(student.id)).inbox).toHaveLength(2);
+    await emailed(student.id, 'sent');
     await night(new Date(now + 29 * DAY));
     expect(await statusOf(student.id)).toBe('active');
     await night(new Date(now + 30 * DAY + 60_000));
@@ -261,6 +330,7 @@ describe('retention at course end', () => {
     const end = Date.parse('2027-06-30T00:00:00Z');
     await night(new Date(end - 29 * DAY));
     await night(new Date(end - 1 * DAY));
+    await emailed(student.id, 'sent');
     // They asked for their data, as the warning tells them to.
     const asked = await runWithTenant(a.id, () =>
       db
