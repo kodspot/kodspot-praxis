@@ -74,7 +74,7 @@ test('a professor builds a menu course by course and publishes it later', async 
   await boss.getByRole('button', { name: 'Dessert', exact: true }).click();
   const panel = boss.getByRole('dialog');
   await panel.getByLabel('Search dishes').fill(`Kheer ${t}`);
-  await expect(panel.getByText('No dish matches. Create it below.')).toBeVisible();
+  await expect(panel.getByText('No dish matches.')).toBeVisible();
   await panel.getByRole('button', { name: `Create “Kheer ${t}”` }).click();
   await expect(panel).toBeHidden();
   const dessert = boss.getByRole('region', { name: 'Dessert' });

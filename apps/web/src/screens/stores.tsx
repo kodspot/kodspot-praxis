@@ -10,6 +10,7 @@ import {
   LoadingList,
   NoPermissionState,
   PageHeader,
+  PickerField,
   SelectField,
   Sheet,
   Switch,
@@ -681,7 +682,7 @@ function ReceiveSheet({
       >
         <Problem>{action.error}</Problem>
         <div className="flex flex-wrap gap-2">
-          <TextField
+          <PickerField
             className="w-44"
             label={s.receivedOn}
             type="date"

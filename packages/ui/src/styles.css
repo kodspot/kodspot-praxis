@@ -832,6 +832,15 @@
   input::-webkit-date-and-time-value {
     text-align: left;
   }
+  /* The popup is ours (PickerField): the browser's own button is not shown beside it. */
+  input::-webkit-calendar-picker-indicator {
+    display: none;
+  }
+  /* A field the browser filled in keeps the theme's colours, not the browser's pale blue. */
+  input:-webkit-autofill {
+    -webkit-text-fill-color: var(--text);
+    transition: background-color 9999s;
+  }
 }
 
 @layer utilities {

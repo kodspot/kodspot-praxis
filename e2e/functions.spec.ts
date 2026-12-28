@@ -2,6 +2,7 @@
 // the paper prospectus's fields, sends and permits it; a change of date goes back for permission,
 // and a withdrawn permission says plainly that it is not permitted. (Who may do what, numbering,
 // clashes and the other college are proved in apps/api/test/functions.int.test.ts.)
+import type { Page } from '@playwright/test';
 import {
   choose,
   expect,
@@ -14,6 +15,15 @@ import {
   test,
   todayInCollege,
 } from './support.ts';
+
+/** A line the Catalogue does not have, written on the menu as it is. */
+async function writeOnMenu(page: Page, line: string) {
+  await page.getByRole('button', { name: 'Add dishes', exact: true }).click();
+  const panel = page.getByRole('dialog');
+  await panel.getByLabel('Search dishes').fill(line);
+  await panel.getByRole('button', { name: `Write “${line}” on this menu only` }).click();
+  await expect(panel).toHaveCount(0);
+}
 
 test.skip(({ browserName }) => browserName !== 'chromium', 'Staff sign in with a virtual passkey');
 
@@ -50,13 +60,10 @@ test('the principal turns Functions on, plans one, permits it and withdraws the 
     await page.getByLabel('Date of the function').fill('2031-05-23');
     await page.getByLabel('Starts').fill('12:30');
     await page.getByLabel('Ends').fill('14:00');
-    await page.getByLabel('Venue in words').fill('Basic Training Restaurant');
-    await page.getByLabel('Guests, at most').fill('20');
-    for (const line of ['Lemon coriander soup', 'Jeera rice']) {
-      await page.getByLabel('Or a line in words').fill(line);
-      await page.getByRole('button', { name: 'Add the line' }).click();
-    }
-    await expect(page.getByText('Jeera rice', { exact: true })).toBeVisible();
+    await page.getByLabel('Name of the place').fill('Basic Training Restaurant');
+    await page.getByLabel('Number of guests expected').fill('20');
+    for (const line of [`Lemon soup ${t}`, `Jeera rice ${t}`]) await writeOnMenu(page, line);
+    await expect(page.getByText(`Jeera rice ${t}`, { exact: true })).toBeVisible();
     await page.getByRole('button', { name: 'Save', exact: true }).click();
     await expect(
       page.getByRole('heading', { name: `Lunch ${t} · Synthetic Traders` }),
@@ -500,13 +507,14 @@ test('an unsaved plan survives the tabs and a colleague’s save; taking off ask
     await expect(page.getByLabel('Type of service')).toHaveValue('Plated');
 
     // A space the server trims: once saved, nothing is left unsaved (review of A45).
-    await page.getByLabel('Venue in words').fill('Basic Training Restaurant ');
+    await page.getByLabel('Name of the place').fill('Basic Training Restaurant ');
     await expect(page.getByText('You have changes that are not saved.')).toBeVisible();
     await page.getByRole('button', { name: 'Save', exact: true }).click();
     await expect(page.getByText('You have changes that are not saved.')).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Send to the principal' })).toBeEnabled();
 
     // A colleague's save that changes no field still says the function moved on (review of A45).
+    await page.getByRole('button', { name: 'Note', exact: true }).click();
     await page.getByLabel('Note', { exact: true }).fill('Bring the banner.');
     const now = await api(page, 'GET', `/api/functions/${id}`);
     await api(page, 'PUT', `/api/functions/${id}`, {
@@ -613,16 +621,30 @@ test('a menu is chosen from the Catalogue and a store gives out what it needs', 
 
     // The planner builds the menu: a dish of the Catalogue for 10 of the 20 guests, and a line in words.
     await page.goto(`/functions/${id}`);
-    await page.getByRole('button', { name: 'Add dishes from the Catalogue' }).click();
+    await page.getByRole('button', { name: 'Add dishes', exact: true }).click();
     const panel = page.getByRole('dialog');
     await panel.getByLabel('Search dishes').fill(`Ghee rice ${t}`);
     await panel.getByText(`Ghee rice ${t}`, { exact: true }).click();
     await expectAccessible(page);
     await panel.getByRole('button', { name: 'Add 1 dish' }).click();
-    await page.getByLabel('Or a line in words').fill('Welcome drink');
-    await page.getByRole('button', { name: 'Add the line' }).click();
-    await expect(page.getByText('In words', { exact: true })).toBeVisible();
-    await page.getByLabel(`For guests: how many guests Ghee rice ${t} is cooked for`).fill('10');
+    await writeOnMenu(page, 'Welcome drink');
+    await expect(page.getByText('Not in the Catalogue', { exact: true })).toBeVisible();
+    await page.getByRole('button', { name: `Change Ghee rice ${t}` }).click();
+    const change = page.getByRole('dialog');
+    await change.getByRole('switch', { name: 'For all the guests (20)' }).click();
+    await change.getByLabel('How many guests it is for').fill('10');
+    await expectAccessible(page);
+    await change.getByRole('button', { name: 'Done' }).click();
+    await expect(page.getByText('for 10', { exact: true })).toBeVisible();
+    await expect(
+      page.getByText('2 lines for all 20 guests except 1 with its own number'),
+    ).toBeVisible();
+    // Closing the sheet saved nothing: the function's own Save does.
+    await expect(page.getByText('You have changes that are not saved.')).toBeVisible();
+    // Fewer guests than the line's own number is said, not quietly changed.
+    await page.getByLabel('Number of guests expected').fill('8');
+    await expect(page.getByText('for 10: more than the 8 guests')).toBeVisible();
+    await page.getByLabel('Number of guests expected').fill('20');
     await expectAccessible(page);
     await page.getByRole('button', { name: 'Save', exact: true }).click();
     await page.getByRole('tab', { name: 'What it needs' }).click();
@@ -693,6 +715,110 @@ test('a menu is chosen from the Catalogue and a store gives out what it needs', 
     });
     await api(page, 'PUT', '/api/settings/stores', {
       enabled: Reflect.get(Object(storesBefore), 'enabled') === true,
+    });
+  }
+});
+
+// Phase 25 (Kishan's walk-through, 28 Dec 2026): a professor with 30 functions a month writes less
+// each time. The customer who comes again, the pickers in the app's own style, the arrangements
+// added as needed, and a new function from an earlier one. (What is offered to whom, and what a
+// copy leaves out, are proved in apps/api/test/functions.int.test.ts.)
+test('a second booking is quicker than the first, and leaving asks before it loses anything', async ({
+  page,
+  request,
+  baseURL,
+}) => {
+  test.slow();
+  const t = tag();
+  const principal = await makePerson(request, String(baseURL), 'principal');
+  await staff(page, principal);
+  const before = await api(page, 'GET', '/api/settings/functions');
+  try {
+    await api(page, 'PUT', '/api/settings/functions', { enabled: true });
+    await page.goto('/functions/new');
+    await page.getByLabel('Nature of the function').click();
+    await page.getByRole('option', { name: 'Birthday party' }).click();
+    await expect(page.getByLabel('Nature of the function')).toHaveValue('Birthday party');
+    const party = `Synthetic Traders ${t}`;
+    await page.getByLabel('Name of the booking party').fill(party);
+    // The same person booked it and pays: written once, and a correction follows.
+    await page.getByRole('button', { name: 'Same as the booking party' }).first().click();
+    await page.getByRole('button', { name: 'Same as the booking party' }).click();
+    await page.getByLabel('Name of the booking party').fill(`${party} Ltd`);
+    await expect(page.getByLabel('Booked by (contact person)')).toHaveValue(`${party} Ltd`);
+    await expect(page.getByLabel('Name and address for the bill')).toHaveValue(`${party} Ltd`);
+    await page.getByLabel('Mobile number of the contact person').fill('98765 43210');
+    // Words where a number belongs are said at once.
+    await page.getByLabel('Number of guests expected').fill('about 50');
+    await expect(page.getByText('Write a number only, such as 100.')).toBeVisible();
+    await page.getByLabel('Number of guests expected').fill('100');
+    await page.getByLabel('Price of the menu per head').fill('1,350');
+    await expect(page.getByText(/for each of 100 guests is ₹1,35,000/)).toBeVisible();
+
+    // The date and the time, in the app's own pickers: the keyboard and the pointer.
+    const day = page.getByLabel('Date of the function');
+    await day.fill('2031-05-23');
+    await page.getByRole('button', { name: 'Open the calendar' }).first().click();
+    await expect(page.getByRole('button', { name: 'Friday, 23 May 2031' })).toBeFocused();
+    await expectAccessible(page);
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('PageDown');
+    await expect(page.getByRole('button', { name: 'Monday, 30 June 2031' })).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(day).toHaveValue('2031-06-30');
+    await page.getByRole('button', { name: 'Open the clock' }).first().click();
+    await page.getByRole('button', { name: '12 pm', exact: true }).click();
+    await expectAccessible(page);
+    await page.getByRole('button', { name: ':30', exact: true }).click();
+    await expect(page.getByLabel('Starts')).toHaveValue('12:30');
+
+    // An arrangement is there when it is asked for.
+    await expect(page.getByLabel('Flower arrangements')).toHaveCount(0);
+    await page.getByRole('button', { name: 'Flower arrangements' }).click();
+    await page.getByLabel('Flower arrangements').fill('Marigold at the door');
+    await expectAccessible(page);
+
+    // Leaving with it unsaved asks; staying loses nothing.
+    await page.getByRole('button', { name: 'Back to functions' }).click();
+    await page.getByRole('button', { name: 'Stay and keep editing' }).click();
+    await expect(page.getByLabel('Flower arrangements')).toHaveValue('Marigold at the door');
+    await page.getByRole('button', { name: 'Save as a draft' }).click();
+    await expect(
+      page.getByRole('heading', { name: `Birthday party · ${party} Ltd` }),
+    ).toBeVisible();
+
+    // They come again: found by name, and what was known is filled in.
+    await page.goto('/functions/new');
+    await page.getByLabel('Name of the booking party').fill(party);
+    // Gone on before the names came: the list does not open over the next field.
+    const names = page.waitForResponse(/\/api\/functions\/customers/);
+    await page.getByLabel('Mobile number of the contact person').focus();
+    await names;
+    await expect(page.getByRole('heading', { name: 'New function' })).toBeVisible();
+    await expect(page.getByRole('option')).toHaveCount(0);
+    await page.getByLabel('Name of the booking party').click();
+    await page.getByRole('option', { name: `${party} Ltd` }).click();
+    await expect(page.getByLabel('Mobile number of the contact person')).toHaveValue('9876543210');
+    await expect(page.getByLabel('Name and address for the bill')).toHaveValue(`${party} Ltd`);
+    await expect(page.getByText('were filled from their last function')).toBeVisible();
+
+    // Someone else wants the same party: started from that one, with nothing of its customer.
+    await page.getByRole('button', { name: 'Start from an earlier function' }).click();
+    const sheet = page.getByRole('dialog');
+    await sheet.getByLabel('Find it by customer, kind or number').fill(party);
+    await sheet.getByRole('button', { name: new RegExp(party) }).click();
+    await expectAccessible(page);
+    await sheet.getByRole('button', { name: 'For another customer' }).click();
+    // The form behind had something in it: asked about first.
+    await page.getByRole('button', { name: 'Leave', exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'Birthday party', exact: true })).toBeVisible();
+    await expect(page.getByLabel('Number of guests expected')).toHaveValue('100');
+    await expect(page.getByLabel('Flower arrangements')).toHaveValue('Marigold at the door');
+    await expect(page.getByLabel('Name of the booking party')).toHaveValue('');
+    await expect(page.getByLabel('Mobile number of the contact person')).toHaveValue('');
+  } finally {
+    await api(page, 'PUT', '/api/settings/functions', {
+      enabled: Reflect.get(Object(before), 'enabled') === true,
     });
   }
 });

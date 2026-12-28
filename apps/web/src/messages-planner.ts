@@ -73,9 +73,16 @@ export const p = {
     activity: 'Activity',
     thisCourse: 'This course',
     onMenu: 'On the menu',
-    none: 'No dish matches. Create it below.',
+    none: 'No dish matches.',
+    more: (n: number) => `${n} more. Search to find one.`,
+    /** Before anything is typed: how to add what the list does not hold. */
+    missing: 'Not in the list? Write its name in the search, and you can add it here.',
+    words: (name: string) => `Write “${name}” on this menu only`,
+    wordsHint:
+      'Printed on the menu and shown to the chef as you write it. It has no recipe, so the quantities and the cost leave it out.',
     create: (name: string) => `Create “${name}”`,
-    createHint: 'Made with no recipe yet; complete it from its badge.',
+    createHint:
+      'Kept in the Catalogue for next time, with no recipe yet. The recipe can be written later.',
     add: (n: number) => (n === 1 ? 'Add 1 dish' : `Add ${n} dishes`),
     choose: 'Choose dishes',
     recent: 'Used recently',

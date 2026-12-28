@@ -333,7 +333,7 @@ function missingOf(r: Row): string[] {
     r.held_on ? null : 'the date',
     r.start_time && r.end_time ? null : 'the timings',
     r.lab_id || r.venue ? null : 'the venue',
-    r.pax_max ? null : 'the most guests expected',
+    r.pax_max ? null : 'how many guests are expected',
   ].filter((x) => x !== null);
 }
 
@@ -416,6 +416,9 @@ async function clashesWith(
     })),
   ];
 }
+
+/** Two texts are the same one when these are equal, whatever their case or spacing. */
+const tidy = (words: string) => words.trim().replace(/\s+/g, ' ').toLowerCase();
 
 /** The form's columns, as stored. */
 const columns = (f: Changes, zone: string) => ({
@@ -954,6 +957,132 @@ export function registerFunctions(router: Router, db: Db, queue: Queue): void {
         });
       });
       return { ok: true as const };
+    },
+  });
+
+  // --- What helps the next form (Phase 25). Both read the functions already kept: nothing more is
+  // stored about a customer, and what is taken off a function is no longer offered.
+  const TEXTS = [
+    'nature',
+    'payment_mode',
+    'venue',
+    'seating',
+    'service',
+    'special_arrangements',
+    'entrance_exit',
+    'visitor_book',
+    'flowers',
+    'other_arrangements',
+  ] as const;
+  const Offers = z.array(z.string());
+  router.guarded({
+    method: 'GET',
+    url: '/api/functions/suggestions',
+    permission: 'functions.manage',
+    response: z.object({
+      nature: Offers,
+      paymentMode: Offers,
+      venue: Offers,
+      seating: Offers,
+      service: Offers,
+      specialArrangements: Offers,
+      entranceExit: Offers,
+      visitorBook: Offers,
+      flowers: Offers,
+      otherArrangements: Offers,
+    }),
+    handler: async () => {
+      await requireOn();
+      const past = await db
+        .selectFrom('functions')
+        .select([...TEXTS, 'party_name'])
+        .orderBy('created_at', 'desc')
+        .limit(500)
+        .execute();
+      /** The college's own words, most used first; one spelling of each, the latest. */
+      const offer = (key: (typeof TEXTS)[number], most: number) => {
+        const seen = new Map<string, { words: string; uses: number; parties: Set<string> }>();
+        for (const f of past) {
+          const words = f[key]?.trim();
+          if (!words) continue;
+          const one = seen.get(tidy(words)) ?? { words, uses: 0, parties: new Set<string>() };
+          one.uses += 1;
+          if (f.party_name) one.parties.add(tidy(f.party_name));
+          seen.set(tidy(words), one);
+        }
+        return (
+          [...seen.values()]
+            // A text used for one customer only may be about that customer: it is offered once two
+            // have had it. How a room is laid out or served is about none, so once is enough.
+            .filter((o) => key === 'seating' || key === 'service' || o.parties.size > 1)
+            .toSorted((x, y) => y.uses - x.uses)
+            .slice(0, most)
+            .map((o) => o.words)
+        );
+      };
+      return {
+        nature: offer('nature', 12),
+        paymentMode: offer('payment_mode', 12),
+        venue: offer('venue', 12),
+        seating: offer('seating', 12),
+        service: offer('service', 12),
+        specialArrangements: offer('special_arrangements', 3),
+        entranceExit: offer('entrance_exit', 3),
+        visitorBook: offer('visitor_book', 3),
+        flowers: offer('flowers', 3),
+        otherArrangements: offer('other_arrangements', 3),
+      };
+    },
+  });
+
+  // A customer who comes again: how their latest function named them, so it is not typed twice.
+  router.guarded({
+    method: 'GET',
+    url: '/api/functions/customers',
+    permission: 'functions.manage',
+    query: z.object({ q: z.string().trim().min(2).max(120) }),
+    response: z.array(
+      z.object({
+        partyName: z.string(),
+        billTo: z.string().nullable(),
+        bookedBy: z.string().nullable(),
+        partyMobile: z.string().nullable(),
+        paymentMode: z.string().nullable(),
+        nature: z.string(),
+        heldOn: z.string().nullable(),
+      }),
+    ),
+    handler: async ({ query }) => {
+      await requireOn();
+      const found = await db
+        .selectFrom('functions')
+        .select([
+          'party_name',
+          'bill_to',
+          'booked_by',
+          'party_mobile',
+          'payment_mode',
+          'nature',
+          'held_on',
+        ])
+        .where(sql<boolean>`strpos(lower(party_name), lower(${query.q})) > 0`)
+        .orderBy('created_at', 'desc')
+        .limit(200)
+        .execute();
+      const latest = new Map<string, (typeof found)[number]>();
+      for (const f of found) {
+        const name = tidy(f.party_name ?? '');
+        if (name && !latest.has(name)) latest.set(name, f);
+      }
+      return [...latest.values()].slice(0, 8).map((f) => ({
+        partyName: f.party_name ?? '',
+        billTo: f.bill_to,
+        bookedBy: f.booked_by,
+        partyMobile: f.party_mobile,
+        paymentMode: f.payment_mode,
+        nature: f.nature,
+        heldOn: f.held_on,
+      }));
     },
   });
 
@@ -1555,16 +1684,20 @@ export function registerFunctions(router: Router, db: Db, queue: Queue): void {
       }),
   });
 
-  // A past function as the start of a new one: its party, menu and arrangements, never its date,
-  // its permission or its ID tick.
+  // A past function as the start of a new one: its menu, guests, price and arrangements, never its
+  // date, its permission or its ID tick. For another customer, nothing of the first: not the party,
+  // the bill, the contact, the VIPs, the note, nor the two lines written for anything at all.
   router.guarded({
     method: 'POST',
     url: '/api/functions/:id/copy',
     permission: 'functions.manage',
     params: IdParams,
+    // Left out, the customer comes too, as before there was a choice.
+    body: z.object({ keepCustomer: z.boolean().default(true) }).optional(),
     response: z.object({ id: z.string() }),
-    handler: async ({ user, params, req }) => {
+    handler: async ({ user, params, body, req }) => {
       const zone = await zoneOf(db);
+      const keep = body?.keepCustomer ?? true;
       return db.transaction().execute(async (trx) => {
         const from = await held(trx, user, zone, params.id);
         await sql`select pg_advisory_xact_lock(hashtext('functions:number:' || current_tenant_id()::text))`.execute(
@@ -1593,11 +1726,11 @@ export function registerFunctions(router: Router, db: Db, queue: Queue): void {
             // The number is kept as given: a later prefix never renumbers its papers (audit A40).
             number_prefix: await setting(trx, 'functions.number_prefix'),
             nature: from.nature,
-            party_name: from.party_name,
-            bill_to: from.bill_to,
-            booked_by: from.booked_by,
-            party_mobile: from.party_mobile,
-            payment_mode: from.payment_mode,
+            party_name: keep ? from.party_name : null,
+            bill_to: keep ? from.bill_to : null,
+            booked_by: keep ? from.booked_by : null,
+            party_mobile: keep ? from.party_mobile : null,
+            payment_mode: keep ? from.payment_mode : null,
             price_paise: from.price_paise,
             lab_id: labInUse ? from.lab_id : null,
             venue: from.venue,
@@ -1605,13 +1738,13 @@ export function registerFunctions(router: Router, db: Db, queue: Queue): void {
             pax_min: from.pax_min,
             pax_max: from.pax_max,
             service: from.service,
-            vips: from.vips,
-            special_arrangements: from.special_arrangements,
+            vips: keep ? from.vips : null,
+            special_arrangements: keep ? from.special_arrangements : null,
             entrance_exit: from.entrance_exit,
             visitor_book: from.visitor_book,
             flowers: from.flowers,
-            other_arrangements: from.other_arrangements,
-            note: from.note,
+            other_arrangements: keep ? from.other_arrangements : null,
+            note: keep ? from.note : null,
             in_charge_id: user.id,
             created_by: user.id,
           })

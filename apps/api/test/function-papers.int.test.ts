@@ -118,6 +118,15 @@ afterAll(async () => {
   await closeDbs();
 });
 
+/** What a PDF says, on one line. */
+const textOf = async (url: string) =>
+  (
+    await extractText(
+      await getDocumentProxy(new Uint8Array((await call('GET', url, boss)).rawPayload)),
+      { mergePages: true },
+    )
+  ).text.replaceAll(/\s+/g, ' ');
+
 describe('Phase 23c: a function’s prospectus', () => {
   it('issues only what the principal has permitted, as numbered versions', async () => {
     expect(await papers()).toEqual({
@@ -337,14 +346,25 @@ describe('Phase 23c: a function’s prospectus', () => {
     expect(pages(legacy.rawPayload)).toBe(1);
   });
 
+  // Phase 25: the kitchen works from the paper too, and a dish may be for some of the guests only.
+  it('prints for how many a line is, when that is not everyone', async () => {
+    const made = (
+      await call('POST', '/api/functions', boss, {
+        ...lunch,
+        paxMax: 100,
+        menu: [
+          { name: 'Synthetic pulao' },
+          { name: 'Synthetic kebab', pax: 40 },
+          { name: 'Synthetic halwa', pax: 100 },
+        ],
+      })
+    ).json<{ id: string }>().id;
+    const paper = await textOf(`/api/functions/${made}/prospectus`);
+    expect(paper).toContain('Synthetic pulao Synthetic kebab (for 40) Synthetic halwa');
+    expect(paper).not.toContain('(for 100)');
+  });
+
   it('prints an issued version with the names it was issued under, and the working plan with today’s (audit A65)', async () => {
-    const text = async (url: string) =>
-      (
-        await extractText(
-          await getDocumentProxy(new Uint8Array((await call('GET', url, boss)).rawPayload)),
-          { mergePages: true },
-        )
-      ).text.replaceAll(/\s+/g, ' ');
     const { inChargeId } = (await call('GET', `/api/functions/${fid}`, boss)).json<{
       inChargeId: string;
     }>();
@@ -359,12 +379,12 @@ describe('Phase 23c: a function’s prospectus', () => {
       .set({ name: 'Corrected Principal' })
       .where('id', '=', inChargeId)
       .execute();
-    const issued = await text(`/api/functions/${fid}/prospectus?version=4`);
+    const issued = await textOf(`/api/functions/${fid}/prospectus?version=4`);
     expect(issued).toContain(`In charge ${name}`);
     expect(issued).toContain(`Permitted in Praxis by ${name}`);
     expect(issued).toContain(`by ${name}.`);
     expect(issued).not.toContain('Corrected Principal');
-    expect(await text(`/api/functions/${fid}/prospectus`)).toContain('Corrected Principal');
+    expect(await textOf(`/api/functions/${fid}/prospectus`)).toContain('Corrected Principal');
     // A version issued before names were kept prints with the names of today.
     const four = await platformDb
       .selectFrom('function_versions')
@@ -385,7 +405,7 @@ describe('Phase 23c: a function’s prospectus', () => {
         issued_by: four.issued_by,
       })
       .execute();
-    const old = await text(`/api/functions/${fid}/prospectus?version=98`);
+    const old = await textOf(`/api/functions/${fid}/prospectus?version=98`);
     expect(old).toContain('In charge Corrected Principal');
     expect(old).toContain('by Corrected Principal.');
   });

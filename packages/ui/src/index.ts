@@ -21,6 +21,8 @@ export {
   TextField,
 } from './components/fields.tsx';
 export { SelectField } from './components/select.tsx';
+export { PickerField } from './components/pickers.tsx';
+export { SuggestField, type Suggested } from './components/suggest.tsx';
 export { ColumnChart, MeterList, StatTile } from './components/charts.tsx';
 export { Sheet, Switch, Tabs } from './components/controls.tsx';
 export { MotionProvider } from './components/motion.tsx';

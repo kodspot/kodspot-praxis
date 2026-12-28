@@ -7,6 +7,7 @@ import {
   ErrorState,
   LoadingList,
   PageHeader,
+  PickerField,
   SelectField,
   Switch,
   TextField,
@@ -516,7 +517,7 @@ export function AgeGate({ college }: { college: string }) {
           answer({ dateOfBirth: field(new FormData(event.currentTarget), 'dateOfBirth') });
         }}
       >
-        <TextField
+        <PickerField
           label={pr.age.date}
           name="dateOfBirth"
           type="date"

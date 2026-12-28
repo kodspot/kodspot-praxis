@@ -58,6 +58,7 @@ export function TextAreaField({
   error,
   className,
   mono = true,
+  rows,
   ...area
 }: FieldProps &
   TextareaHTMLAttributes<HTMLTextAreaElement> & {
@@ -70,7 +71,14 @@ export function TextAreaField({
       <Field.Control
         render={
           <textarea
-            className={cn(control, 'min-h-40 py-3', mono ? 'font-mono text-sm' : 'leading-relaxed')}
+            // As tall as its rows, and it grows with what is written; ten rows' worth when not said.
+            className={cn(
+              control,
+              'field-sizing-content max-h-[70dvh] min-h-40 py-3',
+              mono ? 'font-mono text-sm' : 'leading-relaxed',
+            )}
+            rows={rows}
+            style={rows === undefined ? undefined : { minHeight: `${rows * 1.625 + 1.625}rem` }}
             aria-invalid={!!error || undefined}
             {...area}
           />
