@@ -15,6 +15,7 @@ import {
   monogramMaster,
   prepareLogo,
 } from '../brand-icons.ts';
+import { PhotoBusy } from '../photo-prepare.ts';
 import { HttpError, type Router } from '../routes.ts';
 import type { Tenant } from '../tenants.ts';
 
@@ -279,7 +280,13 @@ export function registerBranding(
       if (!tenant) throw new Error('branding without a college');
       if (!storage)
         throw new HttpError(503, 'unavailable', 'Files cannot be kept right now. Try again later.');
-      const prepared = await prepareLogo(Buffer.from(body.image.replace(IMAGE, ''), 'base64'));
+      const prepared = await prepareLogo(
+        Buffer.from(body.image.replace(IMAGE, ''), 'base64'),
+      ).catch((error: unknown) => {
+        if (error instanceof PhotoBusy)
+          throw new HttpError(503, 'busy', 'Busy with other pictures. Try again in a moment.');
+        throw error;
+      });
       if (!prepared.ok)
         throw new HttpError(400, 'bad_image', REFUSALS[prepared.why], [
           { path: 'image', message: REFUSALS[prepared.why] },
